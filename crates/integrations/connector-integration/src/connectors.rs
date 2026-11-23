@@ -359,3 +359,5 @@ pub use self::kgp::Kgp;
 
 pub mod ipay;
 pub use self::ipay::Ipay;
+pub mod dodopayments;
+pub use self::dodopayments::Dodopayments;

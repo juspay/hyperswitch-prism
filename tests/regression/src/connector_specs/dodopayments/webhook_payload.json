@@ -1,0 +1,333 @@
+{
+  "_webhook_config": {
+    "webhook_secret_key": "webhook_secret",
+    "signature_algorithm": "Standard Webhooks: webhook-signature = v1,base64(HMAC-SHA256(base64-decoded secret without whsec_, \"{webhook-id}.{webhook-timestamp}.{raw body}\"))",
+    "note": "Real deliveries captured from Dodo test mode on 2026-11-23 (INR card payment with 3DS, INR card payment declined at 3DS, full INR refund). Bodies and the webhook-id/webhook-timestamp/webhook-signature headers are verbatim; the body is re-serialized compactly by the harness, which reproduces the signed bytes because Dodo sends compact JSON with sorted keys. Signatures are not recomputed: the endpoint secret that signed them must be in creds.json as dodopayments.webhook_secret and is never committed. invalid_signature reuses the payment_succeeded delivery with its signature replaced."
+  },
+  "payment_succeeded": {
+    "grpc_req": {
+      "request_details": {
+        "headers": {
+          "content-type": "application/json",
+          "webhook-id": "msg_3MUuBCb2KreS7BjsPicxXcLdocF",
+          "webhook-timestamp": "1795417329",
+          "webhook-signature": "v1,S2H+9HL3zcOMDE0roO+OVELO0C44bbkloIWjw0e63WU="
+        },
+        "body": {
+          "business_id": "bus_0NsYMbUfC34ft2mOJZLji",
+          "data": {
+            "accepted_policies": [],
+            "billing": {
+              "city": null,
+              "country": "IN",
+              "state": null,
+              "street": null,
+              "zipcode": "560001"
+            },
+            "brand_id": "bus_0NsYMbUfC34ft2mOJZLji",
+            "business_id": "bus_0NsYMbUfC34ft2mOJZLji",
+            "card_exp_month": "06",
+            "card_exp_year": "2032",
+            "card_holder_name": "Test Customer",
+            "card_issuing_country": "IN",
+            "card_last_four": "1450",
+            "card_network": "visa",
+            "card_type": "credit",
+            "charge_type": null,
+            "checkout_session_id": "cks_0NsYQuLgKbVLYDbFMmVX6",
+            "created_at": "2026-11-23T07:01:32.432811Z",
+            "currency": "INR",
+            "custom_field_responses": null,
+            "customer": {
+              "customer_id": "cus_0NsYNjirB5QXm1RSLQlsK",
+              "email": "test.customer@example.com",
+              "metadata": {},
+              "name": "Test Customer",
+              "phone_number": null
+            },
+            "digital_products_delivered": false,
+            "discount_id": null,
+            "discounts": null,
+            "disputes": [],
+            "error_code": null,
+            "error_message": null,
+            "includes_usage": false,
+            "invoice_id": "inv_0NsYQuN8EWeOQ8buvdECt",
+            "invoice_url": "https://test.dodopayments.com/invoices/payments/pay_0NsYQuN8EWeOQ8beSROwn",
+            "is_multi_subscription": false,
+            "is_update_payment_method": false,
+            "metadata": {
+              "merchant_transaction_id": "juspay_inr_card_3ds"
+            },
+            "payload_type": "Payment",
+            "payment_id": "pay_0NsYQuN8EWeOQ8beSROwn",
+            "payment_link": "https://test.checkout.dodopayments.com/CHyRxc7G",
+            "payment_method": "card",
+            "payment_method_id": null,
+            "payment_method_type": "credit",
+            "payment_provider": "dodo",
+            "product_cart": [
+              {
+                "product_id": "pdt_0NsYP1atX7B86vyfg5IAw",
+                "quantity": 1
+              }
+            ],
+            "refund_status": null,
+            "refunds": [],
+            "retry_attempt": 0,
+            "service_periods": [],
+            "settlement_amount": 518,
+            "settlement_currency": "USD",
+            "settlement_tax": 79,
+            "status": "succeeded",
+            "subscription_id": null,
+            "subscription_ids": [],
+            "tax": 7627,
+            "terms_accepted": false,
+            "terms_accepted_at": null,
+            "three_ds_flow": null,
+            "three_ds_status": null,
+            "three_ds_version": null,
+            "total_amount": 50000,
+            "updated_at": "2026-11-23T07:02:09.119726Z"
+          },
+          "timestamp": "2026-11-23T07:02:09.110799Z",
+          "type": "payment.succeeded"
+        }
+      },
+      "merchant_event_id": "dodopayments_webhook_payment_succeeded"
+    }
+  },
+  "payment_failed": {
+    "grpc_req": {
+      "request_details": {
+        "headers": {
+          "content-type": "application/json",
+          "webhook-id": "msg_3MUuGcpWdabZlP20s1BDHwg3sEu",
+          "webhook-timestamp": "1795417372",
+          "webhook-signature": "v1,9gpRPZ8zeHnFVJvQ4HkQyyMx8ABDAuJjAP+dq2BKzMw="
+        },
+        "body": {
+          "business_id": "bus_0NsYMbUfC34ft2mOJZLji",
+          "data": {
+            "accepted_policies": [],
+            "billing": {
+              "city": null,
+              "country": "IN",
+              "state": null,
+              "street": null,
+              "zipcode": "560001"
+            },
+            "brand_id": "bus_0NsYMbUfC34ft2mOJZLji",
+            "business_id": "bus_0NsYMbUfC34ft2mOJZLji",
+            "card_exp_month": "06",
+            "card_exp_year": "2032",
+            "card_holder_name": "Test Customer",
+            "card_issuing_country": "IN",
+            "card_last_four": "1450",
+            "card_network": "visa",
+            "card_type": "credit",
+            "charge_type": null,
+            "checkout_session_id": "cks_0NsYR9CRTvuoFn4XFo7bv",
+            "created_at": "2026-11-23T07:02:48.016816Z",
+            "currency": "INR",
+            "custom_field_responses": null,
+            "customer": {
+              "customer_id": "cus_0NsYNjirB5QXm1RSLQlsK",
+              "email": "test.customer@example.com",
+              "metadata": {},
+              "name": "Test Customer",
+              "phone_number": null
+            },
+            "digital_products_delivered": false,
+            "discount_id": null,
+            "discounts": null,
+            "disputes": [],
+            "error_code": "CARD_DECLINED",
+            "error_message": "The issuing bank declined the card without a specific reason. Ask the customer to retry, contact their bank, or use another card.",
+            "includes_usage": false,
+            "invoice_id": "inv_0NsYR9DOQkf9LgdSeOdYD",
+            "invoice_url": "https://test.dodopayments.com/invoices/payments/pay_0NsYR9DOQkf9LgdNHnY4p",
+            "is_multi_subscription": false,
+            "is_update_payment_method": false,
+            "metadata": {
+              "merchant_transaction_id": "juspay_inr_card_fail"
+            },
+            "payload_type": "Payment",
+            "payment_id": "pay_0NsYR9DOQkf9LgdNHnY4p",
+            "payment_link": "https://test.checkout.dodopayments.com/K1yQIDVX",
+            "payment_method": "card",
+            "payment_method_id": null,
+            "payment_method_type": "credit",
+            "payment_provider": "dodo",
+            "product_cart": [
+              {
+                "product_id": "pdt_0NsYP1atX7B86vyfg5IAw",
+                "quantity": 1
+              }
+            ],
+            "refund_status": null,
+            "refunds": [],
+            "retry_attempt": 0,
+            "service_periods": [],
+            "settlement_amount": 518,
+            "settlement_currency": "USD",
+            "settlement_tax": 79,
+            "status": "failed",
+            "subscription_id": null,
+            "subscription_ids": [],
+            "tax": 7627,
+            "terms_accepted": false,
+            "terms_accepted_at": null,
+            "three_ds_flow": null,
+            "three_ds_status": null,
+            "three_ds_version": null,
+            "total_amount": 50000,
+            "updated_at": "2026-11-23T07:02:52.302440Z"
+          },
+          "timestamp": "2026-11-23T07:02:52.281160Z",
+          "type": "payment.failed"
+        }
+      },
+      "merchant_event_id": "dodopayments_webhook_payment_failed"
+    }
+  },
+  "refund_succeeded": {
+    "grpc_req": {
+      "request_details": {
+        "headers": {
+          "content-type": "application/json",
+          "webhook-id": "msg_3MUuOF1yaBazTyVEVJbm0IT3vEa",
+          "webhook-timestamp": "1795417433",
+          "webhook-signature": "v1,uHhHZHJczGKavfBMD601WI5zDYD6G08k9ry7O5xTNL8="
+        },
+        "body": {
+          "business_id": "bus_0NsYMbUfC34ft2mOJZLji",
+          "data": {
+            "amount": 50000,
+            "brand_id": "bus_0NsYMbUfC34ft2mOJZLji",
+            "business_id": "bus_0NsYMbUfC34ft2mOJZLji",
+            "created_at": "2026-11-23T07:03:51.918354Z",
+            "currency": "INR",
+            "customer": {
+              "customer_id": "cus_0NsYNjirB5QXm1RSLQlsK",
+              "email": "test.customer@example.com",
+              "metadata": {},
+              "name": "Test Customer",
+              "phone_number": null
+            },
+            "is_partial": false,
+            "metadata": {
+              "merchant_refund_id": "juspay_rfd_inr_full"
+            },
+            "network_reference": "Test_ARN",
+            "network_reference_type": "retrieval_reference_number",
+            "network_reference_updated_at": "2026-11-23T07:03:52.856711Z",
+            "payload_type": "Refund",
+            "payment_id": "pay_0NsYP3vNssV8R020I56tc",
+            "reason": "full upi refund test",
+            "refund_id": "ref_0NsYRLkrEXrRv1g8LMiAL",
+            "status": "succeeded"
+          },
+          "timestamp": "2026-11-23T07:03:52.860011Z",
+          "type": "refund.succeeded"
+        }
+      },
+      "merchant_event_id": "dodopayments_webhook_refund_succeeded"
+    }
+  },
+  "invalid_signature": {
+    "grpc_req": {
+      "request_details": {
+        "headers": {
+          "content-type": "application/json",
+          "webhook-id": "msg_3MUuBCb2KreS7BjsPicxXcLdocF",
+          "webhook-timestamp": "1795417329",
+          "webhook-signature": "v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        },
+        "body": {
+          "business_id": "bus_0NsYMbUfC34ft2mOJZLji",
+          "data": {
+            "accepted_policies": [],
+            "billing": {
+              "city": null,
+              "country": "IN",
+              "state": null,
+              "street": null,
+              "zipcode": "560001"
+            },
+            "brand_id": "bus_0NsYMbUfC34ft2mOJZLji",
+            "business_id": "bus_0NsYMbUfC34ft2mOJZLji",
+            "card_exp_month": "06",
+            "card_exp_year": "2032",
+            "card_holder_name": "Test Customer",
+            "card_issuing_country": "IN",
+            "card_last_four": "1450",
+            "card_network": "visa",
+            "card_type": "credit",
+            "charge_type": null,
+            "checkout_session_id": "cks_0NsYQuLgKbVLYDbFMmVX6",
+            "created_at": "2026-11-23T07:01:32.432811Z",
+            "currency": "INR",
+            "custom_field_responses": null,
+            "customer": {
+              "customer_id": "cus_0NsYNjirB5QXm1RSLQlsK",
+              "email": "test.customer@example.com",
+              "metadata": {},
+              "name": "Test Customer",
+              "phone_number": null
+            },
+            "digital_products_delivered": false,
+            "discount_id": null,
+            "discounts": null,
+            "disputes": [],
+            "error_code": null,
+            "error_message": null,
+            "includes_usage": false,
+            "invoice_id": "inv_0NsYQuN8EWeOQ8buvdECt",
+            "invoice_url": "https://test.dodopayments.com/invoices/payments/pay_0NsYQuN8EWeOQ8beSROwn",
+            "is_multi_subscription": false,
+            "is_update_payment_method": false,
+            "metadata": {
+              "merchant_transaction_id": "juspay_inr_card_3ds"
+            },
+            "payload_type": "Payment",
+            "payment_id": "pay_0NsYQuN8EWeOQ8beSROwn",
+            "payment_link": "https://test.checkout.dodopayments.com/CHyRxc7G",
+            "payment_method": "card",
+            "payment_method_id": null,
+            "payment_method_type": "credit",
+            "payment_provider": "dodo",
+            "product_cart": [
+              {
+                "product_id": "pdt_0NsYP1atX7B86vyfg5IAw",
+                "quantity": 1
+              }
+            ],
+            "refund_status": null,
+            "refunds": [],
+            "retry_attempt": 0,
+            "service_periods": [],
+            "settlement_amount": 518,
+            "settlement_currency": "USD",
+            "settlement_tax": 79,
+            "status": "succeeded",
+            "subscription_id": null,
+            "subscription_ids": [],
+            "tax": 7627,
+            "terms_accepted": false,
+            "terms_accepted_at": null,
+            "three_ds_flow": null,
+            "three_ds_status": null,
+            "three_ds_version": null,
+            "total_amount": 50000,
+            "updated_at": "2026-11-23T07:02:09.119726Z"
+          },
+          "timestamp": "2026-11-23T07:02:09.110799Z",
+          "type": "payment.succeeded"
+        }
+      },
+      "merchant_event_id": "dodopayments_webhook_invalid_signature"
+    }
+  }
+}

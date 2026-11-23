@@ -959,5 +959,11 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             password: p(),
             base_url: None,
         },
+        ConnectorEnum::Dodopayments => ConnectorSpecificConfig::Dodopayments {
+            api_key: k(),
+            product_id: k(),
+            base_url: None,
+            secondary_base_url: None,
+        },
     }
 }

@@ -194,6 +194,11 @@
     },
     "_comment": "Configuration for dlocal connector"
   },
+  "dodopayments": {
+    "api_key": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "product_id": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "_comment": "Configuration for dodopayments connector. product_id must be a pay-what-you-want product with tax_inclusive: true, and the merchant must enable adaptive pricing for billing_currency to apply (Dodo discards billing_currency when adaptive pricing is disabled)."
+  },
   "elavon": {
     "ssl_merchant_id": {
       "value": "<REPLACE_WITH_YOUR_VALUE>"
