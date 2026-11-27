@@ -52,11 +52,18 @@ pub(crate) mod headers {
     pub(crate) const AUTHORIZATION: &str = "Authorization";
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
     pub(crate) const USER_AGENT: &str = "User-Agent";
+    pub(crate) const RETRY_AFTER: &str = "retry-after";
     // Standard Webhooks headers on every incoming webhook.
     pub(crate) const WEBHOOK_ID: &str = "webhook-id";
     pub(crate) const WEBHOOK_SIGNATURE: &str = "webhook-signature";
     pub(crate) const WEBHOOK_TIMESTAMP: &str = "webhook-timestamp";
 }
+
+/// Dodo's rate limiter answers with HTTP 429, an empty body, and a
+/// `retry-after` header in seconds. Observed on `test.dodopayments.com` with
+/// `x-envoy-ratelimited: true`, and confirmed by Dodo, who add that the request
+/// is rejected before it reaches the API, so nothing is created.
+const TOO_MANY_REQUESTS: u16 = 429;
 
 /// Error codes from Dodo's "Refunds" error reference that fail the refund: the
 /// amount is below Dodo's minimum (`LINE_ITEM_REFUND_AMOUNT_TOO_LOW`), the
@@ -67,6 +74,13 @@ pub(crate) mod headers {
 /// except `REFUND_WINDOW_EXPIRED`: a retry that crosses the window boundary
 /// could. It is kept terminal deliberately, because a refund first requested
 /// after the window is far more common and would otherwise stay pending forever.
+/// `PARTIAL_REFUND_NOT_ALLOWED` is terminal too. Dodo returns it for a partial
+/// refund on an INR payment that its India partner has not verified yet, which
+/// takes 5 to 10 days. It applies only when the merchant settles in another
+/// currency. No refund is created. A retry of a partial refund that already
+/// went through cannot return it, because that refund was allowed. Leaving it
+/// pending would leave a refund with no Dodo `refund_id`, which RSync can never
+/// resolve.
 ///
 /// Codes that a retry of an already-processed refund would also return stay
 /// non-terminal on purpose: `POST /refunds` takes no idempotency key, so when a
@@ -74,14 +88,15 @@ pub(crate) mod headers {
 /// `PAYMENT_ALREADY_REFUNDED`, `PAYMENT_HAS_BEEN_REFUNDED`, `NOTHING_TO_REFUND`,
 /// `LINE_ITEM_FULLY_REFUNDED`, `REFUND_AMOUNT_EXCEEDS_PAID_AMOUNT` or
 /// `LINE_ITEM_REFUND_AMOUNT_TOO_HIGH`. Marking those terminal would fail a
-/// refund whose money has moved. Transient states
-/// (`EXISTING_REFUND_REQUEST_PROCESSING`, `PARTIAL_REFUND_NOT_ALLOWED`) and
-/// `PAYMENT_NOT_SUCCEEDED` stay non-terminal too.
-const REFUND_REJECTION_CODES: [&str; 4] = [
+/// refund whose money has moved. `EXISTING_REFUND_REQUEST_PROCESSING` and
+/// `PAYMENT_NOT_SUCCEEDED` stay non-terminal too. The first is what a retry of
+/// our own refund returns while that refund is still pending.
+const REFUND_REJECTION_CODES: [&str; 5] = [
     "LINE_ITEM_REFUND_AMOUNT_TOO_LOW",
     "ZERO_AMOUNT_PAYMENT_REFUND_NOT_ALLOWED",
     "REFUND_WINDOW_EXPIRED",
     "LINE_ITEM_NOT_FOUND",
+    "PARTIAL_REFUND_NOT_ALLOWED",
 ];
 
 /// The Payment Confirmation host sits behind a CloudFront WAF that answers any
@@ -390,9 +405,12 @@ macros::macro_connector_implementation!(
             connector_config: &ConnectorSpecificConfig,
         ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
             let mut error = self.build_error_response(res, event_builder, connector_config)?;
-            // A documented refund rejection fails the refund; every other error
-            // leaves its status undecided.
-            if REFUND_REJECTION_CODES.contains(&error.code.as_str()) {
+            // A documented refund rejection or a rate-limited request fails the
+            // refund, because neither creates one. Every other error leaves its
+            // status undecided.
+            if error.status_code == TOO_MANY_REQUESTS
+                || REFUND_REJECTION_CODES.contains(&error.code.as_str())
+            {
                 error.attempt_status = Some(FlowStatus::Refund(RefundStatus::Failure));
             }
             Ok(error)
@@ -483,6 +501,24 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         event_builder: Option<&mut events::Event>,
         _connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+        // The empty 429 body would otherwise be reported as "Unsupported response type".
+        if res.status_code == TOO_MANY_REQUESTS {
+            let retry_after = res
+                .headers
+                .as_ref()
+                .and_then(|response_headers| response_headers.get(headers::RETRY_AFTER))
+                .and_then(|value| value.to_str().ok())
+                .map(|seconds| format!("Retry after {seconds} seconds"));
+            return Ok(ErrorResponse {
+                status_code: res.status_code,
+                code: res.status_code.to_string(),
+                message: "Too many requests".to_string(),
+                reason: retry_after,
+                attempt_status: None,
+                ..Default::default()
+            });
+        }
+
         // A non-JSON body (e.g. an HTML 5xx page from an upstream proxy) becomes an
         // ErrorResponse carrying the raw body. JSON matching neither Dodo error
         // shape (`{}` or another API's error body) stays a deserialization failure.
@@ -1105,5 +1141,58 @@ mod tests {
             r#"{"error":{"type":"invalid_request","message":"API key not provided or invalid API key used","code":"IR_01"}}"#,
         );
         assert!(matches!(confirm, Ok(ref body) if body.error.code == "IR_01"));
+    }
+
+    /// The rate limiter's 429 (empty body, `retry-after`), captured on
+    /// test.dodopayments.com. It gets its own error, and fails a refund.
+    #[test]
+    fn rate_limited_response() {
+        use common_enums::RefundStatus;
+        use domain_types::{
+            connector_flow::Refund,
+            connector_types::{RefundFlowData, RefundsData, RefundsResponseData},
+            router_data::{ConnectorSpecificConfig, FlowStatus},
+            router_response_types::Response,
+        };
+        use hyperswitch_masking::Secret;
+        use interfaces::{api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2};
+        use reqwest::header::{HeaderMap, HeaderValue};
+
+        let connector = Dodopayments::<DefaultPCIHolder>::new();
+        let config = ConnectorSpecificConfig::Dodopayments {
+            api_key: Secret::new("api_key".to_string()),
+            product_id: Secret::new("pdt_test".to_string()),
+            base_url: None,
+            secondary_base_url: None,
+            merchant_config_currency: Some("USD".to_string()),
+        };
+        let response = || {
+            let mut headers = HeaderMap::new();
+            headers.insert("retry-after", HeaderValue::from_static("1"));
+            headers.insert("x-envoy-ratelimited", HeaderValue::from_static("true"));
+            Response {
+                headers: Some(headers),
+                response: bytes::Bytes::new(),
+                status_code: 429,
+            }
+        };
+
+        assert!(matches!(
+            connector.build_error_response(response(), None, &config),
+            Ok(ref error) if error.code == "429"
+                && error.message == "Too many requests"
+                && error.reason.as_deref() == Some("Retry after 1 seconds")
+                && error.attempt_status.is_none()
+        ));
+        assert!(matches!(
+            <Dodopayments<DefaultPCIHolder> as ConnectorIntegrationV2<
+                Refund,
+                RefundFlowData,
+                RefundsData,
+                RefundsResponseData,
+            >>::get_error_response_v2(connector, response(), None, &config),
+            Ok(ref error)
+                if matches!(error.attempt_status, Some(FlowStatus::Refund(RefundStatus::Failure)))
+        ));
     }
 }
