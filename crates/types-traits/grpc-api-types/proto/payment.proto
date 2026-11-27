@@ -6420,6 +6420,11 @@ message DodopaymentsConfig {
   SecretString product_id = 2;
   optional string base_url = 50;
   optional string secondary_base_url = 51;
+  // ISO-4217 alphabetic code of product_id's price currency (e.g. "USD").
+  // Required for payments: Dodo reads product_cart[].amount in the product's
+  // currency, so a request in another currency would be charged the same
+  // numeric amount in the product's currency.
+  optional string merchant_config_currency = 52;
 }
 
 // ConnectorSpecificConfig message with oneof containing all connector

@@ -964,6 +964,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             product_id: k(),
             base_url: None,
             secondary_base_url: None,
+            merchant_config_currency: Some("USD".to_string()),
         },
     }
 }

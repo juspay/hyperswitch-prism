@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, str::FromStr};
 
 use super::{headers, DodopaymentsAmountConvertor, DodopaymentsRouterData};
 use crate::{
@@ -57,10 +57,10 @@ pub struct DodopaymentsAuthType {
     ///
     /// It must be a pay-what-you-want product with `tax_inclusive: true`: Dodo
     /// adds tax on top of a tax-exclusive price, so the customer would pay more
-    /// than the requested amount. The merchant must also enable adaptive pricing
-    /// for `billing_currency` to apply ("If adaptive pricing is disabled, the API
-    /// discards this field", Dodo "Create Checkout Session" reference).
+    /// than the requested amount. Its price currency is `merchant_config_currency`.
     pub product_id: Secret<String>,
+    /// ISO-4217 code of `product_id`'s price currency. See [`validate_currency`].
+    pub merchant_config_currency: Option<String>,
 }
 
 impl TryFrom<&ConnectorSpecificConfig> for DodopaymentsAuthType {
@@ -71,10 +71,12 @@ impl TryFrom<&ConnectorSpecificConfig> for DodopaymentsAuthType {
             ConnectorSpecificConfig::Dodopayments {
                 api_key,
                 product_id,
+                merchant_config_currency,
                 ..
             } => Ok(Self {
                 api_key: api_key.to_owned(),
                 product_id: product_id.to_owned(),
+                merchant_config_currency: merchant_config_currency.to_owned(),
             }),
             _ => Err(error_stack::report!(
                 errors::IntegrationError::FailedToObtainAuthType {
@@ -83,6 +85,54 @@ impl TryFrom<&ConnectorSpecificConfig> for DodopaymentsAuthType {
             )),
         }
     }
+}
+
+/// Reject a checkout whose currency is not the product's.
+///
+/// Dodo reads `product_cart[].amount` in the product's own currency and then
+/// converts it to the charge currency (confirmed by Dodo). In test mode an
+/// INR 500.00 order on a USD product was charged INR 47,813.90. The checkout
+/// response carries no amount or currency, so the mismatch has to be caught
+/// before the request is sent. With the currencies equal, `billing_currency`
+/// is the product's currency, so the merchant does not need adaptive pricing.
+///
+/// Unlike `jpmorganorbital`, a missing value is an error rather than a no-op:
+/// every Dodo product has a price currency, and this connector has no existing
+/// configs to preserve.
+fn validate_currency(
+    request_currency: Currency,
+    merchant_config_currency: Option<&str>,
+) -> Result<(), error_stack::Report<errors::IntegrationError>> {
+    let invalid_config = |reason: String| {
+        error_stack::report!(errors::IntegrationError::InvalidConnectorConfig {
+            config: "dodopayments.merchant_config_currency",
+            context: errors::IntegrationErrorContext {
+                additional_context: Some(reason),
+                ..Default::default()
+            },
+        })
+    };
+    let configured = merchant_config_currency
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            invalid_config("required: the ISO-4217 price currency of product_id".to_string())
+        })?;
+    let configured_currency = Currency::from_str(configured.to_uppercase().as_str())
+        .map_err(|_| invalid_config(format!("{configured:?} is not an ISO-4217 currency code")))?;
+    if request_currency != configured_currency {
+        return Err(error_stack::report!(
+            errors::IntegrationError::NotSupported {
+                message: format!(
+                    "Currency {request_currency} (the configured product is priced in \
+                 {configured_currency})"
+                ),
+                connector: "dodopayments",
+                context: errors::IntegrationErrorContext::default(),
+            }
+        ));
+    }
+    Ok(())
 }
 
 /// The Dodo Payments API error body, in either of the two shapes the API returns.
@@ -195,6 +245,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         let auth = DodopaymentsAuthType::try_from(&router_data.connector_config)?;
+        validate_currency(
+            router_data.request.currency,
+            auth.merchant_config_currency.as_deref(),
+        )?;
         let billing = router_data
             .request
             .get_optional_billing()
@@ -1229,4 +1283,32 @@ pub struct DodopaymentsWebhookRefund {
 pub struct DodopaymentsWebhookRefundMetadata {
     /// Absent on a refund this connector did not create.
     pub merchant_refund_id: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use common_enums::Currency;
+    use domain_types::errors::IntegrationError;
+
+    use super::validate_currency;
+
+    #[test]
+    fn currency_must_match_the_product() {
+        assert!(validate_currency(Currency::USD, Some("USD")).is_ok());
+        // Case and surrounding spaces in the config are tolerated.
+        assert!(validate_currency(Currency::INR, Some(" inr ")).is_ok());
+        // The INR order on a USD product that was overcharged in test mode.
+        assert!(matches!(
+            validate_currency(Currency::INR, Some("USD")),
+            Err(ref error) if matches!(error.current_context(), IntegrationError::NotSupported { .. })
+        ));
+        // Missing, blank or invalid config is a config error, never a no-op.
+        for config in [None, Some(""), Some("  "), Some("DOLLARS")] {
+            assert!(matches!(
+                validate_currency(Currency::USD, config),
+                Err(ref error)
+                    if matches!(error.current_context(), IntegrationError::InvalidConnectorConfig { .. })
+            ));
+        }
+    }
 }

@@ -1243,6 +1243,7 @@ pub enum ConnectorSpecificConfig {
         product_id: Secret<String>,
         base_url: Option<String>,
         secondary_base_url: Option<String>,
+        merchant_config_currency: Option<String>,
     },
 }
 
@@ -3203,6 +3204,7 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 product_id: dodopayments.product_id.ok_or_else(err)?,
                 base_url: dodopayments.base_url,
                 secondary_base_url: dodopayments.secondary_base_url,
+                merchant_config_currency: dodopayments.merchant_config_currency,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4758,6 +4760,7 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         product_id: key1.clone(),
                         base_url: None,
                         secondary_base_url: None,
+                        merchant_config_currency: None,
                     }),
                     _ => Err(err().into()),
                 },
