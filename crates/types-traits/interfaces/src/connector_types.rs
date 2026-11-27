@@ -280,6 +280,12 @@ pub trait ValidationTrait: ConnectorCommon {
         false
     }
 
+    /// Returns true if Authorize with a `connector_order_id` completes an order the connector
+    /// already holds and never reads the payment method, as after a 3DS redirect.
+    fn completes_held_order_without_payment_method(&self) -> bool {
+        false
+    }
+
     /// Decides whether a payment-method token (connector alias) must be minted before
     /// the primary flow. `payment_method_data` optionally carries the full decoded
     /// payment-method payload for connectors whose decision needs wallet evidence
