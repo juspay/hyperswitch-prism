@@ -1916,17 +1916,29 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .as_deref()
             .and_then(normalize_kount_timestamp);
 
-        // Device / IP from browser info.
+        // Device / IP from browser info. When the order is device-less by
+        // design (exclude_device = Some(true), MOTO / call-center entry) all
+        // device signal is omitted from the body — enforcement half of the
+        // `?excludeDevice=true` declaration, per Kount's contract the param
+        // excludes device *collection*; omitting the fields is what stops any
+        // upstream device data from being consumed.
+        let exclude_device = matches!(req.exclude_device, Some(true));
         let browser = req.browser_info.as_ref();
-        let user_ip = browser.and_then(|info| info.ip_address.map(|ip| ip.to_string()));
-        let device = browser.and_then(|info| {
-            let ip_address = info.ip_address.map(|ip| ip.to_string());
-            let user_agent = info.user_agent.clone();
-            (ip_address.is_some() || user_agent.is_some()).then_some(KountDevice {
-                ip_address,
-                user_agent,
+        let user_ip = (!exclude_device)
+            .then(|| browser.and_then(|info| info.ip_address.map(|ip| ip.to_string())))
+            .flatten();
+        let device = (!exclude_device)
+            .then(|| {
+                browser.and_then(|info| {
+                    let ip_address = info.ip_address.map(|ip| ip.to_string());
+                    let user_agent = info.user_agent.clone();
+                    (ip_address.is_some() || user_agent.is_some()).then_some(KountDevice {
+                        ip_address,
+                        user_agent,
+                    })
+                })
             })
-        });
+            .flatten();
 
         // Account context from customer info.
         let account = req.customer_info.as_ref().map(|customer| KountAccount {
@@ -2125,13 +2137,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         Ok(Self {
             order_id: order_id.clone(),
-            // Merchant-provided `sessionId` from the request metadata (the
-            // DDC-collected reference) wins; otherwise hash the merchant
-            // transaction id — the same value the DDC script derives.
-            session_id: resolve_session_id(
-                session_id_from_metadata_str(req.metadata.as_ref()),
-                &order_id,
-            ),
+            // Merchant-provided `sessionId` (the DDC-collected reference) only
+            // applies when the order is NOT device-less by design: an
+            // exclude_device order has no DDC session, so the id falls back to
+            // the stable order-derived form.
+            session_id: if exclude_device {
+                resolve_session_id(None, &order_id)
+            } else {
+                resolve_session_id(
+                    session_id_from_metadata_str(req.metadata.as_ref()),
+                    &order_id,
+                )
+            },
             channel: KountChannel::Web,
             creation_date_time,
             user_ip,

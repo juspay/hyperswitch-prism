@@ -558,9 +558,15 @@ macros::macro_connector_implementation!(
         ) -> CustomResult<String, IntegrationError> {
             // `?riskInquiry=true` is required for Kount to return a risk decision
             // (omniscore/decision); without it the order is logged but riskInquiry is null.
+            // `?excludeDevice=true` declares the order device-less by design (MOTO /
+            // call-center entry — Kount's documented use case for the param) and
+            // must be sent together with device fields omitted from the body.
+            let exclude_device = matches!(req.request.exclude_device, Some(true));
             Ok(format!(
-                "{}{}?riskInquiry=true",
-                req.resource_common_data.connectors.kount.base_url, KOUNT_ORDERS_PATH
+                "{}{}?riskInquiry=true{}",
+                req.resource_common_data.connectors.kount.base_url,
+                KOUNT_ORDERS_PATH,
+                if exclude_device { "&excludeDevice=true" } else { "" }
             ))
         }
     }

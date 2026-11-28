@@ -114,6 +114,11 @@ pub struct PreRiskCheckRequest {
     /// Domain-specific order context (travel, hotel, airline…) as a typed
     /// object.
     pub domain_data: Option<DomainData>,
+    /// Exclude device: order is device-less by design (MOTO / call-center
+    /// entry). Connector maps it to its no-device semantics (Kount:
+    /// `?excludeDevice=true`, device fields omitted from the order body).
+    /// Absent/None keeps today's behavior.
+    pub exclude_device: Option<bool>,
 }
 
 /// Response data for pre-risk check

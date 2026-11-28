@@ -86,6 +86,11 @@ message FrmServicePreRiskCheckRequest {
 
   // Merchant-provided description.
   optional string order_description = 19;
+
+  // Exclude device: when true, the order is device-less by design (MOTO /
+  // call-center entry). Kount `?excludeDevice=true` and no device fields in
+  // the built order body. Absent/None keeps today's behavior.
+  optional bool exclude_device = 20;
 }
 
 // Installment details supplied by the merchant application creating the FRM request.
