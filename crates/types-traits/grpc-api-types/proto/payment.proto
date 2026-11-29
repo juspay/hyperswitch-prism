@@ -7026,6 +7026,30 @@ message AdditionalConnectorDetails {
   optional CheckoutAdditionalInformation checkout = 1;
   optional WorldpayxmlAdditionalInformation worldpayxml = 2;
   optional StripeAdditionalInformation stripe = 3;
+
+  // Reason for the payment; the value may be descriptive text or a purpose code,
+  // depending on the connector. Unifies Checkout's instruction.purpose and
+  // Worldpay XML's paymentPurpose as a common payment-purpose concept.
+  // Will replace checkout.purpose_of_payment and worldpayxml.payment_purpose.
+  // Both per-connector fields are retained for backward compatibility and will
+  // be deprecated later.
+  optional string payment_purpose = 4;
+
+  // Classification of an account-funding transaction (e.g. account-to-account
+  // or person-to-person). Worldpay XML represents this as fundingTransfer.type;
+  // funding_transaction_type is a neutral name chosen for that concept, rather
+  // than a documented cross-provider field name.
+  // Will replace worldpayxml.funding_transaction_type, which is retained for
+  // backward compatibility and will be deprecated later.
+  optional string funding_transaction_type = 5;
+
+  // When true, fail the payment attempt if further customer action is required,
+  // such as additional authentication. This neutral name describes Stripe's
+  // error_on_requires_action behavior without referring to its status names;
+  // it is not a documented cross-provider field name.
+  // Will replace stripe.error_on_requires_action, which is retained for
+  // backward compatibility and will be deprecated later.
+  optional bool fail_on_customer_action_required = 6;
 }
 
 message WorldpayxmlAdditionalInformation {
