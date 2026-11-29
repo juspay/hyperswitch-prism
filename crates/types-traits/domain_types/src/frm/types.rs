@@ -1170,7 +1170,9 @@ mod tests {
     /// orders, where upstream device junk would be sent to the risk provider.
     #[test]
     fn exclude_device_survives_grpc_to_domain_conversion() {
-        fn grpc_request(exclude_device: Option<bool>) -> grpc_api_types::frm::FrmServicePreRiskCheckRequest {
+        fn grpc_request(
+            exclude_device: Option<bool>,
+        ) -> grpc_api_types::frm::FrmServicePreRiskCheckRequest {
             grpc_api_types::frm::FrmServicePreRiskCheckRequest {
                 amount: Some(grpc_api_types::frm::Money {
                     minor_amount: 100,
