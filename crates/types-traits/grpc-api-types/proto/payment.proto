@@ -7064,6 +7064,11 @@ message AdditionalConnectorDetails {
   optional string funding_transaction_type = 9;
   // Fail MIT instead of requesting additional customer authentication.
   optional bool error_on_requires_action = 10;
+  // Generic payment purpose/reason for the transaction. Unifies the shared
+  // "payment purpose" concept across connectors, replacing the deprecated
+  // CheckoutAdditionalInformation.purpose_of_payment and
+  // WorldpayxmlAdditionalInformation.payment_purpose per-connector fields.
+  optional string purpose_of_payment = 11;
 }
 
 message WorldpayxmlAdditionalInformation {
