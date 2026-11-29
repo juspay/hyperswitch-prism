@@ -1205,6 +1205,11 @@ pub enum ConnectorSpecificConfig {
         key_index: Secret<String>,
         base_url: Option<String>,
     },
+    Ipay {
+        username: Secret<String>,
+        password: Secret<String>,
+        base_url: Option<String>,
+    },
 }
 
 /// Config-patch key for a `ConnectorSpecificConfig` variant.
@@ -1674,6 +1679,7 @@ impl ConnectorSpecificConfig {
                 merchant_key,
                 key_index
             },
+            Ipay { username, password },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
             Paydotcom { api_key },
@@ -2238,6 +2244,7 @@ impl ConnectorSpecificConfig {
                     merchant_key,
                     key_index
                 },
+                Ipay { username, password },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
                 Paydotcom { api_key },
@@ -3090,6 +3097,11 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                     .key_index
                     .unwrap_or_else(|| Secret::new("1".to_string())),
                 base_url: revpay.base_url,
+            }),
+            AuthType::Ipay(ipay) => Ok(Self::Ipay {
+                username: ipay.username.ok_or_else(err)?,
+                password: ipay.password.ok_or_else(err)?,
+                base_url: ipay.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4601,6 +4613,14 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         merchant_id: api_key.clone(),
                         merchant_key: key1.clone(),
                         key_index: api_secret.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Ipay => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ipay {
+                        username: key1.clone(),
+                        password: api_key.clone(),
                         base_url: None,
                     }),
                     _ => Err(err().into()),

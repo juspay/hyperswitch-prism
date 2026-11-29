@@ -482,6 +482,7 @@ pub struct Connectors {
     pub ecommpay: ConnectorParams,
     pub payhound: ConnectorParams,
     pub revpay: ConnectorParams,
+    pub ipay: ConnectorParams,
 }
 
 #[derive(Clone, Deserialize, Serialize, Debug, Default, PartialEq, config_patch_derive::Patch)]
@@ -1012,6 +1013,7 @@ impl Connectors {
             ConnectorEnum::Xendit => {
                 patched.xendit.apply(params_patch);
             }
+            ConnectorEnum::Ipay => patched.ipay.apply(params_patch),
         }
 
         Ok(patched)
@@ -15368,8 +15370,8 @@ impl
             ),
             customer_id: None, // PaymentServiceCreateOrderRequest doesn't have customer_id field
             connector_customer,
-            description: None,
-            return_url: None,
+            description: value.description,
+            return_url: value.return_url,
             connector_feature_data,
             captured_money: None,
             capturable_money: None,
