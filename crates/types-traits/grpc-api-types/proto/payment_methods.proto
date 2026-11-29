@@ -2230,6 +2230,7 @@ message NetworkTokenData {
     optional string bank_code = 9;
     optional SecretString nick_name = 11;
     optional string eci = 12;
+    optional SecretString card_holder_name = 13; // Name of the cardholder the token belongs to
 }
 
 // Country Alpha-2 code enumeration.

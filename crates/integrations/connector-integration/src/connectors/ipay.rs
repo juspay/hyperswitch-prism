@@ -134,7 +134,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
     ) -> CustomResult<ErrorResponse, ConnectorError> {
         match res
             .response
-            .parse_struct::<ipay::IpayErrorResponse>("IpayErrorResponse")
+            .parse_struct::<ipay::IpayApiStatus>("IpayApiStatus")
         {
             Ok(response) => {
                 with_error_response_body!(event_builder, response);

@@ -114,14 +114,15 @@ where
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct IpayErrorResponse {
+pub struct IpayApiStatus {
     #[serde(default, deserialize_with = "deserialize_string_or_number")]
     pub error_code: Option<String>,
     pub error_message: Option<String>,
-    pub error: Option<String>,
+    #[serde(rename = "error")]
+    pub error_text: Option<String>,
 }
 
-impl IpayErrorResponse {
+impl IpayApiStatus {
     /// True when `errorCode` is absent or the documented success code.
     pub fn is_api_success(&self) -> bool {
         self.error_code
@@ -129,12 +130,14 @@ impl IpayErrorResponse {
             .is_none_or(|code| code == IPAY_SUCCESS_ERROR_CODE)
     }
 
-    fn error_text(&self) -> Option<String> {
-        self.error_message.clone().or_else(|| self.error.clone())
+    fn description(&self) -> Option<String> {
+        self.error_message
+            .clone()
+            .or_else(|| self.error_text.clone())
     }
 
     pub fn to_error_response(&self, status_code: u16) -> ErrorResponse {
-        let reason = self.error_text();
+        let reason = self.description();
         ErrorResponse {
             status_code,
             code: self
@@ -286,7 +289,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 pub struct IpayCreateOrderResponse {
     pub order_id: Option<String>,
     #[serde(flatten)]
-    pub error: IpayErrorResponse,
+    pub api_status: IpayApiStatus,
 }
 
 impl IpayCreateOrderResponse {
@@ -294,7 +297,7 @@ impl IpayCreateOrderResponse {
     fn registered_order_id(&self) -> Option<&str> {
         self.order_id
             .as_deref()
-            .filter(|_| self.error.is_api_success())
+            .filter(|_| self.api_status.is_api_success())
     }
 }
 
@@ -312,7 +315,7 @@ impl TryFrom<ResponseRouterData<IpayCreateOrderResponse, Self>> for CreateOrderR
 
         let Some(order_id) = response.registered_order_id() else {
             return Ok(Self {
-                response: Err(response.error.to_error_response(http_code)),
+                response: Err(response.api_status.to_error_response(http_code)),
                 resource_common_data: PaymentFlowData {
                     status: AttemptStatus::Failure,
                     ..router_data.resource_common_data
@@ -360,6 +363,7 @@ const LANGUAGE_CODE_LENGTH: usize = 2;
 const CONNECTOR_ORDER_ID_FIELD: &str = "connector_order_id";
 const TOKEN_CRYPTOGRAM_FIELD: &str = "token_cryptogram";
 const TOKEN_EXPIRY_MONTH_FIELD: &str = "payment_method_data.network_token.token_exp_month";
+const CARDHOLDER_NAME_FIELD: &str = "payment_method_data.network_token.card_holder_name";
 
 /// processform `errorCode` for an invalid cardholder name, rejected before authorization.
 const INVALID_CARDHOLDER_NAME_ERROR_CODE: &str = "1";
@@ -497,6 +501,20 @@ fn two_digit_expiry_month(
     Ok(Secret::new(format!("{month:02}")))
 }
 
+/// Name on the network token, falling back to the billing name; capped at 45 chars.
+fn cardholder_name(
+    network_token: &NetworkTokenData,
+    common: &PaymentFlowData,
+) -> Result<Secret<String>, Report<IntegrationError>> {
+    network_token
+        .card_holder_name
+        .clone()
+        .filter(|name| !name.peek().trim().is_empty())
+        .or_else(|| common.get_optional_billing_full_name())
+        .map(|name| utils::truncate_secret_string(&name, CARDHOLDER_NAME_MAX_LENGTH))
+        .ok_or_else(utils::missing_field_err(CARDHOLDER_NAME_FIELD))
+}
+
 /// The ISO 639-1 prefix of a locale such as `ro-RO`; `None` when the locale is empty.
 fn language_code(locale: &str) -> Option<String> {
     let language: String = locale.chars().take(LANGUAGE_CODE_LENGTH).collect();
@@ -525,10 +543,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             pan: network_token.get_network_token(),
             expiry_year: network_token.get_expiry_year_4_digit(),
             expiry_month: two_digit_expiry_month(&network_token.token_exp_month)?,
-            cardholder_name: utils::truncate_secret_string(
-                &common.get_billing_full_name()?,
-                CARDHOLDER_NAME_MAX_LENGTH,
-            ),
+            cardholder_name: cardholder_name(network_token, common)?,
             payment_way: IpayPaymentWay::CardBinding,
             json_params: IpayJsonParams::for_network_token(network_token)?.to_form_value()?,
             language: request.locale.as_deref().and_then(language_code),
@@ -541,7 +556,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 #[serde(rename_all = "camelCase")]
 pub struct IpayAuthorizeResponse {
     #[serde(flatten)]
-    pub error: IpayErrorResponse,
+    pub api_status: IpayApiStatus,
     pub info: Option<String>,
     pub acs_url: Option<String>,
     pub c_req: Option<Secret<String>>,
@@ -598,7 +613,7 @@ impl IpayAuthorizeOutcome<'_> {
 impl IpayAuthorizeResponse {
     fn outcome(&self) -> IpayAuthorizeOutcome<'_> {
         // errorCode is mandatory for processform (PDF p.14), so a missing one is unresolved.
-        match self.error.error_code.as_deref() {
+        match self.api_status.error_code.as_deref() {
             Some(IPAY_SUCCESS_ERROR_CODE) => self.classify_processed_payment(),
             Some(INVALID_CARDHOLDER_NAME_ERROR_CODE) => IpayAuthorizeOutcome::InvalidCardholderName,
             Some(_) | None => IpayAuthorizeOutcome::Unresolved,
@@ -631,10 +646,9 @@ fn decline_error_response(
     status_code: u16,
     connector_transaction_id: Option<String>,
 ) -> ErrorResponse {
-    let decline_code = action_code.map(|code| code.to_string());
     ErrorResponse {
-        code: decline_code
-            .clone()
+        code: action_code
+            .map(|code| code.to_string())
             .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
         message: action_code_description
             .clone()
@@ -643,7 +657,6 @@ fn decline_error_response(
         status_code,
         attempt_status: Some(FlowStatus::Payment(AttemptStatus::Failure)),
         connector_transaction_id,
-        network_decline_code: decline_code,
         ..Default::default()
     }
 }
@@ -708,7 +721,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             IpayAuthorizeOutcome::InvalidCardholderName => Err(ErrorResponse {
                 attempt_status: Some(FlowStatus::Payment(AttemptStatus::Failure)),
                 connector_transaction_id: md_order,
-                ..response.error.to_error_response(http_code)
+                ..response.api_status.to_error_response(http_code)
             }),
             IpayAuthorizeOutcome::Declined { action_code } => Err(decline_error_response(
                 Some(action_code),
@@ -884,7 +897,7 @@ pub struct IpayPaymentAmountInfo {
 #[serde(rename_all = "camelCase")]
 pub struct IpayPsyncResponse {
     #[serde(flatten)]
-    pub error: IpayErrorResponse,
+    pub api_status: IpayApiStatus,
     pub order_number: Option<String>,
     pub order_status: Option<IpayOrderStatus>,
     pub action_code: Option<i64>,
@@ -922,7 +935,7 @@ fn minor_amount_to_money(
 
 impl IpayPsyncResponse {
     fn outcome(&self) -> IpayPsyncOutcome {
-        match self.error.error_code.as_deref() {
+        match self.api_status.error_code.as_deref() {
             None | Some(IPAY_SUCCESS_ERROR_CODE) => IpayPsyncOutcome::OrderFound(self.order_status),
             Some(CREDENTIALS_DECLINED_ERROR_CODE) => IpayPsyncOutcome::CredentialsDeclined,
             Some(_) => IpayPsyncOutcome::QueryFailed,
@@ -1060,7 +1073,7 @@ impl TryFrom<ResponseRouterData<IpayPsyncResponse, Self>> for PSyncRouterData {
                 let error = ErrorResponse {
                     attempt_status: Some(FlowStatus::Payment(AttemptStatus::Failure)),
                     connector_transaction_id: queried_order_id,
-                    ..response.error.to_error_response(http_code)
+                    ..response.api_status.to_error_response(http_code)
                 };
                 Ok(sync_error_router_data(
                     router_data,
@@ -1071,7 +1084,7 @@ impl TryFrom<ResponseRouterData<IpayPsyncResponse, Self>> for PSyncRouterData {
             IpayPsyncOutcome::QueryFailed => {
                 let error = ErrorResponse {
                     connector_transaction_id: queried_order_id,
-                    ..response.error.to_error_response(http_code)
+                    ..response.api_status.to_error_response(http_code)
                 };
                 let unchanged_status = router_data.resource_common_data.status;
                 Ok(sync_error_router_data(router_data, unchanged_status, error))

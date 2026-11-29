@@ -564,6 +564,7 @@ pub struct NetworkTokenData {
     pub bank_code: Option<String>,
     pub nick_name: Option<Secret<String>>,
     pub eci: Option<String>,
+    pub card_holder_name: Option<Secret<String>>,
 }
 
 impl NetworkTokenData {

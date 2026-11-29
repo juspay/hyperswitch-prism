@@ -2783,6 +2783,7 @@ impl<
                         bank_code: network_token_data.bank_code,
                         nick_name: network_token_data.nick_name,
                         eci: network_token_data.eci,
+                        card_holder_name: network_token_data.card_holder_name,
                     }))
                 }
 
