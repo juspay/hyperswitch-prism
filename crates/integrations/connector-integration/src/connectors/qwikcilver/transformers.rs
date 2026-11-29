@@ -465,7 +465,8 @@ where
         >,
     ) -> Result<Self, Self::Error> {
         let req = &item.router_data.request;
-        if req.refund_money.amount() != req.payment_money.amount() {
+        let converter = common_utils::types::ConnectorMinorUnitForConnector;
+        if converter.convert(&req.refund_money) != converter.convert(&req.payment_money) {
             return Err(error_stack::report!(IntegrationError::NotSupported {
                 message: "Partial refunds".to_string(),
                 connector: "qwikcilver",
