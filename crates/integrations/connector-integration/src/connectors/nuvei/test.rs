@@ -448,6 +448,7 @@ fn payment_with_billing(
         captured_money: None,
         capturable_money: None,
         money: None,
+        reported_amounts: None,
         access_token: None,
         session_token: None,
         reference_id: None,
