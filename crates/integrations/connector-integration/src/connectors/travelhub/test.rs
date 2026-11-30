@@ -291,11 +291,7 @@ fn blank_return_url_is_rejected_for_managed_authentication() {
 
 #[test]
 fn redirected_without_a_destination_is_rejected() {
-    for redirect in [
-        Value::Null,
-        json!({"url": ""}),
-        json!({"url": "   "}),
-    ] {
+    for redirect in [Value::Null, json!({"url": ""}), json!({"url": "   "})] {
         let response: TravelhubPaymentsResponse = serde_json::from_value(json!({
             "transactionId": "travelhub-1", "result": "REDIRECTED", "redirect": redirect
         }))
