@@ -9,11 +9,25 @@ Requirements: Node.js 22+, Docker Compose 2.24.4+, and a Hyperswitch-compatible 
 ```sh
 cd tests/e2e
 npm ci
-npm run stack:up
-CONNECTOR_AUTH_FILE_PATH=/path/to/connector-auth.json npm test
+export CONNECTOR_AUTH_FILE_PATH=/absolute/path/to/connector-auth.json
+npm run e2e -- adyen
 ```
 
-Open the HTML report with `npx playwright show-report`. Stop the isolated stack with `npm run stack:down`; database volumes are retained.
+The command starts or reuses the isolated development stack and opens Playwright
+UI with every synthetic Adyen merchant variant selected. Choose individual
+scenarios or folders in the UI. Use another registered connector name, or
+`npm run e2e -- all` to show every connector project. Stop the stack with
+`npm run stack:down`; database volumes are retained.
+
+For a headless full-suite run, start the stack and use the ordinary Playwright
+command:
+
+```sh
+npm run stack:up
+npm test -- --project adyen/merchant_01
+```
+
+Open its HTML report with `npx playwright show-report`.
 
 ### Use locally built HS and UCS
 

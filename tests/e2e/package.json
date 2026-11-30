@@ -7,6 +7,7 @@
   },
   "scripts": {
     "check": "tsc --noEmit && npm run test:framework",
+    "e2e": "tsx scripts/e2e-ui.ts",
     "list": "playwright test --list --reporter=list",
     "test": "playwright test",
     "test:local": "tsx scripts/test-local.ts",
