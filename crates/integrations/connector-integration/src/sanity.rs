@@ -1,5 +1,5 @@
 use common_utils::SecretSerdeValue;
-use domain_types::connector_types::{AuthenticatorConnectorEnum, ConnectorVariant, ConnectorEnum};
+use domain_types::connector_types::{AuthenticatorConnectorEnum, ConnectorEnum, ConnectorVariant};
 use grpc_api_types::auto_populate::{PopulateOsBasedReturnUrl, PopulateWebhookSecrets};
 use grpc_api_types::payments::{OsBasedReturnUrl, WebhookSecrets};
 

@@ -165,7 +165,7 @@ fn typed_webhook_response<
         .then(|| {
             connector_data
                 .connector
-                .get_typed_webhook_response(request_details.clone())
+                .get_typed_webhook_response(request_details)
         })
         .flatten()
         .map(hyperswitch_masking::Secret::new)

@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod test;
 pub mod transformers;
 
 use std::fmt::Debug;
@@ -332,7 +334,24 @@ macros::macro_connector_implementation!(
                 RefundsResponseData,
             >,
         ) -> CustomResult<String, errors::IntegrationError> {
-            let payment_uuid = req.request.get_connector_transaction_id()?;
+            let payment_uuid = req.request.get_connector_transaction_id().change_context(
+                errors::IntegrationError::MissingConnectorTransactionID {
+                    context: errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "Fire Refund targets /payments/{paymentUuid}/bankpayrefund and needs \
+                             the paymentUuid returned by PSync; Authorize returns only a \
+                             payment request code, not a transaction id."
+                                .to_string(),
+                        ),
+                        suggested_action: Some(
+                            "Run PSync after the customer authorizes and pass its \
+                             connector_transaction_id as the Refund's connector_transaction_id"
+                                .to_string(),
+                        ),
+                        ..Default::default()
+                    },
+                },
+            )?;
             let base_url = self.base_url(&req.resource_common_data.connectors);
             Ok(format!(
                 "{base_url}{FIRE_REFUND_ENDPOINT_PREFIX}{payment_uuid}{FIRE_REFUND_ENDPOINT_SUFFIX}"
@@ -698,7 +717,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 Ok(Some(WebhookResourceReference::Refund(
                     RefundWebhookReference {
                         connector_refund_id: claims.refund_request_uuid.clone(),
-                        merchant_refund_id: None,
+                        // The Refund call sets `myRef` to the merchant refund
+                        // id, so a refund with no FIRE uuid stored yet still
+                        // resolves.
+                        merchant_refund_id: claims.my_ref.clone(),
                         connector_transaction_id: claims.payment_uuid.clone(),
                         merchant_transaction_id: claims.merchant_transaction_id(),
                     },
@@ -708,7 +730,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         }
     }
 
-    fn get_typed_webhook_response(&self, request: RequestDetails) -> Option<String> {
+    fn get_typed_webhook_response(&self, request: &RequestDetails) -> Option<String> {
         // The webhook body is a JWT; the typed response is its decoded claims.
         let claims = fire::parse_fire_webhook_claims(&request.body).ok()?;
         events::MaskedSerdeValue::from_masked_optional(&claims, "fire_webhook_response")

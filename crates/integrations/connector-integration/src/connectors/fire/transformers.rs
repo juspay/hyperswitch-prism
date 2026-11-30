@@ -290,13 +290,12 @@ impl FireErrorResponse {
 
 /// The vendor status verbatim (wire spelling, e.g. `AWAITING_AUTHORISATION`),
 /// surfaced through `raw_connector_status` for support and debugging.
-fn fire_raw_connector_status<T: Serialize>(status: &T) -> Option<RawConnectorStatus> {
-    let code = serde_json::to_value(status).ok()?.as_str()?.to_string();
-    Some(RawConnectorStatus {
-        code: Some(code),
+fn fire_raw_connector_status(status: &impl std::fmt::Display) -> RawConnectorStatus {
+    RawConnectorStatus {
+        code: Some(status.to_string()),
         message: None,
         reason: None,
-    })
+    }
 }
 
 /// `orderDetails.merchantNumber` is an integer on FIRE's side and carries the
@@ -415,7 +414,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 },
             }
         })?;
-        let currency = item.router_data.request.currency;
+        let currency = item.router_data.request.money.currency();
         // Reject unsupported payment methods and banks before FIRE creates a
         // payment request; the response transformer only builds the URL.
         fire_aspsp_uuid(&item.router_data.request.payment_method_data)?;
@@ -519,8 +518,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
 /// Payment status, in FIRE's SCREAMING_SNAKE_CASE wire spelling (Get Payment
 /// Details v2 reference).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, strum::Display, strum::EnumString)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum FirePaymentStatus {
     AwaitingAuthorisation,
     AwaitingMultiAuthorisation,
@@ -531,10 +531,11 @@ pub enum FirePaymentStatus {
     Settled,
     /// A status this connector does not recognize. The raw wire value FIRE
     /// sent is preserved verbatim so `raw_connector_status` shows exactly
-    /// what came in; it is treated as `Pending` - never terminal. Untagged,
-    /// so it (de)serializes as the bare string and catches any value the
-    /// variants above do not match.
+    /// what came in; it is treated as `Pending` - never terminal. Untagged
+    /// for serde and `default` for strum, so it parses/prints as the bare
+    /// string and catches any value the variants above do not match.
     #[serde(untagged)]
+    #[strum(default, to_string = "{0}")]
     Unknown(String),
 }
 
@@ -599,36 +600,48 @@ struct FireOrderDetailsResponse {
     order_id: String,
 }
 
+/// What Authorize returns as `connector_metadata`; PSync and Refund read it
+/// back from `connector_feature_data`.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct FireConnectorMetadata {
+    pub payment_request_code: String,
+}
+
 pub(crate) fn payment_request_code_from_feature_data(
     feature_data: Option<&common_utils::pii::SecretSerdeValue>,
 ) -> Result<String, error_stack::Report<IntegrationError>> {
     const FIELD: &str = "connector_feature_data.payment_request_code";
-    let value = feature_data
-        .and_then(|value| value.peek().as_object())
-        .and_then(|object| object.get("payment_request_code"))
-        .ok_or(IntegrationError::MissingRequiredField {
+    let feature_data = feature_data.ok_or(IntegrationError::MissingRequiredField {
+        field_name: FIELD,
+        context: IntegrationErrorContext {
+            additional_context: Some(
+                "Fire requires the payment_request_code returned by Authorize in \
+                     connector_feature_data"
+                    .to_string(),
+            ),
+            suggested_action: Some(
+                "Persist connector_feature_data from the Authorize response and pass it \
+                     on subsequent PSync/Refund calls"
+                    .to_string(),
+            ),
+            ..Default::default()
+        },
+    })?;
+    let FireConnectorMetadata {
+        payment_request_code: code,
+    } = FireConnectorMetadata::deserialize(feature_data.peek()).change_context(
+        IntegrationError::InvalidDataFormat {
             field_name: FIELD,
             context: IntegrationErrorContext {
                 additional_context: Some(
-                    "Fire requires the payment_request_code returned by Authorize in \
-                     connector_feature_data"
-                        .to_string(),
-                ),
-                suggested_action: Some(
-                    "Persist connector_feature_data from the Authorize response and pass it \
-                     on subsequent PSync/Refund calls"
+                    "connector_feature_data must be an object with a string \
+                     payment_request_code, as returned by Authorize"
                         .to_string(),
                 ),
                 ..Default::default()
             },
-        })?;
-    let code = value.as_str().ok_or(IntegrationError::InvalidDataFormat {
-        field_name: FIELD,
-        context: IntegrationErrorContext {
-            additional_context: Some("payment_request_code must be a JSON string".to_string()),
-            ..Default::default()
         },
-    })?;
+    )?;
     if code.len() != 8 || !code.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
         return Err(IntegrationError::InvalidDataFormat {
             field_name: FIELD,
@@ -642,7 +655,7 @@ pub(crate) fn payment_request_code_from_feature_data(
         }
         .into());
     }
-    Ok(code.to_string())
+    Ok(code)
 }
 
 impl TryFrom<ResponseRouterData<FirePaymentAttemptsResponse, Self>>
@@ -738,7 +751,7 @@ impl TryFrom<ResponseRouterData<FirePaymentAttemptsResponse, Self>>
                 ));
             }
 
-            let raw_connector_status = fire_raw_connector_status(&selected.status);
+            let raw_connector_status = Some(fire_raw_connector_status(&selected.status));
             let status = selected.status.attempt_status();
             let settlement_status = fire_settlement_status(&selected.status);
             let response = if domain_types::utils::is_payment_failure(status) {
@@ -911,13 +924,20 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             message: None,
             reason: None,
         };
+        let connector_metadata = serde_json::to_value(FireConnectorMetadata {
+            payment_request_code,
+        })
+        .change_context(crate::utils::response_handling_fail(
+            item.http_code,
+            "fire: failed to serialize payment_request_code into connector_metadata",
+        ))?;
 
         // FIRE's create response exposes the request code, but not amount or
         // currency. Preserve those request values until PSync can validate
         // them against FIRE's payment-attempt response.
         router_data.request.integrity_object = Some(AuthoriseIntegrityObject {
             amount: router_data.request.money.amount(),
-            currency: router_data.request.currency,
+            currency: router_data.request.money.currency(),
         });
 
         Ok(Self {
@@ -927,9 +947,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 // returns paymentUuid as the connector transaction ID.
                 resource_id: ResponseId::NoResponseId,
                 redirection_data: Some(Box::new(RedirectForm::Uri { uri: redirect_url })),
-                connector_metadata: Some(serde_json::json!({
-                    "payment_request_code": payment_request_code
-                })),
+                connector_metadata: Some(connector_metadata),
                 mandate_reference: None,
                 network_txn_id: None,
                 network_txn_link_id: None,
@@ -1046,7 +1064,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             T,
         >,
     ) -> Result<Self, Self::Error> {
-        let currency = item.router_data.request.currency;
+        let currency = item.router_data.request.refund_money.currency();
         // FIRE requires a reason; fall back to a default when the merchant
         // sends none (or only whitespace).
         let reason = item
@@ -1076,16 +1094,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
 /// Refund status, in FIRE's SCREAMING_SNAKE_CASE wire spelling. FIRE reports
 /// two: RECEIVED (terminal success) and REJECTED (terminal failure).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, strum::Display, strum::EnumString)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum FireRefundStatus {
     Received,
     Rejected,
     /// A status this connector does not recognize. The raw wire value FIRE
     /// sent is preserved verbatim for `raw_connector_status`; it is treated
-    /// as pending - never terminal. Untagged, so it (de)serializes as the
-    /// bare string and catches any value the variants above do not match.
+    /// as pending - never terminal. Untagged for serde and `default` for
+    /// strum, so it parses/prints as the bare string and catches any value
+    /// the variants above do not match.
     #[serde(untagged)]
+    #[strum(default, to_string = "{0}")]
     Unknown(String),
 }
 
@@ -1117,11 +1138,7 @@ impl TryFrom<ResponseRouterData<FireRefundResponse, Self>>
     fn try_from(item: ResponseRouterData<FireRefundResponse, Self>) -> Result<Self, Self::Error> {
         // The raw status FIRE sent (when present) is kept verbatim in
         // raw_connector_status, including statuses we do not recognize.
-        let raw_connector_status = item
-            .response
-            .status
-            .as_ref()
-            .and_then(fire_raw_connector_status);
+        let raw_connector_status = item.response.status.as_ref().map(fire_raw_connector_status);
         // FIRE reports two refund statuses: RECEIVED (terminal success) and
         // REJECTED (terminal failure). A missing or unrecognized status stays
         // pending for RSync or the webhook to reconcile.
@@ -1264,7 +1281,7 @@ impl TryFrom<ResponseRouterData<FireRefundSyncResponse, Self>>
         let (refund_status, raw_connector_status) = match refund {
             Some(refund) => (
                 refund.status.refund_status(),
-                fire_raw_connector_status(&refund.status),
+                Some(fire_raw_connector_status(&refund.status)),
             ),
             // The refund is not listed (yet) under the payment request:
             // never guess a terminal state — stay pending.
@@ -1559,9 +1576,10 @@ pub(crate) fn get_fire_webhook_event_type(
         .as_deref()
         .is_some_and(is_fire_refund_transaction_type)
     {
-        let refund_status: FireRefundStatus =
-            serde_json::from_value(serde_json::Value::String(status.to_string()))
-                .unwrap_or(FireRefundStatus::Unknown(status.to_string()));
+        // Infallible: `#[strum(default)]` parses any unmatched value into
+        // `Unknown(raw)` rather than erroring.
+        let refund_status = FireRefundStatus::from_str(status)
+            .unwrap_or_else(|_| FireRefundStatus::Unknown(status.to_string()));
         return match refund_status {
             FireRefundStatus::Rejected => Ok(EventType::RefundFailure),
             // RECEIVED is the terminal refund success.
@@ -1575,9 +1593,8 @@ pub(crate) fn get_fire_webhook_event_type(
     // The payment-status wire values are shared with the synchronous API,
     // so reuse the same enum (unknown statuses land in `Unknown(raw)` and
     // are treated as pending, never terminal).
-    let payment_status: FirePaymentStatus =
-        serde_json::from_value(serde_json::Value::String(status.to_string()))
-            .unwrap_or(FirePaymentStatus::Unknown(status.to_string()));
+    let payment_status = FirePaymentStatus::from_str(status)
+        .unwrap_or_else(|_| FirePaymentStatus::Unknown(status.to_string()));
     Ok(match payment_status {
         // PSU authorized the payment: a terminal charged state for FIRE
         // (see the PSync `attempt_status` mapping).

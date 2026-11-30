@@ -948,7 +948,6 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             refresh_token: k(),
             ican_to: k(),
             base_url: None,
-            webhook_secret: None,
         },
     }
 }
