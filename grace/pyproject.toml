@@ -7,7 +7,7 @@ name = "grace-cli"
 version = "1.0.0"
 description = "Grace CLI - Technical specification generator with Firecrawl and PDF support"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11.5"
 license = {text = "MIT"}
 authors = [
     {name = "Grace Team"}
@@ -19,8 +19,6 @@ classifiers = [
     "Topic :: Software Development :: Libraries",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
 ]
@@ -51,6 +49,8 @@ dependencies = [
     "types-requests>=2.32.0",
     # Document processing (PDF, DOCX, Excel)
     "markdownify>=1.2.0",
+    "soupsieve>=4.0.0,<5",
+    "filelock>=4.2.1,<5",
     "pypdf2>=3.0.1",
     "python-docx>=1.2.0",
     "pandas>=2.3.3",

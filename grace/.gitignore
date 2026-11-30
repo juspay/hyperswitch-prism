@@ -8,7 +8,6 @@ scripts/grace_cli.egg-info/
 venv/*
 
 .venv/*
-uv.lock
 grace_cli.egg-info/
 __pycache__/
 *.pyc

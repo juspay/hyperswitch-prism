@@ -4,9 +4,11 @@ AI-powered connector code generation and payment integration toolkit.
 
 ## Installation
 
+Requires Python 3.11.5 or newer.
+
 ```bash
 cd grace
-uv sync  # if uv not installed: pip install uv
+uv sync --locked  # if uv not installed: pip install uv
 source .venv/bin/activate
 ```
 

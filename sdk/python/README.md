@@ -98,7 +98,7 @@ from payments import PaymentClient
 ```
 
 **Requirements:**
-- Python 3.9+
+- Python 3.10+
 - Rust toolchain (for building native bindings from source)
 
 **Platform Support:**
