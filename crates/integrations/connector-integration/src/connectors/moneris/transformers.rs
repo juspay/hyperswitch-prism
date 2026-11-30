@@ -1,6 +1,9 @@
 use crate::{types::ResponseRouterData, utils};
 use common_enums::{MitCategory, PaymentChannel, RefundStatus};
-use common_utils::{types::Money, Email};
+use common_utils::{
+    types::{AmountConvertor, ConnectorMinorUnit, ConnectorMinorUnitForConnector, Money},
+    Email,
+};
 use domain_types::{
     connector_flow::{
         Authorize, Capture, IncrementalAuthorization, PostAuthenticate, PreAuthenticate, RSync,
@@ -213,13 +216,34 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         // /validations takes no amount, so a non-zero setup would report a charge that never happened.
-        if item
+        let has_positive_amount = item
             .router_data
             .request
             .money
             .as_ref()
-            .is_some_and(|money| money.amount().is_greater_than(0))
-        {
+            .map(|money| {
+                ConnectorMinorUnitForConnector
+                    .convert(money)
+                    .change_context(IntegrationError::AmountConversionFailed {
+                        context: IntegrationErrorContext {
+                            suggested_action: Some(
+                                "Verify that the setup-mandate amount can be represented in \
+                                 connector minor units."
+                                    .to_string(),
+                            ),
+                            doc_url: None,
+                            additional_context: Some(
+                                "Failed to convert Moneris SetupMandate amount to \
+                                 ConnectorMinorUnit."
+                                    .to_string(),
+                            ),
+                        },
+                    })
+            })
+            .transpose()?
+            .is_some_and(|amount| amount > ConnectorMinorUnit::zero());
+
+        if has_positive_amount {
             return Err(error_stack::report!(IntegrationError::FlowNotSupported {
                 flow: "SetupMandate with a non-zero amount".to_string(),
                 connector: "Moneris".to_string(),
