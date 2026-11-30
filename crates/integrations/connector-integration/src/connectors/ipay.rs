@@ -141,7 +141,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
                         &response,
                         "typed_connector_response",
                     ),
-                    ..response.to_error_response(res.status_code)
+                    ..response.to_error_response(res.status_code, None)
                 })
             }
             Err(_) => {

@@ -142,10 +142,16 @@ impl IpayApiStatus {
             .or_else(|| self.error_text.clone())
     }
 
-    pub fn to_error_response(&self, status_code: u16) -> ErrorResponse {
+    /// `connector_transaction_id` is iPay's orderId when known, else `None`.
+    pub fn to_error_response(
+        &self,
+        status_code: u16,
+        connector_transaction_id: Option<String>,
+    ) -> ErrorResponse {
         let reason = self.description();
         ErrorResponse {
             status_code,
+            connector_transaction_id,
             code: self
                 .error_code
                 .clone()
@@ -335,7 +341,8 @@ impl IpayCreateOrderResponse {
                 ..Default::default()
             }
         } else {
-            self.api_status.to_error_response(status_code)
+            self.api_status
+                .to_error_response(status_code, self.order_id.clone())
         }
     }
 }
@@ -760,8 +767,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let payments_response = match outcome {
             IpayAuthorizeOutcome::InvalidCardholderName => Err(ErrorResponse {
                 attempt_status: Some(FlowStatus::Payment(AttemptStatus::Failure)),
-                connector_transaction_id: md_order,
-                ..response.api_status.to_error_response(http_code)
+                ..response.api_status.to_error_response(http_code, md_order)
             }),
             IpayAuthorizeOutcome::Declined { action_code } => Err(decline_error_response(
                 Some(action_code),
@@ -1079,8 +1085,9 @@ impl TryFrom<ResponseRouterData<IpayPsyncResponse, Self>>
             IpayPsyncOutcome::CredentialsDeclined => {
                 let error = ErrorResponse {
                     attempt_status: Some(FlowStatus::Payment(AttemptStatus::Failure)),
-                    connector_transaction_id: queried_order_id,
-                    ..response.api_status.to_error_response(http_code)
+                    ..response
+                        .api_status
+                        .to_error_response(http_code, queried_order_id)
                 };
                 Ok(sync_error_router_data(
                     router_data,
@@ -1089,10 +1096,9 @@ impl TryFrom<ResponseRouterData<IpayPsyncResponse, Self>>
                 ))
             }
             IpayPsyncOutcome::QueryFailed => {
-                let error = ErrorResponse {
-                    connector_transaction_id: queried_order_id,
-                    ..response.api_status.to_error_response(http_code)
-                };
+                let error = response
+                    .api_status
+                    .to_error_response(http_code, queried_order_id);
                 let unchanged_status = router_data.resource_common_data.status;
                 Ok(sync_error_router_data(router_data, unchanged_status, error))
             }
