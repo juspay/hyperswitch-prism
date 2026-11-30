@@ -2854,11 +2854,27 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .ok_or_else(|| {
                 utils::response_handling_fail(item.http_code, "Missing registration card")
             })?;
-        let status = if card.next_action == NextAction::ThreedsVerification {
-            common_enums::AttemptStatus::AuthenticationPending
-        } else {
-            item.router_data.resource_common_data.status
+        let status = match card.next_action {
+            NextAction::ThreedsVerification => common_enums::AttemptStatus::AuthenticationPending,
+            NextAction::NotApplicable
+                if item.router_data.request.authentication_data.is_some()
+                    && card.id.is_some()
+                    && card.redirect_url.is_none() =>
+            {
+                common_enums::AttemptStatus::Charged
+            }
+            _ => item.router_data.resource_common_data.status,
         };
+        let resource_id = card
+            .redirect_url
+            .as_ref()
+            .and_then(|url| {
+                url.query_pairs().find_map(|(key, value)| {
+                    (key == "token" && value.starts_with("payment_"))
+                        .then(|| ResponseId::ConnectorTransactionId(value.into_owned()))
+                })
+            })
+            .unwrap_or(ResponseId::NoResponseId);
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
@@ -2866,8 +2882,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 ..item.router_data.resource_common_data
             },
             response: Ok(PaymentsResponseData::TransactionResponse {
-                // A customer response contains no payment transaction ID.
-                resource_id: ResponseId::NoResponseId,
+                resource_id,
                 redirection_data: card
                     .redirect_url
                     .map(|url| Box::new(RedirectForm::from((url, Method::Get)))),
