@@ -28,7 +28,6 @@ config = sdk_config_pb2.ConnectorConfig(
             client_key=payment_methods_pb2.SecretString(value="YOUR_CLIENT_KEY"),
             refresh_token=payment_methods_pb2.SecretString(value="YOUR_REFRESH_TOKEN"),
             ican_to=payment_methods_pb2.SecretString(value="YOUR_ICAN_TO"),
-            webhook_secret=payment_methods_pb2.SecretString(value="YOUR_WEBHOOK_SECRET"),
             base_url="YOUR_BASE_URL",
         ),
     ),
@@ -56,7 +55,6 @@ const config = ConnectorConfig.create({
             clientKey: { value: 'YOUR_CLIENT_KEY' },
             refreshToken: { value: 'YOUR_REFRESH_TOKEN' },
             icanTo: { value: 'YOUR_ICAN_TO' },
-            webhookSecret: { value: 'YOUR_WEBHOOK_SECRET' },
             baseUrl: 'YOUR_BASE_URL',
         }
     },
@@ -80,7 +78,6 @@ val config = ConnectorConfig.newBuilder()
                 .setClientKey(SecretString.newBuilder().setValue("YOUR_CLIENT_KEY").build())
                 .setRefreshToken(SecretString.newBuilder().setValue("YOUR_REFRESH_TOKEN").build())
                 .setIcanTo(SecretString.newBuilder().setValue("YOUR_ICAN_TO").build())
-                .setWebhookSecret(SecretString.newBuilder().setValue("YOUR_WEBHOOK_SECRET").build())
                 .setBaseUrl("YOUR_BASE_URL")
                 .build())
             .build()
@@ -106,7 +103,6 @@ let config = ConnectorConfig {
                 client_key: Some(hyperswitch_masking::Secret::new("YOUR_CLIENT_KEY".to_string())),  // Authentication credential
                 refresh_token: Some(hyperswitch_masking::Secret::new("YOUR_REFRESH_TOKEN".to_string())),  // Authentication credential
                 ican_to: Some(hyperswitch_masking::Secret::new("YOUR_ICAN_TO".to_string())),  // Authentication credential
-                webhook_secret: Some(hyperswitch_masking::Secret::new("YOUR_WEBHOOK_SECRET".to_string())),  // Authentication credential
                 base_url: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls
                 ..Default::default()
             })),
@@ -143,7 +139,7 @@ Verify and process redirect responses from 3D Secure or other external flows. Va
 | **Request** | `PaymentServiceVerifyRedirectResponseRequest` |
 | **Response** | `PaymentServiceVerifyRedirectResponseResponse` |
 
-**Examples:** [Python](../../examples/fire/fire.py) · [TypeScript](../../examples/fire/fire.ts#L94) · [Kotlin](../../examples/fire/fire.kt#L85) · [Rust](../../examples/fire/fire.rs)
+**Examples:** [Python](../../examples/fire/fire.py) · [TypeScript](../../examples/fire/fire.ts#L93) · [Kotlin](../../examples/fire/fire.kt#L84) · [Rust](../../examples/fire/fire.rs)
 
 ### Authentication
 
@@ -156,4 +152,4 @@ Generate short-lived connector authentication token. Provides secure credentials
 | **Request** | `MerchantAuthenticationServiceCreateServerAuthenticationTokenRequest` |
 | **Response** | `MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse` |
 
-**Examples:** [Python](../../examples/fire/fire.py) · [TypeScript](../../examples/fire/fire.ts#L67) · [Kotlin](../../examples/fire/fire.kt#L44) · [Rust](../../examples/fire/fire.rs)
+**Examples:** [Python](../../examples/fire/fire.py) · [TypeScript](../../examples/fire/fire.ts#L66) · [Kotlin](../../examples/fire/fire.kt#L43) · [Rust](../../examples/fire/fire.rs)

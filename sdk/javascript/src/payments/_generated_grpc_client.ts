@@ -369,7 +369,7 @@ const _SECRET_STRING_FIELDS: Record<string, readonly string[]> = {
   ReddotConfig: ["mid", "secret"],
   PayhoundConfig: ["apiKey", "apiSecret"],
   RevpayConfig: ["merchantId", "merchantKey", "keyIndex"],
-  FireConfig: ["clientId", "clientKey", "refreshToken", "icanTo", "webhookSecret"],
+  FireConfig: ["clientId", "clientKey", "refreshToken", "icanTo"],
   PaymentServiceTokenAuthorizeRequest: ["connectorToken", "metadata", "connectorFeatureData"],
   PaymentServiceTokenSetupRecurringRequest: ["connectorToken", "metadata", "connectorFeatureData"],
   PaymentServiceProxyAuthorizeRequest: ["metadata", "connectorFeatureData"],

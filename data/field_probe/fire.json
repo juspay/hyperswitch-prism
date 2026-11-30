@@ -536,7 +536,7 @@
     "get": {
       "default": {
         "status": "error",
-        "error": "Stuck on field: connector_feature_data.payment_request_code. Fire requires the payment_request_code returned by Authorize in connector_feature_data — Missing required field: connector_feature_data.payment_request_code. Fire requires the payment_request_code returned by Authorize in connector_feature_data"
+        "error": "Invalid data format: connector_feature_data.payment_request_code. connector_feature_data must be an object with a string payment_request_code, as returned by Authorize"
       }
     },
     "handle_event": {
