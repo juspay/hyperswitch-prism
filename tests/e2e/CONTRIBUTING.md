@@ -4,6 +4,12 @@ Read [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md) before adding connector-sp
 
 Start with `scenarios/payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm.spec.ts`. It is the reference for new API scenarios. Use ordinary TypeScript variables and the exported Playwright fixtures; there is no step language or hidden payment sequence.
 
+## Design complete merchant journeys
+
+Keep the suite small and rigorous. One scenario represents one merchant-visible journey from required setup through its meaningful outcome; it can contain several API calls and assertion groups. A manual-capture scenario therefore authorizes and captures, a connector-mandate recurring scenario establishes and consumes the mandate, and a refund scenario creates the payment before proving the refund. Do not split a journey merely by endpoint, setup step, field or assertion. Add another scenario only for a materially different behavior, state transition, integration path or risk. If the existing journey already observes the behavior, strengthen its request and assertions instead.
+
+The complete decision rules for AI-assisted contributions are in `.skills/e2e-scenario-authoring/SKILL.md`.
+
 ## One supported contribution pattern
 
 1. Rename the agreed `.planned.ts` placeholder to `.spec.ts`, or add one shared spec under resource/operation/payment-method and the relevant variation. Add only its exact relative spec path without `.spec.ts` to `scenarioIds` in `scenarios/catalog.ts`; planned scenarios do not belong in the catalog.
