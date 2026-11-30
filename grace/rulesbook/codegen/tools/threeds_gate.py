@@ -629,60 +629,111 @@ def _response_impls(text):
     return found
 
 
-def _free_fns(text):
-    """{name: (body, body_start)} for fns at brace depth 0 (not methods)."""
-    plain = _blank_strings(text)
+def _fn_bodies(text, plain, lo, hi):
+    """{name: (body, body_start, fn_at)} for every `fn` between lo and hi of `text`."""
     out = {}
-    for m in re.finditer(r"\bfn\s+(\w+)\b", plain):
-        if plain.count("{", 0, m.start()) != plain.count("}", 0, m.start()):
-            continue
-        sig_end = _match_delim(plain, m.end(), "(", ")")
-        if sig_end < 0:
-            continue
-        body_end = _match_delim(plain, sig_end, "{", "}")
-        if body_end < 0:
+    for m in re.finditer(r"\bfn\s+(\w+)\b", plain[lo:hi]):
+        at = lo + m.end()
+        sig_end = _match_delim(plain, at, "(", ")")
+        body_end = _match_delim(plain, sig_end, "{", "}") if sig_end >= 0 else -1
+        if body_end < 0 or body_end > hi:
             continue
         start = plain.index("{", sig_end)
-        out[m.group(1)] = (text[start:body_end], start)
+        out.setdefault(m.group(1), (text[start:body_end], start, lo + m.start()))
+    return out
+
+
+def _helper_fns(text):
+    """({name: (body, start)} free fns at brace depth 0, {name: (body, start)} methods of
+    inherent `impl X { ... }` blocks -- citigate `response.attempt_status()`, mollie
+    `status.to_attempt_status()`)."""
+    plain = _blank_strings(text)
+    free = {}
+    for name, (body, start, fn_at) in _fn_bodies(text, plain, 0, len(plain)).items():
+        if plain.count("{", 0, fn_at) == plain.count("}", 0, fn_at):
+            free[name] = (body, start)
+    methods = {}
+    for m in re.finditer(r"\bimpl\b", plain):
+        hb = impl_header_and_body(plain, m.start())
+        if hb and _impl_target(hb[0]) is None:
+            lo = hb[2] + 1
+            for name, (body, start, _at) in _fn_bodies(text, plain, lo,
+                                                        lo + len(hb[1]) - 1).items():
+                methods.setdefault(name, (body, start))
+    return free, methods
+
+
+def _type_aliases(sources):
+    """{alias: target} from `use ... A as B` and `type B = A;`, so a response_body named by
+    an alias (rapyd `RapydPaymentsResponse as RapydAuthorizeResponse`, ppro / pinelabs_online
+    `pub type ...AuthorizeResponse = ...;`) still finds the impl written against its target."""
+    out = {}
+    for _path, (_raw, text) in sources.items():
+        for m in re.finditer(r"\b(\w+)\s+as\s+(\w+)\b", text):
+            out.setdefault(m.group(2), m.group(1))
+        for m in re.finditer(r"\btype\s+(\w+)(?:\s*<[^=;]*>)?\s*=\s*(?:\w+::)*(\w+)", text):
+            out.setdefault(m.group(1), m.group(2))
     return out
 
 
 def authorize_response_closure(sources):
     """[(path, text, body_start, body)]: the Authorize response conversion plus what it
     delegates to -- a generic `RouterDataV2<F, ...>` impl when it calls `Self::try_from`
-    (stripe) or `Self::foreign_try_from` (adyen), the free fns it calls (ilixium `map_attempt_status`), and `From<_> for
+    (stripe) or `Self::foreign_try_from` (adyen), the free fns (ilixium `map_attempt_status`)
+    and inherent methods (citigate `.attempt_status()`) it calls, and `From<_> for
     AttemptStatus` impls when it converts a status (stripe), to a fixed point.
+
+    The conversion is an impl for `RouterDataV2<Authorize, ...>`, one for
+    `RouterDataV2<F, PaymentFlowData, PaymentsAuthorizeData<..>, ...>` (braintree), or one
+    whose `ResponseRouterData<X, ...>` names the Authorize `response_body` or an alias of it;
+    for a locally answered Authorize (payhere `macro_connector_local_flow_implementation!`) it
+    is the macro's `handle_response` fn.
 
     ponytail: name-level reachability, not a call graph -- a helper with the same name in
     another file of the connector is pulled in too. Over-inclusion can only make the check
     pass more easily, never fail a correct connector.
     """
-    resp_types = set()
+    aliases = _type_aliases(sources)
+    resp_types, local_handlers = set(), set()
     for _path, (_raw, text) in sources.items():
+        for m in re.finditer(r"macro_connector_local_flow_implementation!\s*\(", text):
+            body = text[m.start():_match_delim(text, m.start(), "(", ")")]
+            hm = re.search(r"\bhandle_response\s*:\s*(\w+)", body)
+            if hm and re.search(r"\bflow_name\s*:\s*Authorize\s*,", body):
+                local_handlers.add(hm.group(1))
         for m in re.finditer(r"create_all_prerequisites!\s*\(", text):
             end = _match_delim(text, m.start(), "(", ")")
             for em in re.finditer(r"\bflow\s*:\s*Authorize\s*,\s*request_body\s*:\s*[^,]+,\s*"
                                   r"response_body\s*:\s*(\w+)", text[m.start():end]):
-                resp_types.add(em.group(1))
+                name = em.group(1)
+                while name not in resp_types:
+                    resp_types.add(name)
+                    name = aliases.get(name, name)
 
-    impls, fns, status_froms = [], {}, []
+    impls, fns, methods, status_froms = [], {}, {}, []
     for path, (_raw, text) in sources.items():
         for header, body, start, target in _response_impls(text):
             impls.append((path, text, start, body, header, target))
-        for name, (body, start) in _free_fns(text).items():
+        free, meth = _helper_fns(text)
+        for name, (body, start) in free.items():
             fns.setdefault(name, (path, text, start, body))
+        for name, (body, start) in meth.items():
+            methods.setdefault(name, (path, text, start, body))
         for m in re.finditer(r"\bimpl\b", text):
             hb = impl_header_and_body(text, m.start())
             if hb and re.search(r"\bFrom<[^{]*>\s+for\s+(?:\w+::)*AttemptStatus$", hb[0].strip()):
                 status_froms.append((path, text, hb[2], hb[1].replace("Self::", "AttemptStatus::")))
 
     picked = [i for i in impls
-              if re.match(r"RouterDataV2\s*<\s*Authorize\b", i[5])
+              if re.match(r"RouterDataV2\s*<\s*(?:Authorize\b|\w+\s*,\s*PaymentFlowData\s*,"
+                          r"\s*PaymentsAuthorizeData\b)", i[5])
               or any(re.search(r"ResponseRouterData\s*<\s*(?:\w+::)*%s\b" % re.escape(t), i[4])
                      for t in resp_types)]
     closure = [(p, t, s, b) for p, t, s, b, _h, _g in picked]
-    seen_fns, generic_added, from_added = set(), False, False
-    for _round in range(4):
+    closure += [fns[h] for h in sorted(local_handlers) if h in fns]
+    seen, generic_added, from_added = set(), False, False
+    for _round in range(8):
+        before = len(closure)
         joined = "\n".join(b for _p, _t, _s, b in closure)
         if not generic_added and re.search(r"\b(?:Self|RouterDataV2)::(?:foreign_)?try_from\(",
                                            joined):
@@ -693,11 +744,15 @@ def authorize_response_closure(sources):
         if not from_added and re.search(r"AttemptStatus::from\(|\.into\(\)", joined):
             from_added = True
             closure += status_froms
-        for name in set(re.findall(r"(?<![.\w])([a-z_]\w*)\s*\(", joined)):
-            if name in fns and name not in seen_fns:
-                seen_fns.add(name)
-                closure.append(fns[name])
-    return closure, bool(picked)
+        calls = [(fns, n) for n in re.findall(r"(?<![.\w])([a-z_]\w*)\s*\(", joined)]
+        calls += [(methods, n) for n in re.findall(r"\.\s*([a-z_]\w*)\s*\(", joined)]
+        for table, name in calls:
+            if name in table and (id(table), name) not in seen:
+                seen.add((id(table), name))
+                closure.append(table[name])
+        if len(closure) == before:
+            break
+    return closure, bool(closure)
 
 
 def check_tds04(sources, three_ds):
@@ -1021,6 +1076,54 @@ def _replay():
     """
     c = check_tds04(src(prereq + stripe), dict(zl, return_leg="psync"))
     assert c["pass"], c
+    # the Authorize response_body is an alias of the type the impl is written against (rapyd
+    # `use .. as`, ppro `pub type`), the status comes from an inherent method (citigate), and a
+    # generic-F impl over PaymentsAuthorizeData is the Authorize conversion (braintree)
+    psync = dict(zl, return_leg="psync")
+    aliased = """
+    use transformers::{AcmePaymentsResponse as AcmeAuthorizeResponse};
+    create_all_prerequisites!(connector_name: Acme, api: [
+        (flow: Authorize, request_body: AcmeAuthorizeRequest<T>, response_body: AcmeAuthorizeResponse,
+         response_router_data: x,), ],);
+    impl AcmePaymentsResponse {
+        fn attempt_status(&self) -> AttemptStatus {
+            match self.code { Code::ThreeDs => AttemptStatus::AuthenticationPending, _ => AttemptStatus::Charged }
+        }
+    }
+    impl<F> TryFrom<ResponseRouterData<AcmePaymentsResponse, Self>>
+        for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
+    {
+        fn try_from(item: X) -> Result<Self, Self::Error> {
+            let status = item.response.attempt_status();
+            Ok(Self { response: Ok(TransactionResponse { redirection_data: form.map(Box::new), }) })
+        }
+    }
+    """
+    assert check_tds04(src(aliased), psync)["pass"], check_tds04(src(aliased), psync)
+    typed = aliased.replace("use transformers::{AcmePaymentsResponse as AcmeAuthorizeResponse};",
+                            "pub type AcmeAuthorizeResponse = AcmePaymentsResponse;")
+    assert check_tds04(src(typed), psync)["pass"], "a `pub type` alias must resolve too"
+    # without the alias the impl is not found; without the method the status is not seen
+    c = check_tds04(src(aliased.replace("as AcmeAuthorizeResponse", "as Unrelated")), psync)
+    assert [e["signal"] for e in c["evidence"]] == ["TDS-04:no_authorize_response"], c
+    c = check_tds04(src(aliased.replace("item.response.attempt_status()", "Code::x()")), psync)
+    assert [e["signal"] for e in c["evidence"]] == ["TDS-04:no_authentication_pending"], c
+    braintree = aliased.replace("response_body: AcmeAuthorizeResponse", "response_body: Other").replace(
+        "PaymentsSyncData", "PaymentsAuthorizeData<T>")
+    assert check_tds04(src(braintree), psync)["pass"], check_tds04(src(braintree), psync)
+    # payhere: a locally answered Authorize is its macro's handle_response fn
+    local = """
+    macros::macro_connector_local_flow_implementation!(
+        connector: Payhere, flow_name: Authorize, flow_request: PaymentsAuthorizeData<T>,
+        handle_response: handle_authorize_response, generic_type: T,);
+    fn handle_authorize_response(router_data: R) -> Result<R, E> {
+        router_data.response = Ok(TransactionResponse { redirection_data: Some(Box::new(form)), });
+        router_data.resource_common_data.status = AttemptStatus::AuthenticationPending;
+        Ok(router_data)
+    }
+    """
+    assert check_tds04(src(local), psync)["pass"], check_tds04(src(local), psync)
+
     # a non-3DS connector, or a plan with no three_ds, is still not_applicable
     assert zero_leg_check(src(prereq + resp), None)["id"] == "TDS-00"
     assert zero_leg_check(src(prereq + resp), {"three_ds": None})["id"] == "TDS-00"
@@ -1036,7 +1139,8 @@ def _replay():
           "a dead leg / a parked return / plan disagreement, TDS-03 passes with no hook and "
           "flags a PostAuthenticate cycle, and TDS-01 flags a PostAuthenticate builder that "
           "reads capture_method while skipping the response-direction impl; TDS-04 passes a "
-          "zero-leg Authorize redirect (helper-fn and delegated-impl shapes), fails one that is "
+          "zero-leg Authorize redirect (helper-fn, inherent-method, aliased response_body, generic-F, "
+          "local-handler and delegated-impl shapes), fails one that is "
           "never AuthenticationPending or whose redirect_response return has no branch, and a "
           "plan without three_ds stays TDS-00")
     return 0
