@@ -53,11 +53,11 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
       }
       base.skip(!!exclusion, exclusion?.reason);
       info.annotations.push({
-        type: "Scenario",
+        type: "What this test does",
         description: scenario.description,
       });
       info.annotations.push({
-        type: "Verifies",
+        type: "Pass criteria",
         description: scenario.verifies,
       });
       const overrides = connector.overrides?.[scenario.id] ?? {};
@@ -66,7 +66,7 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
         Object.keys(overrides.expectations ?? {}).length
       ) {
         info.annotations.push({
-          type: "Connector overrides",
+          type: "Connector-specific behavior",
           description: [
             ...Object.keys(overrides.requests ?? {}).map(
               (name) => `request:${name}`,

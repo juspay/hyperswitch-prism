@@ -19,6 +19,22 @@ scenarios or folders in the UI. Use another registered connector name, or
 `npm run e2e -- all` to show every connector project. Stop the stack with
 `npm run stack:down`; database volumes are retained.
 
+### Read and run tests in the UI
+
+The left tree follows the scenario folders. Expand a spec-file row, then select
+its human-readable test title; selecting the file itself shows TypeScript source
+for developer debugging.
+
+- Use the green play button beside a folder, file, or test to run that scope.
+- Read **Annotations** for **What this test does**, **Pass criteria**, and any
+  **Connector-specific behavior**.
+- Read **Actions** for the ordered payment journey and its checks.
+- Read **Attachments** for expected/actual comparisons and correlated,
+  masked UCS evidence.
+
+API-only tests leave the browser preview at `about:blank`. A processor page is
+shown only by browser journeys such as redirect-based 3DS.
+
 For a headless full-suite run, start the stack and use the ordinary Playwright
 command:
 
@@ -76,7 +92,11 @@ Merchant setup enables UCS before payment calls. Merchant, profile, API-key, con
 
 ## Report
 
-Each test shows **Scenario** and **Verifies** descriptions, ordered API steps, and expected/actual comparison attachments. Group one API call and its assertions inside `report.step(...)`. It displays the call, the checks, and then the correlated audit evidence, including when a check fails. The scenario still owns every call and assertion.
+Each test shows **What this test does** and **Pass criteria** annotations,
+ordered API steps, and expected/actual comparison attachments. Group one API
+call and its assertions inside `report.step(...)`. It displays the call, the
+checks, and then the correlated audit evidence, including when a check fails.
+The scenario still owns every call and assertion.
 
 After each payment or refund response, a separate collector matches its `x-request-id` against UCS's processed, masked event JSON. UCS logs this payload at INFO level regardless of Kafka being enabled. The collector accepts the dedicated `ucs_event` field when present, or the exact existing event-publisher message format from `ucs_common_utils::events`. It parses only the event JSON and never attaches the surrounding log record. Attachments are named by API call, flow, and stage (`GrpcRequest` or `ConnectorCall`) and contain the original masked event, including request/response data. Repeated calls are retained and ordered by event timestamp.
 
