@@ -18,7 +18,6 @@
           "context_map": {
             "connector_transaction_id": "res.connector_transaction_id",
             "merchant_transaction_id": "req.merchant_transaction_id",
-            "connector_feature_data": "res.connector_feature_data",
             "amount.minor_amount": "req.amount.minor_amount",
             "amount.currency": "req.amount.currency"
           }

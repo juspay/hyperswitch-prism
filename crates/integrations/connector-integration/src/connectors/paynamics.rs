@@ -69,7 +69,6 @@ macros::create_all_prerequisites!(
     }
     pub fn connector_base_url_payments<'a, F, Req, Res>(&self, req: &'a RouterDataV2<F, PaymentFlowData, Req, Res>) -> CustomResult<&'a str, errors::IntegrationError> {
         let base_url = req.resource_common_data.connectors.paynamics.base_url.as_ref();
-        paynamics::validate_base_url(base_url)?;
         Ok(base_url)
     }
  }
@@ -221,7 +220,7 @@ macros::macro_connector_implementation!(
  [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
  other_functions: {
  fn get_headers(&self, req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> { let mut headers = self.build_headers(req)?; // Appendix B FR046/FR047; no guaranteed replay contract.
- headers.push((headers::IDEMPOTENCY_KEY.to_string(), paynamics::sale_request_id(&req.resource_common_data)?.into())); Ok(headers) }
+ headers.push((headers::IDEMPOTENCY_KEY.to_string(), paynamics::normalize_request_id(&req.resource_common_data.connector_request_reference_id)?.into())); Ok(headers) }
  fn get_url(&self, req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>) -> CustomResult<String, errors::IntegrationError> { Ok(format!("{}{SALE_PATH}", self.connector_base_url_payments(req)?)) }
  }
 );
@@ -266,11 +265,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 {
     fn validate_psync_reference_id(
         &self,
-        data: &PaymentsSyncData,
+        _data: &PaymentsSyncData,
         flow: &PaymentFlowData,
     ) -> CustomResult<(), errors::IntegrationError> {
-        let metadata = paynamics::sync_metadata(data)?;
-        paynamics::query_request_id(flow, &metadata.original_sale_request_id)?;
+        paynamics::normalize_request_id(&flow.connector_request_reference_id)?;
+        paynamics::normalize_request_id(&flow.get_merchant_request_id()?)?;
         Ok(())
     }
 }
@@ -282,9 +281,9 @@ macros::macro_connector_implementation!(
  http_method: Post, generic_type: T,
  [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
  other_functions: {
- fn get_headers(&self, req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> { let mut headers = self.build_headers(req)?; let metadata = paynamics::sync_metadata(&req.request)?;
- // Same pure operation ID helper used by query body, never original target ID.
- headers.push((headers::IDEMPOTENCY_KEY.to_string(), paynamics::query_request_id(&req.resource_common_data, &metadata.original_sale_request_id)?.into())); Ok(headers) }
+ fn get_headers(&self, req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> { let mut headers = self.build_headers(req)?;
+ // Reuse the caller's query operation ID in both the header and body.
+ headers.push((headers::IDEMPOTENCY_KEY.to_string(), paynamics::normalize_request_id(&req.resource_common_data.get_merchant_request_id()?)?.into())); Ok(headers) }
  fn get_url(&self, req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>) -> CustomResult<String, errors::IntegrationError> { Ok(format!("{}{QUERY_PATH}", self.connector_base_url_payments(req)?)) }
  }
 );

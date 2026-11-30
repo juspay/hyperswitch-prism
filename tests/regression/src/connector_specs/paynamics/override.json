@@ -13,9 +13,6 @@
             "CHARGED"
           ]
         },
-        "connector_feature_data": {
-          "must_exist": true
-        },
         "connector_transaction_id": {
           "must_exist": true
         }
@@ -33,9 +30,6 @@
             "PENDING",
             "CHARGED"
           ]
-        },
-        "connector_feature_data": {
-          "must_exist": true
         },
         "connector_transaction_id": {
           "must_exist": true

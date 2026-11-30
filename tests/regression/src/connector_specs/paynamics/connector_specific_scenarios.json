@@ -67,9 +67,6 @@
         "connector_transaction_id": {
           "must_exist": true
         },
-        "connector_feature_data": {
-          "must_exist": true
-        },
         "redirection_data": {
           "must_exist": true
         },
