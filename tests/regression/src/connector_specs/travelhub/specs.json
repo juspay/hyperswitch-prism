@@ -10,6 +10,13 @@
   ],
   "supported_payment_methods": [
     "card",
-    "apple_pay_sdk"
-  ]
+    "apple_pay_sdk",
+    "google_pay_sdk"
+  ],
+  "unsupported_scenarios": {
+    "PaymentService/Authorize": {
+      "no3ds_auto_capture_google_pay_encrypted": "CONNECTOR_API_LACKS: Travelhub accepts only decrypted Google Pay card data; encrypted GpayTokenizationData is rejected during request transformation.",
+      "no3ds_auto_capture_google_pay_decrypted_cit": "CONNECTOR_API_LACKS: Travelhub Google Pay mandates are not implemented; setup_future_usage=OFF_SESSION is explicitly rejected."
+    }
+  }
 }
