@@ -77,7 +77,6 @@ private fun buildCaptureRequest(connectorTransactionIdStr: String): PaymentServi
             minorAmount = 1000L
             currency = Currency.USD
         }
-        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -111,7 +110,6 @@ private fun buildRefundRequest(connectorTransactionIdStr: String): PaymentServic
                 cardNetwork = CardNetwork.VISA
             }
         }
-        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -132,7 +130,6 @@ private fun buildReverseRequest(connectorTransactionIdStr: String): PaymentServi
             }
         }
         captureMethod = CaptureMethod.MANUAL  // Original payment's capture method, not the reversal's disposition. Worldpay RAFT reverses MANUAL completions and AUTOMATIC purchases at different endpoints.
-        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -144,7 +141,6 @@ private fun buildVoidRequest(connectorTransactionIdStr: String): PaymentServiceV
             minorAmount = 1000L
             currency = Currency.USD
         }
-        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -271,7 +267,7 @@ fun capture(txnId: String, config: ConnectorConfig = _defaultConfig) {
 // Flow: PaymentService.Get
 fun get(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val client = PaymentClient(config)
-    val request = buildGetRequest("19260723171214000233")
+    val request = buildGetRequest("probe_connector_txn_001")
     val response = client.get(request)
     println("Status: ${response.status.name}")
 }
@@ -299,7 +295,7 @@ fun incrementalAuthorization(txnId: String, config: ConnectorConfig = _defaultCo
                 cardNetwork = CardNetwork.VISA
             }
         }
-        connectorFeatureDataBuilder.value = "{\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}},\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"
+        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}}}"
     }.build()
     val response = client.incremental_authorization(request)
     println("Status: ${response.status.name}")

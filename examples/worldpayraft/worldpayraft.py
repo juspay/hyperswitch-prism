@@ -59,7 +59,6 @@ def _build_capture_request(connector_transaction_id: str):
             minor_amount=1000,
             currency=common_types_pb2.Currency.Value("USD"),
         ),
-        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"),  # Connector-specific metadata for the transaction.
     )
 
 def _build_get_request(connector_transaction_id: str):
@@ -93,7 +92,7 @@ def _build_incremental_authorization_request():
                 card_network=payment_methods_pb2.CardNetwork.Value("VISA"),
             ),
         ),
-        connector_feature_data=payment_methods_pb2.SecretString(value="{\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}},\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"),
+        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}}}"),
     )
 
 def _build_proxy_authorize_request():
@@ -186,7 +185,6 @@ def _build_refund_request(connector_transaction_id: str):
                 card_network=payment_methods_pb2.CardNetwork.Value("VISA"),
             ),
         ),
-        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"),  # Connector-specific metadata for the transaction.
     )
 
 def _build_reverse_request(connector_transaction_id: str):
@@ -206,7 +204,6 @@ def _build_reverse_request(connector_transaction_id: str):
             ),
         ),
         capture_method=payment_pb2.CaptureMethod.Value("MANUAL"),  # Original payment's capture method, not the reversal's disposition. Worldpay RAFT reverses MANUAL completions and AUTOMATIC purchases at different endpoints.
-        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"}}"),  # Connector-specific metadata for the transaction.
     )
 
 def _build_setup_recurring_request():
@@ -247,7 +244,6 @@ def _build_void_request(connector_transaction_id: str):
             minor_amount=1000,
             currency=common_types_pb2.Currency.Value("USD"),
         ),
-        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"),  # Connector-specific metadata for the transaction.
     )
 async def process_checkout_autocapture(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
     """One-step Payment (Authorize + Capture)
@@ -384,7 +380,7 @@ async def process_get(merchant_transaction_id: str, config: sdk_config_pb2.Conne
     """Flow: PaymentService.Get"""
     payment_client = PaymentClient(config)
 
-    get_response = await payment_client.get(_build_get_request("19260723171214000233"))
+    get_response = await payment_client.get(_build_get_request("probe_connector_txn_001"))
 
     return {"status": get_response.status}
 
