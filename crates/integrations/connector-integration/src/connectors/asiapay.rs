@@ -376,6 +376,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
             message: response
                 .err_msg
                 .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+            // `src` identifies the AsiaPay component that produced the error;
+            // `reason` propagates this detail to the response error context.
+            reason: response
+                .src
+                .map(|src| format!("AsiaPay system error code (src): {src}")),
             // This `build_error_response` is shared by EVERY flow of this
             // connector - Authorize, PSync, Refund, RSync - so
             // attempt_status stays None: a status forced here (e.g. a terminal

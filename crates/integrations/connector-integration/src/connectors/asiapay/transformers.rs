@@ -1,4 +1,4 @@
-use std::{fmt::Debug, marker::PhantomData};
+use std::fmt::Debug;
 
 use common_enums::{
     AttemptStatus, AuthenticationType, CaptureMethod, CardNetwork, Currency, RefundStatus,
@@ -461,8 +461,6 @@ pub struct AsiapayCardAuthorizeRequest<
         skip_serializing_if = "Option::is_none"
     )]
     pub three_ds_shipping_postal_code: Option<Secret<String>>,
-    #[serde(skip)]
-    pub payment_method_type: PhantomData<T>,
 }
 
 /// AsiaPay expects the 3DS state/city/lines/postal-code buckets split out of
@@ -529,17 +527,28 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         let auth = AsiapayAuthType::try_from(&router_data.connector_config)?;
 
-        let card = match &request.payment_method_data {
-            PaymentMethodData::Card(card) => card,
-            _ => {
-                return Err(IntegrationError::NotSupported {
+        let card =
+            match &request.payment_method_data {
+                PaymentMethodData::Card(card) => card,
+                _ => return Err(IntegrationError::NotSupported {
                     message: "Only card payments are supported by asiapay".to_string(),
                     connector: "asiapay",
-                    context: Default::default(),
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "The AsiaPay Card authorize request requires card payment data; \
+                             LINE Pay uses a separate authorize request."
+                                .to_string(),
+                        ),
+                        suggested_action: Some(
+                            "Provide PaymentMethodData::Card for this request, or use LINE Pay \
+                             through its supported flow. Other payment methods are not supported."
+                                .to_string(),
+                        ),
+                        ..Default::default()
+                    },
                 }
-                .into())
-            }
-        };
+                .into()),
+            };
 
         // pMethod: prefer the caller-provided card network. Callers that do
         // not send a network (Euler's raw-card path) fall back to PAN
@@ -560,7 +569,21 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                          (supported: VISA, Master, Diners, JCB, AMEX)"
                     ),
                     connector: "asiapay",
-                    context: Default::default(),
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "AsiaPay accepts Visa, Mastercard, Diners Club, JCB, and American \
+                             Express. An explicitly supplied unsupported network is rejected \
+                             rather than silently replaced; card-number inference is used only \
+                             when the network is omitted."
+                                .to_string(),
+                        ),
+                        suggested_action: Some(
+                            "Use a supported card network, or verify the card details before \
+                             retrying."
+                                .to_string(),
+                        ),
+                        ..Default::default()
+                    },
                 }
                 .into())
             }
@@ -736,7 +759,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             three_ds_shipping_postal_code: three_ds_shipping
                 .as_ref()
                 .and_then(|params| params.postal_code.clone()),
-            payment_method_type: PhantomData,
         })
     }
 }
@@ -1471,8 +1493,16 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
                         .err_msg
                         .clone()
                         .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-                    reason: response.err_msg.clone(),
                     status_code: http_code,
+                    // Preserve the provider's original message in `message` and
+                    // retain the Query identifiers/codes needed to investigate
+                    // this error; these fields also reach the framework's
+                    // additional-context and gRPC error-description mappings.
+                    reason: Some(format!(
+                        "AsiaPay Query error: orderRef={:?}, prc={:?}, src={:?}, \
+                         orderStatus={:?}",
+                        response.order_ref, response.prc, response.src, response.order_status
+                    )),
                     // Flow-aware: PSync reports a payment status, so the tag is
                     // FlowStatus::Payment; the value comes from the orderStatus
                     // mapping (terminal ONLY for Rejected → Failure; an
