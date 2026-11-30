@@ -17,11 +17,11 @@ use domain_types::{
         ConnectorSpecificClientAuthenticationResponse, CurrencyConversionData,
         CurrencyConversionType, CustomerInfo,
         DatatransClientAuthenticationResponse as DatatransClientAuthenticationResponseDomain,
-        MandateReference, MandateReferenceId, PaymentFlowData, PaymentMethodTokenResponse,
-        PaymentMethodTokenizationData, PaymentVoidData, PaymentsAuthorizeData,
-        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData,
-        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
-        ResponseId, SetupMandateRequestData,
+        EventType, MandateReference, MandateReferenceId, PaymentFlowData,
+        PaymentMethodTokenResponse, PaymentMethodTokenizationData, PaymentVoidData,
+        PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
+        PaymentsResponseData, PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData,
+        RefundsResponseData, RepeatPaymentData, ResponseId, SetupMandateRequestData,
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, WalletData},
@@ -1732,7 +1732,7 @@ pub enum DatatransTransactionType {
 ///
 /// Each per-type `status` match is exhaustive (no wildcard) so a new `DatatransPaymentStatus`
 /// variant fails to compile rather than silently defaulting.
-fn sync_attempt_status(
+pub fn sync_attempt_status(
     transaction_type: &DatatransTransactionType,
     status: DatatransPaymentStatus,
 ) -> AttemptStatus {
@@ -2182,7 +2182,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 /// synced on the refund endpoint is not a refund and maps to `Failure`. The full
 /// `DatatransPaymentStatus` enum is used so credit transactions in challenge/authorized/canceled
 /// states map correctly instead of failing to deserialize.
-fn sync_refund_status(
+pub fn sync_refund_status(
     transaction_type: &DatatransTransactionType,
     status: DatatransPaymentStatus,
 ) -> RefundStatus {
@@ -2669,5 +2669,89 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<DatatransTokenizeResp
                 },
             })),
         }
+    }
+}
+
+pub fn get_datatrans_event_type(
+    transaction_type: DatatransTransactionType,
+    status: DatatransPaymentStatus,
+) -> EventType {
+    match (transaction_type, status) {
+        // Payment
+        (
+            DatatransTransactionType::Payment,
+            DatatransPaymentStatus::Initialized | DatatransPaymentStatus::Authenticated,
+        ) => EventType::PaymentIntentProcessing,
+
+        (
+            DatatransTransactionType::Payment,
+            DatatransPaymentStatus::ChallengeOngoing | DatatransPaymentStatus::ChallengeRequired,
+        ) => EventType::PaymentActionRequired,
+
+        (DatatransTransactionType::Payment, DatatransPaymentStatus::Authorized) => {
+            EventType::PaymentIntentAuthorizationSuccess
+        }
+
+        (
+            DatatransTransactionType::Payment,
+            DatatransPaymentStatus::Settled | DatatransPaymentStatus::Transmitted,
+        ) => EventType::PaymentIntentCaptureSuccess,
+
+        (DatatransTransactionType::Payment, DatatransPaymentStatus::Failed) => {
+            EventType::PaymentIntentAuthorizationFailure
+        }
+
+        (DatatransTransactionType::Payment, DatatransPaymentStatus::Canceled) => {
+            EventType::PaymentIntentCancelled
+        }
+
+        // CardCheck
+        (
+            DatatransTransactionType::CardCheck,
+            DatatransPaymentStatus::Initialized | DatatransPaymentStatus::Authenticated,
+        ) => EventType::PaymentIntentProcessing,
+
+        (
+            DatatransTransactionType::CardCheck,
+            DatatransPaymentStatus::ChallengeOngoing | DatatransPaymentStatus::ChallengeRequired,
+        ) => EventType::PaymentActionRequired,
+
+        (
+            DatatransTransactionType::CardCheck,
+            DatatransPaymentStatus::Authorized
+            | DatatransPaymentStatus::Settled
+            | DatatransPaymentStatus::Transmitted,
+        ) => EventType::PaymentIntentSuccess,
+
+        (DatatransTransactionType::CardCheck, DatatransPaymentStatus::Failed) => {
+            EventType::PaymentIntentFailure
+        }
+
+        (DatatransTransactionType::CardCheck, DatatransPaymentStatus::Canceled) => {
+            EventType::PaymentIntentCancelled
+        }
+
+        // Credit (Refund)
+        (DatatransTransactionType::Credit, DatatransPaymentStatus::Initialized)
+        | (DatatransTransactionType::Credit, DatatransPaymentStatus::Authenticated) => {
+            EventType::RefundProcessing
+        }
+
+        (
+            DatatransTransactionType::Credit,
+            DatatransPaymentStatus::Authorized
+            | DatatransPaymentStatus::ChallengeOngoing
+            | DatatransPaymentStatus::ChallengeRequired,
+        ) => EventType::RefundProcessing,
+
+        (
+            DatatransTransactionType::Credit,
+            DatatransPaymentStatus::Settled | DatatransPaymentStatus::Transmitted,
+        ) => EventType::RefundSuccess,
+
+        (
+            DatatransTransactionType::Credit,
+            DatatransPaymentStatus::Failed | DatatransPaymentStatus::Canceled,
+        ) => EventType::RefundFailure,
     }
 }
