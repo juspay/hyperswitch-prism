@@ -472,7 +472,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .convert(&router_data.request.money)
             .change_context(IntegrationError::InvalidDataFormat {
                 field_name: "amount",
-                context: Default::default(),
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "PayNearMe CreateOrder amount conversion failed.".to_string(),
+                    ),
+                    ..Default::default()
+                },
             })?;
 
         // CreateOrder carries its `customer.id` on the request data: `PaymentFlowData`
@@ -807,7 +812,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .convert(&request.money)
             .change_context(IntegrationError::InvalidDataFormat {
                 field_name: "amount",
-                context: Default::default(),
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "PayNearMe Authorize amount conversion failed.".to_string(),
+                    ),
+                    ..Default::default()
+                },
             })?;
 
         // Written by the CreateOrder flow (or supplied by the caller as
@@ -1113,7 +1123,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             .refund_amount_converter
                             .convert(&request.refund_money)
                             .change_context(IntegrationError::AmountConversionFailed {
-                                context: Default::default(),
+                                context: IntegrationErrorContext {
+                                    additional_context: Some(
+                                        "PayNearMe Refund amount conversion failed.".to_string(),
+                                    ),
+                                    ..Default::default()
+                                },
                             })?,
                     ),
                     Some(currency),
@@ -2607,7 +2622,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .convert(&request.money)
             .change_context(IntegrationError::InvalidDataFormat {
                 field_name: "amount",
-                context: Default::default(),
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "PayNearMe RepeatPayment amount conversion failed.".to_string(),
+                    ),
+                    ..Default::default()
+                },
             })?;
 
         let mut built = Self {
