@@ -3,7 +3,7 @@
 use std::{marker::PhantomData, sync::Arc};
 
 use common_enums::{BankNames, Currency};
-use common_utils::types::{MinorUnit, Money};
+use common_utils::types::Money;
 use domain_types::{
     connector_flow::{PayoutGet, PayoutTransfer},
     payment_method_data::DefaultPCIHolder,
@@ -119,7 +119,11 @@ fn payout_transfer_router_data(
             merchant_payout_id: Some("payout-123".to_string()),
             connector_quote_id: None,
             connector_payout_id: None,
-            money: Money::from_minor_unit(MinorUnit::new(12_345), Currency::ZAR),
+            money: serde_json::from_value::<Money>(json!({
+                "amount": 12_345,
+                "currency": Currency::ZAR,
+            }))
+            .expect("valid money fixture"),
             destination_currency: Currency::ZAR,
             priority: None,
             connector_payout_method_id: None,
