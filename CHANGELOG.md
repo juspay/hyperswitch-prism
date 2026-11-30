@@ -19,6 +19,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.11.30.0
+
+### Features
+
+- **connector:** [FiservCommerceHub] add webhook event parsing ([#2948](https://github.com/juspay/connector-service/pull/2948)) ([`8b2d98d`](https://github.com/juspay/connector-service/commit/8b2d98d9c0aff58b4af0b06e9fcf684a5bf35d7b))
+
+### Bug Fixes
+
+- **connector:** [clearsale_br] deserialization fix ([#2956](https://github.com/juspay/connector-service/pull/2956)) ([`a2d27e5`](https://github.com/juspay/connector-service/commit/a2d27e5623121cce0d448fd5860f692e1dbba4bf))
+
+**Full Changelog:** [`2026.11.27.1...2026.11.30.0`](https://github.com/juspay/connector-service/compare/2026.11.27.1...2026.11.30.0)
+
+- - -
+
 ## 2026.11.27.1
 
 ### Features
