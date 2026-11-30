@@ -224,10 +224,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 let pay_currency = crypto_data.get_pay_currency()?;
 
                 // Convert amount to StringMajorUnit
-                let amount = CryptoAmountConvertor::convert(
-                    item.router_data.request.amount.amount,
-                    item.router_data.request.currency,
-                )?;
+                // Converters take `&Money` (request.money); see cryptopay/transformers.rs.
+                let amount = CryptoAmountConvertor::convert(&item.router_data.request.money)?;
 
                 Ok(Self {
                     price_amount: amount,
@@ -370,28 +368,28 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         };
 
         // Handle amount captured for successful payments
-        let amount_captured_in_minor_units = match crypto_response.data.price_amount {
-            Some(ref amount) => Some(CryptoAmountConvertor::convert_back(
-                amount.clone(),
-                router_data.request.currency,
-            )?),
+        // `convert_back` returns domain `Money`; PaymentFlowData stores it as
+        // `captured_money: Option<Money>` (no amount_captured / minor_amount_captured).
+        let amount_captured = match crypto_response.data.price_amount {
+            Some(ref amount) => Some(
+                CryptoAmountConvertor::convert_back(amount.clone(), router_data.request.currency)
+                    .change_context(crate::utils::response_handling_fail_for_connector(
+                        http_code, "crypto",
+                    ))?,
+            ),
             None => None,
         };
 
-        match (amount_captured_in_minor_units, status) {
-            (Some(minor_amount), common_enums::AttemptStatus::Charged) => {
-                let amount_captured = Some(minor_amount.get_amount_as_i64());
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        amount_captured,
-                        minor_amount_captured: amount_captured_in_minor_units,
-                        ..router_data.resource_common_data
-                    },
-                    response,
-                    ..router_data
-                })
-            }
+        match (amount_captured.is_some(), status) {
+            (true, common_enums::AttemptStatus::Charged) => Ok(Self {
+                resource_common_data: PaymentFlowData {
+                    status,
+                    captured_money: amount_captured,
+                    ..router_data.resource_common_data
+                },
+                response,
+                ..router_data
+            }),
             _ => Ok(Self {
                 resource_common_data: PaymentFlowData {
                     status,
@@ -745,6 +743,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for Cryptopay<T>
 {
+    fn validate_psync_reference_id(
+        &self,
+        _data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), IntegrationError> {
+        // Defer reference validation to PSync request construction and the connector.
+        Ok(())
+    }
 }
 
 // `SourceVerification` and `BodyDecoding` take NO type parameters

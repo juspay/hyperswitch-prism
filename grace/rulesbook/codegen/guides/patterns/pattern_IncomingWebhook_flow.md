@@ -579,6 +579,9 @@ fn get_webhook_event_reference(
             connector_transaction_id: Some(webhook_object.order_id.to_string()),
             // The caller-assigned order/invoice id, if the connector echoes one back.
             merchant_transaction_id: None,
+            // PSP id from a preprocessing/source step. No Default on this struct,
+            // so it must be listed even when the connector has none.
+            connector_preprocessing_id: None,
         },
     )))
 }
@@ -616,9 +619,13 @@ fn process_payment_webhook(
         None
     };
 
-    // `WebhookDetailsResponse` is a plain struct (17 fields) — no functional-update
-    // shorthand is used by real connectors, every field must be listed.
+    // `WebhookDetailsResponse` is a plain struct (18 fields, no `Default`) — every
+    // field must be listed (domain_types/src/connector_types.rs). Amounts are
+    // domain `Money`: convert the connector's value back with
+    // `utils::convert_back_amount_to_money_for_webhook(&<Unit>ForConnector, amount, currency)`.
     Ok(WebhookDetailsResponse {
+        raw_connector_status: None,
+        amount: None,
         resource_id,
         status,
         connector_response_reference_id: webhook_body.reference_number,
@@ -630,8 +637,17 @@ fn process_payment_webhook(
         raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
         status_code: 200,
         response_headers: None,
-        amount_captured: webhook_body.amount_captured,
-        minor_amount_captured: webhook_body.minor_amount_captured,
+        // `amount_captured` here is a MinorUnit; use your connector's unit convertor.
+        captured_money: webhook_body
+            .amount_captured
+            .map(|amount| {
+                utils::convert_back_amount_to_money_for_webhook(
+                    &common_utils::types::MinorUnitForConnector,
+                    amount,
+                    webhook_body.currency,
+                )
+            })
+            .transpose()?,
         network_txn_id: webhook_body.network_txn_id,
         payment_method_update: None,
         sender_payment_instrument_id: None,
@@ -665,6 +681,7 @@ fn process_refund_webhook(
     };
 
     Ok(RefundWebhookDetailsResponse {
+        raw_connector_status: None,
         connector_refund_id: Some(connector_refund_id),
         merchant_transaction_id: webhook_body.merchant_transaction_id,
         status,
@@ -704,19 +721,25 @@ fn process_dispute_webhook(
     let dispute_status = transformers::get_dispute_status(notif.event.event_type);
 
     Ok(DisputeWebhookDetailsResponse {
-        amount: utils::convert_amount(
+        // Converters take `&Money` (exemplar: novalnet.rs process_dispute_webhook):
+        // connector amount -> Money -> the StringMinorUnit this field carries.
+        amount: utils::convert_amount_for_webhook(
             self.amount_converter,
-            amount.ok_or_else(|| {
-                error_stack::report!(WebhookError::WebhookAmountConversionFailed {
-                    reason: "dispute amount missing from webhook payload".to_string(),
-                })
-            })?,
-            transformers::option_to_result(currency)?,
+            &utils::convert_back_amount_to_money_for_webhook(
+                &common_utils::types::MinorUnitForConnector,
+                amount.ok_or_else(|| {
+                    error_stack::report!(WebhookError::WebhookAmountConversionFailed {
+                        reason: "dispute amount missing from webhook payload".to_string(),
+                    })
+                })?,
+                transformers::option_to_result(currency)?,
+            )?,
         )?,
         currency: transformers::option_to_result(currency)?,
         stage: common_enums::DisputeStage::Dispute,
         dispute_id: notif.event.tid.to_string(),
         connector_reason_code: reason_code,
+        additional_details: None,
         status: common_enums::DisputeStatus::foreign_try_from(dispute_status)?,
         connector_response_reference_id: None,
         dispute_message: reason,
@@ -868,6 +891,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
         Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
             resource_id: Some(ResponseId::ConnectorTransactionId(webhook_body.transaction_id)),
             status: common_enums::AttemptStatus::from(webhook_body.status),
             connector_response_reference_id: webhook_body.reference,
@@ -879,8 +904,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
             status_code: 200,
             response_headers: None,
-            amount_captured: None,
-            minor_amount_captured: None,
+            captured_money: None,
             network_txn_id: None,
             payment_method_update: None,
             sender_payment_instrument_id: None,

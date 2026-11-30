@@ -89,14 +89,15 @@ take the external path (`crates/grpc-server/grpc-server/src/server/events.rs:104
 pub struct VerifyWebhookSourceRequestData {
     pub webhook_headers: std::collections::HashMap<String, String>,
     pub webhook_body: Vec<u8>,
-    pub merchant_secret: ConnectorWebhookSecrets,
+    /// Optional because public-key verification connectors do not require a shared secret.
+    pub merchant_secret: Option<ConnectorWebhookSecrets>,
     pub webhook_uri: Option<String>,
 }
 ```
 
 - `webhook_headers` carries the raw HTTP headers (signature header lives here, e.g. `paypal-transmission-sig`, `tl-signature`, `bls-signature`).
 - `webhook_body` is the raw byte payload (must be the unparsed body to keep HMAC digests stable).
-- `merchant_secret` is a `ConnectorWebhookSecrets { secret: Vec<u8>, additional_secret: Option<Secret<String>> }` (`crates/types-traits/domain_types/src/connector_types.rs:1928`). For out-of-band verifiers this may hold a webhook id rather than a shared key — PayPal stores the webhook id here (`paypal/transformers.rs:3244`).
+- `merchant_secret` is an `Option<ConnectorWebhookSecrets>` (`None` when no secret was supplied; a connector that needs one must reject `None` with `MissingRequiredField`, never invent a default) wrapping `ConnectorWebhookSecrets { secret: Vec<u8>, additional_secret: Option<Secret<String>> }` (`crates/types-traits/domain_types/src/connector_types.rs:1928`). For out-of-band verifiers this may hold a webhook id rather than a shared key — PayPal stores the webhook id here (`paypal/transformers.rs:3244`).
 - `webhook_uri` is the full URL the connector posted to (needed by schemes that sign the URL — e.g. TrueLayer JWS, `truelayer/transformers.rs:1292-1306`).
 
 ### Response Type
@@ -181,9 +182,9 @@ Enumeration of authenticity schemes actually observed in `src/connectors/` at th
 
 ### Notes on each scheme
 
-**HMAC-SHA256** is the most common in-band scheme. Connectors hex- or base64-decode the header-borne signature, sign the raw body (or a constructed message string) with the merchant secret, and compare byte-for-byte via `HmacSha256::sign_message` or `HmacSha256::verify_signature`. Example: Bluesnap compares `HmacSha256.sign_message(secret, timestamp ++ body)` against `hex::decode("bls-signature")` at `bluesnap.rs:234-251`.
+**HMAC-SHA256** is the most common in-band scheme. Connectors hex- or base64-decode the header-borne signature, sign the raw body (or a constructed message string) with the merchant secret, and compare via `HmacSha256::verify_signature` (constant-time). Example: Bluesnap runs `HmacSha256.verify_signature(secret, hex::decode("bls-signature"), timestamp ++ body)` in `bluesnap.rs` `verify_webhook_source`.
 
-**HMAC-SHA512** is Auth.net and Noon. Auth.net hex-decodes `X-ANET-Signature` and signs `request.body` directly with `HmacSha512.sign_message(secret, body)` at `authorizedotnet.rs:184-201`. Noon uses `HmacSha512.verify_signature` with the connector's documented concatenation order at `noon.rs:244-264`.
+**HMAC-SHA512** is Auth.net and Noon. Auth.net hex-decodes `X-ANET-Signature` and checks `request.body` with `HmacSha512.verify_signature(secret, signature, body)` (`authorizedotnet.rs`, "does the comparison in constant time"). Noon uses `HmacSha512.verify_signature` with the connector's documented concatenation order at `noon.rs:244-264`.
 
 **Plain SHA-256 digest (not HMAC)** is used by Novalnet and Payload. Novalnet concatenates fields *including* the reversed webhook secret and digests the result (`novalnet.rs:689` uses `crypto::Sha256`). Payload digests the body without a key, using `crypto::Sha256::verify_signature` at `payload.rs:780-797`. These schemes rely on the secret being present *inside* the message, not as an HMAC key — they are weaker than HMAC and must use constant-time comparison inside `VerifySignature::verify_signature`.
 
@@ -247,7 +248,7 @@ Required overrides (from trait `IncomingWebhook` at `crates/types-traits/interfa
 2. `fn get_webhook_source_verification_signature(&self, request, secret) -> Result<Vec<u8>, Report<WebhookError>>` — decode header signature (hex, base64, or body field).
 3. `fn get_webhook_source_verification_message(&self, request, secret) -> Result<Vec<u8>, Report<WebhookError>>` — construct the canonical bytes to sign.
 
-Inside `verify_webhook_source`, build an algorithm and call `SignMessage::sign_message` + `eq`, or `VerifySignature::verify_signature`. Use `common_utils::crypto::{HmacSha256, HmacSha512, Md5, Sha256}`.
+Inside `verify_webhook_source`, build an algorithm and call `VerifySignature::verify_signature` (constant-time). If you must compute the digest yourself (e.g. to compare an encoded form), compare with `common_utils::crypto::constant_time_equal(&expected, &signature)`, never `==` / `.eq()`. Use `common_utils::crypto::{HmacSha256, HmacSha512, Md5, Sha256}`.
 
 Reference: `crates/integrations/connector-integration/src/connectors/bluesnap.rs:121-267` (HMAC-SHA256 timestamp-prefixed body, hex header).
 
@@ -388,7 +389,17 @@ impl TryFrom<&VerifyWebhookSourceRequestData> for PaypalSourceVerificationReques
             cert_url:          headers.get(webhook_headers::PAYPAL_CERT_URL).cloned().ok_or(/* … */)?,
             transmission_sig:  headers.get(webhook_headers::PAYPAL_TRANSMISSION_SIG).cloned().ok_or(/* … */)?,
             auth_algo:         headers.get(webhook_headers::PAYPAL_AUTH_ALGO).cloned().ok_or(/* … */)?,
-            webhook_id: String::from_utf8(req.merchant_secret.secret.to_vec())?,
+            // `merchant_secret` is Option: reject None instead of defaulting.
+            webhook_id: String::from_utf8(
+                req.merchant_secret
+                    .as_ref()
+                    .ok_or(IntegrationError::MissingRequiredField {
+                        field_name: "webhook_secrets.secret",
+                        context: Default::default(),
+                    })?
+                    .secret
+                    .to_vec(),
+            )?,
             webhook_event,
         })
     }
@@ -431,11 +442,11 @@ fn verify_webhook_source(
         .attach_printable("Connector webhook secret not configured")?;
     let signature = self.get_webhook_source_verification_signature(&request, &secret)?;
     let message   = self.get_webhook_source_verification_message(&request, &secret)?;
-    use common_utils::crypto::{HmacSha256, SignMessage};
-    HmacSha256.sign_message(&secret.secret, &message)
+    use common_utils::crypto::{HmacSha256, VerifySignature};
+    HmacSha256
+        .verify_signature(&secret.secret, &signature, &message)
         .change_context(WebhookError::WebhookSourceVerificationFailed)
-        .attach_printable("Failed to sign webhook message with HMAC-SHA256")
-        .map(|expected| expected.eq(&signature))
+        .attach_printable("Failed to verify webhook message with HMAC-SHA256")
 }
 ```
 
@@ -459,14 +470,11 @@ async fn verify_webhook_source_external(
         raw_connector_request: None,
         connector_response_headers: None,
     };
-    let merchant_secret = webhook_secrets.unwrap_or_else(|| ConnectorWebhookSecrets {
-        secret: "default_secret".to_string().into_bytes(),
-        additional_secret: None,
-    });
+    // No placeholder secret: `merchant_secret` is Option and is passed through as-is.
     let verify_webhook_request = VerifyWebhookSourceRequestData {
         webhook_headers: request_details.headers.clone(),
         webhook_body:    request_details.body.clone(),
-        merchant_secret,
+        merchant_secret: webhook_secrets,
         webhook_uri:     request_details.uri.clone(),
     };
     let verify_webhook_router_data = RouterDataV2::<VerifyWebhookSource, VerifyWebhookSourceFlowData, VerifyWebhookSourceRequestData, VerifyWebhookSourceResponseData> {
@@ -502,7 +510,7 @@ Ordered steps for implementing `VerifyWebhookSource` for a new connector.
 - **Never modify the body bytes before HMAC.** Keep `VerifyWebhookSourceRequestData.webhook_body` as the unparsed `Vec<u8>`; parsing and re-serializing will change whitespace, field order, or Unicode escapes and break verification. Bluesnap does this correctly: `body_str = String::from_utf8_lossy(&request.body)` in `bluesnap.rs:264` is only for logging/concatenation after signature math.
 - **Lowercase header lookups for HTTP header names.** HTTP headers are case-insensitive per RFC 7230; PayPal's `webhook_headers_lowercase` at `paypal/transformers.rs:3185-3192` is the reference pattern. Bluesnap's `.get("bls-signature")` only works because the gRPC intake normalizes keys upstream.
 - **Decode signatures before byte comparison.** `hex::decode` (Bluesnap at `bluesnap.rs:251`) or `base64` (Adyen converts in the reverse direction at `adyen.rs:796-804`). Never compare hex strings directly: different casing will falsely fail.
-- **Use `verify_signature` when available.** `common_utils::crypto::VerifySignature::verify_signature` implements constant-time comparison. Explicit `.eq(&signature)` after `sign_message` is acceptable for `Vec<u8>`-of-equal-length since the built-in `PartialEq` short-circuits but is typically acceptable given the inputs are already same-length digests. Prefer `verify_signature` unless you need to log the computed signature (see Adyen at `adyen.rs:791-804` for a case where logging required `sign_message`).
+- **Use `verify_signature`.** `common_utils::crypto::VerifySignature::verify_signature` implements constant-time comparison. When you compute the digest with `sign_message` yourself (e.g. the connector sends an encoded form you must re-encode), compare with `common_utils::crypto::constant_time_equal(&expected, &signature)` (`crates/common/common_utils/src/crypto.rs`) — never `==`, `.eq()` or string comparison, which short-circuit on the first mismatch. Adyen now uses `verify_signature` too (`adyen.rs`).
 - **Reject missing webhook secret with a real error for Family 2**, but consider `Ok(false)` for Family 1 connectors that log-and-continue (Novalnet pattern at `novalnet.rs:694-700`). The trait's default `Ok(false)` is explicitly designed to be non-fatal (`connector_types.rs:587`).
 - **Keep the out-of-band list short.** Only PayPal is on the external list at the pinned SHA. Every new entry adds an HTTP round-trip to *every* webhook; prefer in-band where possible.
 - **Allow-list JKU-style URLs.** When fetching keys from a connector-controlled URL, validate it against a fixed allow-list (`truelayer::ALLOWED_JKUS` at `truelayer/transformers.rs:1090`) to prevent SSRF/key-substitution.

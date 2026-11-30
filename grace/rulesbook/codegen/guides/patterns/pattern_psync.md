@@ -127,7 +127,10 @@ use domain_types::{
         PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData,
         // ... other imports
     },
+    errors::IntegrationError,
 };
+use common_utils::errors::CustomResult;
+use interfaces::connector_types;
 
 // In transformers import, include Psync types:
 use transformers::{
@@ -141,7 +144,23 @@ use transformers::{
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for {ConnectorName}<T>
 {
+    // Required, no default. Pick this connector's PSync lookup key explicitly.
+    fn validate_psync_reference_id(
+        &self,
+        data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), IntegrationError> {
+        connector_types::validate_psync_connector_transaction_id(data)
+    }
 }
+// When to override: `validate_psync_connector_transaction_id` (interfaces/src/connector_types.rs)
+// rejects a PSync that has no connector transaction id. If the connector looks a
+// payment up by something else, validate THAT key instead:
+//   - merchant reference: citigate.rs checks
+//     `payment_flow_data.connector_request_reference_id` (status checks use MerchantRef)
+//   - encoded data: adyen.rs requires `data.encoded_data.is_some()`
+//   - lookup fully decided at request build: cryptopay.rs returns `Ok(())`
+// There is no default impl, so an empty `impl PaymentSyncV2 for X {}` does not compile.
 
 // Add PSync flow to the macro prerequisites
 macros::create_all_prerequisites!(
@@ -2462,7 +2481,7 @@ mod psync_edge_case_tests {
   - [ ] Add `PSync` to connector_flow imports
   - [ ] Add `PaymentsSyncData` to connector_types imports
   - [ ] Import sync request/response types from transformers
-  - [ ] Implement `PaymentSyncV2` trait
+  - [ ] Implement `PaymentSyncV2` trait (including `validate_psync_reference_id`; no default)
   - [ ] Add PSync flow to `macros::create_all_prerequisites!`
   - [ ] Implement sync flow with `macros::macro_connector_implementation!`
   - [ ] Choose correct HTTP method (Get or Post)

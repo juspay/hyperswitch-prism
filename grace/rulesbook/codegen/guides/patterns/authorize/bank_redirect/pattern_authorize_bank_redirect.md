@@ -175,7 +175,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let amount = item
             .connector
             .amount_converter
-            .convert(item.router_data.request.amount.amount, item.router_data.request.currency)
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?;
 
         let payment_method = match &item.router_data.request.payment_method_data {
@@ -855,9 +855,15 @@ impl ConnectorPaymentsRequest {
                     bank: bank_name.to_string(),
                 })
             }
-            BankRedirectData::Blik { blik_code, .. } => {
+            BankRedirectData::Blik { blik_code } => {
+                // `blik_code: Option<Secret<String>>` (payment_method_data.rs).
                 Ok(PaymentMethodDetails::Blik {
-                    code: blik_code.to_string(),
+                    code: blik_code
+                        .clone()
+                        .ok_or(IntegrationError::MissingRequiredField {
+                            field_name: "blik_code",
+                            context: Default::default(),
+                        })?,
                 })
             }
             BankRedirectData::Interac { .. } => {

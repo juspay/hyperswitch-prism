@@ -1885,7 +1885,11 @@ let date = date_helpers::parse_iso_date(date_str)?;
 validation::validate_email(&email)?;
 
 // Or for connector-specific conversions
-let minor_amount = MinorUnit::from_major(major_amount, currency)?;
+let money = domain_types::utils::convert_back_amount_to_money(
+    &StringMajorUnitForConnector,
+    major_amount,
+    currency,
+)?;
 ```
 
 **Why This Matters:**

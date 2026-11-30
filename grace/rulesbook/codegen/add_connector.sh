@@ -1828,6 +1828,9 @@ generate_dynamic_implementations() {
 //   2. Add a manual marker-trait impl, e.g.
 //        impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 //            connector_types::PaymentAuthorizeV2<T> for ${NAME_PASCAL}<T> {}
+//      PaymentSyncV2 is the exception: it has a required
+//      \`validate_psync_reference_id\` method (usually
+//      \`connector_types::validate_psync_connector_transaction_id(data)\`).
 //   3. Add a \`macros::macro_connector_implementation!(...)\` block with the
 //      flow's request/response types, HTTP method, and \`get_url\`/\`get_headers\`.
 //      For a flow with NO outbound HTTP call (everything decided locally), use
@@ -1964,7 +1967,6 @@ PYEOF
 # Which edits apply depends on --kind:
 #
 #   payment       -> ConnectorEnum variant
-#                   + grpc_api_types::payments::Connector -> ConnectorEnum mapping
 #                   + ConnectorVariant arm  Ok(Self::Payment(ConnectorEnum::X))
 #   frm           -> FrmConnectorEnum variant
 #                   + ForeignTryFrom<AuthType> for FrmConnectorEnum arm
@@ -1981,8 +1983,10 @@ PYEOF
 #   sed -n '/pub enum ConnectorEnum {/,/^}/p' \
 #     crates/types-traits/domain_types/src/connector_types.rs | grep -c Plaid   # -> 0
 #
-# The proto Connector -> ConnectorEnum match already ends in `_ => Err(...)`, so
-# skipping that mapping for the non-payment kinds still compiles.
+# There is no proto `Connector` -> `ConnectorEnum` mapping to extend: that
+# ForeignTryFrom impl was removed (#2903), and ConnectorEnum is reached only via
+# AuthType -> ConnectorVariant. Verify (expect no output):
+#   grep -rn 'ForeignTryFrom<grpc_api_types::payments::Connector>' crates/
 update_domain_types() {
     log_step "Updating domain types ($KIND_ENUM, --kind $CONNECTOR_KIND)"
 
@@ -2022,15 +2026,8 @@ enum_open = content.index("{", enum_start)
 enum_close = find_matching_brace(content, enum_open)
 content = content[:enum_close] + "    %s,\n" % name + content[enum_close:]
 
-if in_connector_enum:
-    # 2a) Payment kinds only: proto Connector -> ConnectorEnum.
-    grpc_anchor = "            grpc_api_types::payments::Connector::Unspecified =>"
-    grpc_entry = "            grpc_api_types::payments::Connector::%s => Ok(Self::%s),\n" % (name, name)
-    if grpc_anchor not in content:
-        raise SystemExit("Connector enum gRPC mapping anchor not found")
-    content = content.replace(grpc_anchor, grpc_entry + grpc_anchor, 1)
-else:
-    # 2b) Non-payment kinds: ForeignTryFrom<AuthType> for <KindEnum>. That match
+if not in_connector_enum:
+    # 2) Non-payment kinds: ForeignTryFrom<AuthType> for <KindEnum>. That match
     # ends in `_ => Err(error_stack::Report::new(`; insert above the fallback.
     impl_start = content.index("impl ForeignTryFrom<AuthType> for %s {" % kind_enum)
     impl_close = find_matching_brace(content, content.index("{", impl_start))

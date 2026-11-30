@@ -132,7 +132,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
             merchant_account: auth_type.merchant_account,
             amount: Amount {
                 currency: router_data.request.currency.to_string(),
-                value: router_data.request.minor_refund_amount,
+                // `refund_money: Money` (private fields) - convert, don't unpack.
+                value: domain_types::utils::convert_amount(
+                    &common_utils::types::MinorUnitForConnector,
+                    &router_data.request.refund_money,
+                )?,
             },
             merchant_refund_reason: router_data.request.reason.clone(),
             reference: router_data.request.refund_id.clone(),
@@ -175,11 +179,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
         let router_data = &item.router_data;
         
         Ok(Self {
-            amount: Some(router_data.request.minor_refund_amount),
+            amount: Some(domain_types::utils::convert_amount(
+                &common_utils::types::MinorUnitForConnector,
+                &router_data.request.refund_money,
+            )?),
             currency: Some(router_data.request.currency.to_string()),
             reason: router_data.request.reason.clone(),
             description: None,
-            metadata: router_data.request.metadata.clone(),
+            // RefundsData has no `metadata` field; carry connector data in
+            // `refund_connector_metadata` / `connector_feature_data` if needed.
+            metadata: None,
             idempotency_key: Some(router_data.request.refund_id.clone()),
             refund_type: Some(RefundType::Full), // Determine based on amount vs original
         })
@@ -844,11 +853,11 @@ fn try_from(
 }
 
 fn is_partial_refund(request: &RefundsData) -> bool {
-    // Both operands must be the SAME type. `RefundsData` carries the amounts twice
-    // (domain_types/src/connector_types.rs:3471): `payment_amount: i64` /
-    // `refund_amount: i64`, and `minor_payment_amount: MinorUnit` /
-    // `minor_refund_amount: MinorUnit`. Compare minor-with-minor.
-    request.minor_refund_amount < request.minor_payment_amount
+    // `RefundsData` (domain_types/src/connector_types.rs) carries the amounts as
+    // `payment_money: Money` / `refund_money: Money`; the old `refund_amount`,
+    // `payment_amount`, `minor_*` fields are gone. `Money` fields are private,
+    // so compare the `MinorUnit`s through `.amount()`.
+    request.refund_money.amount() < request.payment_money.amount()
 }
 ```
 
@@ -879,8 +888,8 @@ fn try_from(
 
 > `RefundsData` has **no** `payment_method` field — verify with
 > `awk '/pub struct RefundsData/,/^}/' crates/types-traits/domain_types/src/connector_types.rs`.
-> The fields available to gate on are `refund_amount` / `payment_amount` (and their `minor_*`
-> counterparts), `currency`, `capture_method`, `connector_transaction_id`, and the carriers
+> The fields available to gate on are `refund_money` / `payment_money` (`Money`; read with
+> `.amount()`), `currency`, `capture_method`, `connector_transaction_id`, and the carriers
 > `connector_feature_data` / `refund_connector_metadata`.
 > If the connector's refund support depends on the **payment method**, that fact is not in
 > `RefundsData`: it must be written into `connector_metadata` during Authorize and read back
@@ -894,7 +903,7 @@ fn try_from(
     let req = &router_data.request;
 
     // Gate on a field RefundsData actually carries. Partial refunds are the common case:
-    if req.refund_amount != req.payment_amount {
+    if req.refund_money != req.payment_money {
         return Err(IntegrationError::NotSupported {
             message: "Partial refunds are not supported by this connector".to_string(),
             connector: "{connector_name_lower}",

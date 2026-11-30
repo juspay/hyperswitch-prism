@@ -80,7 +80,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
 Where `TraitName` is:
 - `PaymentAuthorizeV2` for Authorize
-- `PaymentSyncV2` for PSync
+- `PaymentSyncV2` for PSync (not generic over `T`, and NOT an empty impl: it must define `fn validate_psync_reference_id(&self, data: &PaymentsSyncData, payment_flow_data: &PaymentFlowData) -> CustomResult<(), IntegrationError>`; the usual body is `connector_types::validate_psync_connector_transaction_id(data)`)
 - `PaymentCapture` for Capture
 - `PaymentVoidV2` for Void
 - `RefundV2` for Refund

@@ -567,10 +567,13 @@ impl<T: PaymentMethodDataTypes> TryFrom<ExamplePayRouterData<RouterDataV2<Author
         let router_data = item.router_data;
         let connector = item.connector;
 
-        let amount = connector.amount_converter.convert(
-            router_data.request.amount.amount,
-            router_data.request.currency,
-        )?;
+        // `request.money` is domain Money; converters take `&Money`.
+        let amount = connector
+            .amount_converter
+            .convert(&router_data.request.money)
+            .change_context(errors::IntegrationError::AmountConversionFailed {
+                context: Default::default(),
+            })?;
 
         Ok(Self {
             amount,

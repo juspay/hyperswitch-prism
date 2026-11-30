@@ -596,7 +596,8 @@ PayLaterData::AfterpayClearpayRedirect { .. } => {
 
 ```rust
 PayLaterData::KlarnaSdk { token } => {
-    if token.is_empty() {
+    // `token: Secret<String>` (payment_method_data.rs): peek to inspect it.
+    if token.peek().is_empty() {
         return Err(IntegrationError::MissingRequiredField {
             field_name: "token",
             context: Default::default() }.into());

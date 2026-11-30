@@ -95,17 +95,23 @@ populate a response-side object when the request type actually stores one.
 
 ### Authorize / PSync
 
-Transit sometimes returns a processed amount. When it does, parse it back into
-`MinorUnit`; when it does not, Transit has not echoed currency and may not echo
-an auth-only amount, so the transformer falls back to the request values with a
-comment:
+Transit sometimes returns a processed amount. When it does, it converts it back
+into `Money` with the connector's converter (`convert_back`); when it does not,
+Transit has not echoed currency and may not echo an auth-only amount, so the
+transformer falls back to the request values with a comment. Integrity objects
+hold `MinorUnit`, so read it off `Money` with `.amount()`:
 
 ```rust
+// amount_captured / amount_capturable: Option<Money>, from convert_back
+let integrity_amount = amount_captured
+    .as_ref()
+    .or(amount_capturable.as_ref())
+    .map(|money| money.amount())
+    .unwrap_or(router_data.request.money.amount());
+
 request: PaymentsAuthorizeData {
     integrity_object: Some(AuthoriseIntegrityObject {
-        amount: minor_amount_captured
-            .or(minor_amount_capturable)
-            .unwrap_or(router_data.request.amount),
+        amount: integrity_amount,
         currency: router_data.request.currency,
     }),
     ..router_data.request.clone()
@@ -119,14 +125,18 @@ point as major units and a plain integer as minor units before constructing
 ### Capture
 
 Transit capture responses may echo `transactionAmount`. Use the echoed capture
-amount when present; fall back to `amount_to_capture.amount` only when Transit
-omits it:
+amount when present; fall back to `capture_money.amount()` only when Transit
+omits it (`CaptureIntegrityObject.amount_to_capture` is still the field name):
 
 ```rust
+let integrity_amount = amount_captured
+    .as_ref()
+    .map(|money| money.amount())
+    .unwrap_or(router_data.request.capture_money.amount());
+
 request: PaymentsCaptureData {
     integrity_object: Some(CaptureIntegrityObject {
-        amount_to_capture: minor_amount_captured
-            .unwrap_or(router_data.request.amount_to_capture.amount),
+        amount_to_capture: integrity_amount,
         currency: router_data.request.currency,
     }),
     ..router_data.request.clone()

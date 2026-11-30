@@ -146,8 +146,13 @@ fn get_url(&self, req: &RouterDataV2<SetupMandate, ...>) -> CustomResult<String,
 **Connectors**: Adyen, Cybersource, Authorizedotnet
 
 ```rust
-// Use zero amount for verification
-let amount = MinorUnit::new(0);
+// Use zero amount for verification. Build domain Money with `Money::zero`
+// (`Money::from_minor_unit` is disallowed in connector-integration, clippy.toml).
+let amount = data.connector.amount_converter
+    .convert(&Money::zero(data.router_data.request.currency))
+    .change_context(IntegrationError::AmountConversionFailed {
+        context: Default::default(),
+    })?;
 ```
 
 #### Minimal Amount (30%)
@@ -155,10 +160,12 @@ let amount = MinorUnit::new(0);
 
 ```rust
 // Use minimal amount (typically $0.01 or equivalent)
-let amount = data.connector.amount_converter.convert(
-    common_utils::types::MinorUnit::new(1),
-    data.router_data.request.currency,
-)?;
+// `Money::one_minor_unit` is one minor unit, not one major unit (tsys/transformers.rs).
+let amount = data.connector.amount_converter
+    .convert(&Money::one_minor_unit(data.router_data.request.currency))
+    .change_context(IntegrationError::AmountConversionFailed {
+        context: Default::default(),
+    })?;
 ```
 
 #### No Amount Required (10%)
@@ -1185,7 +1192,7 @@ These five connectors were added between commits `846fc79da` and `92ebf92a0`. Ea
 - **Request struct**: `pub struct Shift4SetupMandateRequest<T: PaymentMethodDataTypes>` with `captured: bool` (always `false`), optional embedded `customer` payload — `crates/integrations/connector-integration/src/connectors/shift4/transformers.rs:1221`.
 - **Response alias**: `pub type Shift4SetupMandateResponse = Shift4PaymentsResponse` — `crates/integrations/connector-integration/src/connectors/shift4/transformers.rs:1254`.
 - **Mandate id extraction**: uses `response.id` (charge id) as `connector_mandate_id`; see response-transformation block starting at `crates/integrations/connector-integration/src/connectors/shift4/transformers.rs:1363`.
-- **Amount handling**: caller-supplied `minor_amount` — 0 permitted for zero-dollar CoF, but missing is rejected as `MissingRequiredField { field_name: "amount" }` — `crates/integrations/connector-integration/src/connectors/shift4/transformers.rs:1330`.
+- **Amount handling**: caller-supplied amount (`request.money: Option<Money>`) — 0 permitted for zero-dollar CoF, but missing is rejected as `MissingRequiredField { field_name: "amount" }` — `crates/integrations/connector-integration/src/connectors/shift4/transformers.rs:1330`.
 
 ### NMI (PR #1060, commit `48437cd7a`)
 

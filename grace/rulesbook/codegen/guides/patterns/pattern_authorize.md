@@ -138,6 +138,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::marker::Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for {ConnectorName}<T>
 {
+    // Required, no default. Pick this connector's PSync lookup key explicitly.
+    fn validate_psync_reference_id(
+        &self,
+        data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), IntegrationError> {
+        connector_types::validate_psync_connector_transaction_id(data)
+    }
 }
 
 // Add other trait implementations as needed...
@@ -706,7 +714,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> CustomResult<Option<RequestContent>, errors::IntegrationError> {
         let converted_amount = self
             .amount_converter
-            .convert(req.request.amount.amount, req.request.currency)
+            .convert(&req.request.money)
             .change_context(errors::IntegrationError::RequestEncodingFailed { context: Default::default() })?;
         
         let connector_router_data = {ConnectorName}RouterData::try_from((converted_amount, req))?;
@@ -1448,18 +1456,13 @@ let (country_code, number) = phone_data.parse_phone_number()?;
 ### Amount Conversion Helpers
 
 ```rust
-// Helper function for amount conversion
-pub fn convert_amount(
-    amount_converter: &dyn AmountConvertor<Output = {AmountType}>,
-    amount: MinorUnit,
-    currency: common_enums::Currency,
-) -> Result<{AmountType}, IntegrationError> {
-    amount_converter
-        .convert(amount, currency)
-        .change_context(IntegrationError::RequestEncodingFailed {
-            context: Default::default(),
-        })
-}
+// Don't hand-roll a conversion helper: use the shared one.
+// domain_types::utils::convert_amount<T>(
+//     amount_convertor: &dyn AmountConvertor<Output = T>,
+//     money: &Money,
+// ) -> Result<T, Report<IntegrationError>>
+use domain_types::utils::convert_amount;
+let amount: {AmountType} = convert_amount(self.amount_converter, &req.request.money)?;
 
 // Amount validation
 pub fn validate_amount(amount: MinorUnit) -> Result<(), IntegrationError> {

@@ -435,8 +435,11 @@ fn build_request(&self, req: &RouterDataV2<RSync, ...>) -> CustomResult<...> {
 ```rust
 fn build_request(&self, req: &RouterDataV2<RSync, ...>) -> CustomResult<...> {
     let auth = {ConnectorName}AuthType::try_from(&req.connector_config)?;
-    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs().to_string();
-    let request_id = Uuid::new_v4().to_string();
+    // Raw clock / UUID calls are disallowed in connector code (clippy.toml).
+    // Use the shared clock; do not mint an id (Prism creates no new IDs) — send
+    // the caller-supplied `merchant_request_id` when the connector requires one.
+    let timestamp = common_utils::date_time::now_unix_timestamp().to_string();
+    let request_id = req.resource_common_data.get_merchant_request_id()?;
     
     let payload = self.get_request_body(req)?;
     let signature = self.generate_signature(&auth.secret, &timestamp, &payload)?;
@@ -1079,8 +1082,10 @@ For high-frequency RSync operations, consider implementing request caching:
 fn should_skip_sync(&self, req: &RouterDataV2<RSync, ...>) -> bool {
     // Skip sync if recently queried (within last 30 seconds)
     let cache_key = format!("rsync_{}", req.request.connector_refund_id);
+    // `timestamp`: i64 unix seconds. Read the clock via common_utils::date_time
+    // (std::time::SystemTime::now is disallowed in connector code).
     self.cache.get(&cache_key).map(|timestamp| {
-        SystemTime::now().duration_since(timestamp).unwrap().as_secs() < 30
+        common_utils::date_time::now_unix_timestamp() - timestamp < 30
     }).unwrap_or(false)
 }
 ```
