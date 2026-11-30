@@ -48,7 +48,7 @@ function _buildAuthenticateRequest(): types.IPaymentMethodAuthenticationServiceA
             "billingAddress": {
             }
         },
-        "metadata": {"value": "{\"device_channel\":\"BRW\"}"},  // Connector-specific passthrough. Must NOT carry 3DS values: those have dedicated fields (17-24) and are never read from here.
+        "metadata": {"value": "{\"device_channel\":\"BRW\"}"},  // Connector-specific passthrough. Must NOT carry 3DS values: those have dedicated typed fields below and are never read from here.
         "returnUrl": "https://example.com/3ds-return",  // URLs for Redirection. For 3DS this is the browser challenge return URL (EMVCo notificationURL / threeDSRequestorURL).
         "continueRedirectionUrl": "https://example.com/3ds-continue",
         "browserInfo": {  // Contextual Information.
