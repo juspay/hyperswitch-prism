@@ -22,7 +22,7 @@ use domain_types::{
     },
     errors,
     payment_method_data::{
-        ApplePayPaymentData, Card, CardDetailsForNetworkTransactionId, CardWithNoCvc,
+        ApplePayPaymentData, Card, CardDetailsForNetworkTransactionId, CardType, CardWithNoCvc,
         DefaultPCIHolder, GpayTokenizationData, NetworkTokenData, PaymentMethodData,
         PaymentMethodDataTypes, RawCardNumber, WalletData,
     },
@@ -2386,21 +2386,38 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let request = &item.router_data.request;
         let api_transaction_id =
             get_sync_api_transaction_id(&item.router_data.resource_common_data)?;
-        // PSync supports credit only. A timed-out Authorize may have no metadata;
-        // the shared Card method type cannot identify debit in that case.
+        // The sync request carries the attempt's card type independently of response metadata,
+        // so a timed-out debit authorization is rejected before a credit replay is constructed.
         let metadata =
             WorldpayraftConnectorMetadata::try_from(request.connector_feature_data.as_ref())?;
-        if metadata.transaction_type == Some(WorldpayraftTransactionType::Debit) {
+        let is_debit = matches!(request.card_type.as_ref(), Some(CardType::Debit))
+            || metadata.transaction_type == Some(WorldpayraftTransactionType::Debit);
+        if is_debit {
             return Err(errors::IntegrationError::NotSupported {
-                message: "Payment sync for debit transactions".into(),
+                message: "Payment sync for debit transactions is not supported".into(),
                 connector: "worldpayraft",
                 context: errors::IntegrationErrorContext {
                     additional_context: Some(
-                        "connector_feature_data.transaction_type identifies a debit transaction; payment sync supports only credit authorization/purchase replay".into(),
+                        "Worldpay RAFT payment sync supports only credit authorization/purchase replay".into(),
                     ),
                     ..Default::default()
                 },
-            }.into());
+            }
+            .into());
+        }
+        let is_credit = matches!(request.card_type.as_ref(), Some(CardType::Credit))
+            || metadata.transaction_type == Some(WorldpayraftTransactionType::Credit);
+        if !is_credit {
+            return Err(errors::IntegrationError::MissingRequiredField {
+                field_name: "payment_method_type",
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "Worldpay RAFT cannot safely replay payment sync without knowing whether the original authorization was credit or debit".into(),
+                    ),
+                    ..Default::default()
+                },
+            }
+            .into());
         }
         let auth = WorldpayraftAuthType::try_from(&item.router_data.connector_config)?;
         let transaction_amount = item
