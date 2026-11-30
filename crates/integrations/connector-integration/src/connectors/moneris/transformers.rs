@@ -218,7 +218,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .request
             .money
             .as_ref()
-            .is_some_and(|money| money.amount() > common_utils::types::MinorUnit::zero())
+            .is_some_and(|money| money.amount().is_greater_than(0))
         {
             return Err(error_stack::report!(IntegrationError::FlowNotSupported {
                 flow: "SetupMandate with a non-zero amount".to_string(),
