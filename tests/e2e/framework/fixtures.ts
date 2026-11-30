@@ -53,6 +53,18 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
       }
       base.skip(!!exclusion, exclusion?.reason);
       info.annotations.push({
+        type: "Target mode",
+        description: process.env.E2E_TARGET_MODE ?? "Target mode not reported",
+      });
+      info.annotations.push({
+        type: "HS revision",
+        description: process.env.E2E_HS_REVISION ?? "HS revision not reported",
+      });
+      info.annotations.push({
+        type: "UCS revision",
+        description: process.env.E2E_UCS_REVISION ?? "UCS revision not reported",
+      });
+      info.annotations.push({
         type: "What this test does",
         description: scenario.description,
       });

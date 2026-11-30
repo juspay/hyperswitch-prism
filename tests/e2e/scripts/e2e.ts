@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { accessSync, constants, readFileSync, statSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   parseE2eCommand,
   playwrightArguments,
@@ -34,7 +35,10 @@ const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 const env = commandEnvironment(command);
 
-if (!command.hsBaseUrl) run(npm, ["run", "stack:up"], env);
+if (!command.hsBaseUrl) {
+  run(npm, ["run", "stack:up"], env);
+  applyManagedTargetMetadata(env, command);
+}
 run(npx, playwrightArguments(projects, command.headless), env);
 
 function run(command: string, args: string[], env: NodeJS.ProcessEnv): void {
@@ -74,7 +78,36 @@ function commandEnvironment(
             `docker.io/juspaydotin/hyperswitch-prism:${command.ucsTag}`,
         }
       : {}),
+    ...(command.hsBaseUrl
+      ? {
+          E2E_TARGET_MODE: "External HS with HS-owned UCS",
+          E2E_HS_REVISION:
+            process.env.HS_REVISION ?? "Externally managed; revision not provided",
+          E2E_UCS_REVISION: "Owned by the external HS target",
+        }
+      : {}),
   };
+}
+
+function applyManagedTargetMetadata(
+  env: NodeJS.ProcessEnv,
+  command: ReturnType<typeof parseE2eCommand>,
+): void {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const versions = JSON.parse(
+    readFileSync(resolve(root, ".runtime/versions.json"), "utf8"),
+  ) as {
+    hsImageId: string;
+    hsRevision: string;
+    ucsImageId: string | null;
+  };
+  env.E2E_TARGET_MODE = command.ucsBaseUrl
+    ? "Managed HS with developer-run UCS"
+    : "Managed HS with managed UCS";
+  env.E2E_HS_REVISION = `${versions.hsRevision} (${versions.hsImageId})`;
+  env.E2E_UCS_REVISION = command.ucsBaseUrl
+    ? (process.env.UCS_REVISION ?? "Developer process; revision not provided")
+    : (versions.ucsImageId ?? "Managed UCS image ID unavailable");
 }
 
 function validateTarget(command: ReturnType<typeof parseE2eCommand>): void {

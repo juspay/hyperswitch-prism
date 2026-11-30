@@ -80,7 +80,8 @@ for developer debugging.
 
 - Use the green play button beside a folder, file, or test to run that scope.
 - Read **Annotations** for **What this test does**, **Pass criteria**, and any
-  **Connector-specific behavior**.
+  **Connector-specific behavior**, plus the target mode and available HS/UCS
+  revisions.
 - Read **Actions** for the ordered payment journey and its checks.
 - Read **Attachments** for expected/actual comparisons and correlated,
   masked UCS evidence.

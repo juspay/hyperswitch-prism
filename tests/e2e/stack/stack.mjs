@@ -172,6 +172,9 @@ if (!checkout || !existsSync(resolve(checkout, "docker-compose.yml"))) {
 const dieselConfig = resolve(runtime, "diesel.toml");
 if (action === "up") {
   if (!externalUcsBaseUrl) run("docker", ["pull", ucsImage]);
+  const hsImageId = imageId(hsImage);
+  const ucsImageId = externalUcsBaseUrl ? null : imageId(ucsImage);
+  const hsRevision = output("git", ["-C", checkout, "rev-parse", "HEAD"]);
   writeFileSync(
     dieselConfig,
     '[migrations_directory]\ndir = "/app/migrations"\n',
@@ -181,7 +184,10 @@ if (action === "up") {
     JSON.stringify(
       {
         hsImage,
+        hsImageId,
+        hsRevision,
         ucsImage: externalUcsBaseUrl ? null : ucsImage,
+        ucsImageId,
         ucsBaseUrl: externalUcsBaseUrl ?? "http://ucs:8000",
         ucsEnvironment,
         ucsConnectors,
@@ -191,6 +197,14 @@ if (action === "up") {
       2,
     ),
   );
+}
+
+function imageId(image) {
+  const id = output("docker", ["image", "inspect", "--format", "{{.Id}}", image]);
+  if (!/^sha256:[0-9a-f]{64}$/.test(id)) {
+    throw new Error("Container image has an invalid immutable image ID");
+  }
+  return id;
 }
 
 const compose = [
