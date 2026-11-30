@@ -1,9 +1,6 @@
 use crate::{types::ResponseRouterData, utils};
 use common_enums::{MitCategory, PaymentChannel, RefundStatus};
-use common_utils::{
-    types::{AmountConvertor, ConnectorMinorUnit, ConnectorMinorUnitForConnector, Money},
-    Email,
-};
+use common_utils::{types::Money, Email};
 use domain_types::{
     connector_flow::{
         Authorize, Capture, IncrementalAuthorization, PostAuthenticate, PreAuthenticate, RSync,
@@ -222,26 +219,27 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .money
             .as_ref()
             .map(|money| {
-                ConnectorMinorUnitForConnector
+                item.connector
+                    .amount_converter
                     .convert(money)
                     .change_context(IntegrationError::AmountConversionFailed {
                         context: IntegrationErrorContext {
                             suggested_action: Some(
-                                "Verify that the setup-mandate amount can be represented in \
-                                 connector minor units."
+                                "Verify that the setup-mandate amount can be represented by \
+                                 the Moneris amount converter."
                                     .to_string(),
                             ),
                             doc_url: None,
                             additional_context: Some(
-                                "Failed to convert Moneris SetupMandate amount to \
-                                 ConnectorMinorUnit."
+                                "Failed to convert the Moneris SetupMandate amount using the \
+                                 connector amount converter."
                                     .to_string(),
                             ),
                         },
                     })
             })
             .transpose()?
-            .is_some_and(|amount| amount > ConnectorMinorUnit::zero());
+            .is_some_and(|amount| amount > common_utils::types::MinorUnit::zero());
 
         if has_positive_amount {
             return Err(error_stack::report!(IntegrationError::FlowNotSupported {
