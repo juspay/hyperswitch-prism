@@ -3,6 +3,10 @@ import { HyperswitchClient, stringField } from "./hyperswitch-client.js";
 import type { TestMerchant } from "./merchant-setup.js";
 import type { Json, JsonObject } from "./types.js";
 import {
+  isUnavailableEvidence,
+  optionalDatabaseEvidence,
+} from "./database-evidence.js";
+import {
   readRecordedMandate,
   readRecordedNetworkTransactionReference,
   readRecordedPayment,
@@ -115,23 +119,42 @@ export class PaymentOperations {
   }
 
   async readRecordedPayment(paymentId: string) {
-    return test.step("Read recorded payment and active attempt from HS database", () =>
-      readRecordedPayment(this.merchant.merchantId, paymentId));
+    return test.step(
+      "Read recorded payment and active attempt from HS database",
+      () =>
+        optionalDatabaseEvidence(() =>
+          readRecordedPayment(this.merchant.merchantId, paymentId),
+        ),
+    );
   }
 
   async readRecordedMandate(mandateId: string) {
     return test.step("Read recorded mandate from HS database", () =>
-      readRecordedMandate(this.merchant.merchantId, mandateId));
+      optionalDatabaseEvidence(() =>
+        readRecordedMandate(this.merchant.merchantId, mandateId),
+      ),
+    );
   }
 
   async readRecordedNetworkTransactionReference(paymentId: string) {
     return test.step(
       "Read the recorded network transaction reference from HS database",
-      () =>
-        readRecordedNetworkTransactionReference(
-          this.merchant.merchantId,
-          paymentId,
-        ),
+      async () => {
+        const evidence = await optionalDatabaseEvidence(() =>
+          readRecordedNetworkTransactionReference(
+            this.merchant.merchantId,
+            paymentId,
+          ),
+        );
+        if (isUnavailableEvidence(evidence)) {
+          test.skip(
+            true,
+            "This scenario requires an HS database network-transaction reference",
+          );
+          throw new Error("Database-dependent scenario did not stop");
+        }
+        return evidence;
+      },
     );
   }
 }

@@ -1,4 +1,5 @@
 import { test } from "@playwright/test";
+import { optionalDatabaseEvidence } from "./database-evidence.js";
 import { HyperswitchClient, stringField } from "./hyperswitch-client.js";
 import type { TestMerchant } from "./merchant-setup.js";
 import {
@@ -48,16 +49,24 @@ export class RefundOperations {
 
   async readRecordedRefund(refundId: string, paymentId: string) {
     return test.step("Read recorded refund from HS database", () =>
-      readRecordedRefund(this.merchant.merchantId, refundId, paymentId));
+      optionalDatabaseEvidence(() =>
+        readRecordedRefund(this.merchant.merchantId, refundId, paymentId),
+      ),
+    );
   }
 
   async readRecordedRefundReversal(refundId: string, paymentId: string) {
-    return test.step("Read recorded refund-reversal metadata from HS database", () =>
-      readRecordedRefundReversal(
-        this.merchant.merchantId,
-        refundId,
-        paymentId,
-      ));
+    return test.step(
+      "Read recorded refund-reversal metadata from HS database",
+      () =>
+        optionalDatabaseEvidence(() =>
+          readRecordedRefundReversal(
+            this.merchant.merchantId,
+            refundId,
+            paymentId,
+          ),
+        ),
+    );
   }
 }
 

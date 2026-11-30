@@ -139,13 +139,18 @@ async function enableUcs(hs: HyperswitchClient): Promise<void> {
   if (response.ok()) {
     const config = await response.json();
     if (config.value !== "true") {
-      throw new Error("The local Hyperswitch stack has UCS disabled");
+      throw new Error("The selected Hyperswitch target has UCS disabled");
     }
     return;
   }
   if (response.status() !== 404) {
     throw new Error(
       `Cannot read Hyperswitch UCS configuration: HTTP ${response.status()}`,
+    );
+  }
+  if (process.env.E2E_EXTERNAL_HS) {
+    throw new Error(
+      "The selected Hyperswitch target must already have UCS enabled",
     );
   }
   await hs.call("POST", "/configs/", configuration.adminApiKey, {

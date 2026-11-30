@@ -1,5 +1,6 @@
 import { test, type TestInfo } from "@playwright/test";
 import type { UcsAudit } from "./ucs-audit.js";
+import { isUnavailableEvidence } from "./database-evidence.js";
 
 export class Report {
   constructor(
@@ -14,6 +15,13 @@ export class Report {
     assertion: (values: { actual: A; expected: E }) => void | Promise<void>,
   ): Promise<void> {
     await test.step(name, async () => {
+      if (isUnavailableEvidence(comparison.actual)) {
+        this.info.annotations.push({
+          type: "Optional DB check unavailable",
+          description: `${name}: ${comparison.actual.reason}`,
+        });
+        return;
+      }
       try {
         await assertion(comparison);
       } finally {

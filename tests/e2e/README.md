@@ -2,7 +2,22 @@
 
 These tests exercise payment flows through Hyperswitch and UCS against processor sandbox environments.
 
-## Run locally
+## Quick start
+
+After the one-time setup below, the minimal command starts the tested local HS
+and UCS images and opens Playwright UI for the selected connector:
+
+```sh
+npm run e2e -- adyen
+```
+
+Add `--headless` to run the same selection without UI:
+
+```sh
+npm run e2e -- adyen --headless
+```
+
+### One-time setup
 
 Requirements: Node.js 22+, Docker Compose 2.24.4+, and a Hyperswitch-compatible connector credentials JSON file. The Compose override uses the standard `!override` and `!reset` merge tags.
 
@@ -10,7 +25,6 @@ Requirements: Node.js 22+, Docker Compose 2.24.4+, and a Hyperswitch-compatible 
 cd tests/e2e
 npm ci
 export CONNECTOR_AUTH_FILE_PATH=/absolute/path/to/connector-auth.json
-npm run e2e -- adyen
 ```
 
 The command starts or reuses the isolated development stack and opens Playwright
@@ -18,6 +32,42 @@ UI with every synthetic Adyen merchant variant selected. Choose individual
 scenarios or folders in the UI. Use another registered connector name, or
 `npm run e2e -- all` to show every connector project. Stop the stack with
 `npm run stack:down`; database volumes are retained.
+
+### Optional targets and versions
+
+Use an already-running local, integration, or sandbox HS. That HS owns its UCS
+routing, so the runner neither starts nor selects UCS:
+
+```sh
+HS_ADMIN_API_KEY='<approved test admin key>' \
+  npm run e2e -- adyen --hs http://localhost:8080
+
+HS_ADMIN_API_KEY='<approved test admin key>' \
+  npm run e2e -- adyen --hs https://sandbox-hs.example
+```
+
+The remote target must permit creation of disposable synthetic test merchants.
+Keep real environment URLs and admin keys outside source control. Set
+`HS_DATABASE_URL` only when read-only database verification is available;
+otherwise API checks continue and unavailable DB evidence is annotated. A DB
+query that returns an incorrect value still fails.
+
+To test UCS started by a connector developer with `cargo run`, let the runner
+start HS and point that HS container to the host UCS server:
+
+```sh
+npm run e2e -- adyen --ucs http://host.docker.internal:8000
+```
+
+To select published images by tag instead of the repository's tested default
+digests:
+
+```sh
+npm run e2e -- adyen --hs-tag <tag> --ucs-tag <tag>
+```
+
+`HS_IMAGE` and `UCS_IMAGE` remain advanced full-image overrides. Do not combine
+them with their corresponding tag options.
 
 ### Read and run tests in the UI
 
@@ -44,43 +94,6 @@ npm test -- --project adyen/merchant_01
 ```
 
 Open its HTML report with `npx playwright show-report`.
-
-### Use locally built HS and UCS
-
-Connector developers can run the same scenarios against services built from
-their local source without changing the framework or building test-specific
-images:
-
-1. Start UCS locally.
-2. Configure the local HS process to use that UCS endpoint, then start HS and
-   its database.
-3. From `tests/e2e`, run:
-
-```sh
-CONNECTOR_AUTH_FILE_PATH=/absolute/path/to/sandbox-credentials.json \
-  npm run test:local -- --project adyen/merchant_01
-```
-
-The default targets are HS at `127.0.0.1:8080` and PostgreSQL at
-`127.0.0.1:15432`. Override ports without changing source:
-
-```sh
-HS_PORT=9090 HS_DB_PORT=5433 \
-CONNECTOR_AUTH_FILE_PATH=/absolute/path/to/sandbox-credentials.json \
-  npm run test:local -- --project adyen/merchant_01
-```
-
-For non-default local database credentials, set `HS_BASE_URL`,
-`HS_DATABASE_URL`, and, when required, `HS_ADMIN_API_KEY`. The tests
-intentionally accept no UCS URL: payment calls must enter through HS, and the
-developer's HS configuration owns the HS-to-UCS connection. Pointing the test
-runner directly at UCS would bypass the integration being tested.
-
-`test:local` is a guard around the normal Playwright command. It accepts only
-loopback HS and database addresses, requires an absolute credential-file path,
-rejects `UCS_ENVIRONMENT=production`, and refuses to run when `CI` is enabled.
-It does not start or stop either server, read or copy credential contents, or
-alter the existing `npm test`, `test:s3`, and Compose/Jenkins paths.
 
 `HS_IMAGE` and `UCS_IMAGE` select container images. Defaults are pinned to tested immutable digests in `stack/stack.mjs`; supporting service images and the gRPC health probe are also pinned. Update pins deliberately and rerun the sandbox scenario. The versioned Diesel installer is checked against its recorded SHA-256 before execution; that installer also verifies the platform binary checksum. Configuration and migrations come from the matching Hyperswitch source revision, cached after the first run. `HS_SOURCE_DIR` can supply an existing matching checkout; `HS_REF` can explicitly select its revision. Use reviewed versions or digests for image overrides in Jenkins.
 
