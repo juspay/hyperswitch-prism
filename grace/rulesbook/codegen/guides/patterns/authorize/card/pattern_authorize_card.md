@@ -462,6 +462,95 @@ fn build_threeds_form(
 }
 ```
 
+#### Zero-leg 3DS return
+
+When the LEG-COUNT procedure (`.gracerules_add_flow` §FLOW-GROUP MAP) selects no authentication
+marker, 3DS rides inside `Authorize`: its response maps the connector's "customer action required"
+state to `AttemptStatus::AuthenticationPending` and sets `redirection_data` to the ACS redirect. What
+comes back after the shopper is recorded in plan `three_ds.return_leg`, and it is decided by the URL
+the connector hands the PSP — a field of `PaymentsAuthorizeData` (`domain_types/src/connector_types.rs`):
+
+| `return_leg` | URL handed to the PSP | Hyperswitch return | What UCS receives |
+|---|---|---|---|
+| `authorize_redirect_response` | `complete_authorize_url: Option<String>` | `/redirect/complete/{connector}` → `CompleteAuthorize` | `PaymentService/Authorize` again, with `redirection_response` → `PaymentsAuthorizeData.redirect_response: Option<ContinueRedirectionResponse>` (`{ params, payload }`) |
+| `psync` | `router_return_url: Option<String>` | `/redirect/response/{connector}` | `PaymentService/Get` (`PSync`) |
+
+Hyperswitch acts on either return only if its connector shell's `ConnectorRedirectResponse::get_flow_type`
+returns `Trigger` (the default is `Avoid`) — `grace/workflow/2.5_e2e.md` Phase 3.
+
+**Shape (a) — `authorize_redirect_response` (airwallex).** The initial Authorize points the PSP at
+`complete_authorize_url` (`airwallex/transformers.rs:1186-1194`):
+
+```rust
+let return_url = match &item.router_data.request.payment_method_data {
+    domain_types::payment_method_data::PaymentMethodData::Card(_) => item
+        .router_data
+        .request
+        .complete_authorize_url
+        .clone()
+        .or_else(|| item.router_data.request.get_router_return_url().ok()),
+    _ => item.router_data.request.get_router_return_url().ok(),
+};
+```
+
+The response maps the status and the redirect (`airwallex/transformers.rs:1492-1496`, status table
+`get_payment_status` at `:1422`, `RequiresCustomerAction` → `AttemptStatus::AuthenticationPending`;
+redirect built by `build_redirection_data` at `:1411` as `RedirectForm::from((url, Method::Get))`):
+
+```rust
+let status = get_payment_status(&item.response.status, &item.response.next_action);
+let redirection_data = build_redirection_data(&item.response.next_action);
+```
+
+The return Authorize is told apart from the initial charge by one predicate, used by both the URL and
+the body so they cannot disagree (`airwallex/transformers.rs:1005-1013`; `airwallex.rs:292` picks
+`confirm_continue` over `confirm`; the body builder at `airwallex/transformers.rs:1237-1242` echoes
+`redirect_response.payload` back as `three_ds.acs_response`):
+
+```rust
+pub(crate) fn is_card_three_ds_continue<T: PaymentMethodDataTypes>(
+    request: &PaymentsAuthorizeData<T>,
+) -> bool {
+    request.redirect_response.is_some()
+        && matches!(
+            request.payment_method_data,
+            domain_types::payment_method_data::PaymentMethodData::Card(_)
+        )
+}
+```
+
+The same `redirect_response.is_some()` branch, without any authentication marker on the composite
+path, is in `ecommpay/transformers.rs:921` (though ecommpay returns its ACS redirect from PSync, not
+from Authorize — `ecommpay.rs:12-19`) and, alongside a declared `PreAuthenticate`, in
+`ilixium/transformers.rs:385`, `saferpay/transformers.rs:396`, `nmi/transformers.rs:408` and
+`worldpayxml.rs:406`. Without that branch the return Authorize re-runs the initial charge.
+
+**Shape (b) — `psync` (stripe).** The Authorize request hands the PSP `router_return_url`
+(`stripe/transformers.rs:3394-3398`; aci does the same as `shopper_result_url` at
+`aci/transformers.rs:820`):
+
+```rust
+return_url: item
+    .request
+    .router_return_url
+    .clone()
+    .unwrap_or_else(|| "https://juspay.in/".to_string()),
+```
+
+The response maps `RequiresCustomerAction` to `AuthenticationPending` (`stripe/transformers.rs:3486-3492`)
+and the next action to a `RedirectForm` (`stripe/transformers.rs:3967-3969`):
+
+```rust
+let redirection_data = redirect_data
+    .and_then(|redirection_data| redirection_data.get_url())
+    .map(|redirection_url| RedirectForm::from((redirection_url, Method::Get)));
+```
+
+Nothing on the Authorize side reads `redirect_response`; the return is a PSync that reads the outcome
+(aci `AciPaymentStatus::RedirectShopper` at `aci/transformers.rs:1262`, checkout
+`CheckoutPaymentStatus::Pending` at `checkout/transformers.rs:3037` and trustpay at
+`trustpay/transformers.rs:438` follow the same shape). `threeds_gate.py` TDS-04 checks either shape.
+
 ---
 
 ### 5. 3D Secure Pattern

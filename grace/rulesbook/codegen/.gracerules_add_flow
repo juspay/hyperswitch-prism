@@ -248,8 +248,17 @@ A call matching none of these rows is not an authentication leg; it belongs to a
 leave that marker's name in the connector's `macros::macro_connector_flow_status_impls!`
 `not_implemented:` / `not_supported:` list and add no macro wiring and no marker trait. Record the
 selection and its evidence (doc section or URL per call) as a decision. **`N = 0` selected markers is
-a valid and common outcome**: 3DS then rides inside `Authorize`, which returns the redirect, plus the
-browser return.
+a valid and common outcome**: 3DS then rides inside `Authorize`, which returns the redirect
+(`redirection_data` + `AttemptStatus::AuthenticationPending`), plus the browser return. For `N = 0`
+also record **how the shopper comes back**, as `three_ds.return_leg`, decided from the connector docs
+(where the PSP sends the shopper back, and whether a settle call follows):
+
+| The docs say … | `return_leg` | URL the connector hands the PSP | Return leg |
+|---|---|---|---|
+| a settle / continue / 3DS-result call follows the return, carrying what the ACS posted back | `authorize_redirect_response` | `request.complete_authorize_url` | HS `/redirect/complete/{connector}` → HS `CompleteAuthorize` → UCS `PaymentService/Authorize` with `redirection_response` → `PaymentsAuthorizeData.redirect_response`; the connector branches on `redirect_response.is_some()` |
+| the payment settles at the PSP on return; the merchant only reads the outcome | `psync` | `request.router_return_url` | HS `/redirect/response/{connector}` → `PSync` |
+
+`guides/patterns/authorize/card/pattern_authorize_card.md` "Zero-leg 3DS return" shows both shapes.
 
 ### INVARIANT — `PostAuthenticate` MUST NEVER MOVE MONEY
 
@@ -280,6 +289,11 @@ uses and is the last occurrence of that URL, so it is the **charging** call and 
 another route — its `Authorize` is `/payment.do`-with-`threeD`, answered `transactionType=Auth3D` →
 `AttemptStatus::AuthenticationPending`, and the settling call is its `CompleteAuthorize`. **UCS's
 `PostAuthenticate` is not HS's `CompleteAuthorize`; HS's `CompleteAuthorize` is UCS's `Authorize`.**
+That holds on the `/redirect/complete/{connector}` return, where HS `CompleteAuthorize` calls UCS
+`PaymentService/Authorize` with `redirection_response` — though when the HS connector's
+`is_authentication_flow_required` / `is_post_authentication_flow_required` gates return true, HS first
+calls UCS `Authenticate` / `PostAuthenticate` from the same `CompleteAuthorize`. The other return,
+`/redirect/response/{connector}`, runs no `CompleteAuthorize` at all: HS settles the attempt with `PSync`.
 
 When `{FLOW}` names a group, run the LEG-COUNT PROCEDURE, then look up the selected markers in the
 map below, read `guides/patterns/pattern_authentication_dispatch.md` **first** and all of their
