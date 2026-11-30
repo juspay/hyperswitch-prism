@@ -7064,15 +7064,11 @@ message AdditionalConnectorDetails {
   optional string funding_transaction_type = 9;
   // Fail MIT instead of requesting additional customer authentication.
   optional bool error_on_requires_action = 10;
-  // Generic payment purpose/reason for the transaction. Unifies the shared
-  // "payment purpose" concept across connectors, replacing the deprecated
-  // CheckoutAdditionalInformation.purpose_of_payment and
-  // WorldpayxmlAdditionalInformation.payment_purpose per-connector fields.
-  optional string purpose_of_payment = 11;
 }
 
 message WorldpayxmlAdditionalInformation {
-  optional string funding_transaction_type = 1;
+  // Deprecated: use AdditionalConnectorDetails.funding_transaction_type.
+  optional string funding_transaction_type = 1 [deprecated = true];
   // Deprecated: use purpose_of_payment on the flow request.
   optional string payment_purpose = 2 [deprecated = true];
 }
@@ -7082,7 +7078,8 @@ message StripeAdditionalInformation {
   // For MIT (merchant-initiated) payments: when true, Stripe fails the payment
   // outright instead of returning a `requires_action` status, since there's no
   // customer present to complete additional authentication.
-  optional bool error_on_requires_action = 1;
+  // Deprecated: use AdditionalConnectorDetails.error_on_requires_action.
+  optional bool error_on_requires_action = 1 [deprecated = true];
 }
 
 // Checkout.com-specific additional information to be included in the payment request.

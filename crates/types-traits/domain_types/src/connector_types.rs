@@ -6803,8 +6803,6 @@ pub struct AdditionalConnectorDetails {
     pub checkout: Option<CheckoutAdditionalInformation>,
     /// Worldpayxml-specific additional information retained for legacy payloads.
     pub worldpayxml: Option<WorldpayxmlAdditionalInformation>,
-    /// Stripe-specific additional information retained for legacy payloads.
-    pub stripe: Option<StripeAdditionalInformation>,
     /// Request an SCA exemption when the initial CIT completed 3D Secure.
     pub request_sca_exemption: Option<bool>,
     /// Worldpayxml account funding transaction type.
@@ -6821,16 +6819,9 @@ pub struct AdditionalConnectorDetails {
     pub ewallet: Option<Secret<String>>,
 }
 
-/// Stripe-specific additional information.
-#[derive(Debug, Clone)]
-pub struct StripeAdditionalInformation {
-    pub error_on_requires_action: Option<bool>,
-}
-
 /// Worldpayxml-specific additional information.
 #[derive(Debug, Clone)]
 pub struct WorldpayxmlAdditionalInformation {
-    pub funding_transaction_type: Option<String>,
     pub payment_purpose: Option<String>,
 }
 

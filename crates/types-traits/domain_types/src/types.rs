@@ -16099,6 +16099,7 @@ impl ForeignFrom<grpc_api_types::payments::AdditionalConnectorDetails>
 {
     fn foreign_from(value: grpc_api_types::payments::AdditionalConnectorDetails) -> Self {
         Self {
+            // Normalize legacy inputs at the boundary; explicit parent values take precedence.
             funding_transaction_type: value.funding_transaction_type.or_else(|| {
                 value
                     .worldpayxml
@@ -16118,15 +16119,9 @@ impl ForeignFrom<grpc_api_types::payments::AdditionalConnectorDetails>
             }),
             worldpayxml: value.worldpayxml.map(|worldpayxml| {
                 connector_types::WorldpayxmlAdditionalInformation {
-                    funding_transaction_type: worldpayxml.funding_transaction_type,
                     payment_purpose: worldpayxml.payment_purpose,
                 }
             }),
-            stripe: value
-                .stripe
-                .map(|stripe| connector_types::StripeAdditionalInformation {
-                    error_on_requires_action: stripe.error_on_requires_action,
-                }),
             request_sca_exemption: value.request_sca_exemption,
             user_data1: value.user_data1,
             user_data2: value.user_data2,
