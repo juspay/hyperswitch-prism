@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ScenarioOverrideResolver } from "./scenario-overrides.js";
+import { ScenarioOverrideResolver } from "../scenario-overrides.js";
 
 test("applies omit before recursive patch without mutating the shared request", () => {
   const base = {

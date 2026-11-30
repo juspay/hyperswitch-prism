@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectorFromFile, isConnector } from "./connector.js";
+import { connectorFromFile, isConnector } from "../connector.js";
 
 test("derives and brands a connector from its definition filename", () => {
   const connector = connectorFromFile(

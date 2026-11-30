@@ -75,6 +75,7 @@ A scenario ID is the spec's relative path below `scenarios/`, without `.spec.ts`
 
 - Specs own call order and expected business outcomes. They use public fixtures and shared operations, not raw HTTP clients, API keys, SQL, or custom reporting.
 - Fixtures own setup and cleanup only. The public fixture type excludes raw HTTP, server keys, override internals, and generic polling callbacks.
+- Framework implementation modules live directly under `framework/`; their unit tests live under `framework/__tests__/`. Executable merchant journeys live only under `scenarios/` as `.spec.ts`.
 - Operations own individual API calls. HTTP retries and redirects are disabled. The HTTP client validates that responses are JSON objects; endpoint helpers validate fields needed for their returned types.
 - Native Playwright assertions in specs own comparisons. `report.check` only groups the assertion and attaches selected expected/actual values. Database helpers return facts; the spec asserts what those facts must be.
 - The audit collector owns masked event correlation and attachments. It receives HTTP response identifiers through the client's response hook and buffers evidence until the report step finishes. The report helper only controls grouping and attachment order; it has no payment journey. Scenarios do not read Docker logs or implement masking. Audit collection is diagnostic; gateway checks remain required, and missing events cannot prove flow execution.

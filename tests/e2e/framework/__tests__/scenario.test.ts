@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createScenarioResolver } from "./scenario.js";
+import { createScenarioResolver } from "../scenario.js";
 
 const catalog = [
   "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm",

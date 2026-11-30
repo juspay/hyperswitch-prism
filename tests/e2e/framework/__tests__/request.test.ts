@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { request } from "./request.js";
+import { request } from "../request.js";
 
 test("returns an isolated template with explicit recursive values", () => {
   const first = request("card-payment.json", {

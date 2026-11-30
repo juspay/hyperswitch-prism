@@ -110,6 +110,8 @@ The spec owns:
 
 Operations perform one API call. Fixtures perform setup and cleanup. JSON request fixtures provide neutral reusable shapes. Test-data factories provide fresh synthetic values. Connector files contain only requirements, request overrides, expected-value differences and reasoned exclusions.
 
+Keep framework implementation modules directly under `tests/e2e/framework/` and their unit tests under `tests/e2e/framework/__tests__/`. Merchant journeys belong only under `tests/e2e/scenarios/` as `.spec.ts`; do not mix framework unit tests with executable connector scenarios.
+
 Do not hide a journey in a runner, fixture, operation, generic polling callback, placeholder interpolation or mutable shared state. A reviewer must understand the complete journey from the spec in seconds.
 
 An ordinary new scenario must not require framework changes. Change framework code only for a genuinely new endpoint/resource, missing generic capability, or correctness defect. Discuss broad framework changes before implementing them.
