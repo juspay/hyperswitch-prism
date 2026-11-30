@@ -1211,9 +1211,6 @@ pub enum ConnectorSpecificConfig {
         refresh_token: Secret<String>,
         ican_to: Secret<String>,
         base_url: Option<String>,
-        /// Preprod (HS256) webhook signing secret; production webhooks are
-        /// RS256 (verified against the vendor JWKS) and need no secret.
-        webhook_secret: Option<Secret<String>>,
     },
 }
 
@@ -1689,8 +1686,7 @@ impl ConnectorSpecificConfig {
                 client_key,
                 refresh_token,
                 ican_to,
-                base_url,
-                webhook_secret
+                base_url
             },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
@@ -2261,8 +2257,7 @@ impl ConnectorSpecificConfig {
                     client_key,
                     refresh_token,
                     ican_to,
-                    base_url,
-                    webhook_secret
+                    base_url
                 },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
@@ -3123,7 +3118,6 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 refresh_token: fire.refresh_token.ok_or_else(err)?,
                 ican_to: fire.ican_to.ok_or_else(err)?,
                 base_url: fire.base_url,
-                webhook_secret: fire.webhook_secret,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4651,7 +4645,6 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         refresh_token: api_secret.clone(),
                         ican_to: key2.clone(),
                         base_url: None,
-                        webhook_secret: None,
                     }),
                     _ => Err(err().into()),
                 },

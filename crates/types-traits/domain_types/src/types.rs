@@ -4079,7 +4079,7 @@ pub struct AuthorizationRequest {
     pub enable_account_name_verification: Option<bool>,
     /// Payment-request expiry, in Unix epoch seconds, for connectors that support
     /// an expiry on the payment request (e.g. Fire).
-    pub payment_expiry: Option<i64>,
+    pub payment_expiry: Option<u64>,
 }
 
 /// Intermediate setup recurring request that accepts both CardDetails and ProxyCardDetails.

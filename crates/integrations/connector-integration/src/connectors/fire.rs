@@ -2,7 +2,7 @@ pub mod transformers;
 
 use std::fmt::Debug;
 
-use common_enums::{AttemptStatus, CurrencyUnit};
+use common_enums::{AttemptStatus, CurrencyUnit, RefundStatus};
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors::CustomResult,
@@ -24,7 +24,7 @@ use domain_types::{
     types::Connectors,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use interfaces::{
     api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2, connector_types,
     decode::BodyDecoding,
@@ -311,7 +311,7 @@ macros::macro_connector_implementation!(
 // The paymentUuid is the connector transaction ID PSync stored; Fire only
 // accepts refunds against SETTLED payments and answers RECEIVED / REJECTED.
 macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector_default_implementations: [get_content_type],
     connector: Fire,
     curl_request: Json(FireRefundRequest),
     curl_response: FireRefundResponse,
@@ -337,6 +337,20 @@ macros::macro_connector_implementation!(
             Ok(format!(
                 "{base_url}{FIRE_REFUND_ENDPOINT_PREFIX}{payment_uuid}{FIRE_REFUND_ENDPOINT_SUFFIX}"
             ))
+        }
+
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            let mut error = self.build_error_response(res, event_builder, connector_config)?;
+            // A 4xx on bankpayrefund means Fire rejected the refund request
+            if (400..500).contains(&error.status_code) {
+                error.attempt_status = Some(FlowStatus::Refund(RefundStatus::Failure));
+            }
+            Ok(error)
         }
 
         fn get_headers(
@@ -489,11 +503,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
 
         with_error_response_body!(event_builder, response);
 
-        // FIRE's public API pages document only generic 400/401/403 errors and
-        // do not identify terminal payment or refund error codes. Leave the
-        // shared error status unset so a transport/authentication error cannot
-        // overwrite an existing payment state. The explicit empty-attempt PSync
-        // case is handled separately with PAYMENT_NOT_ATTEMPTED.
         let attempt_status: Option<FlowStatus> = None;
         let error = response.primary_error();
 
@@ -637,30 +646,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         &self,
         request: RequestDetails,
         connector_webhook_secret: Option<ConnectorWebhookSecrets>,
-        connector_account_details: Option<ConnectorSpecificConfig>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
     ) -> Result<bool, error_stack::Report<errors::WebhookError>> {
         // In-process path for FIRE's preprod HS256 webhooks (see the
         // `requires_external_webhook_verification_for_body` override). The
-        // HS256 secret comes from the connector config
-        // (`webhook_secret`), with the webhook-secrets channel as a
-        // fallback. An empty secret is treated as not configured. Production RS256 bodies never reach here — they route
+        // HS256 secret arrives on the webhook-secrets channel; the gRPC
+        // sanity layer (`sanity::webhook_secret`) fills it from the raw connector
+        // config's `webhook_secret` key. An empty secret is treated as not
+        // configured. Production RS256 bodies never reach here — they route
         // to the external JWKS flow, and if that flow is not configured
         // they fail closed in the HS256 check below (a non-HS256 token
         // cannot verify as HS256).
-        let config_secret = connector_account_details
-            .as_ref()
-            .and_then(|config| match config {
-                ConnectorSpecificConfig::Fire { webhook_secret, .. } => webhook_secret
-                    .as_ref()
-                    .filter(|secret| !secret.peek().is_empty())
-                    .map(|secret| ConnectorWebhookSecrets {
-                        secret: secret.peek().as_bytes().to_vec(),
-                        additional_secret: None,
-                    }),
-                _ => None,
-            });
-        let secrets = config_secret.or(connector_webhook_secret);
-        fire::verify_fire_hs256_webhook(&request.body, secrets)
+        fire::verify_fire_hs256_webhook(&request.body, connector_webhook_secret)
     }
 
     fn sample_webhook_body(&self) -> &'static [u8] {

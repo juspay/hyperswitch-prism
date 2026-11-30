@@ -2664,7 +2664,7 @@ message PaymentServiceAuthorizeRequest {
 
   // Payment-request expiry, in Unix epoch seconds. Connectors that support an
   // expiry on the payment request (e.g. Fire) send it to the connector.
-  optional int64 payment_expiry = 65;
+  optional uint64 payment_expiry = 65;
 }
 
 // Customer risk-assessment signals supplied by the merchant, used by
@@ -6140,9 +6140,9 @@ message FireConfig {
   // receives the funds; sent as `icanTo` when creating a payment request.
   // Must be a numeric string; a non-numeric value fails the Authorize request.
   SecretString ican_to = 4;
-  // Preprod (HS256) webhook signing secret. Production webhooks are RS256
-  // (verified against the vendor JWKS) and need no secret.
-  optional SecretString webhook_secret = 5;
+  // The preprod (HS256) webhook signing secret is not a typed field: send it
+  // as a raw `webhook_secret` key in this connector's X-Connector-Config entry
+  // and the gRPC sanity layer moves it into HandleEvent's `webhook_secrets`.
   // Overrides the Fire API host from config (e.g. https://api-preprod.fire.com).
   optional string base_url = 50;
 }

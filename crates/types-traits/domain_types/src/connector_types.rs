@@ -1809,7 +1809,7 @@ pub struct PaymentsAuthorizeData<T: PaymentMethodDataTypes> {
     pub enable_account_name_verification: Option<bool>,
     /// Payment-request expiry, in Unix epoch seconds, for connectors that
     /// support an expiry on the payment request (e.g. Fire).
-    pub payment_expiry: Option<i64>,
+    pub payment_expiry: Option<u64>,
 }
 
 /// A request sets up a mandate with the customer present when the shopper has

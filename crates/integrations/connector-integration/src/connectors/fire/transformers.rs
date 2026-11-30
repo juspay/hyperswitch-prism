@@ -451,6 +451,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .request
             .payment_expiry
             .filter(|seconds| *seconds > 0)
+            .and_then(|seconds| i64::try_from(seconds).ok())
             .and_then(|seconds| {
                 time::OffsetDateTime::from_unix_timestamp(seconds)
                     .ok()
