@@ -646,7 +646,13 @@ impl<T: PaymentMethodDataTypes>
                 .filter(|url| !url.trim().is_empty())
                 .ok_or(IntegrationError::MissingRequiredField {
                     field_name: "return_url",
-                    context: IntegrationErrorContext::default(),
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "Travelhub-managed 3DS requires a non-empty return URL for every authentication outcome"
+                                .to_string(),
+                        ),
+                        ..Default::default()
+                    },
                 })?;
             Some(
                 ["ACCEPTED", "DECLINED", "CANCELLED", "ERROR", "PENDING"]

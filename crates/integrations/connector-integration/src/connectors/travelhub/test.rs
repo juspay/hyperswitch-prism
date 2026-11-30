@@ -15,7 +15,7 @@ use domain_types::{
     router_response_types::RedirectForm,
 };
 use hyperswitch_masking::Secret;
-use serde_json::json;
+use serde_json::{json, Value};
 
 type AuthorizeData = RouterDataV2<
     Authorize,
@@ -180,15 +180,22 @@ fn request(
 #[test]
 fn three_ds_requests_travelhub_authentication_and_return_urls() {
     let value = serde_json::to_value(request(authorize_data()).unwrap()).unwrap();
-    assert_eq!(value["payment"]["paymentCard"]["authentication"], true);
-    assert!(value["payment"]["paymentCard"].get("request3DS").is_none());
+    let card = value.pointer("/payment/paymentCard").unwrap();
+    assert_eq!(
+        card.get("authentication").and_then(Value::as_bool),
+        Some(true)
+    );
+    assert!(card.get("request3DS").is_none());
+    let action_redirects = value
+        .get("actionRedirect")
+        .and_then(Value::as_array)
+        .unwrap();
     for name in ["ACCEPTED", "DECLINED", "CANCELLED", "ERROR", "PENDING"] {
-        assert!(value["actionRedirect"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|entry| entry["name"] == name
-                && entry["value"] == "https://merchant.example/return"));
+        assert!(action_redirects.iter().any(|entry| {
+            entry.get("name").and_then(Value::as_str) == Some(name)
+                && entry.get("value").and_then(Value::as_str)
+                    == Some("https://merchant.example/return")
+        }));
     }
 }
 
@@ -198,7 +205,12 @@ fn no_three_ds_still_skips_authentication_without_a_return_url() {
     data.resource_common_data.auth_type = AuthenticationType::NoThreeDs;
     data.request.router_return_url = None;
     let value = serde_json::to_value(request(data).unwrap()).unwrap();
-    assert_eq!(value["payment"]["paymentCard"]["authentication"], false);
+    assert_eq!(
+        value
+            .pointer("/payment/paymentCard/authentication")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
     assert!(value.get("actionRedirect").is_none());
 }
 
@@ -227,21 +239,22 @@ fn documented_hosted_redirect_is_returned_to_the_browser() {
         result.resource_common_data.status,
         AttemptStatus::AuthenticationPending
     );
-    match result.response.unwrap() {
+    let redirect = match result.response.unwrap() {
         PaymentsResponseData::TransactionResponse {
-            redirection_data: Some(redirect),
-            ..
-        } => match *redirect {
-            RedirectForm::Form {
-                endpoint, method, ..
-            } => {
-                assert_eq!(endpoint, "https://checkout.example/3ds");
-                assert_eq!(method, common_utils::Method::Get);
-            }
-            _ => panic!("expected hosted GET redirect"),
-        },
-        _ => panic!("missing redirect"),
+            redirection_data, ..
+        } => redirection_data,
+        _ => None,
     }
+    .unwrap();
+    let (endpoint, method) = match *redirect {
+        RedirectForm::Form {
+            endpoint, method, ..
+        } => Some((endpoint, method)),
+        _ => None,
+    }
+    .unwrap();
+    assert_eq!(endpoint, "https://checkout.example/3ds");
+    assert_eq!(method, common_utils::Method::Get);
 }
 
 #[test]
@@ -255,10 +268,17 @@ fn external_authentication_is_forwarded_without_reauthenticating() {
         .unwrap(),
     );
     let value = serde_json::to_value(request(data).unwrap()).unwrap();
-    let card = &value["payment"]["paymentCard"];
-    assert_eq!(card["authentication"], false);
-    assert_eq!(card["request3DS"]["cavv"], "external-cavv");
-    assert_eq!(card["request3DS"]["eci"], "05");
+    let card = value.pointer("/payment/paymentCard").unwrap();
+    assert_eq!(
+        card.get("authentication").and_then(Value::as_bool),
+        Some(false)
+    );
+    let request_3ds = card.get("request3DS").unwrap();
+    assert_eq!(
+        request_3ds.get("cavv").and_then(Value::as_str),
+        Some("external-cavv")
+    );
+    assert_eq!(request_3ds.get("eci").and_then(Value::as_str), Some("05"));
     assert!(value.get("actionRedirect").is_none());
 }
 
@@ -272,7 +292,7 @@ fn blank_return_url_is_rejected_for_managed_authentication() {
 #[test]
 fn redirected_without_a_destination_is_rejected() {
     for redirect in [
-        serde_json::Value::Null,
+        Value::Null,
         json!({"url": ""}),
         json!({"url": "   "}),
     ] {
@@ -303,21 +323,22 @@ fn hosted_redirect_takes_precedence_over_legacy_acs_data() {
         http_code: 200,
     })
     .unwrap();
-    match result.response.unwrap() {
+    let redirect = match result.response.unwrap() {
         PaymentsResponseData::TransactionResponse {
-            redirection_data: Some(redirect),
-            ..
-        } => match *redirect {
-            RedirectForm::Form {
-                endpoint, method, ..
-            } => {
-                assert_eq!(endpoint, "https://checkout.example/3ds");
-                assert_eq!(method, common_utils::Method::Get);
-            }
-            _ => panic!("expected hosted redirect"),
-        },
-        _ => panic!("missing redirect"),
+            redirection_data, ..
+        } => redirection_data,
+        _ => None,
     }
+    .unwrap();
+    let (endpoint, method) = match *redirect {
+        RedirectForm::Form {
+            endpoint, method, ..
+        } => Some((endpoint, method)),
+        _ => None,
+    }
+    .unwrap();
+    assert_eq!(endpoint, "https://checkout.example/3ds");
+    assert_eq!(method, common_utils::Method::Get);
 }
 
 #[test]

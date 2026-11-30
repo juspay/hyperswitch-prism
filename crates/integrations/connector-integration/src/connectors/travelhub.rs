@@ -199,7 +199,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         _connector_feature_data: Option<&hyperswitch_masking::Secret<String>>,
     ) -> CustomResult<RedirectDetailsResponse, IntegrationError> {
         // Do not trust status, amount or transaction IDs supplied by the browser.
-        // API-txns uses the original transaction ID saved by Authorize for PSync.
         Ok(RedirectDetailsResponse {
             resource_id: None,
             status: None,
