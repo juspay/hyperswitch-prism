@@ -61,7 +61,12 @@ pub mod transformers;
 use std::{fmt::Debug, sync::LazyLock};
 
 use common_enums::{CaptureMethod, CurrencyUnit, PaymentMethod, PaymentMethodType};
-use common_utils::{errors::CustomResult, events, ext_traits::ByteSliceExt, types::FloatMajorUnit};
+use common_utils::{
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
+    types::{FloatMajorUnit, StringMajorUnit},
+};
 use domain_types::{
     connector_flow::{
         Authorize, CreateOrder, PSync, RSync, Refund, RepeatPayment, SetupMandate, Void,
@@ -113,10 +118,6 @@ const FIND_PAYMENT_PATH: &str = "/find_payment";
 const CANCEL_PAYMENT_PATH: &str = "/cancel_payment";
 const REFUND_PAYMENT_PATH: &str = "/refund_payment";
 const MAKE_PAYMENT_PATH: &str = "/make_payment";
-
-// Order and payment amounts use major-unit strings. Partial refunds use a numeric
-// major-unit amount and select that converter in the refund transformer.
-macros::create_amount_converter_wrapper!(connector_name: Paynearme, amount_type: StringMajorUnit);
 
 // ===== MACRO PREREQUISITES =====
 macros::create_all_prerequisites!(
@@ -172,7 +173,10 @@ macros::create_all_prerequisites!(
             router_data: RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
         )
     ],
+    // Order and payment amounts use major-unit strings. Partial refunds use a numeric
+    // major-unit amount and select that converter in the refund transformer.
     amount_converters: [
+        amount_converter: StringMajorUnit,
         refund_amount_converter: FloatMajorUnit
     ],
     member_functions: {

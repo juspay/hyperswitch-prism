@@ -63,7 +63,7 @@ use error_stack::ResultExt;
 use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::connectors::paynearme::{PaynearmeAmountConvertor, PaynearmeRouterData};
+use crate::connectors::paynearme::PaynearmeRouterData;
 use crate::types::ResponseRouterData;
 /// Connector id, reused in every `NotSupported` error.
 pub(super) const PAYNEARME: &str = "paynearme";
@@ -466,7 +466,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let common = &router_data.resource_common_data;
 
         let order_currency = require_usd(router_data.request.currency)?;
-        let order_amount = PaynearmeAmountConvertor::convert(&router_data.request.money)?;
+        let order_amount = item
+            .connector
+            .amount_converter
+            .convert(&router_data.request.money)
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "amount",
+                context: Default::default(),
+            })?;
 
         // CreateOrder carries its `customer.id` on the request data: `PaymentFlowData`
         // has none on this flow. It is the same value the off-session Authorize and
@@ -794,7 +801,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let auth = PaynearmeAuthType::try_from(&router_data.connector_config)?;
 
         let payment_currency = require_usd(request.currency)?;
-        let payment_amount = PaynearmeAmountConvertor::convert(&request.money)?;
+        let payment_amount = item
+            .connector
+            .amount_converter
+            .convert(&request.money)
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "amount",
+                context: Default::default(),
+            })?;
 
         // Written by the CreateOrder flow (or supplied by the caller as
         // `connector_order_id`); `/create_payment_method` cannot run without it.
@@ -2587,7 +2601,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let auth = PaynearmeAuthType::try_from(&router_data.connector_config)?;
         let payment_currency = require_usd(request.currency)?;
-        let payment_amount = PaynearmeAmountConvertor::convert(&request.money)?;
+        let payment_amount = item
+            .connector
+            .amount_converter
+            .convert(&request.money)
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "amount",
+                context: Default::default(),
+            })?;
 
         let mut built = Self {
             site_identifier: auth.site_identifier,
