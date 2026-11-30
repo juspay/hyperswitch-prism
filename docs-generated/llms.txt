@@ -898,7 +898,7 @@ examples_python: none
 connector_id: travelhub
 doc: docs/connectors/travelhub.md
 scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
-payment_methods: ApplePay, ApplePayDecrypted, Card
+payment_methods: ApplePay, ApplePayDecrypted, Card, GooglePayDecrypted
 flows: authorize, capture, get, proxy_authorize, refund, void
 examples_python: examples/travelhub/travelhub.py
 
