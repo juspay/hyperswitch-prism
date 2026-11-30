@@ -70,7 +70,7 @@ impl ConnectorResponseHeaders for FrmFlowData {
     }
 }
 
-/// Merchant details used for FRM risk scoring.
+/// Merchant account details supplied with payment or risk requests.
 #[derive(Debug, Clone, Default)]
 pub struct MerchantDetails {
     pub merchant_id: Option<String>,

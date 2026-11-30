@@ -19,6 +19,106 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.11.30.0
+
+### Features
+
+- **connector:** [FiservCommerceHub] add webhook event parsing ([#2948](https://github.com/juspay/connector-service/pull/2948)) ([`8b2d98d`](https://github.com/juspay/connector-service/commit/8b2d98d9c0aff58b4af0b06e9fcf684a5bf35d7b))
+
+### Bug Fixes
+
+- **connector:** [clearsale_br] deserialization fix ([#2956](https://github.com/juspay/connector-service/pull/2956)) ([`a2d27e5`](https://github.com/juspay/connector-service/commit/a2d27e5623121cce0d448fd5860f692e1dbba4bf))
+
+**Full Changelog:** [`2026.11.27.1...2026.11.30.0`](https://github.com/juspay/connector-service/compare/2026.11.27.1...2026.11.30.0)
+
+- - -
+
+## 2026.11.27.1
+
+### Features
+
+- **connector:**
+  - Support Fiserv Commerce Hub MITs with card and network tokens ([#2947](https://github.com/juspay/connector-service/pull/2947)) ([`4cee3ba`](https://github.com/juspay/connector-service/commit/4cee3bae2c5b68136f5f683174b087eac6f8c86c))
+  - [Stripe] add Klarna mandate support for normal and connect payments ([#2918](https://github.com/juspay/connector-service/pull/2918)) ([`984d7f2`](https://github.com/juspay/connector-service/commit/984d7f200fe284bda2a9556714b7a646d90b0a01))
+- **flywire:** Re-enable checkout payment methods ([#2955](https://github.com/juspay/connector-service/pull/2955)) ([`101c454`](https://github.com/juspay/connector-service/commit/101c45400ebe09e206f5b79a9ea69fb421ad14b0))
+
+**Full Changelog:** [`2026.11.27.0...2026.11.27.1`](https://github.com/juspay/connector-service/compare/2026.11.27.0...2026.11.27.1)
+
+- - -
+
+## 2026.11.27.0
+
+### Bug Fixes
+
+- **connector:** [Rapyd] Omit absent optional request fields ([#2952](https://github.com/juspay/connector-service/pull/2952)) ([`bc55174`](https://github.com/juspay/connector-service/commit/bc551749517d26a3941d2bd4082cba857cb340f0))
+
+### Miscellaneous Tasks
+
+- **connector:** Silverflow, paypal, authorizedotnet, truelayer, trustly, checkout, nuvei, authipay, cybersource ([#2953](https://github.com/juspay/connector-service/pull/2953)) ([`b4ed765`](https://github.com/juspay/connector-service/commit/b4ed765c03699024311b3fa62d50ed2f94bfebc1))
+
+**Full Changelog:** [`2026.11.26.0...2026.11.27.0`](https://github.com/juspay/connector-service/compare/2026.11.26.0...2026.11.27.0)
+
+- - -
+
+## 2026.11.26.0
+
+### Features
+
+- **connector:** [Rapyd] map per-payment AVS checks ([#2939](https://github.com/juspay/connector-service/pull/2939)) ([`b3b2fcc`](https://github.com/juspay/connector-service/commit/b3b2fccfec2f5b64212ec90b21b7bc422a1d7ad4))
+
+### Bug Fixes
+
+- **connector:** [PayPal] send Mastercard NTI date on MITs and use a distinct request id per partial capture ([#2949](https://github.com/juspay/connector-service/pull/2949)) ([`681713b`](https://github.com/juspay/connector-service/commit/681713bc39a8096159648d7e2b1287e755c485da))
+- **flywire:** Separate checkout session and payment IDs ([#2938](https://github.com/juspay/connector-service/pull/2938)) ([`a5c628f`](https://github.com/juspay/connector-service/commit/a5c628f7951d3d5deafd44b639bcebaf64e19e19))
+
+**Full Changelog:** [`2026.11.25.1...2026.11.26.0`](https://github.com/juspay/connector-service/compare/2026.11.25.1...2026.11.26.0)
+
+- - -
+
+## 2026.11.25.1
+
+### Features
+
+- **connector:** Add moneris zero auth mandate flow ([#2934](https://github.com/juspay/connector-service/pull/2934)) ([`493ff3c`](https://github.com/juspay/connector-service/commit/493ff3c406175ca74534857f32c9d91ca4fd965a))
+
+### Bug Fixes
+
+- **nuvei:** Improve billing and airline request mapping ([#2932](https://github.com/juspay/connector-service/pull/2932)) ([`701b606`](https://github.com/juspay/connector-service/commit/701b606d815832f60fbd2e764befda72d7fc29b6))
+
+**Full Changelog:** [`2026.11.25.0...2026.11.25.1`](https://github.com/juspay/connector-service/compare/2026.11.25.0...2026.11.25.1)
+
+- - -
+
+## 2026.11.25.0
+
+### Features
+
+- **connector:**
+  - [PayPal] NTI and network-token MITs, stored-credential CIT, multi-capture, incremental auth, zero-amount wallet setup ([#2754](https://github.com/juspay/connector-service/pull/2754)) ([`e1849bd`](https://github.com/juspay/connector-service/commit/e1849bd99f84107813d65a863adae7e8f150a318))
+  - [JPMorgan] support SCA exemptions for MIT payments ([#2836](https://github.com/juspay/connector-service/pull/2836)) ([`82f62e9`](https://github.com/juspay/connector-service/commit/82f62e9fdf9351994abd3b2c3f4589794ca83bbf))
+
+**Full Changelog:** [`2026.11.24.2...2026.11.25.0`](https://github.com/juspay/connector-service/compare/2026.11.24.2...2026.11.25.0)
+
+- - -
+
+## 2026.11.24.2
+
+### Bug Fixes
+
+- **connector:**
+  - [Citigate] send US Telephone without requiring phone country code ([#2940](https://github.com/juspay/connector-service/pull/2940)) ([`0243caf`](https://github.com/juspay/connector-service/commit/0243caf9a830ff25c13a7df4122f667a02f09f36))
+  - [Rapyd] forward per-payment descriptor and wallet ([#2905](https://github.com/juspay/connector-service/pull/2905)) ([`c19d057`](https://github.com/juspay/connector-service/commit/c19d057f8a56a97bdee69d89b4511bcbefba2a0b))
+- **maya:** Mask secret authorization header ([#2815](https://github.com/juspay/connector-service/pull/2815)) ([`6c59b82`](https://github.com/juspay/connector-service/commit/6c59b8241885c9a85cf1e67d56b79a94a58bf13a))
+- **qwikcilver:** Validate cancel redeem amount ([#2816](https://github.com/juspay/connector-service/pull/2816)) ([`8e3e5c7`](https://github.com/juspay/connector-service/commit/8e3e5c79741f282067bc1d25727eff75bb0dae6f))
+
+### Miscellaneous Tasks
+
+- **connector:** Tamara ([#2783](https://github.com/juspay/connector-service/pull/2783)) ([`d0abcfd`](https://github.com/juspay/connector-service/commit/d0abcfd39f85b2dc160b6245f69f4b6f976314fd))
+
+**Full Changelog:** [`2026.11.24.1...2026.11.24.2`](https://github.com/juspay/connector-service/compare/2026.11.24.1...2026.11.24.2)
+
+- - -
+
 ## 2026.11.24.1
 
 ### Bug Fixes

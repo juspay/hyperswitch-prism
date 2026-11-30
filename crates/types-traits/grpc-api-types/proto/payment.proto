@@ -1232,18 +1232,19 @@ message AuthenticationData {
   // frictionless). Used by connectors (e.g. Cybersource
   // effectiveAuthenticationType).
   optional DecoupledAuthenticationType authentication_type = 17;
+  // Field 18 is intentionally available for connector-managed authentication stage.
   // JWS-signed content from the ACS, validated by the 3DS SDK on an
   // app-channel challenge.
-  optional SecretString acs_signed_content = 18;
+  optional SecretString acs_signed_content = 19;
   // ACS identifier assigned by the scheme, shown during the challenge.
-  optional string acs_reference_number = 19;
+  optional string acs_reference_number = 20;
   // Directory Server identifier for the card range, from the 3DS Server's
   // card-range lookup. Static per scheme, not a per-transaction value.
   // Identifies a network entity rather than a connector-owned transaction.
-  optional string directory_server_id = 20;
+  optional string directory_server_id = 21;
   // Card scheme resolved for this authentication (EMVCo schemeId), sent for
   // cobadged cards.
-  optional string scheme_id = 21;
+  optional string scheme_id = 22;
 }
 
 // Details of customer acceptance for mandates or terms
@@ -1740,11 +1741,10 @@ message MerchantDetails {
   // Merchant Category Code (ISO 18245).
   optional uint32 merchant_category_code = 2;
 
+  // ISO 3166-1 alpha-2 country code of the merchant account, supplied by the caller.
+  optional CountryAlpha2 merchant_country_code = 3;
   // Merchant name as shown to the cardholder (e.g. on the ACS challenge page).
-  optional string merchant_name = 3;
-
-  // ISO 3166-1 alpha-2 of the merchant.
-  optional CountryAlpha2 merchant_country_code = 4;
+  optional string merchant_name = 4;
 }
 
 // Unified FRM notification content.
@@ -2783,6 +2783,12 @@ message PaymentServiceAuthorizeRequest {
 
   // Details about the sender of funds for account funding transactions.
   optional SenderDetails sender_details = 62;
+
+  // Purpose of payment
+  optional string purpose_of_payment = 63;
+
+  // Merchant account context supplied by the caller.
+  optional MerchantDetails merchant_details = 64;
 }
 
 // Customer risk-assessment signals supplied by the merchant, used by
@@ -3941,6 +3947,9 @@ message PaymentServiceSetupRecurringRequest {
 
   // Details about the sender of funds for account funding transactions.
   optional SenderDetails sender_details = 46;
+
+  // Purpose of payment for the selected connector (Checkout.com).
+  optional string purpose_of_payment = 47;
 }
 
 // Response message for a mandate setup operation
@@ -4134,6 +4143,9 @@ message RecurringPaymentServiceChargeRequest {
 
   // Details about the sender of funds for account funding transactions.
   optional SenderDetails sender_details = 46;
+
+  // Purpose of payment for the selected connector (Checkout.com).
+  optional string purpose_of_payment = 47;
 }
 
 // Response message for repeat payment operation
@@ -4341,7 +4353,7 @@ message PaymentMethodAuthenticationServiceAuthenticateRequest {
   optional AuthenticationData authentication_data = 6;
 
   // Connector-specific passthrough. Must NOT carry 3DS values: those have
-  // dedicated fields (17-24) and are never read from here.
+  // dedicated typed fields below and are never read from here.
   optional SecretString metadata = 7;
   optional SecretString connector_feature_data = 8;
 
@@ -4371,10 +4383,6 @@ message PaymentMethodAuthenticationServiceAuthenticateRequest {
   // Domain-specific data (e.g. student fields for tuition payments)
   optional DomainData domain_data = 16;
 
-  // 3DS (EMVCo) request-side details. These map 1:1 to AReq fields and are
-  // consumed by every 3DS Server / authenticator connector.
-  // Merchant object: name, MCC, country.
-  optional MerchantDetails merchant_details = 17;
   // Stored-credential intent, used when this leg is the charging call
   optional FutureUsage setup_future_usage = 18; // Indicates future usage intention
   optional CustomerAcceptance customer_acceptance = 19; // Details of customer acceptance for mandates
@@ -4389,21 +4397,23 @@ message PaymentMethodAuthenticationServiceAuthenticateRequest {
 
   // Acquirer object: BIN, acquirer merchant id, country.
   optional AcquirerDetails acquirer_details = 24;
+  // Merchant account context supplied by the caller.
+  optional MerchantDetails merchant_details = 25;
   // Channel the cardholder is on (app / browser / 3RI). Connector support varies;
   // Netcetera supports APP and browser authentication only.
   // Omit optional channel/indicator fields when no value is available instead of
   // explicitly sending UNSPECIFIED. Completion uses its unavailable outcome.
-  optional DeviceChannel device_channel = 25;
+  optional DeviceChannel device_channel = 26;
   // Mobile SDK data; required when device_channel is APP.
-  optional ThreeDsSdkInformation sdk_information = 26;
+  optional ThreeDsSdkInformation sdk_information = 27;
   // Requestor challenge preference (threeDSRequestorChallengeInd).
-  optional ThreeDsRequestorChallengeIndicator three_ds_requestor_challenge_indicator = 27;
+  optional ThreeDsRequestorChallengeIndicator three_ds_requestor_challenge_indicator = 28;
   // Purpose of the authentication (threeDSRequestorAuthenticationInd).
-  optional ThreeDsRequestorAuthenticationIndicator three_ds_requestor_authentication_indicator = 28;
+  optional ThreeDsRequestorAuthenticationIndicator three_ds_requestor_authentication_indicator = 29;
   // Payment vs non-payment authentication (messageCategory).
-  optional ThreeDsMessageCategory message_category = 29;
+  optional ThreeDsMessageCategory message_category = 30;
   // Outcome of the 3DS Method (device data collection) step (threeDSCompInd).
-  optional ThreeDsCompletionIndicator threeds_completion_indicator = 30;
+  optional ThreeDsCompletionIndicator threeds_completion_indicator = 31;
 }
 
 // Response message for authentication step
@@ -7218,11 +7228,20 @@ message AdditionalConnectorDetails {
   optional string user_data2 = 5;
   // Connector-specific merchant-supplied user-defined data, e.g. Worldpay RAFT UserData3.
   optional string user_data3 = 6;
+  // Destination wallet to include in the connector payment request.
+  optional SecretString ewallet = 8;
+  // Request an SCA exemption in MIT when the initial CIT completed 3D Secure.
+  optional bool request_sca_exemption = 7;
+  // Funding transaction type (Worldpayxml uses this for AFT payments).
+  optional string funding_transaction_type = 9;
+  // Fail MIT instead of requesting additional customer authentication.
+  optional bool error_on_requires_action = 10;
 }
 
 message WorldpayxmlAdditionalInformation {
   optional string funding_transaction_type = 1;
-  optional string payment_purpose = 2;
+  // Deprecated: use purpose_of_payment on the flow request.
+  optional string payment_purpose = 2 [deprecated = true];
 }
 
 // Stripe-specific additional information to be included in the payment request.
@@ -7237,5 +7256,6 @@ message StripeAdditionalInformation {
 message CheckoutAdditionalInformation {
   // Free-text description of the reason or intent behind the payment (e.g. "Invoice payment",
   // "Goods purchase"). Forwarded verbatim to Checkout.com as the purpose of the transaction.
-  optional string purpose_of_payment = 1;
+  // Deprecated: use purpose_of_payment on the flow request.
+  optional string purpose_of_payment = 1 [deprecated = true];
 }

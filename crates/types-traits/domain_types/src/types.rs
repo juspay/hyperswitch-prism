@@ -946,9 +946,6 @@ impl Connectors {
             ConnectorEnum::Juspay => {
                 patched.juspay.apply(params_patch);
             }
-            ConnectorEnum::Netcetera => {
-                patched.netcetera.apply(params_patch);
-            }
             ConnectorEnum::Nmi => {
                 patched.nmi.apply(params_patch);
             }
@@ -1766,6 +1763,27 @@ impl From<crate::connector_types::SettlementStatus> for grpc_api_types::payments
     }
 }
 
+impl ForeignFrom<grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod>
+    for Option<payment_method_data::TokenPaymentMethod>
+{
+    fn foreign_from(
+        value: grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod,
+    ) -> Self {
+        match value {
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::ApplePay => {
+                Some(payment_method_data::TokenPaymentMethod::ApplePay)
+            }
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::GooglePay => {
+                Some(payment_method_data::TokenPaymentMethod::GooglePay)
+            }
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Klarna => {
+                Some(payment_method_data::TokenPaymentMethod::Klarna)
+            }
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Unspecified => None,
+        }
+    }
+}
+
 impl ForeignFrom<payment_method_data::UpiSource> for grpc_api_types::payments::UpiSource {
     fn foreign_from(value: payment_method_data::UpiSource) -> Self {
         match value {
@@ -2078,15 +2096,9 @@ impl<
                 }
                 grpc_api_types::payments::payment_method::PaymentMethod::Token(token) => {
                     Ok(Self::PaymentMethodToken(payment_method_data::PaymentMethodToken {
-                        token_payment_method_type: match token.token_payment_method_type() {
-                            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::ApplePay => {
-                                Some(payment_method_data::TokenPaymentMethod::ApplePay)
-                            }
-                            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::GooglePay => {
-                                Some(payment_method_data::TokenPaymentMethod::GooglePay)
-                            }
-                            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Unspecified => None,
-                        },
+                        token_payment_method_type: <Option<payment_method_data::TokenPaymentMethod>>::foreign_from(
+                            token.token_payment_method_type(),
+                        ),
                         token: token
                             .token
                             .ok_or_else(|| report!(IntegrationError::MissingRequiredField {
@@ -3763,8 +3775,12 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                         }
                     }
                 }
-                grpc_api_types::payments::payment_method::PaymentMethod::Token(_) => {
-                    Ok(None)
+                // See `TokenPaymentMethod::payment_method_type`: only a Klarna token reports one.
+                grpc_api_types::payments::payment_method::PaymentMethod::Token(token) => {
+                    Ok(<Option<payment_method_data::TokenPaymentMethod>>::foreign_from(
+                        token.token_payment_method_type(),
+                    )
+                    .and_then(payment_method_data::TokenPaymentMethod::payment_method_type))
                 },
                 grpc_api_types::payments::payment_method::PaymentMethod::UpiCollect(_) => Ok(Some(PaymentMethodType::UpiCollect)),
                 grpc_api_types::payments::payment_method::PaymentMethod::UpiIntent(_) => Ok(Some(PaymentMethodType::UpiIntent)),
@@ -4269,10 +4285,13 @@ pub struct AuthorizationRequest {
     pub is_account_funding_transaction: Option<bool>,
     pub recipient_details: Option<grpc_payment_types::RecipientDetails>,
     pub sender_details: Option<grpc_payment_types::SenderDetails>,
-    /// Connector-specific additional details (e.g. purpose of payment for Checkout.com).
+    /// Transaction purpose
+    pub purpose_of_payment: Option<String>,
+    /// Additional details required by the connectors
     pub additional_connector_details: Option<grpc_payment_types::AdditionalConnectorDetails>,
     /// Merchant business country (ISO 3166-1 alpha-2) for country-specific connector rules.
     pub business_country: Option<String>,
+    pub merchant_details: Option<crate::frm::frm_types::MerchantDetails>,
     /// Authorize-only opt-in for address verification using supplied billing details.
     pub enable_avs_check: Option<bool>,
     /// Opt-in for account name verification.
@@ -4322,7 +4341,8 @@ pub struct SetupRecurringRequest {
     pub is_account_funding_transaction: Option<bool>,
     pub recipient_details: Option<grpc_payment_types::RecipientDetails>,
     pub sender_details: Option<grpc_payment_types::SenderDetails>,
-    /// Connector-specific additional details (e.g. purpose of payment for Checkout.com).
+    /// Transaction purpose
+    pub purpose_of_payment: Option<String>,
     pub additional_connector_details: Option<grpc_payment_types::AdditionalConnectorDetails>,
     /// Sandbox/test mode flag (true for test environment). Connectors that branch
     /// endpoint construction on this (e.g. Adyen's merchant-prefixed live URL) need
@@ -4406,8 +4426,10 @@ impl From<grpc_payment_types::PaymentServiceAuthorizeRequest> for AuthorizationR
             is_account_funding_transaction: req.is_account_funding_transaction,
             recipient_details: req.recipient_details,
             sender_details: req.sender_details,
+            purpose_of_payment: req.purpose_of_payment,
             additional_connector_details: req.additional_connector_details,
             business_country: req.business_country,
+            merchant_details: req.merchant_details.map(ForeignFrom::foreign_from),
             enable_avs_check: req.enable_avs_check,
             enable_account_name_verification: req.enable_account_name_verification,
         }
@@ -4487,8 +4509,10 @@ impl From<grpc_payment_types::PaymentServiceProxyAuthorizeRequest> for Authoriza
             is_account_funding_transaction: None,
             recipient_details: None,
             sender_details: None,
+            purpose_of_payment: None,
             additional_connector_details: None,
             business_country: None,
+            merchant_details: None,
             enable_avs_check: req.enable_avs_check,
             enable_account_name_verification: None,
         }
@@ -4542,6 +4566,7 @@ impl From<grpc_payment_types::PaymentServiceSetupRecurringRequest> for SetupRecu
             is_account_funding_transaction: req.is_account_funding_transaction,
             recipient_details: req.recipient_details,
             sender_details: req.sender_details,
+            purpose_of_payment: req.purpose_of_payment,
             additional_connector_details: req.additional_connector_details,
             test_mode: req.test_mode,
             capture_method: req
@@ -4565,6 +4590,7 @@ impl From<grpc_payment_types::PaymentServiceProxySetupRecurringRequest> for Setu
                 });
 
         Self {
+            purpose_of_payment: None,
             auth_type: req.auth_type(),
             setup_future_usage: req.setup_future_usage(),
             merchant_recurring_payment_id: req.merchant_recurring_payment_id,
@@ -6180,6 +6206,7 @@ impl<
                 .business_country
                 .as_ref()
                 .and_then(|c| common_enums::CountryAlpha2::from_str(c).ok()),
+            merchant_details: value.merchant_details,
             enable_avs_check: value.enable_avs_check,
             enable_account_name_verification: value.enable_account_name_verification,
             tokenization,
@@ -6209,6 +6236,7 @@ impl<
                 .sender_details
                 .map(connector_types::SenderDetails::foreign_try_from)
                 .transpose()?,
+            purpose_of_payment: value.purpose_of_payment.clone(),
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),
@@ -6383,6 +6411,7 @@ impl<
                 .sender_details
                 .map(connector_types::SenderDetails::foreign_try_from)
                 .transpose()?,
+            purpose_of_payment: value.purpose_of_payment.clone(),
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),
@@ -8760,10 +8789,14 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::NetworkToken(_)),
             } => Ok(Self::NetworkToken),
+            // See `TokenPaymentMethod::payment_method`; an untyped token stays `Wallet`.
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
-                    Some(grpc_api_types::payments::payment_method::PaymentMethod::Token(_)),
-            } => Ok(Self::Wallet),
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::Token(token)),
+            } => Ok(<Option<payment_method_data::TokenPaymentMethod>>::foreign_from(
+                token.token_payment_method_type(),
+            )
+            .map_or(Self::Wallet, payment_method_data::TokenPaymentMethod::payment_method)),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::UpiCollect(_)),
@@ -14488,6 +14521,7 @@ impl<
                 .sender_details
                 .map(connector_types::SenderDetails::foreign_try_from)
                 .transpose()?,
+            purpose_of_payment: value.purpose_of_payment.clone(),
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),
@@ -16267,30 +16301,45 @@ impl ForeignTryFrom<grpc_api_types::payments::SenderDetails> for connector_types
     }
 }
 
+#[allow(deprecated)]
 impl ForeignFrom<grpc_api_types::payments::AdditionalConnectorDetails>
     for connector_types::AdditionalConnectorDetails
 {
     fn foreign_from(value: grpc_api_types::payments::AdditionalConnectorDetails) -> Self {
         Self {
-            checkout: value
-                .checkout
-                .map(|c| connector_types::CheckoutAdditionalInformation {
-                    purpose_of_payment: c.purpose_of_payment,
-                }),
-            worldpayxml: value.worldpayxml.map(|w| {
+            funding_transaction_type: value.funding_transaction_type.or_else(|| {
+                value
+                    .worldpayxml
+                    .as_ref()
+                    .and_then(|w| w.funding_transaction_type.clone())
+            }),
+            error_on_requires_action: value.error_on_requires_action.or_else(|| {
+                value
+                    .stripe
+                    .as_ref()
+                    .and_then(|s| s.error_on_requires_action)
+            }),
+            checkout: value.checkout.map(|checkout| {
+                connector_types::CheckoutAdditionalInformation {
+                    purpose_of_payment: checkout.purpose_of_payment,
+                }
+            }),
+            worldpayxml: value.worldpayxml.map(|worldpayxml| {
                 connector_types::WorldpayxmlAdditionalInformation {
-                    funding_transaction_type: w.funding_transaction_type,
-                    payment_purpose: w.payment_purpose,
+                    funding_transaction_type: worldpayxml.funding_transaction_type,
+                    payment_purpose: worldpayxml.payment_purpose,
                 }
             }),
             stripe: value
                 .stripe
-                .map(|s| connector_types::StripeAdditionalInformation {
-                    error_on_requires_action: s.error_on_requires_action,
+                .map(|stripe| connector_types::StripeAdditionalInformation {
+                    error_on_requires_action: stripe.error_on_requires_action,
                 }),
+            request_sca_exemption: value.request_sca_exemption,
             user_data1: value.user_data1,
             user_data2: value.user_data2,
             user_data3: value.user_data3,
+            ewallet: value.ewallet,
         }
     }
 }
@@ -17872,6 +17921,7 @@ impl<
                 .sender_details
                 .map(connector_types::SenderDetails::foreign_try_from)
                 .transpose()?,
+            purpose_of_payment: value.purpose_of_payment.clone(),
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),
@@ -22510,6 +22560,7 @@ pub fn tokenized_authorize_to_base(
     v: grpc_payment_types::PaymentServiceTokenAuthorizeRequest,
 ) -> PaymentServiceAuthorizeRequest {
     PaymentServiceAuthorizeRequest {
+        purpose_of_payment: None,
         split_settlement: None,
         merchant_transaction_id: v.merchant_transaction_id,
         amount: v.amount,
@@ -22577,6 +22628,7 @@ pub fn tokenized_authorize_to_base(
         sender_details: None,
         additional_connector_details: None,
         business_country: None,
+        merchant_details: None,
         enable_avs_check: v.enable_avs_check,
         enable_account_name_verification: None,
         risk_assessment_data: None,
@@ -22671,6 +22723,7 @@ pub fn tokenized_setup_recurring_to_base(
         // TokenSetupRecurringRequest has no test_mode or capture_method field
         test_mode: None,
         capture_method: None,
+        purpose_of_payment: None,
     }
 }
 
@@ -22780,9 +22833,11 @@ pub fn proxied_authorize_to_base(
         sender_details: None,
         additional_connector_details: None,
         business_country: None,
+        merchant_details: None,
         enable_avs_check: v.enable_avs_check,
         enable_account_name_verification: None,
         risk_assessment_data: None,
+        purpose_of_payment: None,
     })
 }
 
@@ -22909,6 +22964,7 @@ pub fn proxied_setup_recurring_to_base(
         enable_account_name_verification: None,
         test_mode: v.test_mode,
         capture_method: None,
+        purpose_of_payment: None,
     })
 }
 
