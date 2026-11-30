@@ -7,6 +7,7 @@ import {
   createBrowserInfo,
   createCard,
   createCustomer,
+  createCustomerAcceptance,
   createOrderItem,
   createReference,
   testReturnUrl,
@@ -69,13 +70,7 @@ test(
             shipping: { address: shippingAddress, phone, email: customer.email },
             browser_info: browserInfo,
             customer,
-            customer_acceptance: {
-              acceptance_type: "online",
-              online: {
-                ip_address: "192.0.2.1",
-                user_agent: "Synthetic E2E browser",
-              },
-            },
+            customer_acceptance: createCustomerAcceptance(),
             setup_future_usage: null,
             description,
             metadata,

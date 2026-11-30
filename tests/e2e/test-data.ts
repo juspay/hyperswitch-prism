@@ -26,6 +26,7 @@ const address = {
   last_name: "Customer",
   line1: "1",
   line2: "Test Street",
+  line3: "Test Area",
   city: "San Francisco",
   state: "CA",
   zip: "94107",
@@ -77,6 +78,7 @@ const browserInfo = {
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36",
   time_zone: 0,
   java_enabled: false,
+  java_script_enabled: true,
   ip_address: "192.0.2.1",
 };
 

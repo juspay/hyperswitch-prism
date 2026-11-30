@@ -38,6 +38,8 @@ const payment = await payments.createPayment(
 
 The JSON fixture owns neutral reusable fields. The spec owns the business journey and every choice that changes its meaning. Do not move confirmation, capture, 3DS, mandate or customer decisions into a generic helper. Fixed external protocol samples such as webhook payloads may also use JSON. Synthetic cards, addresses, customers and generated references remain fresh values from `test-data.ts`.
 
+Judge Cypress parity from the fully resolved request and the suite's scenario coverage, not from the size of one JSON fixture. A Cypress field must either be exercised or have an explicit boundary: `capture_on` needs a scheduled-capture scenario; `customer_id` needs a pre-created-customer scenario; deprecated top-level contact and `statement_descriptor_*` fields are replaced by the current customer and `billing_descriptor` APIs; connector-specific metadata belongs in that connector's override or dedicated scenario. Never copy a connector-specific or stale fixture field into every card request merely to make the template larger.
+
 ## What changes for each contribution
 
 | Contribution | Expected change |
