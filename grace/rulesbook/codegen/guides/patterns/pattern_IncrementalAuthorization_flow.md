@@ -27,9 +27,18 @@ use domain_types::connector_types::{
 
 ### Input
 ```rust
+// crates/types-traits/domain_types/src/connector_types.rs
 pub struct PaymentsIncrementalAuthorizationData {
-    /// Amount to increment (in minor units - cents for USD)
-    pub minor_amount: MinorUnit,
+    pub payment_method_data: Option<PaymentMethodData<DefaultPCIHolder>>,
+
+    /// New TOTAL authorized amount, including this increase (domain Money:
+    /// private fields, read with `.amount()` / `.currency()`)
+    pub money: Money,
+
+    /// The increase over the current authorized total, same currency
+    pub additional_money: Option<Money>,
+
+    pub network_transaction_id: Option<String>,
 
     /// Currency code (ISO 4217)
     pub currency: Currency,
@@ -41,7 +50,7 @@ pub struct PaymentsIncrementalAuthorizationData {
     pub connector_transaction_id: ResponseId,
 
     /// Additional connector-specific metadata
-    pub connector_metadata: Option<SecretSerdeValue>,
+    pub connector_feature_data: Option<SecretSerdeValue>,
 }
 ```
 
@@ -144,7 +153,9 @@ fn generate_cybersource_headers(
     endpoint: &str,
     method: &str,
 ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-    let date = OffsetDateTime::now_utc().format(&Rfc2822)?;
+    // Raw clock reads are disallowed in connector code (clippy.toml); use the
+    // shared clock, as connectors/cybersource.rs does.
+    let date = common_utils::date_time::now().assume_utc().format(&Rfc2822)?;
     let host = "api.cybersource.com";
     let digest = sha256_hash(payload);
 
@@ -288,9 +299,9 @@ fn validate_incremental_auth_request(
     // variant list in crates/types-traits/domain_types/src/errors.rs.
 
     // Check amount is positive
-    if data.minor_amount <= MinorUnit::zero() {
+    if data.money.amount() <= MinorUnit::zero() {
         return Err(IntegrationError::InvalidDataFormat {
-            field_name: "minor_amount",
+            field_name: "money",
             context: Default::default(),
         })?;
     }
@@ -324,11 +335,12 @@ fn validate_incremental_auth_request(
     let max_allowed = MinorUnit::from(
         (original_payment.amount.inner() as f64 * MAX_PERCENTAGE) as i64
     );
-    let new_total = original_payment.authorized_amount + data.minor_amount;
+    // `money` already is the new total (not the increment).
+    let new_total = data.money.amount();
 
     if new_total > max_allowed {
         return Err(IntegrationError::InvalidDataFormat {
-            field_name: "minor_amount",
+            field_name: "money",
             context: IntegrationErrorContext {
                 additional_context: Some(
                     "incremental total exceeds 115% of the original authorization"

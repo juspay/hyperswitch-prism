@@ -151,8 +151,7 @@ pub struct PayoutCreateRequest {
     pub merchant_payout_id: Option<String>,
     pub connector_quote_id: Option<String>,
     pub connector_payout_id: Option<String>,
-    pub amount: common_utils::types::MinorUnit,
-    pub source_currency: common_enums::Currency,
+    pub money: common_utils::types::Money,
     pub destination_currency: common_enums::Currency,
     pub priority: Option<common_enums::PayoutPriority>,
     pub connector_payout_method_id: Option<String>,
@@ -518,7 +517,7 @@ impl TryFrom<
     ) -> Result<Self, Self::Error> {
         let converter = StringMajorUnitForConnector;
         let amount = converter
-            .convert(req.request.amount, req.request.source_currency)
+            .convert(&req.request.money)
             .change_context(IntegrationError::RequestEncodingFailed {
                 context: Default::default(),
             })?;

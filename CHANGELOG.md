@@ -19,6 +19,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.11.30.1
+
+### Features
+
+- **connector:**
+  - [Rapyd] Use customers for SetupMandate ([#2958](https://github.com/juspay/connector-service/pull/2958)) ([`09cc0fa`](https://github.com/juspay/connector-service/commit/09cc0faa1c128074fb79e497fa511cc07b98d614))
+  - [GoTyme] Propagate connector account identifiers for GoTyme payout transfer and sync flow ([#2942](https://github.com/juspay/connector-service/pull/2942)) ([`80a1d77`](https://github.com/juspay/connector-service/commit/80a1d7727677b91f5b212e3616a5492fcfe7d4be))
+
+### Bug Fixes
+
+- **connector:**
+  - [PayNearMe] Send numeric partial refund amounts ([#2959](https://github.com/juspay/connector-service/pull/2959)) ([`e74947f`](https://github.com/juspay/connector-service/commit/e74947f568af9605fd5608546323a6c09962c673))
+  - [Jpmorgan, TsysTransit, Stripe, Ilixium, Checkout] ([#2963](https://github.com/juspay/connector-service/pull/2963)) ([`a11cf6b`](https://github.com/juspay/connector-service/commit/a11cf6b4c3945c8b11d35f583db33850ee476783))
+  - Block moneris setup mandate request with non zero amount ([#2971](https://github.com/juspay/connector-service/pull/2971)) ([`2bbf6a7`](https://github.com/juspay/connector-service/commit/2bbf6a72e7a6625dcaf1aa768e82d82f82a7a327))
+- [TRAVELHUB] Adding authentication support ([#2973](https://github.com/juspay/connector-service/pull/2973)) ([`4615c78`](https://github.com/juspay/connector-service/commit/4615c784b5105356b70d84a9043577dfdaa6c2e8))
+
+### Testing
+
+- **e2e:** Cover core Adyen payment lifecycles ([#2759](https://github.com/juspay/connector-service/pull/2759)) ([`7cc069f`](https://github.com/juspay/connector-service/commit/7cc069fbca0a2b5eb0b29ab3a2d980c820344471))
+
+### Miscellaneous Tasks
+
+- **grace:** Align GRACE with the current connector contract, certification and 3DS return flow ([#2968](https://github.com/juspay/connector-service/pull/2968)) ([`3e46559`](https://github.com/juspay/connector-service/commit/3e46559bc263eadd85e6c6aad3211f0ac399144d))
+
+**Full Changelog:** [`2026.11.30.0...2026.11.30.1`](https://github.com/juspay/connector-service/compare/2026.11.30.0...2026.11.30.1)
+
+- - -
+
 ## 2026.11.30.0
 
 ### Features
