@@ -61,7 +61,7 @@ pub mod transformers;
 use std::{fmt::Debug, sync::LazyLock};
 
 use common_enums::{CaptureMethod, CurrencyUnit, PaymentMethod, PaymentMethodType};
-use common_utils::{errors::CustomResult, events, ext_traits::ByteSliceExt};
+use common_utils::{errors::CustomResult, events, ext_traits::ByteSliceExt, types::FloatMajorUnit};
 use domain_types::{
     connector_flow::{
         Authorize, CreateOrder, PSync, RSync, Refund, RepeatPayment, SetupMandate, Void,
@@ -172,7 +172,9 @@ macros::create_all_prerequisites!(
             router_data: RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
         )
     ],
-    amount_converters: [],
+    amount_converters: [
+        refund_amount_converter: FloatMajorUnit
+    ],
     member_functions: {
         pub fn build_headers<F, FCD, Req, Res>(
             &self,

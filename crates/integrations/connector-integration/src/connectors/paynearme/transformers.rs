@@ -39,7 +39,7 @@
 use common_enums::{AttemptStatus, AuthenticationType, Currency, FutureUsage, RefundStatus};
 use common_utils::{
     crypto::SignMessage,
-    types::{FloatMajorUnit, FloatMajorUnitForConnector, StringMajorUnit},
+    types::{FloatMajorUnit, StringMajorUnit},
 };
 use domain_types::{
     connector_flow::{
@@ -59,6 +59,7 @@ use domain_types::{
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
 };
+use error_stack::ResultExt;
 use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -1093,10 +1094,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 (None, None)
             } else {
                 (
-                    Some(domain_types::utils::convert_amount(
-                        &FloatMajorUnitForConnector,
-                        &request.refund_money,
-                    )?),
+                    Some(
+                        item.connector
+                            .refund_amount_converter
+                            .convert(&request.refund_money)
+                            .change_context(IntegrationError::AmountConversionFailed {
+                                context: Default::default(),
+                            })?,
+                    ),
                     Some(currency),
                 )
             };
