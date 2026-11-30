@@ -171,6 +171,10 @@ pub fn map_refund_status(status: KgpRefundStatus) -> RefundStatus {
     }
 }
 
+pub fn kgp_card_requires_customer(card: &str) -> bool {
+    card.starts_with("card_")
+}
+
 /// Build the `response: Err(ErrorResponse)` payload for an in-band charge failure.
 fn charge_failure_error(response: &KgpCharge, http_code: u16) -> ErrorResponse {
     ErrorResponse {
@@ -339,8 +343,6 @@ pub struct KgpPaymentsRequest {
     pub description: Option<String>,
     #[serde(rename = "metadata[txn_id]", skip_serializing_if = "Option::is_none")]
     pub metadata_txn_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ip: Option<String>,
     /// `pre_auth` | `final_auth`. Omitted for standard auto-capture.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub authorization_type: Option<String>,
@@ -451,7 +453,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         let response_integrity_object = Some(PaymentMethodTokenIntegrityObject {
             amount: router_data.request.money.amount(),
-            currency: router_data.request.currency,
+            currency: router_data.request.money.currency(),
         });
 
         Ok(Self {
@@ -546,7 +548,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         };
 
         // Omise: `tokn_…` must NOT be paired with `customer`; `card_…` REQUIRES it.
-        let customer = if card_token.peek().starts_with("card_") {
+        let customer = if kgp_card_requires_customer(card_token.peek()) {
             let customer_id = item
                 .router_data
                 .resource_common_data
@@ -590,14 +592,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         Ok(Self {
             amount: request.money.amount(),
-            currency: request.currency,
+            currency: request.money.currency(),
             card: card_token,
             customer,
             return_uri,
             capture,
             description: Some(reference.clone()),
             metadata_txn_id: Some(reference),
-            ip: None,
             authorization_type,
             webhook_endpoint: request.webhook_url.clone(),
         })
@@ -651,7 +652,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             amount: response
                 .amount
                 .unwrap_or_else(|| router_data.request.money.amount()),
-            currency: response.currency.unwrap_or(router_data.request.currency),
+            currency: response
+                .currency
+                .unwrap_or_else(|| router_data.request.money.currency()),
         });
 
         Ok(Self {
@@ -757,8 +760,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         >,
     ) -> Result<Self, Self::Error> {
         let request = &item.router_data.request;
-        // Partial capture: send capture_amount when it is less than the full auth.
-        // Omise treats a missing capture_amount as "capture everything remaining".
+        // The capture flow always carries the requested amount. Omise also supports
+        // omitting this field to capture everything remaining, but UCS supplies it.
         Ok(Self {
             capture_amount: Some(request.capture_money.amount()),
         })
@@ -807,7 +810,9 @@ impl TryFrom<ResponseRouterData<KgpCaptureResponse, Self>>
                 .captured_amount
                 .or(response.amount)
                 .unwrap_or_else(|| router_data.request.capture_money.amount()),
-            currency: response.currency.unwrap_or(router_data.request.currency),
+            currency: response
+                .currency
+                .unwrap_or_else(|| router_data.request.capture_money.currency()),
         });
 
         Ok(Self {
@@ -861,13 +866,12 @@ impl TryFrom<ResponseRouterData<KgpVoidResponse, Self>>
         } = item;
 
         // A failed reverse is NOT a void: do not mark the charge Voided.
-        let status = match response.status {
-            KgpChargeStatus::Reversed => AttemptStatus::Voided,
-            // reverse did not apply — charge is still captured / successful
-            KgpChargeStatus::Successful => AttemptStatus::Charged,
-            KgpChargeStatus::Pending | KgpChargeStatus::Unknown => AttemptStatus::Pending,
-            KgpChargeStatus::Failed | KgpChargeStatus::Expired => AttemptStatus::Failure,
-        };
+        let status = map_charge_status(
+            response.status,
+            response.authorized.unwrap_or(false),
+            response.paid.unwrap_or(false),
+            false,
+        );
 
         let payment_response = if matches!(
             response.status,
@@ -961,7 +965,9 @@ impl TryFrom<ResponseRouterData<KgpRefundResponse, Self>>
             refund_amount: response
                 .amount
                 .unwrap_or_else(|| router_data.request.refund_money.amount()),
-            currency: response.currency.unwrap_or(router_data.request.currency),
+            currency: response
+                .currency
+                .unwrap_or_else(|| router_data.request.refund_money.currency()),
         });
 
         Ok(Self {
@@ -1006,7 +1012,10 @@ impl TryFrom<ResponseRouterData<KgpRefundSyncResponse, Self>>
         };
 
         let response_integrity_object = Some(RefundSyncIntegrityObject {
-            connector_transaction_id: response.charge.clone().unwrap_or_default(),
+            connector_transaction_id: response
+                .charge
+                .clone()
+                .unwrap_or_else(|| router_data.request.connector_transaction_id.clone()),
             connector_refund_id: response.id.clone(),
         });
 
@@ -1025,28 +1034,18 @@ impl TryFrom<ResponseRouterData<KgpRefundSyncResponse, Self>>
 // WEBHOOKS
 // ============================================================================
 
-/// Parsed `Omise-Signature` header: `t=<unix>,s=<hex hmac>`.
-#[derive(Debug, Clone)]
-pub struct KgpWebhookSignature {
-    pub timestamp: String,
-    pub signature: String,
-}
+/// Decode the comma-separated hex digests from `Omise-Signature`.
+/// Omise emits two signatures while a webhook secret is being rotated.
+pub fn parse_kgp_signatures(header_value: &str) -> Option<Vec<Vec<u8>>> {
+    let signatures = header_value
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(hex::decode)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
 
-pub fn parse_kgp_signature(header_value: &str) -> Option<KgpWebhookSignature> {
-    let mut timestamp = None;
-    let mut signature = None;
-    for part in header_value.split(',') {
-        let (key, value) = part.trim().split_once('=')?;
-        match key {
-            "t" => timestamp = Some(value.to_string()),
-            "s" => signature = Some(value.to_string()),
-            _ => {}
-        }
-    }
-    Some(KgpWebhookSignature {
-        timestamp: timestamp?,
-        signature: signature?,
-    })
+    (!signatures.is_empty()).then_some(signatures)
 }
 
 /// Minimal webhook envelope Omise POSTs to the merchant endpoint.

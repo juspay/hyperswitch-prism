@@ -7,7 +7,6 @@
     "PaymentService/Void",
     "PaymentService/Refund",
     "RefundService/Get",
-    "PaymentMethodService/Tokenize",
-    "CustomerService/Create"
+    "PaymentMethodService/Tokenize"
   ]
 }

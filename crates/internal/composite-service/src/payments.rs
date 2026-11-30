@@ -375,6 +375,20 @@ where
         metadata: &tonic::metadata::MetadataMap,
         extensions: &tonic::Extensions,
     ) -> Result<Option<PaymentMethodServiceTokenizeResponse>, tonic::Status> {
+        let is_raw_card = matches!(
+            payload
+                .payment_method
+                .as_ref()
+                .and_then(|method| method.payment_method.as_ref()),
+            Some(grpc_api_types::payments::payment_method::PaymentMethod::Card(_))
+        );
+        // Authorize-time tokenization was introduced for KGP raw cards. Keep it
+        // scoped to that connector and do not re-tokenize caller-supplied tokens,
+        // proxy cards, or redirect card methods.
+        if !matches!(connector, ConnectorEnum::Kgp) || !is_raw_card {
+            return Ok(None);
+        }
+
         let payment_method = payload
             .payment_method
             .clone()

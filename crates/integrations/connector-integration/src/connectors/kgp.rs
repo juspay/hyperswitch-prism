@@ -6,6 +6,8 @@
 //!
 //! Wire protocol: `grace/rulesbook/codegen/references/kgp/technical_specification.md`.
 
+#[cfg(test)]
+mod test;
 pub mod transformers;
 
 use std::fmt::Debug;
@@ -54,7 +56,10 @@ pub(crate) mod headers {
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
     pub(crate) const AUTHORIZATION: &str = "Authorization";
     pub(crate) const OMISE_SIGNATURE: &str = "Omise-Signature";
+    pub(crate) const OMISE_SIGNATURE_TIMESTAMP: &str = "Omise-Signature-Timestamp";
 }
+
+const WEBHOOK_TIMESTAMP_TOLERANCE_SECS: u64 = 5 * 60;
 
 pub const BASE64_ENGINE: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
@@ -350,10 +355,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     fn should_do_payment_method_token(
         &self,
         payment_method: common_enums::PaymentMethod,
-        _payment_method_type: Option<common_enums::PaymentMethodType>,
+        payment_method_type: Option<common_enums::PaymentMethodType>,
         _is_wallet_decrypted_network_token: bool,
     ) -> bool {
         payment_method == common_enums::PaymentMethod::Card
+            && payment_method_type == Some(common_enums::PaymentMethodType::Card)
     }
 }
 
@@ -372,27 +378,42 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         // Header lookup is case-insensitive — HashMap key casing varies by
         // caller (same approach as grabpay's get_webhook_header).
-        let sig_header = request
+        let signatures = request
             .headers
             .iter()
             .find(|(name, _)| name.eq_ignore_ascii_case(headers::OMISE_SIGNATURE))
             .map(|(_, value)| value.as_str())
-            .and_then(kgp::parse_kgp_signature)
+            .and_then(kgp::parse_kgp_signatures)
             .ok_or_else(|| error_stack::report!(errors::WebhookError::WebhookSignatureNotFound))?;
 
-        // Omise signs "{timestamp}.{raw body}" with HMAC-SHA256, hex-encoded.
-        let message = format!(
-            "{}.{}",
-            sig_header.timestamp,
-            String::from_utf8_lossy(&request.body)
-        )
-        .into_bytes();
+        let timestamp = request
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(headers::OMISE_SIGNATURE_TIMESTAMP))
+            .map(|(_, value)| value.as_str())
+            .ok_or_else(|| error_stack::report!(errors::WebhookError::WebhookSignatureNotFound))?;
+        let timestamp_secs = timestamp
+            .parse::<i64>()
+            .change_context(errors::WebhookError::WebhookSourceVerificationFailed)?;
+        let now_secs = common_utils::date_time::now_unix_timestamp();
+        if now_secs.abs_diff(timestamp_secs) > WEBHOOK_TIMESTAMP_TOLERANCE_SECS {
+            return Ok(false);
+        }
 
+        // Omise signs "{timestamp}.{raw body}" with HMAC-SHA256, hex-encoded.
+        let message =
+            format!("{}.{}", timestamp, String::from_utf8_lossy(&request.body)).into_bytes();
+
+        let decoded_secret = BASE64_ENGINE
+            .decode(&secrets.secret)
+            .change_context(errors::WebhookError::WebhookVerificationSecretInvalid)?;
         let signed = common_utils::crypto::HmacSha256
-            .sign_message(&secrets.secret, &message)
+            .sign_message(&decoded_secret, &message)
             .change_context(errors::WebhookError::WebhookSourceVerificationFailed)?;
 
-        Ok(hex::encode(&signed).eq(&sig_header.signature))
+        Ok(signatures
+            .iter()
+            .any(|signature| common_utils::crypto::constant_time_equal(&signed, signature)))
     }
 
     fn get_event_type(
@@ -407,11 +428,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         // Omise keys: charge.create | charge.complete | charge.capture |
         // charge.expire | charge.fail | refund.create | refund.close | refund.fail.
-        // Only terminal keys map to Success/Failure — charge.create is the
-        // initial webhook and must not mark a payment Charged.
-        if key.starts_with("charge.create") {
-            Ok(EventType::PaymentIntentProcessing)
-        } else if key.starts_with("charge.complete") {
+        if key.starts_with("charge.create") || key.starts_with("charge.complete") {
             match status {
                 Some("successful") => Ok(EventType::PaymentIntentSuccess),
                 Some("failed") | Some("expired") => Ok(EventType::PaymentIntentFailure),

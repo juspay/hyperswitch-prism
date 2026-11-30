@@ -6122,9 +6122,13 @@ message RevpayConfig {
 }
 
 message KgpConfig {
+  // KGP/OMISE secret key (`skey_...`) used for charges, captures, reversals, and refunds.
   SecretString api_key = 1;
+  // KGP/OMISE public key (`pkey_...`) used only for card tokenization.
   optional SecretString public_key = 2;
+  // KGP/OMISE API host, normally `https://api.omise.co/`.
   optional string base_url = 50;
+  // KGP/OMISE vault host used for tokenization, normally `https://vault.omise.co/`.
   optional string secondary_base_url = 51;
 }
 
