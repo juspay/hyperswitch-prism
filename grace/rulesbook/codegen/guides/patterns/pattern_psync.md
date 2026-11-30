@@ -598,23 +598,6 @@ impl TryFrom<ResponseRouterData<{ConnectorName}SyncResponse, RouterDataV2<PSync,
         })
     }
 }
-
-// Helper struct for router data transformation (same as other flows)
-pub struct {ConnectorName}RouterData<T> {
-    pub amount: {AmountType},
-    pub router_data: T,
-}
-
-impl<T> TryFrom<({AmountType}, T)> for {ConnectorName}RouterData<T> {
-    type Error = error_stack::Report<IntegrationError>;
-    
-    fn try_from((amount, router_data): ({AmountType}, T)) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount,
-            router_data,
-        })
-    }
-}
 ```
 
 ## GET-Based Psync Pattern

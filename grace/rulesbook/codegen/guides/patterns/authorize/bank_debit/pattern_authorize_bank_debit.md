@@ -1029,25 +1029,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
         })
     }
 }
-
-// Router Data Helper
-pub struct ConnectorNameRouterData<T, U> {
-    pub amount: MinorUnit,
-    pub router_data: T,
-    pub connector: U,
-}
-
-impl<T, U> TryFrom<(MinorUnit, T, U)> for ConnectorNameRouterData<T, U> {
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from((amount, router_data, connector): (MinorUnit, T, U)) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount,
-            router_data,
-            connector,
-        })
-    }
-}
 ```
 
 ## Mandate Handling

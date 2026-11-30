@@ -879,25 +879,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
         })
     }
 }
-
-// Helper struct for router data transformation
-pub struct {ConnectorName}RouterData<T, U> {
-    pub amount: {AmountType},
-    pub router_data: T,
-    pub connector: U,
-}
-
-impl<T, U> TryFrom<({AmountType}, T, U)> for {ConnectorName}RouterData<T, U> {
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from((amount, router_data, connector): ({AmountType}, T, U)) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount,
-            router_data,
-            connector,
-        })
-    }
-}
 ```
 
 ## Mandate Request/Response Patterns

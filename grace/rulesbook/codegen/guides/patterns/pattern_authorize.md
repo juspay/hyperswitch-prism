@@ -642,25 +642,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
         })
     }
 }
-
-// Helper struct for router data transformation
-pub struct {ConnectorName}RouterData<T, U> {
-    pub amount: {AmountType},
-    pub router_data: T,
-    pub connector: U,
-}
-
-impl<T, U> TryFrom<({AmountType}, T, U)> for {ConnectorName}RouterData<T, U> {
-    type Error = error_stack::Report<IntegrationError>;
-    
-    fn try_from((amount, router_data, connector): ({AmountType}, T, U)) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount,
-            router_data,
-            connector,
-        })
-    }
-}
 ```
 
 ## Legacy Manual Pattern (Reference)
@@ -759,6 +740,32 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
         self.build_error_response(res, event_builder, connector_config)
+    }
+}
+```
+
+### Transformers File (Manual Implementation)
+
+Without `create_all_prerequisites!` there is no generated `{ConnectorName}RouterData`, so the
+manual style declares its own wrapper carrying the amount `get_request_body` already converted
+from `&req.request.money` (mirrors `RazorpayRouterData`,
+`crates/integrations/connector-integration/src/connectors/razorpay/transformers.rs:209-221`).
+Never declare this next to the macro: it would duplicate the generated type.
+
+```rust
+pub struct {ConnectorName}RouterData<T> {
+    pub amount: {AmountType},
+    pub router_data: T,
+}
+
+impl<T> TryFrom<({AmountType}, T)> for {ConnectorName}RouterData<T> {
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from((amount, router_data): ({AmountType}, T)) -> Result<Self, Self::Error> {
+        Ok(Self {
+            amount,
+            router_data,
+        })
     }
 }
 ```
