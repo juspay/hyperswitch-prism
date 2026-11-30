@@ -8,13 +8,35 @@ Start with `scenarios/payments/create-confirm/card/one-time/no3ds/automatic-capt
 
 1. Rename the agreed `.planned.ts` placeholder to `.spec.ts`, or add one shared spec under resource/operation/payment-method and the relevant variation. Add only its exact relative spec path without `.spec.ts` to `scenarioIds` in `scenarios/catalog.ts`; planned scenarios do not belong in the catalog.
 2. Import `test` and the catalog-bound `scenarioFromFile` export. Declare the title, description, verification intent and connector-account requirements in the spec with `scenarioFromFile(import.meta.url, { title, description, verifies, requirements })`, then call `test.use({ scenario })`. The resolver derives the ID from the spec path and fails discovery if its catalog entry is absent. Do not construct unregistered scenario objects, import or loop over connectors: Playwright projects run every discovered spec once for every synthetic merchant variant under `connectors/<id>/`.
-3. Write the calls in execution order using the `payments` fixture. Group each call and its checks in `report.step(...)`; it attaches audit evidence afterward, including on failure. Keep request fields, use of returned values, and expected outcomes visible in the spec.
+3. Write the calls in execution order using the `payments` fixture. Group each call and its checks in `report.step(...)`; it attaches audit evidence afterward, including on failure. Build request bodies with `request("<fixture>.json", { ...scenarioValues })`. Keep lifecycle choices, use of returned values, and expected outcomes visible in the spec.
    Start every executable spec with its scenario declaration after the imports. Its metadata must explain the distinctive behavior, API sequence, expected outcome and coverage limits; reports consume those same values. Add a comment only for information the declaration and executable code do not already explain.
 4. Import native `expect` from `@playwright/test`. Use `report.check(name, { actual, expected }, ({ actual, expected }) => expect(actual).toMatchObject(expected))` for reported assertions, choosing the native matcher appropriate to the check. Select only report-safe values; never pass the complete payment response or card/authentication data. The helper attaches the same comparison on pass or failure and does not choose a matcher.
 5. For an asynchronous scenario, use native Playwright `expect.poll` with an explicit timeout and read-only retrieval inside the spec. `retrievePayment` makes one GET. Do not retry mutations. Keep the final selected values in the reported comparison; the current immediate-success scenario does not poll.
 6. Run `npm run check`, `npm run list`, and the new spec against the sandbox. An empty placeholder does not count as coverage.
 
 Use a new variable for each response and pass fields directly to the next operation. Responses are not automatically stored in shared state. Each test receives an isolated merchant and connector account. Keep request amounts, addresses, and expected outcomes fixed; generated resource identifiers are created only for isolation.
+
+## Request data
+
+Reusable endpoint request data lives in `test-data/requests/*.json`. Use one fixture for one materially different request shape, not one fixture for every journey. Automatic capture, manual capture, void and refund journeys can all begin with `card-payment.json`; the spec explicitly supplies `confirm`, `authentication_type`, `capture_method`, customer/card data and any scenario-specific fields.
+
+```ts
+const payment = await payments.createPayment(
+  "payment-for-void",
+  request("card-payment.json", {
+    profile_id: merchant.profileId,
+    confirm: true,
+    authentication_type: "no_three_ds",
+    capture_method: "manual",
+    payment_method_data: { card: createCard(connector.card) },
+    customer,
+  }),
+);
+```
+
+`request` recursively applies the values shown at the call site and returns a fresh object. Arrays and scalar values are replaced. It never mutates imported JSON and rejects Cypress-style `{{placeholder}}` strings. Pass runtime values such as `payment.payment_id` explicitly; there is no global-state or placeholder interpolation.
+
+The JSON fixture owns neutral reusable fields. The spec owns the business journey and every choice that changes its meaning. Do not move confirmation, capture, 3DS, mandate or customer decisions into a generic helper. Fixed external protocol samples such as webhook payloads may also use JSON. Synthetic cards, addresses, customers and generated references remain fresh values from `test-data.ts`.
 
 ## What changes for each contribution
 
@@ -31,7 +53,7 @@ New endpoints necessarily need an operation implementation; adding an ordinary s
 
 ## Connector differences
 
-Use the factories in `test-data.ts` for reusable address, contact, customer, browser, card and order-item values. Call them inside each test to obtain fresh objects and customer IDs. Use `createReference("order")` for an isolated synthetic order reference and `createOrderItem({ quantity: 2, amount: 3000 })` for an order item whose amount and quantity remain explicit. Keep the payment request assembly, amount, currency, capture mode, metadata and expected results visible in the spec. `createCard(connector.card)` selects the shared sandbox card plus optional connector-specific field overrides. Do not create a factory that silently builds an entire payment request.
+Use the factories in `test-data.ts` for reusable address, contact, customer, browser, card and order-item values. Call them inside each test to obtain fresh objects and customer IDs. Use `createReference("order")` for an isolated synthetic order reference and `createOrderItem({ quantity: 2, amount: 3000 })` for an order item whose amount and quantity remain explicit. Keep scenario-specific request values, capture mode, metadata and expected results visible in the spec. `createCard(connector.card)` selects the shared sandbox card plus optional connector-specific field overrides. Do not create a TypeScript factory or helper that silently builds an entire payment request or performs multiple API calls.
 
 Connector definitions contain data only. Every overridable operation call and exact-value check has a stable ID. Request overrides are applied by the corresponding operation: omit paths first, then recursive object patching, with arrays, scalars and `null` replaced. Specs resolve expectation patches through the `expected` fixture. Unused or ambiguous configuration fails at runtime. Follow [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md); specs do not implement their own merging.
 

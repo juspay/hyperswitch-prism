@@ -1,0 +1,7 @@
+{
+  "amount": 6000,
+  "currency": "USD",
+  "payment_method": "card",
+  "payment_method_type": "credit",
+  "return_url": "https://example.com"
+}

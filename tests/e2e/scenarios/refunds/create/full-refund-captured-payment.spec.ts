@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { test } from "../../../framework/fixtures.js";
+import { request } from "../../../framework/request.js";
 import { scenarioFromFile } from "../../catalog.js";
 import {
   createAddress,
@@ -8,7 +9,6 @@ import {
   createCustomer,
   createOrderItem,
   createReference,
-  testReturnUrl,
 } from "../../../test-data.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -49,26 +49,24 @@ test(
     const payment = await report.step(
       "Create an automatically captured payment",
       async () => {
-        const response = await payments.createPayment("initial-payment", {
-          profile_id: merchant.profileId,
-          amount: 6000,
-          currency: "USD",
-          confirm: true,
-          authentication_type: "no_three_ds",
-          capture_method: "automatic",
-          payment_method: "card",
-          payment_method_type: "credit",
-          payment_method_data: { card: createCard(connector.card) },
-          billing: { address: billingAddress, phone, email: customer.email },
-          shipping: { address: shippingAddress, phone, email: customer.email },
-          browser_info: browserInfo,
-          customer,
-          description,
-          metadata,
-          merchant_order_reference_id: orderReference,
-          order_details: orderDetails,
-          return_url: testReturnUrl,
-        });
+        const response = await payments.createPayment(
+          "initial-payment",
+          request("card-payment.json", {
+            profile_id: merchant.profileId,
+            confirm: true,
+            authentication_type: "no_three_ds",
+            capture_method: "automatic",
+            payment_method_data: { card: createCard(connector.card) },
+            billing: { address: billingAddress, phone, email: customer.email },
+            shipping: { address: shippingAddress, phone, email: customer.email },
+            browser_info: browserInfo,
+            customer,
+            description,
+            metadata,
+            merchant_order_reference_id: orderReference,
+            order_details: orderDetails,
+          }),
+        );
         const expectedPayment = expected("payment-fields", {
           status: "succeeded",
           amount: 6000,
@@ -101,11 +99,13 @@ test(
     );
 
     const refund = await report.step("Create the full refund", async () => {
-      const response = await refunds.createRefund("full-refund", {
-        payment_id: payment.payment_id,
-        amount: 6000,
-        reason: "CUSTOMER REQUEST",
-      });
+      const response = await refunds.createRefund(
+        "full-refund",
+        request("refund.json", {
+          payment_id: payment.payment_id,
+          reason: "CUSTOMER REQUEST",
+        }),
+      );
       const expectedRefund = expected("refund-submission-fields", {
         status: "succeeded",
         amount: 6000,

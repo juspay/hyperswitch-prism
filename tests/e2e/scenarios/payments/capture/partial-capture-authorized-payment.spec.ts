@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { test } from "../../../framework/fixtures.js";
+import { request } from "../../../framework/request.js";
 import { scenarioFromFile } from "../../catalog.js";
 import {
   createAddress,
@@ -8,7 +9,6 @@ import {
   createCustomer,
   createOrderItem,
   createReference,
-  testReturnUrl,
 } from "../../../test-data.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -32,15 +32,11 @@ test(scenario.title, async ({ connector, merchant, payments, report, expected })
   const phone = { number: customer.phone, country_code: customer.phone_country_code };
   const orderDetails = [createOrderItem({ quantity: 2, amount: 3000 })];
   const payment = await report.step("Authorize the payment", async () => {
-    const response = await payments.createPayment("partial-capture-authorization", {
+    const response = await payments.createPayment("partial-capture-authorization", request("card-payment.json", {
       profile_id: merchant.profileId,
-      amount: 6000,
-      currency: "USD",
       confirm: true,
       authentication_type: "no_three_ds",
       capture_method: "manual",
-      payment_method: "card",
-      payment_method_type: "credit",
       payment_method_data: { card: createCard(connector.card) },
       billing: { address: billingAddress, phone, email: customer.email },
       shipping: { address: shippingAddress, phone, email: customer.email },
@@ -50,8 +46,7 @@ test(scenario.title, async ({ connector, merchant, payments, report, expected })
       metadata: { operation: "partial_capture" },
       merchant_order_reference_id: createReference("order"),
       order_details: orderDetails,
-      return_url: testReturnUrl,
-    });
+    }));
     await report.check(
       "Partial-capture authorization fields",
       {
@@ -69,10 +64,10 @@ test(scenario.title, async ({ connector, merchant, payments, report, expected })
   });
 
   await report.step("Capture part of the authorization", async () => {
-    const response = await payments.capturePayment("partial-capture", payment.payment_id, {
+    const response = await payments.capturePayment("partial-capture", payment.payment_id, request("capture.json", {
       amount_to_capture: 2500,
       statement_descriptor_suffix: "PARTIAL",
-    });
+    }));
     await report.check(
       "Partial-capture response fields",
       {

@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { test } from "../../../../../../../framework/fixtures.js";
+import { request } from "../../../../../../../framework/request.js";
 import { scenarioFromFile } from "../../../../../../catalog.js";
 import {
   createAddress,
@@ -9,7 +10,6 @@ import {
   createCustomerAcceptance,
   createOrderItem,
   createReference,
-  testReturnUrl,
 } from "../../../../../../../test-data.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -51,40 +51,37 @@ test(
     const setupPayment = await report.step(
       "Create, confirm and capture the mandate setup payment",
       async () => {
-        const response = await payments.createPayment("mandate-setup", {
-          profile_id: merchant.profileId,
-          amount: 6000,
-          currency: "USD",
-          confirm: true,
-          authentication_type: "no_three_ds",
-          capture_method: "automatic",
-          payment_method: "card",
-          payment_method_type: "credit",
-          payment_method_data: { card: createCard(connector.card) },
-          billing: {
-            address: billingAddress,
-            phone,
-            email: customer.email,
-          },
-          shipping: {
-            address: shippingAddress,
-            phone,
-            email: customer.email,
-          },
-          browser_info: browserInfo,
-          customer,
-          customer_acceptance: customerAcceptance,
-          setup_future_usage: "off_session",
-          mandate_data: {
+        const response = await payments.createPayment(
+          "mandate-setup",
+          request("card-mandate-payment.json", {
+            profile_id: merchant.profileId,
+            confirm: true,
+            authentication_type: "no_three_ds",
+            capture_method: "automatic",
+            payment_method_data: { card: createCard(connector.card) },
+            billing: {
+              address: billingAddress,
+              phone,
+              email: customer.email,
+            },
+            shipping: {
+              address: shippingAddress,
+              phone,
+              email: customer.email,
+            },
+            browser_info: browserInfo,
+            customer,
             customer_acceptance: customerAcceptance,
-            mandate_type: { multi_use: null },
-          },
-          description: setupDescription,
-          metadata: setupMetadata,
-          merchant_order_reference_id: setupOrderReference,
-          order_details: setupOrderDetails,
-          return_url: testReturnUrl,
-        });
+            mandate_data: {
+              customer_acceptance: customerAcceptance,
+              mandate_type: { multi_use: null },
+            },
+            description: setupDescription,
+            metadata: setupMetadata,
+            merchant_order_reference_id: setupOrderReference,
+            order_details: setupOrderDetails,
+          }),
+        );
 
         const expectedSetup = expected("mandate-setup-fields", {
           status: "succeeded",
@@ -213,21 +210,21 @@ test(
     const recurringPayment = await report.step(
       "Charge the mandate without resending card data",
       async () => {
-        const response = await payments.createPayment("recurring-payment", {
-          profile_id: merchant.profileId,
-          amount: 2500,
-          currency: "USD",
-          confirm: true,
-          authentication_type: "no_three_ds",
-          capture_method: "automatic",
-          customer_id: customer.id,
-          mandate_id: mandateId,
-          off_session: true,
-          description: recurringDescription,
-          metadata: recurringMetadata,
-          merchant_order_reference_id: recurringOrderReference,
-          return_url: testReturnUrl,
-        });
+        const response = await payments.createPayment(
+          "recurring-payment",
+          request("card-recurring-payment.json", {
+            profile_id: merchant.profileId,
+            confirm: true,
+            authentication_type: "no_three_ds",
+            capture_method: "automatic",
+            customer_id: customer.id,
+            mandate_id: mandateId,
+            off_session: true,
+            description: recurringDescription,
+            metadata: recurringMetadata,
+            merchant_order_reference_id: recurringOrderReference,
+          }),
+        );
 
         const expectedRecurring = expected("recurring-payment-fields", {
           status: "succeeded",
