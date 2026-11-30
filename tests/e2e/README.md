@@ -56,8 +56,11 @@ To test UCS started by a connector developer with `cargo run`, let the runner
 start HS and point that HS container to the host UCS server:
 
 ```sh
-npm run e2e -- adyen --ucs http://host.docker.internal:8000
+npm run e2e -- adyen --ucs http://localhost:8000
 ```
+
+The runner translates a loopback UCS address for the containerized HS; testers
+do not need to use Docker-specific hostnames.
 
 To select published images by tag instead of the repository's tested default
 digests:

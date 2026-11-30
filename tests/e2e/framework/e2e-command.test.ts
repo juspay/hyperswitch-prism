@@ -4,6 +4,7 @@ import {
   parseE2eCommand,
   playwrightArguments,
   projectsForConnector,
+  ucsUrlForHsContainer,
 } from "./e2e-command.js";
 
 const connectors = [
@@ -44,7 +45,7 @@ test("accepts remote HS, local UCS, tags, and headless mode", () => {
     parseE2eCommand([
       "adyen",
       "--ucs",
-      "http://host.docker.internal:8000",
+      "http://localhost:8000",
       "--hs-tag",
       "2026.11.30.0",
     ]),
@@ -52,7 +53,7 @@ test("accepts remote HS, local UCS, tags, and headless mode", () => {
       connectorId: "adyen",
       headless: false,
       hsBaseUrl: undefined,
-      ucsBaseUrl: "http://host.docker.internal:8000",
+      ucsBaseUrl: "http://localhost:8000",
       hsTag: "2026.11.30.0",
       ucsTag: undefined,
     },
@@ -115,4 +116,15 @@ test("builds UI and headless Playwright arguments", () => {
     "adyen/merchant_01",
   ]);
   assert.deepEqual(playwrightArguments([], true), ["playwright", "test"]);
+});
+
+test("translates a host-local UCS address only for containerized HS", () => {
+  assert.equal(
+    ucsUrlForHsContainer("http://localhost:8000"),
+    "http://host.docker.internal:8000/",
+  );
+  assert.equal(
+    ucsUrlForHsContainer("https://ucs.example:8443"),
+    "https://ucs.example:8443/",
+  );
 });

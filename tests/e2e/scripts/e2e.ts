@@ -5,6 +5,7 @@ import {
   parseE2eCommand,
   playwrightArguments,
   projectsForConnector,
+  ucsUrlForHsContainer,
 } from "../framework/e2e-command.js";
 import { loadConnectors } from "../framework/connector-registry.js";
 
@@ -58,7 +59,9 @@ function commandEnvironment(
     ...(command.hsBaseUrl
       ? { HS_BASE_URL: command.hsBaseUrl, E2E_EXTERNAL_HS: "true" }
       : {}),
-    ...(command.ucsBaseUrl ? { E2E_UCS_BASE_URL: command.ucsBaseUrl } : {}),
+    ...(command.ucsBaseUrl
+      ? { E2E_UCS_BASE_URL: ucsUrlForHsContainer(command.ucsBaseUrl) }
+      : {}),
     ...(command.hsTag
       ? {
           HS_IMAGE:
@@ -80,14 +83,6 @@ function validateTarget(command: ReturnType<typeof parseE2eCommand>): void {
     const loopback = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
     if (!loopback.has(host) && !process.env.HS_ADMIN_API_KEY) {
       throw new Error("Remote --hs targets require HS_ADMIN_API_KEY");
-    }
-  }
-  if (command.ucsBaseUrl) {
-    const host = new URL(command.ucsBaseUrl).hostname;
-    if (new Set(["localhost", "127.0.0.1", "::1", "[::1]"]).has(host)) {
-      throw new Error(
-        "--ucs is reached from the HS container; use host.docker.internal instead of localhost",
-      );
     }
   }
 }

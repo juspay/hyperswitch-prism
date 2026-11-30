@@ -98,6 +98,14 @@ export function playwrightArguments(
   ];
 }
 
+export function ucsUrlForHsContainer(raw: string): string {
+  const url = new URL(raw);
+  if (new Set(["localhost", "127.0.0.1", "::1", "[::1]"]).has(url.hostname)) {
+    url.hostname = "host.docker.internal";
+  }
+  return url.toString();
+}
+
 function validateUrl(raw: string, option: string): void {
   let url: URL;
   try {
