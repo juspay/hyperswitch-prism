@@ -33,6 +33,7 @@ pub use xml_utils::preprocess_xml_response_bytes;
 type Error = Report<IntegrationError>;
 use common_enums::enums;
 use serde::{Deserialize, Serialize};
+use strum::IntoEnumIterator;
 
 /// For example, 2.5 with a multiplier of 100.0 becomes "250".
 pub fn scaled_percentage_to_string(percentage: f64, multiplier: f64) -> String {
@@ -989,8 +990,17 @@ where
     serializer.serialize_str(currency.iso_4217())
 }
 
+/// ISO 4217 numeric code to currency, built once; `Unspecified` ("000") is left out.
+static CURRENCY_BY_ISO_4217_NUMERIC: std::sync::LazyLock<
+    HashMap<&'static str, common_enums::Currency>,
+> = std::sync::LazyLock::new(|| {
+    common_enums::Currency::iter()
+        .filter(|currency| *currency != common_enums::Currency::Unspecified)
+        .map(|currency| (currency.iso_4217(), currency))
+        .collect()
+});
+
 /// The currency for an ISO 4217 numeric code such as `946`; `None` when the code is unknown.
 pub fn currency_from_iso_4217_numeric(code: &str) -> Option<common_enums::Currency> {
-    use strum::IntoEnumIterator;
-    common_enums::Currency::iter().find(|currency| currency.iso_4217() == code)
+    CURRENCY_BY_ISO_4217_NUMERIC.get(code).copied()
 }

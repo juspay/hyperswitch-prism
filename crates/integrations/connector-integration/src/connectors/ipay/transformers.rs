@@ -11,8 +11,8 @@ use common_utils::{
 use domain_types::{
     connector_flow::{Authorize, CreateOrder, PSync},
     connector_types::{
-        ConnectorEnum, PaymentCreateOrderData, PaymentCreateOrderResponse, PaymentFlowData,
-        PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData, ResponseId,
+        PaymentCreateOrderData, PaymentCreateOrderResponse, PaymentFlowData, PaymentsAuthorizeData,
+        PaymentsResponseData, PaymentsSyncData, ResponseId,
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::{NetworkTokenData, PaymentMethodData, PaymentMethodDataTypes},
@@ -32,7 +32,7 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 use strum::FromRepr;
 
-use super::{IpayAmountConvertor, IpayRouterData};
+use super::{IpayAmountConvertor, IpayRouterData, CONNECTOR_ID};
 use crate::{types::ResponseRouterData, utils};
 
 /// iPay REST endpoint paths, appended to the host-only base URL.
@@ -59,6 +59,8 @@ const DESCRIPTION_MAX_LENGTH: usize = 512;
 const RETURN_URL_FIELD: &str = "return_url";
 
 const UNPARSABLE_ERROR_BODY_REASON: &str = "iPay returned an error body that is not iPay JSON";
+/// register.do reported success but sent no orderId, so the order cannot be paid.
+const MISSING_ORDER_ID_MESSAGE: &str = "register.do returned no orderId";
 
 /// `TEXT` (cardholder name) is String(2–45) on processform (PDF p.13).
 const CARDHOLDER_NAME_MAX_LENGTH: usize = 45;
@@ -191,7 +193,7 @@ impl TryFrom<&str> for IpayOrderNumber {
         }
         if reference.len() > ORDER_NUMBER_MAX_LENGTH {
             return Err(IntegrationError::MaxFieldLengthViolated {
-                connector: ConnectorEnum::Ipay.to_string(),
+                connector: CONNECTOR_ID.to_string(),
                 field_name: ORDER_NUMBER_SOURCE_FIELD.to_string(),
                 max_length: ORDER_NUMBER_MAX_LENGTH,
                 received_length: reference.len(),
@@ -221,7 +223,7 @@ pub fn ipay_currency(currency: Currency) -> Result<Currency, Report<IntegrationE
     match currency {
         Currency::Unspecified => Err(IntegrationError::CurrencyNotSupported {
             message: currency.to_string(),
-            connector: ConnectorEnum::Ipay.into(),
+            connector: CONNECTOR_ID,
             context: ipay_error_context(
                 "Send an ISO 4217 currency",
                 "iPay needs a numeric ISO 4217 currency code",
@@ -296,7 +298,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 common.connector_request_reference_id.as_str(),
             )?,
             amount: IpayAmountConvertor::convert(&router_data.request.money)?,
-            currency: ipay_currency(router_data.request.currency)?,
+            currency: ipay_currency(router_data.request.money.currency())?,
             return_url: common
                 .get_return_url()
                 .ok_or_else(utils::missing_field_err(RETURN_URL_FIELD))?,
@@ -321,6 +323,21 @@ impl IpayCreateOrderResponse {
             .as_deref()
             .filter(|_| self.api_status.is_api_success())
     }
+
+    /// iPay's own error, or an explicit one when a successful reply carries no orderId.
+    fn error_response(&self, status_code: u16) -> ErrorResponse {
+        if self.api_status.is_api_success() {
+            ErrorResponse {
+                status_code,
+                code: NO_ERROR_CODE.to_string(),
+                message: MISSING_ORDER_ID_MESSAGE.to_string(),
+                reason: Some(MISSING_ORDER_ID_MESSAGE.to_string()),
+                ..Default::default()
+            }
+        } else {
+            self.api_status.to_error_response(status_code)
+        }
+    }
 }
 
 impl TryFrom<ResponseRouterData<IpayCreateOrderResponse, Self>>
@@ -344,7 +361,7 @@ impl TryFrom<ResponseRouterData<IpayCreateOrderResponse, Self>>
 
         let Some(order_id) = response.registered_order_id() else {
             return Ok(Self {
-                response: Err(response.api_status.to_error_response(http_code)),
+                response: Err(response.error_response(http_code)),
                 resource_common_data: PaymentFlowData {
                     status: AttemptStatus::Failure,
                     ..router_data.resource_common_data
@@ -356,7 +373,7 @@ impl TryFrom<ResponseRouterData<IpayCreateOrderResponse, Self>>
         // register.do echoes no amount or currency (spec §3), so integrity mirrors the request.
         let integrity_object = CreateOrderIntegrityObject {
             amount: router_data.request.money.amount(),
-            currency: router_data.request.currency,
+            currency: router_data.request.money.currency(),
         };
 
         Ok(Self {
@@ -463,7 +480,7 @@ fn validate_capture_method(
         None | Some(CaptureMethod::Automatic) => Ok(()),
         Some(unsupported) => Err(construct_not_supported_error_report(
             unsupported,
-            ConnectorEnum::Ipay.into(),
+            CONNECTOR_ID,
         )),
     }
 }
@@ -493,8 +510,8 @@ fn network_token_data<T: PaymentMethodDataTypes>(
         | PaymentMethodData::PaymentMethodToken(_)
         | PaymentMethodData::OpenBanking(_)
         | PaymentMethodData::MobilePayment(_) => Err(IntegrationError::NotSupported {
-            message: get_unimplemented_payment_method_error_message(ConnectorEnum::Ipay.into()),
-            connector: ConnectorEnum::Ipay.into(),
+            message: get_unimplemented_payment_method_error_message(CONNECTOR_ID),
+            connector: CONNECTOR_ID,
             context: ipay_error_context(
                 "Pay with a network token",
                 "iPay supports only network token payments",
@@ -559,7 +576,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let common = &router_data.resource_common_data;
 
         validate_capture_method(request.capture_method)?;
-        ipay_currency(request.currency)?;
+        ipay_currency(request.money.currency())?;
         let network_token = network_token_data(&request.payment_method_data)?;
 
         Ok(Self {
@@ -791,7 +808,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // processform echoes no amount or currency (spec §4, PDF p.14), so integrity mirrors the request.
         let integrity_object = AuthoriseIntegrityObject {
             amount: router_data.request.money.amount(),
-            currency: router_data.request.currency,
+            currency: router_data.request.money.currency(),
         };
 
         Ok(Self {
@@ -927,7 +944,7 @@ fn minor_amount_to_money(
     status_code: u16,
 ) -> Result<Money, Report<ConnectorError>> {
     IpayAmountConvertor::convert_back(amount, currency).change_context(
-        utils::response_handling_fail_for_connector(status_code, ConnectorEnum::Ipay.into()),
+        utils::response_handling_fail_for_connector(status_code, CONNECTOR_ID),
     )
 }
 
@@ -940,19 +957,12 @@ impl IpayPsyncResponse {
         }
     }
 
-    /// The echoed currency, or the request currency when iPay omits it.
-    fn order_currency(
-        &self,
-        request: &PaymentsSyncData,
-        status_code: u16,
-    ) -> Result<Currency, Report<ConnectorError>> {
-        match self.currency.as_deref() {
-            Some(code) => utils::currency_from_iso_4217_numeric(code).ok_or_else(|| {
-                Report::new(ConnectorError::response_handling_failed(status_code))
-                    .attach_printable(format!("ipay: unknown ISO 4217 numeric currency {code}"))
-            }),
-            None => Ok(request.money.currency()),
-        }
+    /// The echoed currency; a missing, "000" or unknown code falls back to the request currency.
+    fn order_currency(&self, request: &PaymentsSyncData) -> Currency {
+        self.currency
+            .as_deref()
+            .and_then(utils::currency_from_iso_4217_numeric)
+            .unwrap_or_else(|| request.money.currency())
     }
 
     fn integrity_object(
@@ -1004,8 +1014,8 @@ impl IpayPsyncResponse {
         &self,
         router_data: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         status_code: u16,
-    ) -> Result<PaymentsResponseData, Report<ConnectorError>> {
-        Ok(PaymentsResponseData::TransactionResponse {
+    ) -> PaymentsResponseData {
+        PaymentsResponseData::TransactionResponse {
             resource_id: router_data.request.connector_transaction_id.clone(),
             redirection_data: None,
             connector_metadata: None,
@@ -1024,7 +1034,7 @@ impl IpayPsyncResponse {
             splits: None,
             status_code,
             payment_account_reference: None,
-        })
+        }
     }
 }
 
@@ -1115,10 +1125,10 @@ fn order_found_router_data(
     RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
     Report<ConnectorError>,
 > {
-    let currency = response.order_currency(&router_data.request, http_code)?;
+    let currency = response.order_currency(&router_data.request);
     let integrity_object = response.integrity_object(&router_data.request, currency, http_code)?;
     let captured_money = response.captured_money(currency, http_code)?;
-    let payments_response = response.transaction_response(&router_data, http_code)?;
+    let payments_response = response.transaction_response(&router_data, http_code);
     let status = order_status
         .and_then(IpayOrderStatus::attempt_status)
         .unwrap_or(router_data.resource_common_data.status);

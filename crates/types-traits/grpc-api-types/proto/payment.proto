@@ -6126,8 +6126,12 @@ message RevpayConfig {
 }
 
 message IpayConfig {
+  // iPay merchant API username, issued by Banca Transilvania.
+  // Sent with the password as HTTP Basic auth on every request.
   SecretString username = 1;
+  // iPay merchant API password, paired with the username for HTTP Basic auth.
   SecretString password = 2;
+  // Optional host-only override (e.g. https://ecclients-sandbox.btrl.ro); defaults to the env config.
   optional string base_url = 50;
 }
 
