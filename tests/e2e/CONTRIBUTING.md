@@ -58,6 +58,18 @@ Judge Cypress parity from the fully resolved request and the suite's scenario co
 | Unsupported behavior | An exclusion on the connector with a reason; the shared test remains registered and reports skipped. |
 | A genuinely new HS endpoint | Add one small method to its resource's `*-operations.ts` module (`payment-operations.ts` for `/payments`). It forwards API fields, validates the response shape, and returns the full response. It does not call other mutating operations. |
 | A new resource family | Add its resource module and fixture, reusing the HTTP client and assertions: for example, `/refunds` uses `refund-operations.ts` and the `refunds` fixture. Keep its journey in the spec. |
+| Another sandbox 3DS page with an existing interaction | Set the test card and exact frame/control selectors in `threeDsChallenge`. Run the existing redirect-challenge spec for that connector. |
+
+### 3DS in Playwright
+
+Keep redirect challenge, frictionless authentication, and external proof
+separate. A challenge requires a real browser action and return to the merchant.
+Frictionless authentication requires evidence from HS that authentication
+actually occurred. External 3DS supplies authentication proof in the payment
+request. A different issuer frame hierarchy does not make a new payment journey.
+Use Playwright locators and observable browser conditions. If neither shared
+interaction can model a real sandbox page, discuss that interaction before
+extending the framework. Do not add connector-name branching or fixed sleeps.
 
 New endpoints necessarily need an operation implementation; adding an ordinary scenario must not require editing a dispatcher or connector execution code. Its catalog entry is only the canonical ID; the spec owns metadata, setup requirements and the journey. Do not add an unimplemented operation in anticipation of future coverage.
 

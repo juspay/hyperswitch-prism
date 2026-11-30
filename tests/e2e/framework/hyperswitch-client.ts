@@ -47,7 +47,8 @@ export class HyperswitchClient {
     apiKey: string,
     data?: Json,
   ): Promise<Json> {
-    return test.step(`${method} ${path.split("?")[0]}`, async () => {
+    const route = path.split("?")[0];
+    return test.step(`${method} ${route}`, async () => {
       const since = new Date().toISOString();
       const response = await this.fetch(method, path, apiKey, data);
       await this.onResponse?.({
@@ -62,17 +63,17 @@ export class HyperswitchClient {
         // Response bodies may contain processor details, so failures expose only
         // the status and correlation identifier.
         throw new Error(
-          `${method} ${path}: HTTP ${response.status()}, request-id=${requestId}`,
+          `${method} ${route}: HTTP ${response.status()}, request-id=${requestId}`,
         );
       }
       let body: unknown;
       try {
         body = await response.json();
       } catch {
-        throw new Error(`${method} ${path}: expected a JSON response`);
+        throw new Error(`${method} ${route}: expected a JSON response`);
       }
       if (body === null || typeof body !== "object" || Array.isArray(body)) {
-        throw new Error(`${method} ${path}: expected a JSON object`);
+        throw new Error(`${method} ${route}: expected a JSON object`);
       }
       return body as Json;
     });
@@ -94,11 +95,41 @@ export class HyperswitchClient {
         maxRedirects: 0,
       });
     } catch {
-      throw new Error(`${method} ${path}: Hyperswitch transport failed`);
+      throw new Error(
+        `${method} ${path.split("?")[0]}: Hyperswitch transport failed`,
+      );
     }
   }
 
   async dispose(): Promise<void> {
     await this.api.dispose();
+  }
+
+  async postIncomingWebhook(
+    merchantId: string,
+    merchantConnectorId: string,
+    body: string,
+    signatureHeaders: Record<string, string>,
+  ): Promise<number> {
+    const since = new Date().toISOString();
+    const path = `/webhooks/${encodeURIComponent(merchantId)}/${encodeURIComponent(merchantConnectorId)}`;
+    let response: APIResponse;
+    try {
+      response = await this.api.post(path, {
+        headers: { "Content-Type": "application/json", ...signatureHeaders },
+        data: body,
+        maxRetries: 0,
+        maxRedirects: 0,
+      });
+    } catch {
+      throw new Error("POST incoming sandbox webhook: HS transport failed");
+    }
+    await this.onResponse?.({
+      method: "POST",
+      path,
+      since,
+      requestId: response.headers()["x-request-id"],
+    });
+    return response.status();
   }
 }

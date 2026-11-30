@@ -58,6 +58,17 @@ export class PaymentOperations {
     );
   }
 
+  async listEligiblePaymentMethods(payment: PaymentResponse): Promise<Json> {
+    const query = new URLSearchParams({
+      client_secret: stringField(payment, "client_secret"),
+    });
+    return this.hs.call(
+      "GET",
+      `/account/payment_methods?${query}`,
+      this.merchant.publishableKey,
+    );
+  }
+
   async confirmPayment(
     callId: string,
     paymentId: string,
@@ -119,43 +130,36 @@ export class PaymentOperations {
   }
 
   async readRecordedPayment(paymentId: string) {
-    return test.step(
-      "Read recorded payment and active attempt from HS database",
-      () =>
-        optionalDatabaseEvidence(() =>
-          readRecordedPayment(this.merchant.merchantId, paymentId),
-        ),
-    );
+    return test.step("Read recorded payment and active attempt from HS database", () =>
+      optionalDatabaseEvidence(() =>
+        readRecordedPayment(this.merchant.merchantId, paymentId),
+      ));
   }
 
   async readRecordedMandate(mandateId: string) {
     return test.step("Read recorded mandate from HS database", () =>
       optionalDatabaseEvidence(() =>
         readRecordedMandate(this.merchant.merchantId, mandateId),
-      ),
-    );
+      ));
   }
 
   async readRecordedNetworkTransactionReference(paymentId: string) {
-    return test.step(
-      "Read the recorded network transaction reference from HS database",
-      async () => {
-        const evidence = await optionalDatabaseEvidence(() =>
-          readRecordedNetworkTransactionReference(
-            this.merchant.merchantId,
-            paymentId,
-          ),
+    return test.step("Read the recorded network transaction reference from HS database", async () => {
+      const evidence = await optionalDatabaseEvidence(() =>
+        readRecordedNetworkTransactionReference(
+          this.merchant.merchantId,
+          paymentId,
+        ),
+      );
+      if (isUnavailableEvidence(evidence)) {
+        test.skip(
+          true,
+          "This scenario requires an HS database network-transaction reference",
         );
-        if (isUnavailableEvidence(evidence)) {
-          test.skip(
-            true,
-            "This scenario requires an HS database network-transaction reference",
-          );
-          throw new Error("Database-dependent scenario did not stop");
-        }
-        return evidence;
-      },
-    );
+        throw new Error("Database-dependent scenario did not stop");
+      }
+      return evidence;
+    });
   }
 }
 

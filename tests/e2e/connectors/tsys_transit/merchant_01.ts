@@ -25,7 +25,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       reason:
         "Sandbox certification for this connector is deferred to its follow-up coverage change.",
     },
-    "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm":
+    "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-redirect-challenge":
       {
         reason:
           "Completed browser 3DS sandbox certification is deferred to its follow-up coverage change.",

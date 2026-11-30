@@ -159,6 +159,12 @@ The command downloads and decrypts into a private temporary directory, runs `npm
 
 Before payment calls, fixtures create an isolated merchant, issue an API key expiring in one hour, use its default business profile (or create one if absent), create the sandbox connector account, and activate a single-connector routing rule. Setup validates the returned merchant association, profile, sandbox mode, and enabled payment methods.
 
+In Playwright UI, select a scenario and open **Actions**. Expand
+**Set up isolated test merchant** to see each prerequisite and which one failed.
+A single scenario runs its own prerequisites, so no setup test or prior run
+is required. Route activation is configuration. The payment's recorded gateway
+and correlated events are checked or reported separately after the call.
+
 Each scenario declares `paymentMethodsEnabled`, which is sent as the connector account's `payment_methods_enabled`. The current scenario enables card credit only. Declare additional methods in scenarios that exercise them; the common setup does not assume every test uses cards. Optional merchant contact fields, webhook subscriptions, parent merchants, tokenization, and mandate settings are not prerequisites for this fresh-card scenario and are not enabled implicitly. Customer creation belongs in a journey that actually uses a customer.
 
 The implemented Adyen scenario requires `succeeded` in the create/confirm response, the full amount received, and zero amount left capturable. It includes inline customer creation, full billing and shipping, browser information, description, metadata, a merchant order reference and order items. It checks their returned values, merchant/profile ownership, one attempt, a normalized return URL, null error/mandate fields, generated reference presence, then verifies the recorded charged attempt through UCS and existence of the associated customer record. Generated processor references are reported only as presence checks. It does not retrieve or synchronize the payment, accept `processing`, poll through intermediate states, or exercise failure scenarios.
@@ -202,11 +208,11 @@ Use native Playwright `expect` for equality, partial nested objects, arrays, ran
 
 Choose `toMatchObject` for partial nested objects and `toEqual` for exact object/array equality. A range can use `report.check("Amount received > 0", { actual: response.amount_received, expected: 0 }, ({ actual, expected }) => expect(actual).toBeGreaterThan(expected))`. Expected/actual values are explicitly selected for the report: do not attach entire payment responses, credentials or card data. Use boolean presence checks for sensitive references. The scenario still owns all matching logic.
 
-Twenty-one shared specs are implemented: six one-time No3DS journeys, browser
-3DS and external 3DS, three connector-mandate variants, card-with-NTI recurring,
+The shared specs include six one-time No3DS journeys, browser-challenge 3DS,
+frictionless 3DS, external 3DS, three connector-mandate variants, card-with-NTI recurring,
 saved-card repeat CIT, full void, partial capture, overcapture, incremental
 authorization, forced payment synchronization, full and partial refund, and
-refund reversal. Manual-capture journeys submit a full capture and assert its
+refund reversal, and signed payment webhook replay. Manual-capture journeys submit a full capture and assert its
 response; Adyen reports manual capture asynchronously, so this suite does not
 claim settlement before its completion webhook. Adyen explicitly excludes
 PSync because its redirect-completion sync requires customer-returned encoded
@@ -228,16 +234,17 @@ represented; it does not mean that Adyen or HS cannot support it.
 | Guest payment, manual capture (without customer) | ✅ | Authorize without a customer, then fully capture |
 | Guest payment, automatic capture (without customer) | ✅ | Inline confirm and automatic capture |
 | One-time payment, manual capture | ✅ | Inline and separate confirmation variants, followed by full capture |
-| One-time payment, automatic capture | ✅ | Inline and separate confirmation variants |
+| One-time payment, automatic capture | ✅ | Inline and separate confirmation variants. |
+| Checkout payment-method eligibility | 🔵 | The separate-confirmation journey checks whether the configured connector offers Visa credit before confirming. |
 | Setup mandate, nonzero CIT, manual capture | ✅ | Setup → accepted full-capture request → connector-mandate recurring journey; Adyen capture completion is asynchronous |
 | Setup mandate, nonzero CIT, automatic capture | ✅ | Nonzero setup followed by an off-session recurring charge |
 | Setup mandate, zero CIT, manual capture | ✅ | Zero-value setup → connector-mandate recurring journey; no separate capture is sent for a zero-value authorization |
 | Setup mandate, zero CIT, automatic capture | ✅ | Zero-value setup → connector-mandate recurring journey |
-| Repeat CIT using a saved card | ✅ | Adyen initial CIT → customer payment-method listing → payment-token repeat CIT |
+| Repeat CIT using a saved card | 🔵 | The expanded journey creates and retrieves an HS customer, saves its card, lists saved methods, and pays again with the token. The explicit customer API steps still need a combined sandbox run. |
 | Recurring using connector mandate ID | ✅ | Reuses the mandate created by the nonzero setup payment without card data |
 | Recurring using network transaction ID | ✅ | Initial CIT → recorded network reference → card-with-NTI MIT journey |
 | Recurring using network-token NTI | 🟡 | Planned recurring-reference journey |
-| Webhook | 🟡 | Planned authenticated payment-status webhook verification |
+| Signed payment webhook replay | 🔵 | Stripe sandbox payment plus two synthetic events. Only the valid signature should apply the failure. Adyen is excluded. |
 | Refund | ✅ | Validated Adyen full- and partial-refund submissions |
 | Refund reversal | 🔵 | Executable scenario exists, but the current TSYS Transit sandbox rejects immediate reversal as not allowed |
 | Full void | ✅ | Voids a manually authorized payment |
@@ -245,11 +252,29 @@ represented; it does not mean that Adyen or HS cannot support it.
 | Partial capture | ✅ | Adyen 6000 authorization → accepted 2500 capture |
 | Overcapture | ✅ | Adyen 6000 authorization → accepted 7000 capture |
 | External 3DS | ✅ | Stripe payment using synthetic merchant-supplied 3DS proof |
-| 3DS | ✅ | Completes the real processor-hosted browser challenge and verifies the final charged payment |
+| 3DS redirect challenge | ✅ | Adyen submits a challenge form. Stripe approves inside nested frames. Both use the same HS journey. |
+| Frictionless 3DS | 🔵 | Separate browserless scenario. Requires actual authentication evidence, not just payment success. |
 | Wallet connector decryption | 🟡 | Planned Google Pay TEST gateway-token journey; runtime token generation required |
 | Wallet Hyperswitch decryption | 🟡 | Planned Google Pay TEST direct-token journey; runtime test keys required |
 | Wallet merchant decryption | 🟡 | Planned harness decryption of a fresh Google Pay TEST token |
-| Partial void | 🟡 | Planned partial void of an authorized payment |
+| Partial void | 🟡 | The HS v1 cancel request has no amount. Full void is not partial-void coverage. |
+
+### Picking a 3DS or webhook test
+
+In UI mode, filter for **3DS redirect challenge**, **frictionless 3DS**, or
+**external 3DS**. These are separate scenarios because the merchant journeys
+differ. For the redirect scenario, **Actions** shows whether the connector form
+was submitted or an approval button was clicked. Those two interactions are
+not separate payment scenarios.
+
+Filter for **Signed payment webhook** to test incoming event processing. The
+suite uses a real sandbox payment and synthetic, signed events. It does not
+register a public callback or test provider delivery. A managed local run uses
+a disposable signing key for its own HS connector account if there is no
+configured key. An external HS target requires the matching sandbox
+`connector_webhook_details.merchant_secret` in the approved runtime credential
+file. This scenario currently has a Stripe event profile. A credentials entry
+alone does not enable another connector.
 
 ```text
 POST /payments with confirm:true
@@ -288,7 +313,8 @@ scenarios/
 │   │   │   │   ├── external-three-ds/
 │   │   │   │   │   └── automatic-capture-create-confirm.spec.ts
 │   │   │   │   └── three-ds/
-│   │   │   │       └── automatic-capture-create-confirm.spec.ts
+│   │   │   │       ├── automatic-capture-create-confirm-with-frictionless-authentication.spec.ts
+│   │   │   │       └── automatic-capture-create-confirm-with-redirect-challenge.spec.ts
 │   │   │   └── recurring/
 │   │   │       ├── connector-mandate/
 │   │   │           └── no3ds/
@@ -303,13 +329,15 @@ scenarios/
 │   │   └── increase-authorized-amount.spec.ts
 │   └── retrieve/
 │       └── force-sync-payment.spec.ts
-└── refunds/
-    ├── create/
-    │   ├── full-refund-captured-payment.spec.ts
-    │   └── partial-refund-after-capture.spec.ts
-    ├── reverse/
-    │   └── reverse-successful-refund-before-settlement.spec.ts
-    └── sync/
+├── refunds/
+│   ├── create/
+│   │   ├── full-refund-captured-payment.spec.ts
+│   │   └── partial-refund-after-capture.spec.ts
+│   └── reverse/
+│       └── reverse-successful-refund-before-settlement.spec.ts
+└── webhooks/
+    └── payments/
+        └── payment-status-update.spec.ts
 ```
 
 `automatic-capture-create-confirm.spec.ts` exercises a fully populated one-time inline-confirmation request. Manual-capture specs verify the authorized state and then perform a full capture in the same journey. Mutually exclusive journeys such as mandate setup and SDK checkout have separate specs.
@@ -329,11 +357,11 @@ SDK-driven journeys can share these same payment groupings. Make SDK execution e
 Planned files and `.gitkeep` directories are extension placeholders, not implemented coverage. Rename a planned file to `.spec.ts` only when implementing it and add its canonical path to `scenarioIds` in `scenarios/catalog.ts`. The spec declares its own metadata and connector-account requirements using `scenarioFromFile(import.meta.url, { title, description, verifies, requirements })`. The framework derives its ID from the file path and fails discovery when the catalog entry is absent or different; blank metadata also fails registration.
 
 The remaining planned inventory reserves standalone mandate-setup CIT, partial
-void, network-token recurring and webhook verification. Wallet decryption modes
+void, and network-token recurring. Wallet decryption modes
 require separate executable scenarios plus approved Google Pay TEST token and
 key material. Planned-file presence does not assert API or connector support.
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md) for the reference pattern, file boundaries, and review checklist. Before implementing connector differences, follow [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md). The supported public fixture API is `test`, `connector`, `scenario`, `merchant` identifiers, `payments`, `refunds`, `expected`, `report`, and Playwright's `page` for actual browser journeys.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) for the reference pattern, file boundaries, and review checklist. Before implementing connector differences, follow [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md). The supported public fixture API is `test`, `connector`, `scenario`, `merchant` identifiers, `customers`, `payments`, `refunds`, `webhooks`, `expected`, `report`, and Playwright's `page` for browser journeys.
 
 Scenarios belong to the shared superset under `scenarios/`. `scenarios/catalog.ts` contains implemented scenario IDs only; each spec owns the metadata displayed in reports. Playwright runs every implemented scenario for each discovered synthetic merchant variant by default. A variant may exclude a scenario only with a nonempty reason. Keep merchant differences in `connectors/`; do not copy scenarios into connector directories. A variant name such as `merchant_01` is only a synthetic configuration label: setup creates a fresh merchant for every test.
 

@@ -2,6 +2,16 @@ import { connectorFromFile } from "../../framework/connector.js";
 import type { ScenarioId } from "../../scenarios/catalog.js";
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
+  webhookReplay: "stripe-payment-intent",
+  // https://docs.stripe.com/testing#regulatory-cards
+  threeDsFrictionlessCard: { card_number: "4000000032200000" },
+  threeDsChallenge: {
+    // https://docs.stripe.com/testing#regulatory-cards
+    kind: "click-approval",
+    card: { card_number: "4000008400000027" },
+    frameSelectors: ["iframe:visible", "iframe:visible"],
+    approvalSelector: "#test-source-authorize-3ds",
+  },
   exclude: {
     "refunds/reverse/reverse-successful-refund-before-settlement": {
       reason: "Refund-reversal validation is owned by TSYS Transit in this coverage change.",
@@ -21,11 +31,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       reason:
         "Sandbox certification for this connector is deferred to its follow-up coverage change.",
     },
-    "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm":
-      {
-        reason:
-          "Completed browser 3DS sandbox certification is deferred to its follow-up coverage change.",
-      },
     "payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-setup-mandate-then-recurring":
       {
         reason:

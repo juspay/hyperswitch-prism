@@ -38,8 +38,38 @@ const env = commandEnvironment(command);
 if (!command.hsBaseUrl) {
   run(npm, ["run", "stack:up"], env);
   applyManagedTargetMetadata(env, command);
+} else {
+  await checkExternalHs(command.hsBaseUrl);
 }
 run(npx, playwrightArguments(projects, command.headless), env);
+
+async function checkExternalHs(baseUrl: string): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(
+      new URL("health", `${baseUrl.replace(/\/$/, "")}/`),
+      {
+        signal: AbortSignal.timeout(10_000),
+        redirect: "error",
+      },
+    );
+  } catch {
+    throw new Error(
+      "HS readiness check failed. Check the selected test URL and network access.",
+    );
+  }
+  await response.body?.cancel();
+  if (response.ok) {
+    console.log("HS readiness check passed.");
+  } else if ([401, 403, 404, 405].includes(response.status)) {
+    // External gateways may not expose the health endpoint.
+    console.log(
+      "HS is reachable. The health endpoint is not exposed on this target.",
+    );
+  } else {
+    throw new Error(`HS readiness check returned HTTP ${response.status}.`);
+  }
+}
 
 function run(command: string, args: string[], env: NodeJS.ProcessEnv): void {
   const result = spawnSync(command, args, { stdio: "inherit", env });
@@ -68,21 +98,20 @@ function commandEnvironment(
       : {}),
     ...(command.hsTag
       ? {
-          HS_IMAGE:
-            `docker.juspay.io/juspaydotin/hyperswitch-router:${command.hsTag}`,
+          HS_IMAGE: `docker.juspay.io/juspaydotin/hyperswitch-router:${command.hsTag}`,
         }
       : {}),
     ...(command.ucsTag
       ? {
-          UCS_IMAGE:
-            `docker.io/juspaydotin/hyperswitch-prism:${command.ucsTag}`,
+          UCS_IMAGE: `docker.io/juspaydotin/hyperswitch-prism:${command.ucsTag}`,
         }
       : {}),
     ...(command.hsBaseUrl
       ? {
           E2E_TARGET_MODE: "External HS with HS-owned UCS",
           E2E_HS_REVISION:
-            process.env.HS_REVISION ?? "Externally managed; revision not provided",
+            process.env.HS_REVISION ??
+            "Externally managed; revision not provided",
           E2E_UCS_REVISION: "Owned by the external HS target",
         }
       : {}),

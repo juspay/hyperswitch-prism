@@ -14,9 +14,9 @@ import {
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Repeat a customer-initiated payment with a saved card",
   description:
-    "Complete an on-session payment that saves the card, obtain its customer-scoped payment token, then use that token for a second customer-initiated payment without resending PAN data.",
+    "Create and retrieve a customer through the customer API, pay and save a card for that customer, then use its saved token for a second on-session payment without resending PAN data.",
   verifies:
-    "Verify both payments succeed, HS persists and returns a saved payment method, the repeat request uses its token, and both UCS attempts retain processor references.",
+    "Verify customer details persist, both payments use that customer and succeed, the repeat request uses the saved token, and both UCS attempts retain processor references.",
   requirements: {
     connectorAccount: {
       paymentMethodsEnabled: [
@@ -32,11 +32,45 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, customers, payments, report, expected }) => {
     const card = createCard(connector.card);
     const customer = createCustomer();
     const billing = { address: createAddress(), email: customer.email };
     const browserInfo = createBrowserInfo();
+    const { id, ...contact } = customer;
+    const createdCustomer = await report.step(
+      "Create the customer through HS",
+      async () => {
+        const response = await customers.createCustomer({
+          customer_id: id,
+          ...contact,
+        });
+        expect(
+          response.customer_id === id,
+          "HS returned the requested customer ID",
+        ).toBe(true);
+        return response;
+      },
+    );
+    await report.step("Retrieve and verify the created customer", async () => {
+      const response = await customers.retrieveCustomer(
+        createdCustomer.customer_id,
+      );
+      expect(
+        response.customer_id === createdCustomer.customer_id,
+        "Retrieved the same customer",
+      ).toBe(true);
+      for (const field of [
+        "name",
+        "email",
+        "phone",
+        "phone_country_code",
+      ] as const) {
+        expect(response[field], `Retrieved customer ${field}`).toBe(
+          contact[field],
+        );
+      }
+    });
 
     const initial = await report.step("Pay and save the card", async () => {
       const response = await payments.createPayment("save-card-payment", {
@@ -51,7 +85,7 @@ test(
         payment_method_data: { card },
         setup_future_usage: "on_session",
         customer_acceptance: createCustomerAcceptance(),
-        customer,
+        customer_id: createdCustomer.customer_id,
         billing,
         browser_info: browserInfo,
         description: "Synthetic saved-card initial payment",
@@ -79,7 +113,7 @@ test(
             currency: "USD",
             amount_received: 6000,
             setup_future_usage: "on_session",
-            customer_id: customer.id,
+            customer_id: createdCustomer.customer_id,
             connector: connector.id,
             error_code: null,
             error_message: null,
@@ -93,7 +127,9 @@ test(
     const paymentToken = await report.step(
       "Read the customer saved payment method",
       async () => {
-        const response = await payments.listCustomerPaymentMethods(customer.id);
+        const response = await payments.listCustomerPaymentMethods(
+          createdCustomer.customer_id,
+        );
         const methods = response.customer_payment_methods;
         const first = Array.isArray(methods) ? methods[0] : undefined;
         const token = objectStringField(first, "payment_token");
@@ -128,7 +164,7 @@ test(
           confirm: false,
           authentication_type: "no_three_ds",
           capture_method: "automatic",
-          customer_id: customer.id,
+          customer_id: createdCustomer.customer_id,
           description: "Synthetic saved-card repeat payment",
           merchant_order_reference_id: createReference("order"),
           return_url: testReturnUrl,
@@ -172,7 +208,7 @@ test(
           amount: 4000,
           currency: "USD",
           amount_received: 4000,
-          customer_id: customer.id,
+          customer_id: createdCustomer.customer_id,
           connector: connector.id,
           error_code: null,
           error_message: null,

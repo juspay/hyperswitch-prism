@@ -14,9 +14,9 @@ import {
 const scenario = scenarioFromFile(import.meta.url, {
   title: "One-time No3DS card — automatic capture, create then confirm",
   description:
-    "Separate server confirmation with automatic capture and a new customer. POST /payments with confirm=false, then POST /payments/{id}/confirm using the server key.",
+    "Create a payment without confirming it, check the eligible checkout methods with client authentication, then confirm it with the server key and automatic capture.",
   verifies:
-    "Check requires_confirmation before confirmation, then succeeded and a charged UCS attempt. Also verify ownership, error fields, amounts, preserved checkout details and no mandate setup.",
+    "Check requires_confirmation and eligible card credit before confirmation, then verify a successful charge, UCS routing, ownership, amounts, and preserved checkout details.",
   requirements: {
     connectorAccount: {
       paymentMethodsEnabled: [
@@ -25,6 +25,7 @@ const scenario = scenarioFromFile(import.meta.url, {
           payment_method_types: [
             {
               payment_method_type: "credit",
+              card_networks: ["Visa"],
             },
           ],
         },
@@ -96,6 +97,40 @@ test(
           ({ actual, expected }) => expect(actual).toEqual(expected),
         );
         return response;
+      },
+    );
+
+    await report.step(
+      "Verify checkout offers credit cards for this payment",
+      async () => {
+        const response = await payments.listEligiblePaymentMethods(created);
+        const methods = response.payment_methods;
+        const offersCredit =
+          Array.isArray(methods) &&
+          methods.some(
+            (method: unknown) =>
+              isObject(method) &&
+              method.payment_method === "card" &&
+              Array.isArray(method.payment_method_types) &&
+              method.payment_method_types.some(
+                (type: unknown) =>
+                  isObject(type) &&
+                  type.payment_method_type === "credit" &&
+                  Array.isArray(type.card_networks) &&
+                  type.card_networks.some(
+                    (network: unknown) =>
+                      isObject(network) &&
+                      network.card_network === "Visa" &&
+                      Array.isArray(network.eligible_connectors) &&
+                      network.eligible_connectors.includes(connector.id),
+                  ),
+              ),
+          );
+        await report.check(
+          "HS offers Visa credit through the configured connector",
+          { actual: offersCredit, expected: true },
+          ({ actual, expected }) => expect(actual).toBe(expected),
+        );
       },
     );
 
@@ -245,3 +280,7 @@ test(
     });
   },
 );
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}

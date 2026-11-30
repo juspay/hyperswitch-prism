@@ -13,13 +13,16 @@ export type CardData = {
 };
 
 export type ThreeDsChallenge = {
-  username?: string;
-  password: string;
-  frameSelector?: string;
-  usernameSelector?: string;
-  passwordSelector?: string;
-  submitSelector?: string;
-};
+  frameSelectors: readonly string[];
+  card?: Partial<CardData>;
+} & (
+  | {
+      kind: "submit-form";
+      fields: readonly { selector: string; value: string }[];
+      submitSelector: string;
+    }
+  | { kind: "click-approval"; approvalSelector: string }
+);
 
 export type RequestOverride = {
   reason: string;
@@ -51,6 +54,8 @@ export type ConnectorDefinition<TScenarioId extends string = string> = {
   credentialEntry?: string;
   card?: Partial<CardData>;
   threeDsChallenge?: ThreeDsChallenge;
+  threeDsFrictionlessCard?: Partial<CardData>;
+  webhookReplay?: "stripe-payment-intent";
   overrides?: Partial<Record<TScenarioId, ScenarioOverrides>>;
   exclude?: Partial<Record<TScenarioId, { reason: string }>>;
 };
@@ -60,6 +65,8 @@ export type ScenarioDefinition = {
   description: string;
   verifies: string;
   requirements: {
+    frictionlessThreeDs?: true;
+    signedPaymentWebhook?: true;
     connectorAccount: {
       paymentMethodsEnabled: readonly JsonObject[];
     };

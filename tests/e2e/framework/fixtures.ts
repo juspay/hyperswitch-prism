@@ -2,6 +2,8 @@ import { test as base, type Page, type TestType } from "@playwright/test";
 import { HyperswitchClient } from "./hyperswitch-client.js";
 import { setupMerchant, type TestMerchant } from "./merchant-setup.js";
 import { PaymentOperations } from "./payment-operations.js";
+import { CustomerOperations } from "./customer-operations.js";
+import { WebhookOperations } from "./webhook-operations.js";
 import { RefundOperations } from "./refund-operations.js";
 import { UcsAudit } from "./ucs-audit.js";
 import { Report } from "./report.js";
@@ -17,6 +19,8 @@ export type ScenarioFixtures = {
     "merchantId" | "profileId" | "merchantConnectorId"
   >;
   payments: PaymentOperations;
+  customers: CustomerOperations;
+  webhooks: WebhookOperations;
   refunds: RefundOperations;
   report: Pick<Report, "step" | "check">;
   expected: <T extends JsonObject>(checkId: string, base: T) => T;
@@ -52,6 +56,16 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
         throw new Error("Scenario exclusions require a reason");
       }
       base.skip(!!exclusion, exclusion?.reason);
+      base.skip(
+        !!scenario.requirements.frictionlessThreeDs &&
+          !connector.threeDsFrictionlessCard,
+        "This sandbox has no validated frictionless 3DS test card and authentication evidence",
+      );
+      base.skip(
+        !!scenario.requirements.signedPaymentWebhook &&
+          !connector.webhookReplay,
+        "This connector has no certified signing and event profile for payment webhook replay",
+      );
       info.annotations.push({
         type: "Target mode",
         description: process.env.E2E_TARGET_MODE ?? "Target mode not reported",
@@ -62,7 +76,8 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
       });
       info.annotations.push({
         type: "UCS revision",
-        description: process.env.E2E_UCS_REVISION ?? "UCS revision not reported",
+        description:
+          process.env.E2E_UCS_REVISION ?? "UCS revision not reported",
       });
       info.annotations.push({
         type: "What this test does",
@@ -117,6 +132,7 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
         _hs,
         connector,
         scenario.requirements.connectorAccount.paymentMethodsEnabled,
+        scenario.requirements.signedPaymentWebhook ?? false,
       ),
     );
   },
@@ -132,6 +148,12 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
   },
   payments: async ({ _hs, _merchant, _overrides }, use) => {
     await use(new PaymentOperations(_hs, _merchant, _overrides));
+  },
+  customers: async ({ _hs, _merchant }, use) => {
+    await use(new CustomerOperations(_hs, _merchant));
+  },
+  webhooks: async ({ _hs, _merchant, connector }, use) => {
+    await use(new WebhookOperations(_hs, _merchant, connector.webhookReplay));
   },
   refunds: async ({ _hs, _merchant, _overrides }, use) => {
     await use(new RefundOperations(_hs, _merchant, _overrides));

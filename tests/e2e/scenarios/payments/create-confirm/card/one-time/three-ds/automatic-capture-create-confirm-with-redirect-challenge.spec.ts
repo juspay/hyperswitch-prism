@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { test } from "../../../../../../framework/fixtures.js";
 import { scenarioFromFile } from "../../../../../catalog.js";
 import {
@@ -10,13 +10,14 @@ import {
   createReference,
   testReturnUrl,
 } from "../../../../../../test-data.js";
-import type {
-  Json,
-  ThreeDsChallenge,
-} from "../../../../../../framework/types.js";
+import type { Json } from "../../../../../../framework/types.js";
+import {
+  challengeActionLabel,
+  completeThreeDsChallenge,
+} from "../../../../../../framework/three-ds-challenge.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
-  title: "One-time 3DS card — automatic capture, inline confirmation",
+  title: "One-time card — 3DS redirect challenge and automatic capture",
   description:
     "Create and confirm a customer-present 3DS card payment, complete the processor-hosted browser challenge, then verify the payment finishes with automatic capture.",
   verifies:
@@ -37,7 +38,8 @@ test.use({ scenario });
 test(
   scenario.title,
   async ({ connector, merchant, payments, report, expected, page }) => {
-    if (!connector.threeDsChallenge) {
+    const challenge = connector.threeDsChallenge;
+    if (!challenge) {
       throw new Error(
         "Connector must configure a synthetic 3DS challenge before enabling this scenario",
       );
@@ -67,7 +69,9 @@ test(
           capture_method: "automatic",
           payment_method: "card",
           payment_method_type: "credit",
-          payment_method_data: { card: createCard(connector.card) },
+          payment_method_data: {
+            card: createCard({ ...connector.card, ...challenge.card }),
+          },
           billing: {
             address: billingAddress,
             phone,
@@ -185,16 +189,19 @@ test(
       },
     );
 
+    await report.step("Open the 3DS action returned by HS", async () => {
+      await page.goto(requiredRedirectUrl(payment));
+    });
+    await report.step(challengeActionLabel(challenge), () =>
+      completeThreeDsChallenge(page, challenge),
+    );
     await report.step(
-      "Complete the processor-hosted 3DS challenge",
+      "Verify the shopper returns to the merchant",
       async () => {
-        await page.goto(requiredRedirectUrl(payment));
-        await completeChallenge(page, connector.threeDsChallenge!);
-        await page.waitForURL(
-          (url) => url.origin === new URL(testReturnUrl).origin,
-          {
-            timeout: 90_000,
-          },
+        const target = new URL(testReturnUrl);
+        await expect(page).toHaveURL(
+          (url) =>
+            url.origin === target.origin && url.pathname === target.pathname,
         );
       },
     );
@@ -285,33 +292,6 @@ test(
     });
   },
 );
-
-async function completeChallenge(
-  page: Page,
-  challenge: ThreeDsChallenge,
-): Promise<void> {
-  const root = challenge.frameSelector
-    ? page.frameLocator(challenge.frameSelector)
-    : page;
-  if (challenge.username) {
-    const username = challenge.usernameSelector
-      ? root.locator(challenge.usernameSelector)
-      : root
-          .getByLabel(/user(name)?/i)
-          .or(root.locator('input[name="username"]'));
-    await username.first().fill(challenge.username);
-  }
-  const password = challenge.passwordSelector
-    ? root.locator(challenge.passwordSelector)
-    : root.getByLabel(/password/i).or(root.locator('input[type="password"]'));
-  await password.first().fill(challenge.password);
-  const submit = challenge.submitSelector
-    ? root.locator(challenge.submitSelector)
-    : root
-        .getByRole("button", { name: /submit|authenticate|continue|complete/i })
-        .or(root.locator('button[type="submit"], input[type="submit"]'));
-  await submit.first().click();
-}
 
 function isObject(value: unknown): value is Json {
   return value !== null && typeof value === "object" && !Array.isArray(value);
