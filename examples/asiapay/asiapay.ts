@@ -7,7 +7,7 @@
 
 import { PaymentClient, EventClient, RefundClient, types } from 'hyperswitch-prism';
 const { Environment, Currency, HttpMethod } = types;
-export const SUPPORTED_FLOWS = ["capture", "get", "parse_event", "refund", "refund_get", "void"];
+export const SUPPORTED_FLOWS = ["get", "parse_event", "refund", "refund_get"];
 
 const _defaultConfig: types.IConnectorConfig = {
     options: {
@@ -25,17 +25,6 @@ const _defaultConfig: types.IConnectorConfig = {
     },
 };
 
-
-function _buildCaptureRequest(connectorTransactionId: string): types.IPaymentServiceCaptureRequest {
-    return {
-        "merchantCaptureId": "probe_capture_001",  // Identification.
-        "connectorTransactionId": connectorTransactionId,
-        "amountToCapture": {  // Capture Details.
-            "minorAmount": 1000,
-            "currency": Currency.USD
-        }
-    };
-}
 
 function _buildGetRequest(connectorTransactionId: string): types.IPaymentServiceGetRequest {
     return {
@@ -99,24 +88,8 @@ function _buildVerifyRedirectRequest(): types.IPaymentServiceVerifyRedirectRespo
     };
 }
 
-function _buildVoidRequest(connectorTransactionId: string): types.IPaymentServiceVoidRequest {
-    return {
-        "merchantVoidId": "probe_void_001",  // Identification.
-        "connectorTransactionId": connectorTransactionId
-    };
-}
-
 
 // ANCHOR: scenario_functions
-// Flow: PaymentService.Capture
-async function capture(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
-    const paymentClient = new PaymentClient(config);
-
-    const captureResponse = await paymentClient.capture(_buildCaptureRequest('probe_connector_txn_001'));
-
-    return captureResponse;
-}
-
 // Flow: PaymentService.Get
 async function get(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
@@ -171,19 +144,10 @@ async function verifyRedirect(merchantTransactionId: string, config: types.IConn
     return verifyResponse;
 }
 
-// Flow: PaymentService.Void
-async function voidPayment(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
-    const paymentClient = new PaymentClient(config);
-
-    const voidResponse = await paymentClient.void(_buildVoidRequest('probe_connector_txn_001'));
-
-    return voidResponse;
-}
-
 
 // Export all process* functions for the smoke test
 export {
-    capture, get, handleEvent, parseEvent, refund, refundGet, verifyRedirect, voidPayment, _buildCaptureRequest, _buildGetRequest, _buildHandleEventRequest, _buildParseEventRequest, _buildRefundRequest, _buildRefundGetRequest, _buildVerifyRedirectRequest, _buildVoidRequest
+    get, handleEvent, parseEvent, refund, refundGet, verifyRedirect, _buildGetRequest, _buildHandleEventRequest, _buildParseEventRequest, _buildRefundRequest, _buildRefundGetRequest, _buildVerifyRedirectRequest
 };
 
 // CLI runner

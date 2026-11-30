@@ -10,14 +10,7 @@ use hyperswitch_payments_client::ConnectorClient;
 use std::collections::HashMap;
 
 #[allow(dead_code)]
-pub const SUPPORTED_FLOWS: &[&str] = &[
-    "capture",
-    "get",
-    "parse_event",
-    "refund",
-    "refund_get",
-    "void",
-];
+pub const SUPPORTED_FLOWS: &[&str] = &["get", "parse_event", "refund", "refund_get"];
 
 #[allow(dead_code)]
 fn build_client() -> ConnectorClient {
@@ -47,19 +40,6 @@ fn build_client() -> ConnectorClient {
         }),
     };
     ConnectorClient::new(config, None).unwrap()
-}
-
-pub fn build_capture_request(connector_transaction_id: &str) -> PaymentServiceCaptureRequest {
-    PaymentServiceCaptureRequest {
-        merchant_capture_id: Some("probe_capture_001".to_string()), // Identification.
-        connector_transaction_id: connector_transaction_id.to_string(),
-        amount_to_capture: Some(Money {
-            // Capture Details.
-            minor_amount: 1000,
-            currency: Currency::Usd.into(),
-        }),
-        ..Default::default()
-    }
 }
 
 pub fn build_get_request(connector_transaction_id: &str) -> PaymentServiceGetRequest {
@@ -132,30 +112,6 @@ pub fn build_verify_redirect_request() -> PaymentServiceVerifyRedirectResponseRe
     }
 }
 
-pub fn build_void_request(connector_transaction_id: &str) -> PaymentServiceVoidRequest {
-    PaymentServiceVoidRequest {
-        merchant_void_id: Some("probe_void_001".to_string()), // Identification.
-        connector_transaction_id: connector_transaction_id.to_string(),
-        ..Default::default()
-    }
-}
-
-// Flow: PaymentService.Capture
-#[allow(dead_code)]
-pub async fn process_capture(
-    client: &ConnectorClient,
-    _merchant_transaction_id: &str,
-) -> Result<String, Box<dyn std::error::Error>> {
-    let response = client
-        .capture(
-            build_capture_request("probe_connector_txn_001"),
-            &HashMap::new(),
-            None,
-        )
-        .await?;
-    Ok(format!("status: {:?}", response.status()))
-}
-
 // Flow: PaymentService.Get
 #[allow(dead_code)]
 pub async fn process_get(
@@ -210,38 +166,20 @@ pub async fn process_refund_get(
     Ok(format!("status: {:?}", response.status()))
 }
 
-// Flow: PaymentService.Void
-#[allow(dead_code)]
-pub async fn process_void(
-    client: &ConnectorClient,
-    _merchant_transaction_id: &str,
-) -> Result<String, Box<dyn std::error::Error>> {
-    let response = client
-        .void(
-            build_void_request("probe_connector_txn_001"),
-            &HashMap::new(),
-            None,
-        )
-        .await?;
-    Ok(format!("status: {:?}", response.status()))
-}
-
 #[allow(dead_code)]
 #[tokio::main]
 async fn main() {
     let client = build_client();
     let flow = std::env::args()
         .nth(1)
-        .unwrap_or_else(|| "process_capture".to_string());
+        .unwrap_or_else(|| "process_get".to_string());
     let result: Result<String, Box<dyn std::error::Error>> = match flow.as_str() {
-        "process_capture" => process_capture(&client, "txn_001").await,
         "process_get" => process_get(&client, "txn_001").await,
         "process_parse_event" => process_parse_event(&client, "txn_001").await,
         "process_refund" => process_refund(&client, "txn_001").await,
         "process_refund_get" => process_refund_get(&client, "txn_001").await,
-        "process_void" => process_void(&client, "txn_001").await,
         _ => {
-            eprintln!("Unknown flow: {}. Available: process_capture, process_get, process_parse_event, process_refund, process_refund_get, process_void", flow);
+            eprintln!("Unknown flow: {}. Available: process_get, process_parse_event, process_refund, process_refund_get", flow);
             return;
         }
     };
