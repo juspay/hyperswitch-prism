@@ -6799,10 +6799,6 @@ impl SenderDetails {
 /// Connector-specific additional details passed through the payment request.
 #[derive(Debug, Clone)]
 pub struct AdditionalConnectorDetails {
-    /// Checkout.com-specific additional information retained for legacy payloads.
-    pub checkout: Option<CheckoutAdditionalInformation>,
-    /// Worldpayxml-specific additional information retained for legacy payloads.
-    pub worldpayxml: Option<WorldpayxmlAdditionalInformation>,
     /// Request an SCA exemption when the initial CIT completed 3D Secure.
     pub request_sca_exemption: Option<bool>,
     /// Worldpayxml account funding transaction type.
@@ -6817,16 +6813,4 @@ pub struct AdditionalConnectorDetails {
     pub user_data3: Option<String>,
     /// Destination wallet to include in the connector payment request.
     pub ewallet: Option<Secret<String>>,
-}
-
-/// Worldpayxml-specific additional information.
-#[derive(Debug, Clone)]
-pub struct WorldpayxmlAdditionalInformation {
-    pub payment_purpose: Option<String>,
-}
-
-/// Checkout.com-specific additional information.
-#[derive(Debug, Clone)]
-pub struct CheckoutAdditionalInformation {
-    pub purpose_of_payment: Option<String>,
 }

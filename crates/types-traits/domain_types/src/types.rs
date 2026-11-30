@@ -6032,7 +6032,10 @@ impl<
                 .sender_details
                 .map(connector_types::SenderDetails::foreign_try_from)
                 .transpose()?,
-            purpose_of_payment: value.purpose_of_payment.clone(),
+            purpose_of_payment: resolve_purpose_of_payment(
+                value.purpose_of_payment.as_deref(),
+                value.additional_connector_details.as_ref(),
+            )?,
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),
@@ -6207,7 +6210,10 @@ impl<
                 .sender_details
                 .map(connector_types::SenderDetails::foreign_try_from)
                 .transpose()?,
-            purpose_of_payment: value.purpose_of_payment.clone(),
+            purpose_of_payment: resolve_purpose_of_payment(
+                value.purpose_of_payment.as_deref(),
+                value.additional_connector_details.as_ref(),
+            )?,
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),
@@ -14313,7 +14319,10 @@ impl<
                 .sender_details
                 .map(connector_types::SenderDetails::foreign_try_from)
                 .transpose()?,
-            purpose_of_payment: value.purpose_of_payment.clone(),
+            purpose_of_payment: resolve_purpose_of_payment(
+                value.purpose_of_payment.as_deref(),
+                value.additional_connector_details.as_ref(),
+            )?,
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),
@@ -16093,6 +16102,40 @@ impl ForeignTryFrom<grpc_api_types::payments::SenderDetails> for connector_types
     }
 }
 
+// Legacy connector-specific purpose fields are accepted only at the conversion boundary.
+#[allow(deprecated)]
+fn resolve_purpose_of_payment(
+    purpose_of_payment: Option<&str>,
+    additional_details: Option<&grpc_api_types::payments::AdditionalConnectorDetails>,
+) -> Result<Option<String>, error_stack::Report<IntegrationError>> {
+    if let Some(purpose) = purpose_of_payment {
+        return Ok(Some(purpose.to_owned()));
+    }
+    let checkout_purpose = additional_details
+        .and_then(|details| details.checkout.as_ref())
+        .and_then(|checkout| checkout.purpose_of_payment.as_deref());
+    let worldpayxml_purpose = additional_details
+        .and_then(|details| details.worldpayxml.as_ref())
+        .and_then(|worldpayxml| worldpayxml.payment_purpose.as_deref());
+    if matches!((checkout_purpose, worldpayxml_purpose), (Some(checkout), Some(worldpayxml)) if checkout != worldpayxml)
+    {
+        return Err(report!(IntegrationError::InvalidDataFormat {
+            field_name: "purpose_of_payment",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "Legacy Checkout and Worldpay XML payment purposes conflict".to_string(),
+                ),
+                suggested_action: Some(
+                    "Set purpose_of_payment on the payment request to select one common value"
+                        .to_string(),
+                ),
+                doc_url: None,
+            },
+        }));
+    }
+    Ok(checkout_purpose.or(worldpayxml_purpose).map(str::to_owned))
+}
+
 #[allow(deprecated)]
 impl ForeignFrom<grpc_api_types::payments::AdditionalConnectorDetails>
     for connector_types::AdditionalConnectorDetails
@@ -16111,16 +16154,6 @@ impl ForeignFrom<grpc_api_types::payments::AdditionalConnectorDetails>
                     .stripe
                     .as_ref()
                     .and_then(|s| s.error_on_requires_action)
-            }),
-            checkout: value.checkout.map(|checkout| {
-                connector_types::CheckoutAdditionalInformation {
-                    purpose_of_payment: checkout.purpose_of_payment,
-                }
-            }),
-            worldpayxml: value.worldpayxml.map(|worldpayxml| {
-                connector_types::WorldpayxmlAdditionalInformation {
-                    payment_purpose: worldpayxml.payment_purpose,
-                }
             }),
             request_sca_exemption: value.request_sca_exemption,
             user_data1: value.user_data1,
@@ -17708,7 +17741,10 @@ impl<
                 .sender_details
                 .map(connector_types::SenderDetails::foreign_try_from)
                 .transpose()?,
-            purpose_of_payment: value.purpose_of_payment.clone(),
+            purpose_of_payment: resolve_purpose_of_payment(
+                value.purpose_of_payment.as_deref(),
+                value.additional_connector_details.as_ref(),
+            )?,
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),

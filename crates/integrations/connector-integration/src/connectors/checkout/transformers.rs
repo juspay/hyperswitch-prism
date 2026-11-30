@@ -2032,18 +2032,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .request
                 .purpose_of_payment
                 .clone()
-                .or_else(|| {
-                    item.router_data
-                        .request
-                        .additional_connector_details
-                        .as_ref()
-                        .and_then(|details| {
-                            details
-                                .checkout
-                                .as_ref()
-                                .and_then(|checkout| checkout.purpose_of_payment.clone())
-                        })
-                })
                 .ok_or_else(utils::missing_field_err("purpose_of_payment"))?;
 
             (
@@ -2479,18 +2467,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .request
                 .purpose_of_payment
                 .clone()
-                .or_else(|| {
-                    item.router_data
-                        .request
-                        .additional_connector_details
-                        .as_ref()
-                        .and_then(|details| {
-                            details
-                                .checkout
-                                .as_ref()
-                                .and_then(|checkout| checkout.purpose_of_payment.clone())
-                        })
-                })
                 .ok_or_else(utils::missing_field_err("purpose_of_payment"))?;
 
             (
@@ -2851,18 +2827,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .request
                 .purpose_of_payment
                 .clone()
-                .or_else(|| {
-                    item.router_data
-                        .request
-                        .additional_connector_details
-                        .as_ref()
-                        .and_then(|details| {
-                            details
-                                .checkout
-                                .as_ref()
-                                .and_then(|checkout| checkout.purpose_of_payment.clone())
-                        })
-                })
                 .ok_or_else(utils::missing_field_err("purpose_of_payment"))?;
 
             (
