@@ -454,24 +454,8 @@
     },
     "capture": {
       "default": {
-        "status": "supported",
-        "proto_request": {
-          "merchant_capture_id": "probe_capture_001",
-          "connector_transaction_id": "probe_connector_txn_001",
-          "amount_to_capture": {
-            "minor_amount": 1000,
-            "currency": "USD"
-          }
-        },
-        "sample": {
-          "url": "https://test.paydollar.com/b2cDemo/eng/merchant/api/orderApi.jsp",
-          "method": "Post",
-          "headers": {
-            "content-type": "application/x-www-form-urlencoded",
-            "via": "HyperSwitch"
-          },
-          "body": "merchantId=probe_key&loginId=probe_key&password=probe_key&actionType=Capture&payRef=probe_connector_txn_001&amount=10.00"
-        }
+        "status": "not_supported",
+        "error": "capture flow not supported by asiapay connector"
       }
     },
     "create_client_authentication_token": {
@@ -751,20 +735,8 @@
     },
     "void": {
       "default": {
-        "status": "supported",
-        "proto_request": {
-          "merchant_void_id": "probe_void_001",
-          "connector_transaction_id": "probe_connector_txn_001"
-        },
-        "sample": {
-          "url": "https://test.paydollar.com/b2cDemo/eng/merchant/api/orderApi.jsp",
-          "method": "Post",
-          "headers": {
-            "content-type": "application/x-www-form-urlencoded",
-            "via": "HyperSwitch"
-          },
-          "body": "merchantId=probe_key&loginId=probe_key&password=probe_key&actionType=OnlineReversal&payRef=probe_connector_txn_001"
-        }
+        "status": "not_supported",
+        "error": "void flow not supported by asiapay connector"
       }
     }
   }

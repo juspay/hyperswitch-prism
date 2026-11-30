@@ -22,7 +22,7 @@ import payments.ConnectorSpecificConfig
 import types.Payment.AsiapayConfig
 import payments.SecretString
 
-val SUPPORTED_FLOWS = listOf<String>("capture", "get", "parse_event", "refund", "refund_get", "void")
+val SUPPORTED_FLOWS = listOf<String>("get", "parse_event", "refund", "refund_get")
 
 val _defaultConfig: ConnectorConfig = ConnectorConfig.newBuilder()
     .setOptions(SdkOptions.newBuilder().setEnvironment(Environment.SANDBOX).build())
@@ -41,17 +41,6 @@ val _defaultConfig: ConnectorConfig = ConnectorConfig.newBuilder()
     .build()
 
 
-
-private fun buildCaptureRequest(connectorTransactionIdStr: String): PaymentServiceCaptureRequest {
-    return PaymentServiceCaptureRequest.newBuilder().apply {
-        merchantCaptureId = "probe_capture_001"  // Identification.
-        connectorTransactionId = connectorTransactionIdStr
-        amountToCaptureBuilder.apply {  // Capture Details.
-            minorAmount = 1000L
-            currency = Currency.USD
-        }
-    }.build()
-}
 
 private fun buildGetRequest(connectorTransactionIdStr: String): PaymentServiceGetRequest {
     return PaymentServiceGetRequest.newBuilder().apply {
@@ -75,23 +64,6 @@ private fun buildRefundRequest(connectorTransactionIdStr: String): PaymentServic
         }
         reason = "customer_request"  // Reason for the refund.
     }.build()
-}
-
-private fun buildVoidRequest(connectorTransactionIdStr: String): PaymentServiceVoidRequest {
-    return PaymentServiceVoidRequest.newBuilder().apply {
-        merchantVoidId = "probe_void_001"  // Identification.
-        connectorTransactionId = connectorTransactionIdStr
-    }.build()
-}
-
-// Flow: PaymentService.Capture
-fun capture(txnId: String, config: ConnectorConfig = _defaultConfig) {
-    val client = PaymentClient(config)
-    val request = buildCaptureRequest("probe_connector_txn_001")
-    val response = client.capture(request)
-    if (response.status.name == "FAILED")
-        throw RuntimeException("Capture failed: ${response.error.unifiedDetails.message}")
-    println("Done: ${response.status.name}")
 }
 
 // Flow: PaymentService.Get
@@ -165,29 +137,17 @@ fun verifyRedirect(txnId: String, config: ConnectorConfig = _defaultConfig) {
     println("Source verified: ${response.sourceVerified}")
 }
 
-// Flow: PaymentService.Void
-fun void(txnId: String, config: ConnectorConfig = _defaultConfig) {
-    val client = PaymentClient(config)
-    val request = buildVoidRequest("probe_connector_txn_001")
-    val response = client.void(request)
-    if (response.status.name == "FAILED")
-        throw RuntimeException("Void failed: ${response.error.unifiedDetails.message}")
-    println("Done: ${response.status.name}")
-}
-
 
 fun main(args: Array<String>) {
     val txnId = "order_001"
-    val flow = args.firstOrNull() ?: "capture"
+    val flow = args.firstOrNull() ?: "get"
     when (flow) {
-        "capture" -> capture(txnId)
         "get" -> get(txnId)
         "handleEvent" -> handleEvent(txnId)
         "parseEvent" -> parseEvent(txnId)
         "refund" -> refund(txnId)
         "refundGet" -> refundGet(txnId)
         "verifyRedirect" -> verifyRedirect(txnId)
-        "void" -> void(txnId)
-        else -> System.err.println("Unknown flow: $flow. Available: capture, get, handleEvent, parseEvent, refund, refundGet, verifyRedirect, void")
+        else -> System.err.println("Unknown flow: $flow. Available: get, handleEvent, parseEvent, refund, refundGet, verifyRedirect")
     }
 }

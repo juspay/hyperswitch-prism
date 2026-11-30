@@ -67,7 +67,7 @@ connector_id: asiapay
 doc: docs/connectors/asiapay.md
 scenarios: none
 payment_methods: none
-flows: capture, get, handle_event, parse_event, refund, refund_get, verify_redirect, void
+flows: get, handle_event, parse_event, refund, refund_get, verify_redirect
 examples_python: none
 
 ## Authipay
