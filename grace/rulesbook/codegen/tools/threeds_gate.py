@@ -710,7 +710,7 @@ def authorize_response_closure(sources):
                     resp_types.add(name)
                     name = aliases.get(name, name)
 
-    impls, fns, methods, status_froms = [], {}, {}, []
+    impls, fns, methods, status_from_impls = [], {}, {}, []
     for path, (_raw, text) in sources.items():
         for header, body, start, target in _response_impls(text):
             impls.append((path, text, start, body, header, target))
@@ -722,7 +722,7 @@ def authorize_response_closure(sources):
         for m in re.finditer(r"\bimpl\b", text):
             hb = impl_header_and_body(text, m.start())
             if hb and re.search(r"\bFrom<[^{]*>\s+for\s+(?:\w+::)*AttemptStatus$", hb[0].strip()):
-                status_froms.append((path, text, hb[2], hb[1].replace("Self::", "AttemptStatus::")))
+                status_from_impls.append((path, text, hb[2], hb[1].replace("Self::", "AttemptStatus::")))
 
     picked = [i for i in impls
               if re.match(r"RouterDataV2\s*<\s*(?:Authorize\b|\w+\s*,\s*PaymentFlowData\s*,"
@@ -743,7 +743,7 @@ def authorize_response_closure(sources):
                         and (p, t, s, b) not in closure]
         if not from_added and re.search(r"AttemptStatus::from\(|\.into\(\)", joined):
             from_added = True
-            closure += status_froms
+            closure += status_from_impls
         calls = [(fns, n) for n in re.findall(r"(?<![.\w])([a-z_]\w*)\s*\(", joined)]
         calls += [(methods, n) for n in re.findall(r"\.\s*([a-z_]\w*)\s*\(", joined)]
         for table, name in calls:
