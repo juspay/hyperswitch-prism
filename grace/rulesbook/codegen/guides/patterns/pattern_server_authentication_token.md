@@ -637,58 +637,7 @@ fn get_headers(
 
 ## Testing Patterns
 
-### Unit Test Example
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_auth_update_request_conversion() {
-        let auth_type = ConnectorSpecificConfig::Volt {
-            username: Secret::new("username".to_string()),
-            password: Secret::new("password".to_string()),
-            client_id: Secret::new("client_id".to_string()),
-            client_secret: Secret::new("client_secret".to_string()),
-            base_url: None,
-            secondary_base_url: None,
-        };
-
-        let request = VoltAuthUpdateRequest::try_from(&auth_type).unwrap();
-
-        assert_eq!(request.grant_type, "password");
-        assert_eq!(request.client_id.expose(), "client_id");
-        assert_eq!(request.username.expose(), "username");
-    }
-
-    #[test]
-    fn test_auth_update_response_conversion() {
-        let response = VoltAuthUpdateResponse {
-            access_token: Secret::new("test_token".to_string()),
-            token_type: "Bearer".to_string(),
-            expires_in: 3600,
-        };
-
-        // NOTE: there is no `From<VoltAuthUpdateResponse> for ServerAuthenticationTokenResponseData`
-        // in the tree (`rg "for ServerAuthenticationTokenResponseData" crates/` finds only the
-        // gRPC `ForeignTryFrom<&grpc_api_types::payments::AccessToken>` impl). `.into()` here does
-        // NOT compile. The real conversion is
-        // `impl<F, T> TryFrom<ResponseRouterData<VoltAuthUpdateResponse, Self>> for
-        //     RouterDataV2<F, MerchantAuthenticationFlowData, T, ServerAuthenticationTokenResponseData>`
-        // — build a `ResponseRouterData` and assert on `router_data.response`:
-        let converted = RouterDataV2::try_from(ResponseRouterData {
-            response,
-            router_data: make_test_router_data(),   // every field named; nothing derives Default
-            http_code: 200,
-        })
-        .expect("conversion should succeed");
-        let domain_response = converted.response.expect("expected Ok response");
-        assert_eq!(domain_response.token_type, Some("Bearer".to_string()));
-        assert_eq!(domain_response.expires_in, Some(3600));
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Guidelines
 

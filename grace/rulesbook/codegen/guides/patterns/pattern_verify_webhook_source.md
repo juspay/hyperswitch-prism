@@ -561,37 +561,7 @@ Ordered steps for implementing `VerifyWebhookSource` for a new connector.
 
 ## Testing Notes
 
-### Unit-test shape
-
-For **in-band** connectors, unit tests live inline with the connector and hit `verify_webhook_source` directly with a `RequestDetails` constructed from known-good fixtures. Example shape (see `ppro/test.rs:376` for the `HmacSha256::sign_message` production-side usage):
-
-```rust
-#[test]
-fn test_bluesnap_webhook_verification() {
-    let connector = Bluesnap::<DefaultPCIHolder>::new();
-    let body = b"{\"event\":\"payment.success\"}";
-    let timestamp = "1700000000";
-    let secret = b"test-shared-secret";
-
-    // Compute the expected signature using the same primitive as the impl.
-    let expected = HmacSha256.sign_message(secret, format!("{timestamp}{body_str}").as_bytes()).unwrap();
-    let signature_hex = hex::encode(&expected);
-
-    let req = RequestDetails {
-        headers: HashMap::from([
-            ("bls-signature".into(), signature_hex),
-            ("bls-ipn-timestamp".into(), timestamp.into()),
-        ]),
-        body: body.to_vec(),
-        method: "POST".into(),
-        url: "/webhooks".into(),
-    };
-    let secrets = ConnectorWebhookSecrets { secret: secret.to_vec(), additional_secret: None };
-    assert!(connector.verify_webhook_source(req, Some(secrets), None).unwrap());
-}
-```
-
-For **out-of-band** connectors, unit-test the `TryFrom<&VerifyWebhookSourceRequestData> for <Connector>VerificationRequest` conversion (header extraction) and the `TryFrom<ResponseRouterData<_>>` mapping (verification-status → `VerifyWebhookStatus`). A network-free test of `get_url` and `get_headers` is typically enough; the HTTP round-trip belongs in integration tests.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration-test scenarios
 

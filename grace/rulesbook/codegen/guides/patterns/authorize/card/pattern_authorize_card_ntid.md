@@ -607,7 +607,7 @@ PaymentMethodData::CardDetailsForNetworkTransactionId(ref card_data) => {
 - **Map `RepeatPaymentData.mit_category` to the connector's scheme indicator when one exists.** Checkout does this at `checkout/transformers.rs:916-927`; cybersource's `"recurring"` `commerce_indicator` at `cybersource/transformers.rs:4792` is a simpler fixed mapping. See also the RepeatPayment pattern's "2a. MIT variants observed in the 2026-04-20 cohort" section in [`pattern_repeat_payment_flow.md`](../../pattern_repeat_payment_flow.md).
 - **If the connector does not support NTID, return `IntegrationError::not_implemented` or `IntegrationError::NotSupported`** rather than silently building a CIT-shaped body. This is the established fall-through pattern — see `aci/transformers.rs:751`, `bankofamerica/transformers.rs:617`, `trustpay/transformers.rs:1713`.
 - **Follow the parent pattern's status-mapping rules.** The MIT response still flows through the same `PaymentsResponseData` / `AttemptStatus` mapping as the parent Card pattern; do not hardcode `Charged`. See [`pattern_authorize_card.md`](./pattern_authorize_card.md) "Status Mapping" and `PATTERN_AUTHORING_SPEC.md` §11 item 1.
-- **Use `utility_functions_reference.md` helpers** for any card-issuer lookup that you do not already have on `CardDetailsForNetworkTransactionId::get_card_issuer()` (`payment_method_data.rs:1468-1470`). See [`../../utility_functions_reference.md`](../../utility_functions_reference.md).
+- **Use `utility_functions_reference.md` helpers** for any card-issuer lookup that you do not already have on `CardDetailsForNetworkTransactionId::get_card_issuer()` (`payment_method_data.rs:1468-1470`). See [`../../utility_functions_reference.md`](../../../utility_functions_reference.md).
 
 ---
 

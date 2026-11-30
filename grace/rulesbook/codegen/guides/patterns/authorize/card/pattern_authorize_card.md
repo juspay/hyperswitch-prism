@@ -986,45 +986,7 @@ pub struct CardDetails {
 
 ## Testing Patterns
 
-### Unit Test Template
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_card_request_transformation() {
-        let card = Card::<DefaultPCIHolder> {
-            card_number: RawCardNumber::from_str("4111111111111111").unwrap(),
-            card_exp_month: Secret::new("12".to_string()),
-            card_exp_year: Secret::new("2025".to_string()),
-            card_cvc: Secret::new("123".to_string()),
-            card_issuer: None,
-            card_network: Some(CardNetwork::Visa),
-            card_type: Some(CardType::Credit),
-            card_issuing_country: None,
-            bank_code: None,
-            nick_name: None,
-        };
-
-        let request = MyConnectorCardRequest::try_from(&card).unwrap();
-        assert_eq!(request.expiry_date, "2512");
-    }
-
-    #[test]
-    fn test_status_mapping() {
-        assert_eq!(
-            map_connector_status("approved", Some(CaptureMethod::Automatic)).unwrap(),
-            AttemptStatus::Charged
-        );
-        assert_eq!(
-            map_connector_status("approved", Some(CaptureMethod::Manual)).unwrap(),
-            AttemptStatus::Authorized
-        );
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration Test Scenarios
 
@@ -1044,7 +1006,7 @@ mod tests {
 
 ## Cross-References
 
-- [pattern_authorize.md](./pattern_authorize.md) - General authorize flow patterns
+- [pattern_authorize.md](../../pattern_authorize.md) - General authorize flow patterns
 - [Authorize Flow Documentation](../../flows/authorize.md) - Authorize flow implementation guide
 - [3DS Flow Documentation](../../flows/threeds.md) - 3D Secure implementation guide
 - [Capture Flow Documentation](../../flows/capture.md) - Capture flow for manual capture

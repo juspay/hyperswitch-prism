@@ -706,125 +706,16 @@ fn validate_dcb_amount(amount: MinorUnit, currency: Currency) -> Result<(), Inte
 
 ## Testing Patterns
 
-### Unit Tests
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_msisdn_validation_valid() {
-        let valid_numbers = vec![
-            "+1234567890",
-            "+441234567890",
-            "+919876543210",
-        ];
-
-        for number in valid_numbers {
-            assert!(validate_msisdn(number).is_ok());
-        }
-    }
-
-    #[test]
-    fn test_msisdn_validation_invalid() {
-        let invalid_numbers = vec![
-            "1234567890",      // Missing +
-            "+123456",         // Too short
-            "+1234567890123456", // Too long
-            "+123-456-7890",   // Contains non-digits
-        ];
-
-        for number in invalid_numbers {
-            assert!(validate_msisdn(number).is_err());
-        }
-    }
-
-    #[test]
-    fn test_mobile_payment_request_transformation() {
-        let router_data = create_test_router_data_with_mobile_payment(
-            "+1234567890",
-            Some("client_123"),
-        );
-
-        let request = {ConnectorName}AuthorizeRequest::try_from(router_data);
-        assert!(request.is_ok());
-
-        let req = request.unwrap();
-        assert_eq!(req.msisdn.peek(), "+1234567890");
-        assert_eq!(req.client_uid, Some("client_123".to_string()));
-    }
-
-    #[test]
-    fn test_pending_status_mapping() {
-        let connector_status = {ConnectorName}MobilePaymentStatus::Pending;
-        let attempt_status: common_enums::AttemptStatus = connector_status.into();
-        assert_eq!(attempt_status, common_enums::AttemptStatus::Pending);
-    }
-
-    #[test]
-    fn test_completed_status_mapping() {
-        let connector_status = {ConnectorName}MobilePaymentStatus::Completed;
-        let attempt_status: common_enums::AttemptStatus = connector_status.into();
-        assert_eq!(attempt_status, common_enums::AttemptStatus::Charged);
-    }
-}
-```
-
-### Integration Tests
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_mobile_payment_authorize_flow() {
-        let connector = {ConnectorName}::new();
-
-        // Create test data
-        let router_data = create_test_authorize_request(
-            PaymentMethodData::MobilePayment(MobilePaymentData::DirectCarrierBilling {
-                msisdn: Secret::new("+1234567890".to_string()),
-                client_uid: Some("test_client".to_string()),
-            })
-        );
-
-        // Test request generation
-        let headers = connector.get_headers(&router_data).unwrap();
-        assert!(headers.iter().any(|(k, _)| k == "Content-Type"));
-
-        let url = connector.get_url(&router_data).unwrap();
-        assert!(url.contains("mobile-payments"));
-
-        let body = connector.get_request_body(&router_data).unwrap();
-        assert!(body.is_some());
-    }
-
-    #[tokio::test]
-    async fn test_mobile_payment_psync_flow() {
-        let connector = {ConnectorName}::new();
-
-        // Create pending transaction sync request
-        let sync_data = create_test_sync_request(
-            "txn_123",
-            Some(common_enums::AttemptStatus::Pending),
-        );
-
-        let url = connector.get_url(&sync_data).unwrap();
-        assert!(url.contains("txn_123"));
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ---
 
 ## Related Patterns
 
-- [Pattern: Authorize Flow - Base Pattern](./pattern_authorize.md)
+- [Pattern: Authorize Flow - Base Pattern](../../pattern_authorize.md)
 - [Pattern: Async Payment Handling](./pattern_async_payments.md)
-- [Pattern: Webhook Handling](./pattern_webhooks.md)
-- [Pattern: PSync Flow](./pattern_psync.md)
+- [Pattern: Webhook Handling](../../pattern_IncomingWebhook_flow.md)
+- [Pattern: PSync Flow](../../pattern_psync.md)
 
 ---
 

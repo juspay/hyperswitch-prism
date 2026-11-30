@@ -600,39 +600,7 @@ let amount = item.connector.amount_converter
 
 ### Testing CreateOrder Flow
 
-```rust
-// Test that CreateOrder returns order_id and sets reference_id
-#[test]
-fn test_create_order_response() {
-    let response = CashfreeOrderCreateResponse {
-        payment_session_id: "session_123".to_string(),
-        // ...
-    };
-
-    let router_data = create_order_router_data(response);
-
-    assert!(router_data.resource_common_data.reference_id.is_some());
-    assert_eq!(
-        router_data.resource_common_data.reference_id,
-        Some("session_123".to_string())
-    );
-}
-
-// Test that Authorize uses reference_id
-#[test]
-fn test_authorize_uses_order_id() {
-    let authorize_data = RouterDataV2 {
-        resource_common_data: PaymentFlowData {
-            reference_id: Some("session_123".to_string()),
-            // ...
-        },
-        // ...
-    };
-
-    let request = CashfreePaymentRequest::try_from(&authorize_data).unwrap();
-    assert_eq!(request.payment_session_id, "session_123");
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Summary
 

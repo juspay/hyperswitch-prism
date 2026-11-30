@@ -1054,50 +1054,7 @@ let currency = req.request.money.currency();
 
 ## Testing Patterns
 
-### Unit Test Template
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_ach_bank_transfer_request() {
-        let payment_data = BankTransferData::AchBankTransfer {};
-        let router_data = create_test_router_data(payment_data);
-
-        let result = MyConnectorPaymentRequest::try_from(&router_data);
-
-        assert!(result.is_ok());
-        let request = result.unwrap();
-        assert_eq!(request.payment_method_type, "us_bank_transfer");
-    }
-
-    #[test]
-    fn test_sepa_bank_transfer_missing_country() {
-        let payment_data = BankTransferData::SepaBankTransfer {};
-        let router_data = create_test_router_data_with_missing_country(payment_data);
-
-        let result = MyConnectorPaymentRequest::try_from(&router_data);
-
-        assert!(result.is_err());
-        let err = result.unwrap_err();
-        assert!(err.to_string().contains("billing_address.country"));
-    }
-
-    #[test]
-    fn test_webhook_status_mapping() {
-        assert_eq!(
-            AttemptStatus::from(WebhookStatus::Received),
-            AttemptStatus::Authorized
-        );
-        assert_eq!(
-            AttemptStatus::from(WebhookStatus::Completed),
-            AttemptStatus::Charged
-        );
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration Test Scenarios
 
@@ -1197,9 +1154,9 @@ mod tests {
 
 ## Cross-References
 
-- [Pattern: Authorize Flow](pattern_authorize.md) - General authorize flow patterns
-- [Pattern: Webhook Handling](pattern_webhook.md) - Webhook processing patterns
-- [Pattern: Psync Flow](pattern_psync.md) - Status polling patterns
+- [Pattern: Authorize Flow](../../pattern_authorize.md) - General authorize flow patterns
+- [Pattern: Webhook Handling](../../pattern_IncomingWebhook_flow.md) - Webhook processing patterns
+- [Pattern: Psync Flow](../../pattern_psync.md) - Status polling patterns
 - [Pattern: Amount Handling](pattern_amount.md) - Amount conversion patterns
 - [Connector Guide](../connector-integration-guide.md) - General connector implementation
 

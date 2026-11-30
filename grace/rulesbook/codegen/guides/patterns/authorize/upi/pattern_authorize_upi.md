@@ -1144,77 +1144,7 @@ let payment_mode = router_data
 
 ## Testing Patterns
 
-### Unit Tests
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_upi_intent_request_transformation() {
-        let router_data = create_test_router_data_with_upi_intent();
-        let connector_req = {ConnectorName}AuthorizeRequest::try_from(router_data);
-
-        assert!(connector_req.is_ok());
-        let req = connector_req.unwrap();
-        assert_eq!(req.method, "upi");
-        assert!(matches!(req.upi.flow, UpiFlowType::Intent));
-        assert!(req.upi.vpa.is_none());
-    }
-
-    #[test]
-    fn test_upi_collect_request_transformation() {
-        let router_data = create_test_router_data_with_upi_collect();
-        let connector_req = {ConnectorName}AuthorizeRequest::try_from(router_data);
-
-        assert!(connector_req.is_ok());
-        let req = connector_req.unwrap();
-        assert_eq!(req.method, "upi");
-        assert!(matches!(req.upi.flow, UpiFlowType::Collect));
-        assert!(req.upi.vpa.is_some());
-    }
-
-    #[test]
-    fn test_vpa_validation() {
-        let valid_vpa = "test@upi";
-        let invalid_vpa = "invalid";
-
-        assert!(valid_vpa.contains('@') && valid_vpa.len() > 3);
-        assert!(!invalid_vpa.contains('@'));
-    }
-
-    #[test]
-    fn test_upi_intent_response_transformation() {
-        let response = {ConnectorName}AuthorizeResponse {
-            id: "test_txn_id".to_string(),
-            status: {ConnectorName}PaymentStatus::Created,
-            amount: 10000,
-            currency: "INR".to_string(),
-            link: Some("upi://pay?pa=merchant@upi&pn=Merchant&am=100.00".to_string()),
-            error_code: None,
-            error_description: None,
-        };
-
-        let router_data = create_test_router_data();
-        let response_router_data = ResponseRouterData {
-            response,
-            router_data: router_data,
-            http_code: 200,
-        };
-
-        let result = RouterDataV2::try_from(response_router_data);
-        assert!(result.is_ok());
-
-        let router_data_result = result.unwrap();
-        assert_eq!(
-            router_data_result.resource_common_data.status,
-            common_enums::AttemptStatus::AuthenticationPending
-        );
-        assert!(router_data_result.response.unwrap().redirection_data.is_some());
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration Test Scenarios
 

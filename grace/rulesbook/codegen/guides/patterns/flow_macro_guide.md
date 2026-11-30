@@ -659,7 +659,7 @@ After implementing a flow with macros, verify:
 ## See Also
 
 - **[macro_patterns_reference.md](./macro_patterns_reference.md)** - Complete macro reference
-- **[macro_templates.md](../template-generation/macro_templates.md)** - Code generation templates
+- **[macro_templates.md](../../template-generation/macro_templates.md)** - Code generation templates
 - **Individual pattern files** - Flow-specific implementation details
   - pattern_authorize.md
   - pattern_psync.md

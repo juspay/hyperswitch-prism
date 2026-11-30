@@ -721,96 +721,7 @@ logger::debug!("Processing gift card payment"); // Correct
 
 ## Testing Patterns
 
-### Unit Test for Gift Card Request Transformation
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use domain_types::payment_method_data::{GiftCardData, GiftCardDetails};
-    use hyperswitch_masking::Secret;
-
-    #[test]
-    fn test_givex_request_transformation() {
-        let givex_data = GiftCardData::Givex(GiftCardDetails {
-            number: Secret::new("1234567890".to_string()),
-            cvc: Secret::new("123".to_string()),
-        });
-
-        let result = AdyenPaymentMethod::<DefaultPCIHolder>::try_from(&givex_data);
-
-        assert!(result.is_ok());
-        if let Ok(AdyenPaymentMethod::AdyenGiftCard(data)) = result {
-            assert_eq!(data.brand, GiftCardBrand::Givex);
-            assert_eq!(data.number.peek(), "1234567890");
-            assert_eq!(data.cvc.peek(), "123");
-        } else {
-            panic!("Expected AdyenGiftCard variant");
-        }
-    }
-
-    #[test]
-    fn test_paysafecard_request_transformation() {
-        let paysafecard_data = GiftCardData::PaySafeCard {};
-
-        let result = AdyenPaymentMethod::<DefaultPCIHolder>::try_from(&paysafecard_data);
-
-        assert!(result.is_ok());
-        if let Ok(AdyenPaymentMethod::PaySafeCard) = result {
-            // PaySafeCard has no additional data
-        } else {
-            panic!("Expected PaySafeCard variant");
-        }
-    }
-
-    #[test]
-    fn test_not_implemented_connector() {
-        let givex_data = GiftCardData::Givex(GiftCardDetails {
-            number: Secret::new("1234567890".to_string()),
-            cvc: Secret::new("123".to_string()),
-        });
-
-        // For connectors that don't support Gift Card
-        let result = StripePaymentMethod::try_from(&givex_data);
-
-        assert!(result.is_err());
-    }
-}
-```
-
-### Integration Test
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_gift_card_authorize_flow() {
-        let connector = TestConnector::new();
-
-        // Create test request with Gift Card
-        let request = create_gift_card_authorize_request();
-
-        // Test headers
-        let headers = connector.get_headers(&request).await.unwrap();
-        assert!(headers.iter().any(|(k, _)| k == "Content-Type"));
-
-        // Test URL
-        let url = connector.get_url(&request).await.unwrap();
-        assert!(url.contains("/v68/payments"));
-
-        // Test request body generation
-        let body = connector.get_request_body(&request).await.unwrap();
-        assert!(body.is_some());
-    }
-
-    fn create_gift_card_authorize_request() -> RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<DefaultPCIHolder>, PaymentsResponseData> {
-        // Create test data
-        todo!("Implement test data creation")
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -849,9 +760,9 @@ mod integration_tests {
 
 ## Related Patterns
 
-- [pattern_authorize.md](./pattern_authorize.md) - General authorize flow patterns
-- [pattern_refund.md](./pattern_refund.md) - Refund flow patterns for Gift Card refunds
-- [utility_functions_reference.md](../utility_functions_reference.md) - Common utility functions
+- [pattern_authorize.md](../../pattern_authorize.md) - General authorize flow patterns
+- [pattern_refund.md](../../pattern_refund.md) - Refund flow patterns for Gift Card refunds
+- [utility_functions_reference.md](../../../utility_functions_reference.md) - Common utility functions
 
 ## Cross-References
 
