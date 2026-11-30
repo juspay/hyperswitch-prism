@@ -154,7 +154,7 @@ impl IpayApiStatus {
 }
 
 /// Error for a body that is not iPay JSON (e.g. an HTML page from the edge).
-pub fn unparseable_error_response(status_code: u16, raw_body: String) -> ErrorResponse {
+pub fn unparsable_error_response(status_code: u16, raw_body: String) -> ErrorResponse {
     ErrorResponse {
         status_code,
         code: status_code.to_string(),

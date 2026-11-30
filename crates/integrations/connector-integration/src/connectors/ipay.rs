@@ -150,7 +150,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
                 let raw_body = String::from_utf8_lossy(&res.response).into_owned();
                 tracing::warn!(?parse_error, "ipay: error body is not iPay JSON");
                 with_error_response_body!(event_builder, raw_body);
-                Ok(ipay::unparseable_error_response(res.status_code, raw_body))
+                Ok(ipay::unparsable_error_response(res.status_code, raw_body))
             }
         }
     }
