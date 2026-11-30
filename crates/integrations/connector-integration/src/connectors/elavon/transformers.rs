@@ -179,7 +179,7 @@ fn to_xmldata<R: Serialize>(
     request: &R,
     flow: &str,
 ) -> Result<HashMap<String, Secret<String, WithoutType>>, error_stack::Report<IntegrationError>> {
-    let xml = quick_xml::se::to_string_with_root("txn", request).map_err(|e| {
+    let xml = common_utils::xml::to_string_with_root("txn", request).map_err(|e| {
         report!(IntegrationError::RequestEncodingFailed {
             context: IntegrationErrorContext {
                 additional_context: Some(format!(

@@ -250,7 +250,7 @@ impl GlobalpaymentsHeartlandRequestHeader {
 ///
 /// Portico takes **plain nested XML** — unlike `bamboraapac`, there is no `<![CDATA[…]]>`
 /// wrapper, and adding one produces a body the gateway rejects. Both the header and the
-/// transaction element go through `quick_xml::se` so every value is XML-escaped; only the
+/// transaction element go through `common_utils::xml` so every value is XML-escaped; only the
 /// fixed envelope scaffolding is formatted in.
 fn to_pos_request_envelope<TXN: Serialize>(
     header: &GlobalpaymentsHeartlandRequestHeader,
@@ -266,14 +266,14 @@ fn to_pos_request_envelope<TXN: Serialize>(
     // connectors, so the error cannot be returned from here. Instead the fallback is
     // deliberately malformed: `validate_xml_structure` rejects it and the request is never
     // sent, and the failure is logged rather than swallowed.
-    let header_xml = quick_xml::se::to_string(header).unwrap_or_else(|error| {
+    let header_xml = common_utils::xml::to_string(header).unwrap_or_else(|error| {
         tracing::error!(
             ?error,
             "globalpayments_heartland: failed to serialize request header"
         );
         String::from("<SerializationFailed")
     });
-    let transaction_xml = quick_xml::se::to_string(transaction).unwrap_or_else(|error| {
+    let transaction_xml = common_utils::xml::to_string(transaction).unwrap_or_else(|error| {
         tracing::error!(
             ?error,
             "globalpayments_heartland: failed to serialize transaction"
