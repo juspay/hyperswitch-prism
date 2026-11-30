@@ -119,3 +119,7 @@ option_map_unit_fn = "allow"
 # containing the relaxed Serde constraint is published.
 [patch.crates-io]
 hyperswitch_masking = { git = "https://github.com/juspay/framework-libs-rs", rev = "f1c0ee2abdb56d0aec81c2bf13f2026ecaa010f6" }
+
+# Remove after Hyperswitch upgrades quick-xml (see vendor/hyperswitch-common-utils/PATCH.md).
+[patch."https://github.com/juspay/hyperswitch"]
+common_utils = { path = "vendor/hyperswitch-common-utils" }

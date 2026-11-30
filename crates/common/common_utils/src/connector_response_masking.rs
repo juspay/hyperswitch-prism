@@ -369,7 +369,7 @@ fn mask_attributes(tag: &BytesStart<'_>, keys: &MaskKeys) -> BytesStart<'static>
 fn mask_xml(body: &[u8], keys: &MaskKeys) -> Option<String> {
     let text = std::str::from_utf8(body).ok()?;
     let mut reader = Reader::from_str(text);
-    reader.check_end_names(false);
+    reader.config_mut().check_end_names = false;
 
     let mut writer = Writer::new(Vec::new());
     let mut current: Option<String> = None;
@@ -409,6 +409,18 @@ fn mask_xml(body: &[u8], keys: &MaskKeys) -> Option<String> {
                         .is_some_and(|name| allowed(keys, name, pinned(keys, &open)));
                 if keep {
                     writer.write_event(Event::Text(text)).ok()?;
+                } else {
+                    writer
+                        .write_event(Event::Text(BytesText::new(MASKED)))
+                        .ok()?;
+                }
+            }
+            Event::GeneralRef(reference) => {
+                if current
+                    .as_deref()
+                    .is_some_and(|name| allowed(keys, name, pinned(keys, &open)))
+                {
+                    writer.write_event(Event::GeneralRef(reference)).ok()?;
                 } else {
                     writer
                         .write_event(Event::Text(BytesText::new(MASKED)))
@@ -569,4 +581,20 @@ pub fn mask_connector_response(
             || serde_json::json!({ "_format": "unparsable", "_bytes": body.len() }),
         ),
     )
+}
+
+#[cfg(all(test, feature = "log-transformations"))]
+mod xml_upgrade_tests {
+    use super::{mask_xml, MaskKeys};
+
+    #[test]
+    fn xml_references_preserve_allowed_values_and_mask_sensitive_values() {
+        let keys = MaskKeys::parse("status,cardnumber");
+        let xml = br"<response><status>A&amp;B&#33;</status><cardnumber>&#52;&#50;</cardnumber></response>";
+        let masked = mask_xml(xml, &keys).expect("valid XML");
+        assert!(masked.contains("<status>A&amp;B&#33;</status>"));
+        assert!(!masked.contains("&#52;"));
+        assert!(!masked.contains("&#50;"));
+        assert!(masked.contains("<cardnumber>******</cardnumber>"));
+    }
 }
