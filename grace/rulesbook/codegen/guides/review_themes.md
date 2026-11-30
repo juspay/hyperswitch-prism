@@ -139,7 +139,7 @@ converter constant while request paths route through a differently named one.
 git diff {BASE} -- <files> | grep -nE '^\+\s*(pub\s+)?[a-z_]*amount[a-z_]*\s*:\s*(Option<)?(String|f64)\b'   # gate: blocking
 git diff {BASE} -- <files> | grep -nE '^\+.*(parse::<f64>|as f64).*amount'   # gate: blocking
 # request/flow amount fields removed by the Money refactor, and the disallowed Money constructor
-git diff {BASE} -- <files> | grep -nE '^\+.*(minor_refund_amount|minor_amount_to_capture|\.amount_to_capture\b|\.minor_amount\b|Money::from_minor_unit)'   # gate: blocking
+git diff {BASE} -- <files> | grep -nE '^\+.*(\.minor_refund_amount\b|\.minor_amount_to_capture\b|\.amount_to_capture\b|\.minor_amount\b|Money::from_minor_unit)'   # gate: blocking
 ```
 
 Then confirm the connector names exactly one amount converter and both directions use it.
@@ -149,8 +149,8 @@ Request amounts are domain `Money` (`request.money`, `capture_money`, `refund_mo
 response amounts come back through `convert_back` / `crate::utils::response_amount_to_money`, which return
 `Money`. `Money::from_minor_unit` is a disallowed method in connector-integration `clippy.toml`
 (`scripts/validation/check-money-boundary.sh` exercises the rule); `Money::zero` / `Money::one_minor_unit`
-cover constants. The third grep matches `.amount_to_capture` (field access) only, so the still-current
-`CaptureIntegrityObject { amount_to_capture: .. }` literal passes.
+cover constants. The third grep matches field access only (`.minor_refund_amount`, `.amount_to_capture`, ...),
+so locals, strings and the still-current `CaptureIntegrityObject { amount_to_capture: .. }` literal pass.
 
 **PRs.** #2187, #2212, #2221 — representative:
 <https://github.com/juspay/hyperswitch-prism/pull/2221#discussion_r3924336341>

@@ -901,10 +901,11 @@ impl<T: PaymentMethodDataTypes> ConnectorIntegrationV2<
 
 ```rust
 // For StringMajorUnit (e.g., Bank of America, Cybersource)
-let amount = StringMajorUnit::from_minor_unit(item.amount, item.router_data.request.currency)?;
+let amount: StringMajorUnit =
+    convert_amount(&StringMajorUnitForConnector, &item.router_data.request.money)?;
 
 // For MinorUnit (most connectors)
-let amount = item.amount;  // Already in MinorUnit
+let amount = item.router_data.request.money.amount();  // Already in MinorUnit
 ```
 
 ### 2. Missing Card Network Mapping

@@ -770,10 +770,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = item.router_data;
 
-        let amount = StripeAmountConvertor::convert(
-            router_data.request.amount,
-            router_data.request.currency,
-        )?;
+        let amount = StripeAmountConvertor::convert(&router_data.request.money)?;
 
         let currency = router_data.request.currency.to_string().to_lowercase();
 

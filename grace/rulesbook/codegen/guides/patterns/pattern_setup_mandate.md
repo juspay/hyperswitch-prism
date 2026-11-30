@@ -439,7 +439,7 @@ use std::collections::HashMap;
 use common_utils::{
     ext_traits::OptionExt, pii, request::Method,
     // Import only the unit(s) this connector actually uses; all five live in common_utils::types.
-    types::{MinorUnit, StringMinorUnit, StringMajorUnit, FloatMajorUnit, StringTwoDecimalUnit}
+    types::{MinorUnit, Money, StringMinorUnit, StringMajorUnit, FloatMajorUnit, StringTwoDecimalUnit}
 };
 use domain_types::{
     connector_flow::{Authorize, SetupMandate},
@@ -745,8 +745,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
 
         // Minimal amount (e.g., $0.01 or 1 unit)
         let amount = item.connector.amount_converter.convert(
-            MinorUnit::new(1),
-            router_data.request.currency,
+            &Money::one_minor_unit(router_data.request.currency),
         )?;
 
         let payment_data = match &router_data.request.payment_method_data {
@@ -772,7 +771,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
                     };
                     mandate_amount_data.and_then(|amount_data| {
                         item.connector.amount_converter
-                            .convert(amount_data.amount, amount_data.currency)
+                            .convert(&amount_data.money)
                             .ok()
                             .map(|max_amount| {ConnectorName}SubscriptionData {
                                 subscription_type: {ConnectorName}SubscriptionType::Unscheduled,
@@ -1062,8 +1061,7 @@ fn get_amount_data_for_setup_mandate(item: &AdyenRouterData<...>) -> Amount {
 ```rust
 // In request transformation
 let amount = data.connector.amount_converter.convert(
-    MinorUnit::new(1),  // Minimal amount (e.g., $0.01)
-    data.router_data.request.currency,
+    &Money::one_minor_unit(data.router_data.request.currency),  // Minimal amount (one minor unit, e.g. $0.01)
 )?;
 ```
 
@@ -1086,7 +1084,7 @@ let subscription = router_data.request.setup_mandate_details.as_ref()
             mandate_amount_data.map(|amount_data| SubscriptionData {
                 subscription_type: SubscriptionType::Unscheduled,
                 name: "Recurring Payment".to_string(),
-                max_amount: convert_amount(amount_data.amount),
+                max_amount: convert_amount(&amount_data.money),
             })
         })
     });
@@ -1529,8 +1527,8 @@ mod integration_tests {
 
 | API Expects | Amount Value | Example |
 |-------------|--------------|---------|
-| Zero amount for verification | `MinorUnit::new(0)` | Adyen, Cybersource |
-| Minimal amount (1 cent/unit) | `MinorUnit::new(1)` | Noon |
+| Zero amount for verification | `Money::zero(currency)` (or `MinorUnit::new(0)` when the field is `MinorUnit`) | Adyen, Cybersource |
+| Minimal amount (1 cent/unit) | `Money::one_minor_unit(currency)` | Noon |
 | No amount required | N/A | Stripe Setup Intents |
 
 ### Mandate Pattern Selection Guide

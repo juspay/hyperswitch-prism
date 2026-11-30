@@ -660,7 +660,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let amount = item
             .connector
             .amount_converter
-            .convert(router_data.request.amount, router_data.request.currency)
+            .convert(&router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?;
 
         Ok(Self {
@@ -808,7 +808,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let amount = item
             .connector
             .amount_converter
-            .convert(router_data.request.amount, router_data.request.currency)
+            .convert(&router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?;
 
         // Build payment method

@@ -448,11 +448,11 @@ def check_tds01(sources, plan, declared):
                     line_text = raw.splitlines()[_line_of(text, idx) - 1] if raw else ""
                     evidence.append(_ev(path, text, idx, line_text, "A:" + sig))
                     break
-            m = re.search(r"\brequest\.amount\b", body)
+            m = re.search(r"\brequest\.(?:money|amount)\b", body)
             if m:
                 idx = body_start + m.start()
                 line_text = raw.splitlines()[_line_of(text, idx) - 1] if raw else ""
-                warn.append(_ev(path, text, idx, line_text, "C:request.amount"))
+                warn.append(_ev(path, text, idx, line_text, "C:" + m.group(0)))
 
     # Signal B -- PostAuthenticate posts to the same URL as Authorize.
     urls = {}

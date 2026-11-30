@@ -436,7 +436,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 let first_name = address.get_first_name()?;
 
                 Ok(Self {
-                    amount: item.router_data.request.amount,
+                    amount: item.router_data.request.money.amount(),
                     currency,
                     internal_reference: item
                         .router_data

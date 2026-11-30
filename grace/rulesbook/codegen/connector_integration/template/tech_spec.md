@@ -331,22 +331,19 @@ match payment_method_data {
 
 ### 4.3 UCS Amount Handling
 ```rust
-// UCS amount conversion
-use common_utils::types::{MinorUnit, StringMinorUnit};
+// UCS amount conversion: request data carries `money: Money` (amount + currency)
+use common_utils::types::{StringMajorUnit, StringMajorUnitForConnector, StringMinorUnit, StringMinorUnitForConnector};
 use domain_types::utils;
 
-let amount = item.request.amount; // MinorUnit
 let currency = item.request.currency;
 
-// Convert based on connector requirements
-let connector_amount = match self.get_currency_unit() {
-    api::CurrencyUnit::Base => {
-        utils::to_currency_base_unit(amount, currency)?
-    }
-    api::CurrencyUnit::Minor => {
-        amount.to_string()
-    }
-};
+// Convert with the converter matching the connector's amount unit
+// Major units (e.g. "10.50"):
+let connector_amount: StringMajorUnit =
+    utils::convert_amount(&StringMajorUnitForConnector, &item.request.money)?;
+// Minor units (e.g. "1050"):
+// let connector_amount: StringMinorUnit =
+//     utils::convert_amount(&StringMinorUnitForConnector, &item.request.money)?;
 ```
 
 ## 5. UCS Webhook Implementation
