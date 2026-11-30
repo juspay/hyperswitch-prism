@@ -6,7 +6,7 @@ AI-powered connector code generation and payment integration toolkit.
 
 ```bash
 cd grace
-uv sync  # if uv not installed: pip install uv
+uv sync --locked  # Python 3.11.5+; if uv not installed: pip install uv
 source .venv/bin/activate
 ```
 
