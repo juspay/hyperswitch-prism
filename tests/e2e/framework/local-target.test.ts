@@ -37,7 +37,7 @@ test("rejects remote HS and database targets", () => {
     () =>
       localTargets({
         ...localEnvironment,
-        HS_DATABASE_URL: "postgresql://test:test@database.example.com/test_db",
+        HS_DATABASE_URL: "postgresql://database.example.com/test_db",
       }),
     /HS database must use localhost/,
   );
