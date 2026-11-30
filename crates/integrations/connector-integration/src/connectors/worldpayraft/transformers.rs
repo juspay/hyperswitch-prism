@@ -44,11 +44,6 @@ use crate::connectors::worldpayraft::WorldpayraftRouterData;
 /// Card type identifier as received in PaymentMethodData (case-insensitive comparison via eq_ignore_ascii_case).
 pub(super) const CARD_TYPE_DEBIT: &str = "debit";
 
-/// Prefix embedded in connector_transaction_id to identify debit transactions.
-pub(super) const TXN_TYPE_DEBIT: &str = "D";
-/// Prefix embedded in connector_transaction_id to identify credit transactions.
-pub(super) const TXN_TYPE_CREDIT: &str = "C";
-
 const RETURN_CODE_SUCCESS: &str = "0000";
 const RESPONSE_CODE_SUCCESS: &str = "000";
 
@@ -464,11 +459,12 @@ fn truncate_api_transaction_id(id: &str) -> String {
     id.chars().take(16).collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum WorldpayraftTransactionType {
+/// Routing context retained separately from Worldpay's opaque RAFTTransactionID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorldpayraftTransactionType {
     Credit,
     Debit,
-    Legacy,
 }
 
 impl WorldpayraftTransactionType {
@@ -477,42 +473,14 @@ impl WorldpayraftTransactionType {
     }
 }
 
-/// Parse a connector_transaction_id that encodes card type + auth trace numbers.
-///
-/// New format: `"{prefix}|{AuthorizationNumber}|{RetrievalREFNumber}|{SystemTraceNumber}"`
-/// where prefix is `TXN_TYPE_CREDIT` ("C") or `TXN_TYPE_DEBIT` ("D").
-///
-/// Legacy format (backwards compat, treated as credit):
-/// `"{AuthorizationNumber}|{RetrievalREFNumber}|{SystemTraceNumber}"`
-///
-/// Returns the transaction type and trace numbers, rejecting malformed IDs.
-pub(super) fn parse_connector_transaction_id(
-    id: &str,
-) -> Result<
-    (WorldpayraftTransactionType, &str, &str, &str),
-    error_stack::Report<errors::IntegrationError>,
-> {
-    let mut iter = id.split('|');
-    match (iter.next(), iter.next(), iter.next(), iter.next(), iter.next()) {
-        (Some(TXN_TYPE_CREDIT), Some(auth), Some(reference), Some(trace), None) => {
-            Ok((WorldpayraftTransactionType::Credit, auth, reference, trace))
-        }
-        (Some(TXN_TYPE_DEBIT), Some(auth), Some(reference), Some(trace), None) => {
-            Ok((WorldpayraftTransactionType::Debit, auth, reference, trace))
-        }
-        (Some(auth), Some(reference), Some(trace), None, None) => {
-            Ok((WorldpayraftTransactionType::Legacy, auth, reference, trace))
-        }
-        _ => Err(errors::IntegrationError::InvalidDataFormat {
-            field_name: "connector_transaction_id",
-            context: errors::IntegrationErrorContext {
-                additional_context: Some(
-                    "Expected C|AuthorizationNumber|RetrievalREFNumber|SystemTraceNumber or D|AuthorizationNumber|RetrievalREFNumber|SystemTraceNumber; legacy IDs omit the C| prefix".to_string(),
-                ),
-                ..Default::default()
-            },
-        }.into()),
-    }
+/// Only the original trace fields consumed by follow-up requests. Card credentials
+/// and the native transaction ID do not belong in this metadata.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldpayraftStoredTraceNumbers {
+    pub authorization_number: String,
+    pub retrieval_ref_number: String,
+    pub system_trace_number: String,
 }
 
 fn map_payment_status(return_code: &str, response_code: &str) -> bool {
@@ -1022,6 +990,10 @@ impl WorldpayraftBrandSpecificData {
 #[serde(default)]
 pub struct WorldpayraftConnectorMetadata {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub transaction_type: Option<WorldpayraftTransactionType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference_trace_numbers: Option<WorldpayraftStoredTraceNumbers>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub original_authorized_amount: Option<Money>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal_data: Option<WorldpayraftTerminalData>,
@@ -1029,8 +1001,6 @@ pub struct WorldpayraftConnectorMetadata {
     pub ecommerce_data: Option<WorldpayraftEcommerceData>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proc_flags_indicators: Option<WorldpayraftProcFlags>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub api_transaction_id: Option<String>,
     /// TLID of this authorization, used by its capture or reversal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transaction_link_id: Option<String>,
@@ -1040,19 +1010,63 @@ pub struct WorldpayraftConnectorMetadata {
 }
 
 impl WorldpayraftConnectorMetadata {
+    pub(super) fn transaction_type(
+        &self,
+    ) -> Result<WorldpayraftTransactionType, error_stack::Report<errors::IntegrationError>> {
+        self.transaction_type.ok_or_else(|| {
+            errors::IntegrationError::MissingRequiredField {
+                field_name: "connector_feature_data.transaction_type",
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "Worldpay RAFT follow-up requests use the original transaction type to select the endpoint; RAFTTransactionID is an opaque identifier".into(),
+                    ),
+                    suggested_action: Some(
+                        "Pass connector_feature_data returned by Authorize or payment sync".into(),
+                    ),
+                    ..Default::default()
+                },
+            }.into()
+        })
+    }
+
+    fn trace_numbers(
+        &self,
+    ) -> Result<WorldpayraftStoredTraceNumbers, error_stack::Report<errors::IntegrationError>> {
+        self.reference_trace_numbers
+            .clone()
+            .filter(|trace| {
+                !trace.authorization_number.trim().is_empty()
+                    || !trace.retrieval_ref_number.trim().is_empty()
+            })
+            .ok_or_else(|| {
+                errors::IntegrationError::MissingRequiredField {
+                    field_name: "connector_feature_data.reference_trace_numbers",
+                    context: errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "Worldpay RAFT follow-up matching requires the original AuthorizationNumber or RetrievalREFNumber; these cannot be derived from RAFTTransactionID".into(),
+                        ),
+                        suggested_action: Some(
+                            "Pass connector_feature_data returned by Authorize or payment sync with non-empty reference trace numbers".into(),
+                        ),
+                        ..Default::default()
+                    },
+                }.into()
+            })
+    }
+
     fn set_authorization(
         &mut self,
         amount: &Money,
-        payment_id: &str,
         pos: WorldpayraftPosData,
         brand_data: &WorldpayraftBrandSpecificData,
         trace: Option<&WorldpayraftResponseTraceNumbers>,
     ) {
+        self.reference_trace_numbers =
+            trace.and_then(WorldpayraftResponseTraceNumbers::stored_trace_numbers);
         self.original_authorized_amount = Some(amount.clone());
         self.terminal_data = Some(pos.terminal_data);
         self.ecommerce_data = pos.ecommerce_data;
         self.proc_flags_indicators = pos.proc_flags;
-        self.api_transaction_id = Some(truncate_api_transaction_id(payment_id));
         let response_link_id = trace.and_then(|trace| trace.transaction_link_id.clone());
         self.transaction_link_id = response_link_id.or(self.transaction_link_id.take());
         self.brand_specific_data = Some(brand_data.clone());
@@ -1060,7 +1074,6 @@ impl WorldpayraftConnectorMetadata {
 
     fn from_authorize_response<T: PaymentMethodDataTypes>(
         request: &PaymentsAuthorizeData<T>,
-        payment_id: &str,
         brand_data: &WorldpayraftBrandSpecificData,
         trace: Option<&WorldpayraftResponseTraceNumbers>,
     ) -> Self {
@@ -1088,13 +1101,17 @@ impl WorldpayraftConnectorMetadata {
                 request.request_incremental_authorization == Some(true),
             )
         };
-        metadata.set_authorization(&request.money, payment_id, pos, brand_data, trace);
+        metadata.transaction_type = Some(if is_debit_card(&request.payment_method_data) {
+            WorldpayraftTransactionType::Debit
+        } else {
+            WorldpayraftTransactionType::Credit
+        });
+        metadata.set_authorization(&request.money, pos, brand_data, trace);
         metadata
     }
 
     fn from_repeat_payment_response<T: PaymentMethodDataTypes>(
         request: &RepeatPaymentData<T>,
-        payment_id: &str,
         brand_data: &WorldpayraftBrandSpecificData,
         trace: Option<&WorldpayraftResponseTraceNumbers>,
     ) -> Self {
@@ -1108,7 +1125,8 @@ impl WorldpayraftConnectorMetadata {
             WorldpayraftPaymentKind::Mit,
             false,
         );
-        metadata.set_authorization(&request.money, payment_id, pos, brand_data, trace);
+        metadata.transaction_type = Some(WorldpayraftTransactionType::Credit);
+        metadata.set_authorization(&request.money, pos, brand_data, trace);
         metadata
     }
 }
@@ -1426,6 +1444,8 @@ pub enum WorldpayraftAuthorizeRequest<T: PaymentMethodDataTypes> {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct WorldpayraftResponseTraceNumbers {
+    #[serde(rename = "RAFTTransactionID")]
+    pub raft_transaction_id: Option<String>,
     pub authorization_number: Option<String>,
     #[serde(rename = "RetrievalREFNumber")]
     pub retrieval_ref_number: Option<String>,
@@ -1436,11 +1456,23 @@ pub struct WorldpayraftResponseTraceNumbers {
 }
 
 impl WorldpayraftResponseTraceNumbers {
-    fn connector_transaction_id(&self, prefix: &str) -> String {
-        let auth_num = self.authorization_number.as_deref().unwrap_or_default();
-        let retrieval_ref = self.retrieval_ref_number.as_deref().unwrap_or_default();
-        let sys_trace = self.system_trace_number.as_deref().unwrap_or_default();
-        format!("{prefix}|{auth_num}|{retrieval_ref}|{sys_trace}")
+    /// Expose the connector-generated ID unchanged. Follow-ups use typed metadata
+    /// for their trace fields and the original merchant reference for APITransactionID.
+    fn connector_transaction_id(&self) -> Option<String> {
+        self.raft_transaction_id
+            .clone()
+            .filter(|id| !id.trim().is_empty())
+    }
+
+    fn stored_trace_numbers(&self) -> Option<WorldpayraftStoredTraceNumbers> {
+        let trace = WorldpayraftStoredTraceNumbers {
+            authorization_number: self.authorization_number.clone().unwrap_or_default(),
+            retrieval_ref_number: self.retrieval_ref_number.clone().unwrap_or_default(),
+            system_trace_number: self.system_trace_number.clone().unwrap_or_default(),
+        };
+        (!trace.authorization_number.trim().is_empty()
+            || !trace.retrieval_ref_number.trim().is_empty())
+        .then_some(trace)
     }
 }
 
@@ -1951,7 +1983,15 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             return Err(errors::IntegrationError::NotSupported {
                 message: "Incremental authorization requires manual capture".to_string(),
                 connector: "worldpayraft",
-                context: errors::IntegrationErrorContext::default(),
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "Incremental authorization applies to an uncaptured authorization, but the request uses automatic capture".into(),
+                    ),
+                    suggested_action: Some(
+                        "Use manual capture when requesting incremental authorization".into(),
+                    ),
+                    ..Default::default()
+                },
             }
             .into());
         }
@@ -2210,25 +2250,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             item.router_data.request.is_auto_capture(),
         );
 
-        // Encode card type prefix so downstream flows can route correctly
-        // Format: "{C|D}|{AuthorizationNumber}|{RetrievalREFNumber}|{SystemTraceNumber}"
-        let prefix = if is_debit {
-            TXN_TYPE_DEBIT
-        } else {
-            TXN_TYPE_CREDIT
-        };
         let connector_transaction_id = inner
             .reference_trace_numbers
             .as_ref()
-            .map(|trace| trace.connector_transaction_id(prefix))
-            .unwrap_or_default();
+            .and_then(WorldpayraftResponseTraceNumbers::connector_transaction_id);
 
         let metadata = WorldpayraftConnectorMetadata::from_authorize_response(
             &item.router_data.request,
-            item.router_data
-                .resource_common_data
-                .connector_request_reference_id
-                .as_str(),
             &inner.brand_specific_data,
             inner.reference_trace_numbers.as_ref(),
         );
@@ -2243,11 +2271,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let response = match WorldpayraftErrorResponse::from(inner).error_response_if_failed(
             item.http_code,
             Some(FlowStatus::Payment(status)),
-            Some(connector_transaction_id.clone()),
+            connector_transaction_id.clone(),
         ) {
             Some(error) => Err(error),
             None => Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(connector_transaction_id),
+                resource_id: connector_transaction_id
+                    .map(ResponseId::ConnectorTransactionId)
+                    .unwrap_or(ResponseId::NoResponseId),
                 redirection_data: None,
                 mandate_reference,
                 connector_metadata: Some(connector_metadata),
@@ -2356,6 +2386,22 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let request = &item.router_data.request;
         let api_transaction_id =
             get_sync_api_transaction_id(&item.router_data.resource_common_data)?;
+        // PSync supports credit only. A timed-out Authorize may have no metadata;
+        // the shared Card method type cannot identify debit in that case.
+        let metadata =
+            WorldpayraftConnectorMetadata::try_from(request.connector_feature_data.as_ref())?;
+        if metadata.transaction_type == Some(WorldpayraftTransactionType::Debit) {
+            return Err(errors::IntegrationError::NotSupported {
+                message: "Payment sync for debit transactions".into(),
+                connector: "worldpayraft",
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "connector_feature_data.transaction_type identifies a debit transaction; payment sync supports only credit authorization/purchase replay".into(),
+                    ),
+                    ..Default::default()
+                },
+            }.into());
+        }
         let auth = WorldpayraftAuthType::try_from(&item.router_data.connector_config)?;
         let transaction_amount = item
             .connector
@@ -2375,13 +2421,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             api_transaction_id,
             local_date_time: get_local_datetime(),
         };
-        if request.is_auto_capture() {
-            Ok(Self::CreditPurchase {
+        Ok(match request.is_auto_capture() {
+            true => Self::CreditPurchase {
                 creditpurchase: inner,
-            })
-        } else {
-            Ok(Self::Credit { creditauth: inner })
-        }
+            },
+            false => Self::Credit { creditauth: inner },
+        })
     }
 }
 
@@ -2400,38 +2445,43 @@ impl TryFrom<ResponseRouterData<WorldpayraftSyncResponse, Self>>
             } => (true, creditpurchaseresponse),
         };
         let mut router_data = item.router_data;
-        let connector_error = WorldpayraftErrorResponse::from(&inner);
-        let recovery_error = !connector_error.is_success();
-        let status = if recovery_error {
-            // A failed replay does not establish the original authorization's outcome.
-            // Keep the current status so HyperSwitch can retry PSync via Process Tracker.
-            router_data.resource_common_data.status
-        } else {
-            payment_status(&inner.return_code, &inner.response_code, auto_capture)
-        };
-        router_data.resource_common_data.status = status;
+        // PSync only recovers the original authorization. Only an approval can
+        // update its status; declines and replay errors leave the prior status intact.
+        let replay_approved = map_payment_status(&inner.return_code, &inner.response_code);
+        let preserve_known_outcome = matches!(
+            router_data.resource_common_data.status,
+            AttemptStatus::Charged | AttemptStatus::Voided
+        );
         let existing_connector_transaction_id = match &router_data.request.connector_transaction_id
         {
-            ResponseId::ConnectorTransactionId(id) => parse_connector_transaction_id(id)
-                .ok()
-                .filter(|(_, authorization_number, retrieval_reference, _)| {
-                    !authorization_number.trim().is_empty()
-                        || !retrieval_reference.trim().is_empty()
-                })
-                .map(|_| id.clone()),
+            ResponseId::ConnectorTransactionId(id) if !id.trim().is_empty() => Some(id.clone()),
             _ => None,
         };
-        if recovery_error {
+        if !replay_approved || preserve_known_outcome {
+            // A non-approved replay cannot change the authorization status. Keep
+            // the existing status and omit replay error fields so Process Tracker
+            // can retry without making the authorization appear failed.
+            let metadata = WorldpayraftConnectorMetadata::try_from(
+                router_data.request.connector_feature_data.as_ref(),
+            )
+            .change_context(errors::ConnectorError::response_handling_failed(
+                item.http_code,
+            ))?;
+            let connector_metadata = router_data
+                .request
+                .connector_feature_data
+                .as_ref()
+                .map(|_| metadata.encode_to_value())
+                .transpose()
+                .change_context(errors::ConnectorError::response_handling_failed(
+                    item.http_code,
+                ))?;
             router_data.response = Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: existing_connector_transaction_id
                     .map(ResponseId::ConnectorTransactionId)
                     .unwrap_or(ResponseId::NoResponseId),
                 redirection_data: None,
-                connector_metadata: router_data
-                    .request
-                    .connector_feature_data
-                    .as_ref()
-                    .map(|metadata| metadata.peek().clone()),
+                connector_metadata,
                 mandate_reference: router_data.request.mandate_reference.clone().map(Box::new),
                 network_txn_id: None,
                 network_txn_link_id: None,
@@ -2443,11 +2493,23 @@ impl TryFrom<ResponseRouterData<WorldpayraftSyncResponse, Self>>
             });
             return Ok(router_data);
         }
-        let connector_transaction_id = inner
-            .reference_trace_numbers
-            .as_ref()
-            .map(|trace| trace.connector_transaction_id(TXN_TYPE_CREDIT))
-            .or(existing_connector_transaction_id);
+        let connector_transaction_id = existing_connector_transaction_id.or_else(|| {
+            inner
+                .reference_trace_numbers
+                .as_ref()
+                .and_then(WorldpayraftResponseTraceNumbers::connector_transaction_id)
+        });
+
+        let status = payment_status(&inner.return_code, &inner.response_code, auto_capture);
+        router_data.resource_common_data.status = status;
+        if let Some(error) = WorldpayraftErrorResponse::from(&inner).error_response_if_failed(
+            item.http_code,
+            Some(FlowStatus::Payment(status)),
+            connector_transaction_id.clone(),
+        ) {
+            router_data.response = Err(error);
+            return Ok(router_data);
+        }
 
         let request = &router_data.request;
         let mut metadata =
@@ -2467,11 +2529,14 @@ impl TryFrom<ResponseRouterData<WorldpayraftSyncResponse, Self>>
 
         // Keep only typed follow-up context; raw payloads, credentials and card
         // or token data never enter connector metadata.
-        metadata.api_transaction_id = Some(truncate_api_transaction_id(
-            &router_data
-                .resource_common_data
-                .connector_request_reference_id,
-        ));
+        metadata.transaction_type = Some(WorldpayraftTransactionType::Credit);
+        if let Some(trace) = inner
+            .reference_trace_numbers
+            .as_ref()
+            .and_then(WorldpayraftResponseTraceNumbers::stored_trace_numbers)
+        {
+            metadata.reference_trace_numbers = Some(trace);
+        }
         metadata
             .original_authorized_amount
             .get_or_insert_with(|| request.money.clone());
@@ -2485,9 +2550,9 @@ impl TryFrom<ResponseRouterData<WorldpayraftSyncResponse, Self>>
             errors::ConnectorError::response_handling_failed(item.http_code),
         )?;
         router_data.response = Ok(PaymentsResponseData::TransactionResponse {
-            resource_id: ResponseId::ConnectorTransactionId(
-                connector_transaction_id.unwrap_or_default(),
-            ),
+            resource_id: connector_transaction_id
+                .map(ResponseId::ConnectorTransactionId)
+                .unwrap_or(ResponseId::NoResponseId),
             redirection_data: None,
             mandate_reference: inner
                 .encryption_token_data
@@ -2578,7 +2643,7 @@ pub struct WorldpayraftCompletionResponseInner {
     pub return_text: Option<String>,
     pub response_code: String,
     pub error_information: Option<WorldpayraftErrorInformation>,
-    pub reference_trace_numbers: Option<WorldpayraftCaptureTraceNumbers>,
+    pub reference_trace_numbers: Option<WorldpayraftResponseTraceNumbers>,
     #[serde(rename = "APITransactionID")]
     pub api_transaction_id: Option<String>,
 }
@@ -2645,28 +2710,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 },
             })?;
 
-        let connector_txn_id = router_data.request.get_connector_transaction_id()?;
-        let (transaction_type, auth_num, retrieval_ref, sys_trace) =
-            parse_connector_transaction_id(&connector_txn_id)?;
-        let is_debit = transaction_type.is_debit();
-
-        if auth_num.is_empty() && retrieval_ref.is_empty() {
-            return Err(error_stack::report!(
-                errors::IntegrationError::InvalidDataFormat {
-                    field_name: "connector_transaction_id",
-                    context: errors::IntegrationErrorContext {
-                        additional_context: Some(format!(
-                            "Expected format: [C|D]|AuthorizationNumber|RetrievalREFNumber|SystemTraceNumber, got: {connector_txn_id}"
-                        )),
-                        ..Default::default()
-                    },
-                }
-            ));
-        }
-
         let metadata = WorldpayraftConnectorMetadata::try_from(
             router_data.request.connector_feature_data.as_ref(),
         )?;
+        let is_debit = metadata.transaction_type()?.is_debit();
+        let trace = metadata.trace_numbers()?;
+        let (auth_num, retrieval_ref, sys_trace) = (
+            &trace.authorization_number,
+            &trace.retrieval_ref_number,
+            &trace.system_trace_number,
+        );
         let card = router_data
             .request
             .payment_method_data
@@ -2702,12 +2755,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         };
         // Older authorizations may not include the original authorized amount.
         let has_original_amount = preauthorized_amount.is_some();
-        let api_transaction_id = metadata
-            .api_transaction_id
-            .filter(|id| !id.trim().is_empty())
-            .ok_or_else(missing_field_err(
-                "connector_feature_data.api_transaction_id",
-            ))?;
+        let api_transaction_id = truncate_api_transaction_id(
+            &router_data
+                .resource_common_data
+                .connector_request_reference_id,
+        );
         let local_date_time = get_local_datetime();
 
         let proc_flags_indicators = if is_debit {
@@ -2792,11 +2844,13 @@ impl TryFrom<ResponseRouterData<WorldpayraftCaptureResponse, Self>>
             true,
         );
 
-        // Preserve the original composite connector_transaction_id from the Authorize flow
-        // so downstream flows (refund) can still use the stored trace numbers.
+        // Preserve the original payment RAFTTransactionID across completion.
+        // Follow-up trace fields remain in connector metadata.
         let connector_transaction_id = match &item.router_data.request.connector_transaction_id {
-            ResponseId::ConnectorTransactionId(txn_id) => txn_id.clone(),
-            _ => String::new(),
+            ResponseId::ConnectorTransactionId(txn_id) if !txn_id.trim().is_empty() => {
+                Some(txn_id.clone())
+            }
+            _ => None,
         };
         let metadata = WorldpayraftConnectorMetadata::try_from(
             item.router_data.request.connector_feature_data.as_ref(),
@@ -2819,11 +2873,13 @@ impl TryFrom<ResponseRouterData<WorldpayraftCaptureResponse, Self>>
         let response = match WorldpayraftErrorResponse::from(inner).error_response_if_failed(
             item.http_code,
             Some(FlowStatus::Payment(status)),
-            Some(connector_transaction_id.clone()),
+            connector_transaction_id.clone(),
         ) {
             Some(error) => Err(error),
             None => Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(connector_transaction_id),
+                resource_id: connector_transaction_id
+                    .map(ResponseId::ConnectorTransactionId)
+                    .unwrap_or(ResponseId::NoResponseId),
                 redirection_data: None,
                 mandate_reference: None,
                 connector_metadata,
@@ -2993,38 +3049,24 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 },
             })?;
 
-        let connector_txn_id = &router_data.request.connector_transaction_id;
-        let (transaction_type, auth_num, retrieval_ref, sys_trace) =
-            parse_connector_transaction_id(connector_txn_id)?;
-        let is_debit = transaction_type.is_debit();
-
-        if auth_num.is_empty() && retrieval_ref.is_empty() {
-            return Err(error_stack::report!(
-                errors::IntegrationError::InvalidDataFormat {
-                    field_name: "connector_transaction_id",
-                    context: errors::IntegrationErrorContext {
-                        additional_context: Some(format!(
-                            "Expected format: [C|D]|AuthorizationNumber|RetrievalREFNumber|SystemTraceNumber, got: {connector_txn_id}"
-                        )),
-                        ..Default::default()
-                    },
-                }
-            ));
-        }
-
+        let metadata = WorldpayraftConnectorMetadata::try_from(
+            router_data.request.connector_feature_data.as_ref(),
+        )?;
+        let is_debit = metadata.transaction_type()?.is_debit();
+        let trace = metadata.trace_numbers()?;
+        let (auth_num, retrieval_ref, sys_trace) = (
+            &trace.authorization_number,
+            &trace.retrieval_ref_number,
+            &trace.system_trace_number,
+        );
         let payment_method = router_data
             .request
             .payment_method_data
             .as_ref()
             .ok_or_else(missing_field_err("payment_method"))?;
         let card_details = card_fields_for_followup(payment_method)?;
-        let wallet_metadata = if matches!(payment_method, PaymentMethodData::Wallet(_)) {
-            Some(WorldpayraftConnectorMetadata::try_from(
-                router_data.request.connector_feature_data.as_ref(),
-            )?)
-        } else {
-            None
-        };
+        let wallet_metadata =
+            matches!(payment_method, PaymentMethodData::Wallet(_)).then_some(&metadata);
         let pos = (!is_debit).then(|| {
             let is_wallet = wallet_metadata.is_some();
             WorldpayraftPosData {
@@ -3175,18 +3217,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
         })?;
         let card_details = card_fields_for_followup(payment_method)?;
-        let connector_order_id = request
-            .connector_order_id
-            .as_deref()
-            .ok_or_else(missing_field_err("connector_order_id"))?;
-        let (transaction_type, _, _, _) = parse_connector_transaction_id(connector_order_id)?;
+        let metadata =
+            WorldpayraftConnectorMetadata::try_from(request.connector_feature_data.as_ref())?;
+        let transaction_type = metadata.transaction_type()?;
         if transaction_type.is_debit() {
             return Err(errors::IntegrationError::NotSupported {
                 message: "Worldpay RAFT refund reversal is currently supported for credit transactions only".to_string(),
                 connector: "worldpayraft",
                 context: errors::IntegrationErrorContext {
                     additional_context: Some(
-                        "The original connector_order_id identifies a debit transaction, but the RAFT refund reversal flow uses POST /credit/refund with ToAccountSelected=CC; debit refund reversals require a separately verified debit/refund contract".to_string(),
+                        "The original connector metadata identifies a debit transaction, but the RAFT refund reversal flow uses POST /credit/refund with ToAccountSelected=CC; debit refund reversals require a separately verified debit/refund contract".to_string(),
                     ),
                     ..Default::default()
                 },
@@ -3431,6 +3471,8 @@ pub struct WorldpayraftSetupMandateRequest<T: PaymentMethodDataTypes> {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct WorldpayraftSetupMandateTraceNumbers {
+    #[serde(rename = "RAFTTransactionID")]
+    pub raft_transaction_id: Option<String>,
     pub authorization_number: Option<String>,
     #[serde(rename = "RetrievalREFNumber")]
     pub retrieval_ref_number: Option<String>,
@@ -3552,22 +3594,17 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             true,
         );
 
-        // connector_transaction_id = "C|{AuthorizationNumber}|{RetrievalREFNumber}|{SystemTraceNumber}"
-        // SetupMandate is always treated as a credit-path operation
         let connector_transaction_id = response
             .reference_trace_numbers
             .as_ref()
-            .map(|trace| {
-                let auth_num = trace.authorization_number.as_deref().unwrap_or("");
-                let retrieval_ref = trace.retrieval_ref_number.as_deref().unwrap_or("");
-                let sys_trace = trace.system_trace_number.as_deref().unwrap_or("");
-                format!("{TXN_TYPE_CREDIT}|{auth_num}|{retrieval_ref}|{sys_trace}")
-            })
-            .unwrap_or_default();
+            .and_then(|trace| trace.raft_transaction_id.clone())
+            .filter(|id| !id.trim().is_empty());
 
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(connector_transaction_id),
+                resource_id: connector_transaction_id
+                    .map(ResponseId::ConnectorTransactionId)
+                    .unwrap_or(ResponseId::NoResponseId),
                 redirection_data: None,
                 mandate_reference: None,
                 connector_metadata: None,
@@ -3880,19 +3917,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             item.router_data.request.is_auto_capture(),
         );
 
-        // RepeatPayment is always credit; encode with TXN_TYPE_CREDIT prefix
         let connector_transaction_id = response
             .reference_trace_numbers
             .as_ref()
-            .map(|trace| trace.connector_transaction_id(TXN_TYPE_CREDIT))
-            .unwrap_or_default();
+            .and_then(WorldpayraftResponseTraceNumbers::connector_transaction_id);
 
         let metadata = WorldpayraftConnectorMetadata::from_repeat_payment_response(
             &item.router_data.request,
-            item.router_data
-                .resource_common_data
-                .connector_request_reference_id
-                .as_str(),
             &response.brand_specific_data,
             response.reference_trace_numbers.as_ref(),
         );
@@ -3902,11 +3933,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let response = match WorldpayraftErrorResponse::from(response).error_response_if_failed(
             item.http_code,
             Some(FlowStatus::Payment(status)),
-            Some(connector_transaction_id.clone()),
+            connector_transaction_id.clone(),
         ) {
             Some(error) => Err(error),
             None => Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(connector_transaction_id),
+                resource_id: connector_transaction_id
+                    .map(ResponseId::ConnectorTransactionId)
+                    .unwrap_or(ResponseId::NoResponseId),
                 redirection_data: None,
                 mandate_reference: None,
                 connector_metadata: Some(connector_metadata),
@@ -4041,26 +4074,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 },
             })?;
 
-        let connector_txn_id = &router_data.request.connector_transaction_id;
-        let (_, auth_num, retrieval_ref, _) = parse_connector_transaction_id(connector_txn_id)?;
-
-        if auth_num.is_empty() {
-            return Err(error_stack::report!(
-                errors::IntegrationError::InvalidDataFormat {
-                    field_name: "connector_transaction_id",
-                    context: errors::IntegrationErrorContext {
-                        additional_context: Some(format!(
-                            "Expected format: [C|D]|AuthorizationNumber|RetrievalREFNumber|SystemTraceNumber, got: {connector_txn_id}"
-                        )),
-                        ..Default::default()
-                    },
-                }
-            ));
-        }
-
         let metadata = WorldpayraftConnectorMetadata::try_from(
             router_data.request.connector_feature_data.as_ref(),
         )?;
+        let trace = metadata.trace_numbers()?;
+        let (auth_num, retrieval_ref) = (&trace.authorization_number, &trace.retrieval_ref_number);
+        if auth_num.trim().is_empty() {
+            return Err(missing_field_err(
+                "connector_feature_data.reference_trace_numbers.authorization_number",
+            )());
+        }
         let card_info = router_data
             .request
             .payment_method_data
@@ -4078,12 +4101,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             WorldpayraftReversalAdviceReasonCode::NormalReversal
         };
 
-        let api_transaction_id = metadata
-            .api_transaction_id
-            .filter(|id| !id.trim().is_empty())
-            .ok_or_else(missing_field_err(
-                "connector_feature_data.api_transaction_id",
-            ))?;
+        let api_transaction_id = truncate_api_transaction_id(
+            &router_data
+                .resource_common_data
+                .connector_request_reference_id,
+        );
         let local_date_time = get_local_datetime();
 
         Ok(Self {
@@ -4260,8 +4282,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .into())
             }
         };
-        let (transaction_type, authorization_number, _, _) =
-            parse_connector_transaction_id(&request.connector_transaction_id)?;
+        let metadata = WorldpayraftConnectorMetadata::try_from(
+            router_data
+                .resource_common_data
+                .connector_feature_data
+                .as_ref(),
+        )?;
+        let transaction_type = metadata.transaction_type()?;
         let payment_method = request
             .payment_method_data
             .as_ref()
@@ -4274,7 +4301,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 connector: "worldpayraft",
                 context: errors::IntegrationErrorContext {
                     additional_context: Some(
-                        "The connector transaction ID or supplied card identifies a debit payment; credit/completion and credit/purchase reversals cannot reverse debit transactions".to_string(),
+                        "The connector metadata or supplied card identifies a debit payment; credit/completion and credit/purchase reversals cannot reverse debit transactions".to_string(),
                     ),
                     ..Default::default()
                 },
@@ -4297,20 +4324,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     ..Default::default()
                 },
             })?;
-        let metadata = WorldpayraftConnectorMetadata::try_from(
-            router_data
-                .resource_common_data
-                .connector_feature_data
-                .as_ref(),
-        )?;
         // RAFT matches this reversal to the original transaction. A new reverse ID
         // must never replace the APITransactionID from that transaction.
-        let api_transaction_id = metadata
-            .api_transaction_id
-            .filter(|id| !id.trim().is_empty())
-            .ok_or_else(missing_field_err(
-                "connector_feature_data.api_transaction_id",
-            ))?;
+        let api_transaction_id = truncate_api_transaction_id(
+            &item
+                .router_data
+                .resource_common_data
+                .connector_request_reference_id,
+        );
+        let authorization_number = if is_completion {
+            metadata.trace_numbers()?.authorization_number
+        } else {
+            String::new()
+        };
         let terminal_data = metadata
             .terminal_data
             .ok_or_else(missing_field_err("connector_feature_data.terminal_data"))?;
@@ -4352,7 +4378,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         if authorization_number.trim().is_empty() {
             return Err(missing_field_err(
-                "connector_transaction_id.authorization_number",
+                "connector_feature_data.reference_trace_numbers.authorization_number",
             )());
         }
         let original_amount =
@@ -4605,42 +4631,32 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             cumulative_amount: convert_amount(&request.money, "CumulativeAmount")?,
         };
 
-        let connector_transaction_id = request
-            .connector_transaction_id
-            .get_connector_transaction_id()
-            .change_context(errors::IntegrationError::MissingConnectorTransactionID {
+        let metadata =
+            WorldpayraftConnectorMetadata::try_from(request.connector_feature_data.as_ref())?;
+        if metadata.transaction_type()?.is_debit() {
+            return Err(errors::IntegrationError::NotSupported {
+                message: "Incremental authorization for debit cards".into(),
+                connector: "worldpayraft",
                 context: errors::IntegrationErrorContext {
                     additional_context: Some(
-                        "Worldpay RAFT incremental authorization requires the connector transaction ID returned by the original credit authorization".to_string(),
-                    ),
-                    suggested_action: Some(
-                        "Pass the original authorization's connector_transaction_id in the incremental authorization request".to_string(),
+                        "connector_feature_data.transaction_type identifies a debit transaction; incremental authorization requires an original credit authorization".into(),
                     ),
                     ..Default::default()
                 },
-            })?;
-        let (transaction_type, authorization_number, retrieval_ref_number, _) =
-            parse_connector_transaction_id(&connector_transaction_id)?;
-        if transaction_type.is_debit()
-            || authorization_number.trim().is_empty()
-            || retrieval_ref_number.trim().is_empty()
-        {
-            return Err(errors::IntegrationError::InvalidDataFormat {
-                field_name: "connector_transaction_id",
-                context: errors::IntegrationErrorContext {
-                    additional_context: Some(
-                        "Expected the original credit authorization ID: C|AuthorizationNumber|RetrievalREFNumber|SystemTraceNumber (legacy IDs without C| are also accepted)".to_string(),
-                    ),
-                    ..Default::default()
-                },
-            }.into());
+            }
+            .into());
         }
         let card = card_fields_for_followup(payment_method)?;
         if card.is_debit {
             return Err(errors::IntegrationError::NotSupported {
                 message: "Incremental authorization for debit cards".to_string(),
                 connector: "worldpayraft",
-                context: errors::IntegrationErrorContext::default(),
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "payment_method_data identifies a debit card; incremental authorization is supported only for credit cards".into(),
+                    ),
+                    ..Default::default()
+                },
             }
             .into());
         }
@@ -4658,11 +4674,17 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             return Err(errors::IntegrationError::NotSupported {
                 message: "Incremental authorization requires a Visa, Mastercard, Maestro, Discover, or American Express card".to_string(),
                 connector: "worldpayraft",
-                context: errors::IntegrationErrorContext::default(),
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "The card network could not be resolved to a supported scheme for Worldpay RAFT incremental authorization".into(),
+                    ),
+                    suggested_action: Some(
+                        "Provide the supported card network used for the original authorization".into(),
+                    ),
+                    ..Default::default()
+                },
             }.into());
         }
-        let metadata =
-            WorldpayraftConnectorMetadata::try_from(request.connector_feature_data.as_ref())?;
         // The same original scheme identifier must be used for every increase.
         let network_transaction_id = metadata
             .brand_specific_data
@@ -4672,14 +4694,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .ok_or_else(missing_field_err(
                 "connector_feature_data.brand_specific_data.transaction_id",
             ))?;
-        let api_transaction_id = metadata
-            .api_transaction_id
-            .as_deref()
-            .filter(|id| !id.trim().is_empty())
-            .ok_or_else(missing_field_err(
-                "connector_feature_data.api_transaction_id",
-            ))?
-            .to_owned();
+        let api_transaction_id = truncate_api_transaction_id(
+            &item
+                .router_data
+                .resource_common_data
+                .connector_request_reference_id,
+        );
         let is_mastercard = matches!(
             network,
             Some(CardNetwork::Mastercard | CardNetwork::Maestro)

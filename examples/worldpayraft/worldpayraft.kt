@@ -77,7 +77,7 @@ private fun buildCaptureRequest(connectorTransactionIdStr: String): PaymentServi
             minorAmount = 1000L
             currency = Currency.USD
         }
-        connectorFeatureDataBuilder.value = "{\"api_transaction_id\":\"0000000000000001\"}"  // Connector-specific metadata for the transaction.
+        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -111,6 +111,7 @@ private fun buildRefundRequest(connectorTransactionIdStr: String): PaymentServic
                 cardNetwork = CardNetwork.VISA
             }
         }
+        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -131,6 +132,7 @@ private fun buildReverseRequest(connectorTransactionIdStr: String): PaymentServi
             }
         }
         captureMethod = CaptureMethod.MANUAL  // Original payment's capture method, not the reversal's disposition. Worldpay RAFT reverses MANUAL completions and AUTOMATIC purchases at different endpoints.
+        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -142,7 +144,7 @@ private fun buildVoidRequest(connectorTransactionIdStr: String): PaymentServiceV
             minorAmount = 1000L
             currency = Currency.USD
         }
-        connectorFeatureDataBuilder.value = "{\"api_transaction_id\":\"0000000000000001\"}"  // Connector-specific metadata for the transaction.
+        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -259,7 +261,7 @@ fun authorize(txnId: String, config: ConnectorConfig = _defaultConfig) {
 // Flow: PaymentService.Capture
 fun capture(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val client = PaymentClient(config)
-    val request = buildCaptureRequest("C|123456|123456789012|000001")
+    val request = buildCaptureRequest("19260723171214000233")
     val response = client.capture(request)
     if (response.status.name == "FAILED")
         throw RuntimeException("Capture failed: ${response.error.unifiedDetails.message}")
@@ -269,7 +271,7 @@ fun capture(txnId: String, config: ConnectorConfig = _defaultConfig) {
 // Flow: PaymentService.Get
 fun get(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val client = PaymentClient(config)
-    val request = buildGetRequest("probe_connector_txn_001")
+    val request = buildGetRequest("19260723171214000233")
     val response = client.get(request)
     println("Status: ${response.status.name}")
 }
@@ -279,7 +281,7 @@ fun incrementalAuthorization(txnId: String, config: ConnectorConfig = _defaultCo
     val client = PaymentClient(config)
     val request = PaymentServiceIncrementalAuthorizationRequest.newBuilder().apply {
         merchantAuthorizationId = "probe_auth_001"  // Identification.
-        connectorTransactionId = "C|123456|123456789012|000001"
+        connectorTransactionId = "19260723171214000233"
         amountBuilder.apply {  // New total authorized amount, including this increase.
             minorAmount = 1100L
             currency = Currency.USD
@@ -297,7 +299,7 @@ fun incrementalAuthorization(txnId: String, config: ConnectorConfig = _defaultCo
                 cardNetwork = CardNetwork.VISA
             }
         }
-        connectorFeatureDataBuilder.value = "{\"api_transaction_id\":\"probe_auth_001\",\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}}}"
+        connectorFeatureDataBuilder.value = "{\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}},\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"
     }.build()
     val response = client.incremental_authorization(request)
     println("Status: ${response.status.name}")
@@ -398,7 +400,7 @@ fun recurringCharge(txnId: String, config: ConnectorConfig = _defaultConfig) {
 // Flow: PaymentService.Refund
 fun refund(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val client = PaymentClient(config)
-    val request = buildRefundRequest("C|123456|123456789012|000001")
+    val request = buildRefundRequest("19260723171214000233")
     val response = client.refund(request)
     if (response.status.name == "FAILED")
         throw RuntimeException("Refund failed: ${response.error.unifiedDetails.message}")
@@ -408,7 +410,7 @@ fun refund(txnId: String, config: ConnectorConfig = _defaultConfig) {
 // Flow: PaymentService.Reverse
 fun reverse(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val client = PaymentClient(config)
-    val request = buildReverseRequest("C|123456|123456789012|000001")
+    val request = buildReverseRequest("19260723171214000233")
     val response = client.reverse(request)
     println("Status: ${response.status.name}")
 }
@@ -455,7 +457,7 @@ fun setupRecurring(txnId: String, config: ConnectorConfig = _defaultConfig) {
 // Flow: PaymentService.Void
 fun void(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val client = PaymentClient(config)
-    val request = buildVoidRequest("C|123456|123456789012|000001")
+    val request = buildVoidRequest("19260723171214000233")
     val response = client.void(request)
     if (response.status.name == "FAILED")
         throw RuntimeException("Void failed: ${response.error.unifiedDetails.message}")

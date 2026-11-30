@@ -26,7 +26,7 @@
       "incremental_auth_fail_invalid_transaction_id": "Deferred shared follow-up card contract: the request is unavailable before transaction ID validation can run"
     },
     "PaymentService/Reverse": {
-      "reverse_fail_invalid_transaction_id": "Worldpay RAFT validates the composite connector transaction ID before sending the request; this scenario expects a connector response for a malformed ID"
+      "reverse_fail_invalid_transaction_id": "RAFT matches reversals using the original merchant reference and metadata; an opaque connector_transaction_id is not a lookup key for this flow"
     }
   },
   "suite_dependencies": {
@@ -38,7 +38,9 @@
           "context_map": {
             "amount_to_capture": "req.amount",
             "payment_method": "req.payment_method",
-            "capture_method": "req.capture_method"
+            "capture_method": "req.capture_method",
+            "merchant_capture_id": "req.merchant_transaction_id",
+            "connector_feature_data": "res.connector_feature_data"
           }
         }
       ]
@@ -53,7 +55,8 @@
             "connector_feature_data": "res.connector_feature_data",
             "amount": "req.amount_to_capture",
             "payment_method": "req.payment_method",
-            "capture_method": "req.capture_method"
+            "capture_method": "req.capture_method",
+            "merchant_reverse_id": "req.merchant_capture_id"
           }
         }
       ]
@@ -66,7 +69,38 @@
           "context_map": {
             "connector_transaction_id": "res.connector_transaction_id",
             "connector_order_id": "res.connector_transaction_id",
-            "payment_method": "req.payment_method"
+            "payment_method": "req.payment_method",
+            "connector_feature_data": "res.connector_feature_data"
+          }
+        }
+      ]
+    },
+    "PaymentService/Get": {
+      "replace": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_manual_capture_credit_card",
+          "context_map": {
+            "merchant_transaction_id": "req.merchant_transaction_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "connector_feature_data": "res.connector_feature_data",
+            "amount": "req.amount",
+            "capture_method": "req.capture_method"
+          }
+        }
+      ]
+    },
+    "PaymentService/Void": {
+      "replace": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_manual_capture_credit_card",
+          "context_map": {
+            "merchant_void_id": "req.merchant_transaction_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "connector_feature_data": "res.connector_feature_data",
+            "amount": "req.amount",
+            "capture_method": "req.capture_method"
           }
         }
       ]

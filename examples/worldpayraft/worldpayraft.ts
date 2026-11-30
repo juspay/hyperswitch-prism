@@ -57,7 +57,7 @@ function _buildCaptureRequest(connectorTransactionId: string): types.IPaymentSer
             "minorAmount": 1000,
             "currency": Currency.USD
         },
-        "connectorFeatureData": {"value": "{\"api_transaction_id\":\"0000000000000001\"}"}  // Connector-specific metadata for the transaction.
+        "connectorFeatureData": {"value": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"}  // Connector-specific metadata for the transaction.
     };
 }
 
@@ -75,7 +75,7 @@ function _buildGetRequest(connectorTransactionId: string): types.IPaymentService
 function _buildIncrementalAuthorizationRequest(): types.IPaymentServiceIncrementalAuthorizationRequest {
     return {
         "merchantAuthorizationId": "probe_auth_001",  // Identification.
-        "connectorTransactionId": "C|123456|123456789012|000001",
+        "connectorTransactionId": "19260723171214000233",
         "amount": {  // New total authorized amount, including this increase.
             "minorAmount": 1100,
             "currency": Currency.USD
@@ -93,7 +93,7 @@ function _buildIncrementalAuthorizationRequest(): types.IPaymentServiceIncrement
                 "cardNetwork": CardNetwork.VISA
             }
         },
-        "connectorFeatureData": {"value": "{\"api_transaction_id\":\"probe_auth_001\",\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}}}"}
+        "connectorFeatureData": {"value": "{\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}},\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"}
     };
 }
 
@@ -188,7 +188,8 @@ function _buildRefundRequest(connectorTransactionId: string): types.IPaymentServ
                 "cardHolderName": {"value": "John Doe"},  // Cardholder Information.
                 "cardNetwork": CardNetwork.VISA
             }
-        }
+        },
+        "connectorFeatureData": {"value": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"}  // Connector-specific metadata for the transaction.
     };
 }
 
@@ -208,7 +209,8 @@ function _buildReverseRequest(connectorTransactionId: string): types.IPaymentSer
                 "cardNetwork": CardNetwork.VISA
             }
         },
-        "captureMethod": CaptureMethod.MANUAL  // Original payment's capture method, not the reversal's disposition. Worldpay RAFT reverses MANUAL completions and AUTOMATIC purchases at different endpoints.
+        "captureMethod": CaptureMethod.MANUAL,  // Original payment's capture method, not the reversal's disposition. Worldpay RAFT reverses MANUAL completions and AUTOMATIC purchases at different endpoints.
+        "connectorFeatureData": {"value": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"}}"}  // Connector-specific metadata for the transaction.
     };
 }
 
@@ -252,7 +254,7 @@ function _buildVoidRequest(connectorTransactionId: string): types.IPaymentServic
             "minorAmount": 1000,
             "currency": Currency.USD
         },
-        "connectorFeatureData": {"value": "{\"api_transaction_id\":\"0000000000000001\"}"}  // Connector-specific metadata for the transaction.
+        "connectorFeatureData": {"value": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"}  // Connector-specific metadata for the transaction.
     };
 }
 
@@ -386,7 +388,7 @@ async function authorize(merchantTransactionId: string, config: types.IConnector
 async function capture(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
 
-    const captureResponse = await paymentClient.capture(_buildCaptureRequest('C|123456|123456789012|000001'));
+    const captureResponse = await paymentClient.capture(_buildCaptureRequest('19260723171214000233'));
 
     return captureResponse;
 }
@@ -395,7 +397,7 @@ async function capture(merchantTransactionId: string, config: types.IConnectorCo
 async function get(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
 
-    const getResponse = await paymentClient.get(_buildGetRequest('probe_connector_txn_001'));
+    const getResponse = await paymentClient.get(_buildGetRequest('19260723171214000233'));
 
     return getResponse;
 }
@@ -440,7 +442,7 @@ async function recurringCharge(merchantTransactionId: string, config: types.ICon
 async function refund(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
 
-    const refundResponse = await paymentClient.refund(_buildRefundRequest('C|123456|123456789012|000001'));
+    const refundResponse = await paymentClient.refund(_buildRefundRequest('19260723171214000233'));
 
     return refundResponse;
 }
@@ -449,7 +451,7 @@ async function refund(merchantTransactionId: string, config: types.IConnectorCon
 async function reverse(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
 
-    const reverseResponse = await paymentClient.reverse(_buildReverseRequest('C|123456|123456789012|000001'));
+    const reverseResponse = await paymentClient.reverse(_buildReverseRequest('19260723171214000233'));
 
     return reverseResponse;
 }
@@ -467,7 +469,7 @@ async function setupRecurring(merchantTransactionId: string, config: types.IConn
 async function voidPayment(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
 
-    const voidResponse = await paymentClient.void(_buildVoidRequest('C|123456|123456789012|000001'));
+    const voidResponse = await paymentClient.void(_buildVoidRequest('19260723171214000233'));
 
     return voidResponse;
 }

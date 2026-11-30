@@ -345,10 +345,9 @@ macros::macro_connector_implementation!(
             req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ) -> CustomResult<String, errors::IntegrationError> {
             let base_url = self.connector_base_url_payments(req);
-            let path = if req.request.is_auto_capture() {
-                "credit/purchase"
-            } else {
-                "credit/authorization"
+            let path = match req.request.is_auto_capture() {
+                true => "credit/purchase",
+                false => "credit/authorization",
             };
             Ok(format!("{base_url}/{path}"))
         }
@@ -422,17 +421,8 @@ macros::macro_connector_implementation!(
             req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
         ) -> CustomResult<String, errors::IntegrationError> {
             let base_url = self.connector_base_url_payments(req);
-            let connector_txn_id = req.request.get_connector_transaction_id()
-                .change_context(errors::IntegrationError::MissingRequiredField {
-                    field_name: "connector_transaction_id",
-                    context: errors::IntegrationErrorContext {
-                        additional_context: Some(
-                            "connector_transaction_id is required to route Capture to the correct debit/credit endpoint".to_string(),
-                        ),
-                        ..Default::default()
-                    },
-                })?;
-            let (transaction_type, _, _, _) = worldpayraft::parse_connector_transaction_id(&connector_txn_id)?;
+            let metadata = worldpayraft::WorldpayraftConnectorMetadata::try_from(req.request.connector_feature_data.as_ref())?;
+            let transaction_type = metadata.transaction_type()?;
             let path = if transaction_type.is_debit() { "debit/completion" } else { "credit/completion" };
             Ok(format!("{base_url}/{path}"))
         }
@@ -472,7 +462,8 @@ macros::macro_connector_implementation!(
             req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
         ) -> CustomResult<String, errors::IntegrationError> {
             let base_url = self.connector_base_url_refunds(req);
-            let (transaction_type, _, _, _) = worldpayraft::parse_connector_transaction_id(&req.request.connector_transaction_id)?;
+            let metadata = worldpayraft::WorldpayraftConnectorMetadata::try_from(req.request.connector_feature_data.as_ref())?;
+            let transaction_type = metadata.transaction_type()?;
             let path = if transaction_type.is_debit() { "debit/refund" } else { "credit/refund" };
             Ok(format!("{base_url}/{path}"))
         }
