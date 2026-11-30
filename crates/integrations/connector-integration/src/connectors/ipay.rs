@@ -115,11 +115,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         &self,
         auth_type: &ConnectorSpecificConfig,
     ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-        let auth = ipay::IpayAuthType::try_from(auth_type).change_context(
-            IntegrationError::FailedToObtainAuthType {
-                context: Default::default(),
-            },
-        )?;
+        let auth = ipay::IpayAuthType::try_from(auth_type)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
             auth.basic_auth_header_value().into_masked(),
@@ -146,11 +142,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
                     ..response.to_error_response(res.status_code)
                 })
             }
-            Err(parse_error) => {
-                let raw_body = String::from_utf8_lossy(&res.response).into_owned();
-                tracing::warn!(?parse_error, "ipay: error body is not iPay JSON");
-                with_error_response_body!(event_builder, raw_body);
-                Ok(ipay::unparsable_error_response(res.status_code, raw_body))
+            Err(_) => {
+                tracing::warn!(
+                    status_code = res.status_code,
+                    body_length = res.response.len(),
+                    "ipay: error body is not iPay JSON"
+                );
+                Ok(ipay::unparsable_error_response(res.status_code))
             }
         }
     }

@@ -14,7 +14,7 @@ use common_utils::{
 use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
-use strum::{Display, EnumIter, EnumString};
+use strum::{Display, EnumIter, EnumString, IntoStaticStr};
 use time::PrimitiveDateTime;
 
 use crate::{
@@ -52,6 +52,7 @@ use url::Url;
     Display,
     EnumIter,
     EnumString,
+    IntoStaticStr,
     serde::Deserialize,
     Eq,
     Hash,

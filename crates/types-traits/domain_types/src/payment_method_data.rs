@@ -599,6 +599,24 @@ impl NetworkTokenData {
         self.token_exp_month.clone()
     }
 
+    pub fn get_token_expiry_month_2_digit(&self) -> Result<Secret<String>, IntegrationError> {
+        let invalid_month = || IntegrationError::InvalidDataFormat {
+            field_name: "payment_method_data.network_token.token_exp_month",
+            context: IntegrationErrorContext {
+                additional_context: Some("Expected format: MM".to_owned()),
+                ..Default::default()
+            },
+        };
+        let exp_month = self
+            .token_exp_month
+            .peek()
+            .parse::<u8>()
+            .map_err(|_| invalid_month())?;
+        let month = cards::validate::CardExpirationMonth::try_from(exp_month)
+            .map_err(|_| invalid_month())?;
+        Ok(Secret::new(month.two_digits()))
+    }
+
     pub fn get_network_token_expiry_year(&self) -> Secret<String> {
         self.token_exp_year.clone()
     }

@@ -451,6 +451,27 @@ where
     }
 }
 
+/// Deserializes a JSON string or number into `Option<String>`.
+/// Use with `#[serde(default, deserialize_with = "...")]` for fields a connector types inconsistently.
+pub fn deserialize_string_or_number<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::de::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StringOrNumber {
+        Text(String),
+        Number(serde_json::Number),
+    }
+
+    Ok(
+        Option::<StringOrNumber>::deserialize(deserializer)?.map(|value| match value {
+            StringOrNumber::Text(text) => text,
+            StringOrNumber::Number(number) => number.to_string(),
+        }),
+    )
+}
+
 pub fn convert_uppercase<'de, D, T>(v: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -966,4 +987,10 @@ where
     S: serde::Serializer,
 {
     serializer.serialize_str(currency.iso_4217())
+}
+
+/// The currency for an ISO 4217 numeric code such as `946`; `None` when the code is unknown.
+pub fn currency_from_iso_4217_numeric(code: &str) -> Option<common_enums::Currency> {
+    use strum::IntoEnumIterator;
+    common_enums::Currency::iter().find(|currency| currency.iso_4217() == code)
 }

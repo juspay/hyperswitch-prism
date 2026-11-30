@@ -1,7 +1,7 @@
 use std::{collections::HashMap, ops::RangeInclusive};
 
 use base64::Engine;
-use common_enums::{AttemptStatus, CaptureMethod, Currency};
+use common_enums::{AttemptStatus, CaptureMethod, Currency, PaymentMethodType};
 use common_utils::{
     consts::{BASE64_ENGINE, NO_ERROR_CODE, NO_ERROR_MESSAGE},
     pii::Email,
@@ -11,12 +11,15 @@ use common_utils::{
 use domain_types::{
     connector_flow::{Authorize, CreateOrder, PSync},
     connector_types::{
-        PaymentCreateOrderData, PaymentCreateOrderResponse, PaymentFlowData, PaymentsAuthorizeData,
-        PaymentsResponseData, PaymentsSyncData, ResponseId,
+        ConnectorEnum, PaymentCreateOrderData, PaymentCreateOrderResponse, PaymentFlowData,
+        PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData, ResponseId,
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::{NetworkTokenData, PaymentMethodData, PaymentMethodDataTypes},
-    router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
+    router_data::{
+        AdditionalPaymentMethodConnectorResponse, ConnectorResponseData, ConnectorSpecificConfig,
+        ErrorResponse, FlowStatus,
+    },
     router_data_v2::RouterDataV2,
     router_request_types::{
         AuthoriseIntegrityObject, CreateOrderIntegrityObject, PaymentSynIntegrityObject,
@@ -26,8 +29,8 @@ use domain_types::{
 };
 use error_stack::{Report, ResultExt};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
-use serde::{Deserialize, Deserializer, Serialize};
-use strum::IntoEnumIterator;
+use serde::{Deserialize, Serialize};
+use strum::FromRepr;
 
 use super::{IpayAmountConvertor, IpayRouterData};
 use crate::{types::ResponseRouterData, utils};
@@ -44,9 +47,6 @@ pub const IPAY_SUCCESS_ERROR_CODE: &str = "0";
 
 const BASIC_AUTH_SCHEME: &str = "Basic";
 
-/// Connector name used in integration error reports.
-pub const IPAY_CONNECTOR_NAME: &str = "Ipay";
-
 /// `orderNumber` is String(32) and must not contain these characters (PDF pp.4, 6).
 pub const ORDER_NUMBER_MAX_LENGTH: usize = 32;
 const ORDER_NUMBER_FORBIDDEN_CHARS: [char; 4] = ['%', '+', '\r', '\n'];
@@ -57,6 +57,28 @@ const ORDER_NUMBER_SOURCE_FIELD: &str = "merchant_transaction_id";
 const DESCRIPTION_ALLOWED_BYTES: RangeInclusive<u8> = 32..=125;
 const DESCRIPTION_MAX_LENGTH: usize = 512;
 const RETURN_URL_FIELD: &str = "return_url";
+
+const UNPARSABLE_ERROR_BODY_REASON: &str = "iPay returned an error body that is not iPay JSON";
+
+/// `TEXT` (cardholder name) is String(2–45) on processform (PDF p.13).
+const CARDHOLDER_NAME_MAX_LENGTH: usize = 45;
+/// `language` is an ISO 639-1 code, taken from the start of the locale.
+const LANGUAGE_CODE_LENGTH: usize = 2;
+const CONNECTOR_ORDER_ID_FIELD: &str = "connector_order_id";
+const TOKEN_CRYPTOGRAM_FIELD: &str = "token_cryptogram";
+const CARDHOLDER_NAME_FIELD: &str = "payment_method_data.network_token.card_holder_name";
+
+/// processform `errorCode` for an invalid cardholder name, rejected before authorization.
+const INVALID_CARDHOLDER_NAME_ERROR_CODE: &str = "1";
+/// processform `actionCode` for an approved authorization.
+const APPROVED_ACTION_CODE: i64 = 0;
+/// Form field the ACS expects the 3DS challenge request under.
+pub const THREE_DS_CHALLENGE_REQUEST_FIELD: &str = "creq";
+/// Key the RRN is reported under in `authentication_data` (as Bank of America does).
+const RETRIEVAL_REFERENCE_NUMBER_KEY: &str = "retrieval_reference_number";
+
+/// getOrderStatusExtended `errorCode` for an order declined over a payment credentials error.
+const CREDENTIALS_DECLINED_ERROR_CODE: &str = "2";
 
 #[derive(Debug, Clone)]
 pub struct IpayAuthType {
@@ -82,40 +104,22 @@ impl TryFrom<&ConnectorSpecificConfig> for IpayAuthType {
                 username: username.to_owned(),
                 password: password.to_owned(),
             }),
-            _ => Err(error_stack::report!(
-                IntegrationError::FailedToObtainAuthType {
-                    context: IntegrationErrorContext::default()
-                }
-            )),
+            _ => Err(IntegrationError::FailedToObtainAuthType {
+                context: ipay_error_context(
+                    "Configure the Ipay connector with username and password",
+                    "Ipay requires ConnectorSpecificConfig::Ipay credentials",
+                ),
+            }
+            .into()),
         }
     }
-}
-
-/// Deserializes a JSON string or number into `Option<String>`.
-/// iPay sends `errorCode` as a number on some endpoints and a string on others.
-pub fn deserialize_string_or_number<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum StringOrNumber {
-        Text(String),
-        Number(serde_json::Number),
-    }
-
-    Ok(
-        Option::<StringOrNumber>::deserialize(deserializer)?.map(|value| match value {
-            StringOrNumber::Text(text) => text,
-            StringOrNumber::Number(number) => number.to_string(),
-        }),
-    )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpayApiStatus {
-    #[serde(default, deserialize_with = "deserialize_string_or_number")]
+    /// A number on processform, a string on getOrderStatusExtended.
+    #[serde(default, deserialize_with = "utils::deserialize_string_or_number")]
     pub error_code: Option<String>,
     pub error_message: Option<String>,
     #[serde(rename = "error")]
@@ -154,12 +158,13 @@ impl IpayApiStatus {
 }
 
 /// Error for a body that is not iPay JSON (e.g. an HTML page from the edge).
-pub fn unparsable_error_response(status_code: u16, raw_body: String) -> ErrorResponse {
+/// The body is never forwarded, since it may hold unknown sensitive data.
+pub fn unparsable_error_response(status_code: u16) -> ErrorResponse {
     ErrorResponse {
         status_code,
         code: status_code.to_string(),
         message: NO_ERROR_MESSAGE.to_string(),
-        reason: Some(raw_body),
+        reason: Some(UNPARSABLE_ERROR_BODY_REASON.to_string()),
         ..Default::default()
     }
 }
@@ -186,7 +191,7 @@ impl TryFrom<&str> for IpayOrderNumber {
         }
         if reference.len() > ORDER_NUMBER_MAX_LENGTH {
             return Err(IntegrationError::MaxFieldLengthViolated {
-                connector: IPAY_CONNECTOR_NAME.to_string(),
+                connector: ConnectorEnum::Ipay.to_string(),
                 field_name: ORDER_NUMBER_SOURCE_FIELD.to_string(),
                 max_length: ORDER_NUMBER_MAX_LENGTH,
                 received_length: reference.len(),
@@ -216,7 +221,7 @@ pub fn ipay_currency(currency: Currency) -> Result<Currency, Report<IntegrationE
     match currency {
         Currency::Unspecified => Err(IntegrationError::CurrencyNotSupported {
             message: currency.to_string(),
-            connector: IPAY_CONNECTOR_NAME,
+            connector: ConnectorEnum::Ipay.into(),
             context: ipay_error_context(
                 "Send an ISO 4217 currency",
                 "iPay needs a numeric ISO 4217 currency code",
@@ -243,9 +248,6 @@ fn sanitize_description(description: &str) -> Option<String> {
 // CREATE ORDER — `POST /payment/rest/register.do`
 // =============================================================================
 
-type CreateOrderRouterData =
-    RouterDataV2<CreateOrder, PaymentFlowData, PaymentCreateOrderData, PaymentCreateOrderResponse>;
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpayCreateOrderRequest {
@@ -261,11 +263,31 @@ pub struct IpayCreateOrderRequest {
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<IpayRouterData<CreateOrderRouterData, T>> for IpayCreateOrderRequest
+    TryFrom<
+        IpayRouterData<
+            RouterDataV2<
+                CreateOrder,
+                PaymentFlowData,
+                PaymentCreateOrderData,
+                PaymentCreateOrderResponse,
+            >,
+            T,
+        >,
+    > for IpayCreateOrderRequest
 {
     type Error = Report<IntegrationError>;
 
-    fn try_from(item: IpayRouterData<CreateOrderRouterData, T>) -> Result<Self, Self::Error> {
+    fn try_from(
+        item: IpayRouterData<
+            RouterDataV2<
+                CreateOrder,
+                PaymentFlowData,
+                PaymentCreateOrderData,
+                PaymentCreateOrderResponse,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         let common = &router_data.resource_common_data;
 
@@ -301,7 +323,14 @@ impl IpayCreateOrderResponse {
     }
 }
 
-impl TryFrom<ResponseRouterData<IpayCreateOrderResponse, Self>> for CreateOrderRouterData {
+impl TryFrom<ResponseRouterData<IpayCreateOrderResponse, Self>>
+    for RouterDataV2<
+        CreateOrder,
+        PaymentFlowData,
+        PaymentCreateOrderData,
+        PaymentCreateOrderResponse,
+    >
+{
     type Error = Report<ConnectorError>;
 
     fn try_from(
@@ -352,25 +381,6 @@ impl TryFrom<ResponseRouterData<IpayCreateOrderResponse, Self>> for CreateOrderR
 // =============================================================================
 // AUTHORIZE — `POST /payment/rest/processform.do`
 // =============================================================================
-
-type AuthorizeRouterData<T> =
-    RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>;
-
-/// `TEXT` (cardholder name) is String(2–45) on processform (PDF p.13).
-const CARDHOLDER_NAME_MAX_LENGTH: usize = 45;
-/// `language` is an ISO 639-1 code, taken from the start of the locale.
-const LANGUAGE_CODE_LENGTH: usize = 2;
-const CONNECTOR_ORDER_ID_FIELD: &str = "connector_order_id";
-const TOKEN_CRYPTOGRAM_FIELD: &str = "token_cryptogram";
-const TOKEN_EXPIRY_MONTH_FIELD: &str = "payment_method_data.network_token.token_exp_month";
-const CARDHOLDER_NAME_FIELD: &str = "payment_method_data.network_token.card_holder_name";
-
-/// processform `errorCode` for an invalid cardholder name, rejected before authorization.
-const INVALID_CARDHOLDER_NAME_ERROR_CODE: &str = "1";
-/// processform `actionCode` for an approved authorization.
-const APPROVED_ACTION_CODE: i64 = 0;
-/// Form field the ACS expects the 3DS challenge request under.
-pub const THREE_DS_CHALLENGE_REQUEST_FIELD: &str = "creq";
 
 /// Payment channel sent as `paymentWay`; network tokens use `CARD_BINDING` (PDF p.13).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -453,7 +463,7 @@ fn validate_capture_method(
         None | Some(CaptureMethod::Automatic) => Ok(()),
         Some(unsupported) => Err(construct_not_supported_error_report(
             unsupported,
-            IPAY_CONNECTOR_NAME,
+            ConnectorEnum::Ipay.into(),
         )),
     }
 }
@@ -483,8 +493,8 @@ fn network_token_data<T: PaymentMethodDataTypes>(
         | PaymentMethodData::PaymentMethodToken(_)
         | PaymentMethodData::OpenBanking(_)
         | PaymentMethodData::MobilePayment(_) => Err(IntegrationError::NotSupported {
-            message: get_unimplemented_payment_method_error_message(IPAY_CONNECTOR_NAME),
-            connector: IPAY_CONNECTOR_NAME,
+            message: get_unimplemented_payment_method_error_message(ConnectorEnum::Ipay.into()),
+            connector: ConnectorEnum::Ipay.into(),
             context: ipay_error_context(
                 "Pay with a network token",
                 "iPay supports only network token payments",
@@ -494,25 +504,22 @@ fn network_token_data<T: PaymentMethodDataTypes>(
     }
 }
 
-fn two_digit_expiry_month(
-    month: &Secret<String>,
-) -> Result<Secret<String>, Report<IntegrationError>> {
-    let month = utils::parse_expiry_month(month.peek(), TOKEN_EXPIRY_MONTH_FIELD)?;
-    Ok(Secret::new(format!("{month:02}")))
-}
-
 /// Name on the network token, falling back to the billing name; capped at 45 chars.
 fn cardholder_name(
     network_token: &NetworkTokenData,
     common: &PaymentFlowData,
 ) -> Result<Secret<String>, Report<IntegrationError>> {
-    network_token
+    let token_name = network_token
         .card_holder_name
         .clone()
-        .filter(|name| !name.peek().trim().is_empty())
-        .or_else(|| common.get_optional_billing_full_name())
-        .map(|name| utils::truncate_secret_string(&name, CARDHOLDER_NAME_MAX_LENGTH))
-        .ok_or_else(utils::missing_field_err(CARDHOLDER_NAME_FIELD))
+        .filter(|name| !name.peek().trim().is_empty());
+    utils::build_card_holder_name(
+        &token_name,
+        common.get_optional_billing_first_name(),
+        common.get_optional_billing_last_name(),
+    )
+    .map(|name| utils::truncate_secret_string(&name, CARDHOLDER_NAME_MAX_LENGTH))
+    .ok_or_else(utils::missing_field_err(CARDHOLDER_NAME_FIELD))
 }
 
 /// The ISO 639-1 prefix of a locale such as `ro-RO`; `None` when the locale is empty.
@@ -522,11 +529,31 @@ fn language_code(locale: &str) -> Option<String> {
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<IpayRouterData<AuthorizeRouterData<T>, T>> for IpayAuthorizeRequest
+    TryFrom<
+        IpayRouterData<
+            RouterDataV2<
+                Authorize,
+                PaymentFlowData,
+                PaymentsAuthorizeData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for IpayAuthorizeRequest
 {
     type Error = Report<IntegrationError>;
 
-    fn try_from(item: IpayRouterData<AuthorizeRouterData<T>, T>) -> Result<Self, Self::Error> {
+    fn try_from(
+        item: IpayRouterData<
+            RouterDataV2<
+                Authorize,
+                PaymentFlowData,
+                PaymentsAuthorizeData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         let request = &router_data.request;
         let common = &router_data.resource_common_data;
@@ -542,7 +569,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .ok_or_else(utils::missing_field_err(CONNECTOR_ORDER_ID_FIELD))?,
             pan: network_token.get_network_token(),
             expiry_year: network_token.get_expiry_year_4_digit(),
-            expiry_month: two_digit_expiry_month(&network_token.token_exp_month)?,
+            expiry_month: network_token.get_token_expiry_month_2_digit()?,
             cardholder_name: cardholder_name(network_token, common)?,
             payment_way: IpayPaymentWay::CardBinding,
             json_params: IpayJsonParams::for_network_token(network_token)?.to_form_value()?,
@@ -661,29 +688,24 @@ fn decline_error_response(
     }
 }
 
-/// Authorization references iPay returns, kept in connector metadata.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IpayConnectorMetadata {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ref_num: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub approval_code: Option<String>,
-}
-
-impl IpayConnectorMetadata {
-    /// `None` when iPay returned neither reference.
-    pub fn into_value(
-        self,
-        status_code: u16,
-    ) -> Result<Option<serde_json::Value>, Report<ConnectorError>> {
-        if self.ref_num.is_none() && self.approval_code.is_none() {
-            return Ok(None);
-        }
-        serde_json::to_value(self)
-            .map(Some)
-            .change_context(ConnectorError::response_handling_failed(status_code))
+/// Issuer approval code (standard auth code) and RRN of an approved payment.
+fn approved_payment_references(
+    approval_code: Option<String>,
+    retrieval_reference_number: Option<String>,
+    payment_method_type: Option<PaymentMethodType>,
+) -> Option<ConnectorResponseData> {
+    let mut references = approval_code
+        .zip(payment_method_type)
+        .map(|(code, method_type)| ConnectorResponseData::with_auth_code(code, method_type))?;
+    if let Some(AdditionalPaymentMethodConnectorResponse::Card {
+        authentication_data,
+        ..
+    }) = references.additional_payment_method_data.as_mut()
+    {
+        *authentication_data = retrieval_reference_number
+            .map(|rrn| serde_json::json!({ RETRIEVAL_REFERENCE_NUMBER_KEY: rrn }));
     }
+    Some(references)
 }
 
 fn three_ds_challenge_form(acs_url: &str, challenge_request: &Secret<String>) -> RedirectForm {
@@ -698,7 +720,8 @@ fn three_ds_challenge_form(acs_url: &str, challenge_request: &Secret<String>) ->
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<ResponseRouterData<IpayAuthorizeResponse, Self>> for AuthorizeRouterData<T>
+    TryFrom<ResponseRouterData<IpayAuthorizeResponse, Self>>
+    for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
 {
     type Error = Report<ConnectorError>;
 
@@ -736,11 +759,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     .map(ResponseId::ConnectorTransactionId)
                     .unwrap_or(ResponseId::NoResponseId),
                 redirection_data: outcome.redirection_data(),
-                connector_metadata: IpayConnectorMetadata {
-                    ref_num: response.ref_num.clone(),
-                    approval_code: response.approval_code.clone(),
-                }
-                .into_value(http_code)?,
+                connector_metadata: None,
                 mandate_reference: None,
                 network_txn_id: None,
                 network_txn_link_id: None,
@@ -757,6 +776,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }),
         };
 
+        let approved_references = match outcome {
+            IpayAuthorizeOutcome::Approved => approved_payment_references(
+                response.approval_code.clone(),
+                response.ref_num.clone(),
+                router_data.resource_common_data.payment_method_type,
+            ),
+            IpayAuthorizeOutcome::InvalidCardholderName
+            | IpayAuthorizeOutcome::ChallengeRequired { .. }
+            | IpayAuthorizeOutcome::Declined { .. }
+            | IpayAuthorizeOutcome::Unresolved => None,
+        };
+
         // processform echoes no amount or currency (spec §4, PDF p.14), so integrity mirrors the request.
         let integrity_object = AuthoriseIntegrityObject {
             amount: router_data.request.money.amount(),
@@ -767,6 +798,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             response: payments_response,
             resource_common_data: PaymentFlowData {
                 status: outcome.attempt_status(),
+                connector_response: approved_references
+                    .or(router_data.resource_common_data.connector_response),
                 ..router_data.resource_common_data
             },
             request: PaymentsAuthorizeData {
@@ -782,23 +815,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 // PSYNC — `POST /payment/rest/getOrderStatusExtended.do`
 // =============================================================================
 
-type PSyncRouterData = RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>;
-
-/// getOrderStatusExtended `errorCode` for an order declined over a payment credentials error.
-const CREDENTIALS_DECLINED_ERROR_CODE: &str = "2";
-
-/// Wire values of getOrderStatusExtended `orderStatus` (PDF p.22).
-mod order_status_code {
-    pub const REGISTERED_NOT_PAID: i64 = 0;
-    pub const PRE_AUTHORIZED: i64 = 1;
-    pub const DEPOSITED: i64 = 2;
-    pub const REVERSED: i64 = 3;
-    pub const REFUNDED: i64 = 4;
-    pub const ACS_AUTHENTICATION_INITIATED: i64 = 5;
-    pub const DECLINED: i64 = 6;
-    pub const PARTIALLY_REFUNDED: i64 = 7;
-}
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpayPsyncRequest {
@@ -806,77 +822,63 @@ pub struct IpayPsyncRequest {
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<IpayRouterData<PSyncRouterData, T>> for IpayPsyncRequest
+    TryFrom<
+        IpayRouterData<
+            RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+            T,
+        >,
+    > for IpayPsyncRequest
 {
     type Error = Report<IntegrationError>;
 
-    fn try_from(item: IpayRouterData<PSyncRouterData, T>) -> Result<Self, Self::Error> {
+    fn try_from(
+        item: IpayRouterData<
+            RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
         Ok(Self {
             order_id: item.router_data.request.get_connector_transaction_id()?,
         })
     }
 }
 
-/// Order state reported by getOrderStatusExtended; unexpected codes land in `Unknown`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "i64", into = "i64")]
+/// Order state reported by getOrderStatusExtended `orderStatus` (PDF p.22).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, FromRepr)]
+#[serde(from = "i64")]
+#[repr(i64)]
 pub enum IpayOrderStatus {
-    RegisteredNotPaid,
-    PreAuthorized,
-    Deposited,
-    Reversed,
-    Refunded,
-    AcsAuthenticationInitiated,
-    Declined,
-    PartiallyRefunded,
-    Unknown(i64),
+    RegisteredNotPaid = 0,
+    PreAuthorized = 1,
+    Deposited = 2,
+    Reversed = 3,
+    Refunded = 4,
+    AcsAuthenticationInitiated = 5,
+    Declined = 6,
+    PartiallyRefunded = 7,
+    /// Any code not in the doc; the payment keeps its previous status.
+    Other = -1,
 }
 
 impl From<i64> for IpayOrderStatus {
     fn from(code: i64) -> Self {
-        match code {
-            order_status_code::REGISTERED_NOT_PAID => Self::RegisteredNotPaid,
-            order_status_code::PRE_AUTHORIZED => Self::PreAuthorized,
-            order_status_code::DEPOSITED => Self::Deposited,
-            order_status_code::REVERSED => Self::Reversed,
-            order_status_code::REFUNDED => Self::Refunded,
-            order_status_code::ACS_AUTHENTICATION_INITIATED => Self::AcsAuthenticationInitiated,
-            order_status_code::DECLINED => Self::Declined,
-            order_status_code::PARTIALLY_REFUNDED => Self::PartiallyRefunded,
-            unknown => Self::Unknown(unknown),
-        }
+        Self::from_repr(code).unwrap_or(Self::Other)
     }
 }
 
-impl From<IpayOrderStatus> for i64 {
-    fn from(status: IpayOrderStatus) -> Self {
-        match status {
-            IpayOrderStatus::RegisteredNotPaid => order_status_code::REGISTERED_NOT_PAID,
-            IpayOrderStatus::PreAuthorized => order_status_code::PRE_AUTHORIZED,
-            IpayOrderStatus::Deposited => order_status_code::DEPOSITED,
-            IpayOrderStatus::Reversed => order_status_code::REVERSED,
-            IpayOrderStatus::Refunded => order_status_code::REFUNDED,
-            IpayOrderStatus::AcsAuthenticationInitiated => {
-                order_status_code::ACS_AUTHENTICATION_INITIATED
+impl IpayOrderStatus {
+    /// `None` when the status says nothing new, so the previous status is kept.
+    fn attempt_status(self) -> Option<AttemptStatus> {
+        match self {
+            Self::RegisteredNotPaid => Some(AttemptStatus::Pending),
+            Self::PreAuthorized => Some(AttemptStatus::Authorized),
+            Self::Deposited | Self::Refunded | Self::PartiallyRefunded => {
+                Some(AttemptStatus::Charged)
             }
-            IpayOrderStatus::Declined => order_status_code::DECLINED,
-            IpayOrderStatus::PartiallyRefunded => order_status_code::PARTIALLY_REFUNDED,
-            IpayOrderStatus::Unknown(code) => code,
-        }
-    }
-}
-
-impl From<IpayOrderStatus> for AttemptStatus {
-    fn from(status: IpayOrderStatus) -> Self {
-        match status {
-            IpayOrderStatus::RegisteredNotPaid | IpayOrderStatus::Unknown(_) => Self::Pending,
-            IpayOrderStatus::PreAuthorized => Self::Authorized,
-            IpayOrderStatus::Deposited
-            | IpayOrderStatus::Refunded
-            | IpayOrderStatus::PartiallyRefunded => Self::Charged,
-            IpayOrderStatus::Reversed => Self::Voided,
-            IpayOrderStatus::AcsAuthenticationInitiated => Self::AuthenticationPending,
-            IpayOrderStatus::Declined => Self::Failure,
+            Self::Reversed => Some(AttemptStatus::Voided),
+            Self::AcsAuthenticationInitiated => Some(AttemptStatus::AuthenticationPending),
+            Self::Declined => Some(AttemptStatus::Failure),
+            Self::Other => None,
         }
     }
 }
@@ -919,17 +921,13 @@ enum IpayPsyncOutcome {
     QueryFailed,
 }
 
-fn currency_from_iso_4217_numeric(code: &str) -> Option<Currency> {
-    Currency::iter().find(|currency| currency.iso_4217() == code)
-}
-
 fn minor_amount_to_money(
     amount: MinorUnit,
     currency: Currency,
     status_code: u16,
 ) -> Result<Money, Report<ConnectorError>> {
     IpayAmountConvertor::convert_back(amount, currency).change_context(
-        utils::response_handling_fail_for_connector(status_code, IPAY_CONNECTOR_NAME),
+        utils::response_handling_fail_for_connector(status_code, ConnectorEnum::Ipay.into()),
     )
 }
 
@@ -949,7 +947,7 @@ impl IpayPsyncResponse {
         status_code: u16,
     ) -> Result<Currency, Report<ConnectorError>> {
         match self.currency.as_deref() {
-            Some(code) => currency_from_iso_4217_numeric(code).ok_or_else(|| {
+            Some(code) => utils::currency_from_iso_4217_numeric(code).ok_or_else(|| {
                 Report::new(ConnectorError::response_handling_failed(status_code))
                     .attach_printable(format!("ipay: unknown ISO 4217 numeric currency {code}"))
             }),
@@ -983,37 +981,34 @@ impl IpayPsyncResponse {
             .transpose()
     }
 
-    /// Rebuilt from this reply; falls back to the metadata Authorize already published.
-    fn connector_metadata(
+    /// Approval code and RRN, reported only for an authorized or charged order.
+    fn approved_references(
         &self,
-        request: &PaymentsSyncData,
-        status_code: u16,
-    ) -> Result<Option<serde_json::Value>, Report<ConnectorError>> {
-        let metadata = IpayConnectorMetadata {
-            ref_num: self.auth_ref_num.clone(),
-            approval_code: self
-                .card_auth_info
-                .as_ref()
-                .and_then(|card_auth_info| card_auth_info.approval_code.clone()),
-        }
-        .into_value(status_code)?;
-        Ok(metadata.or_else(|| {
-            request
-                .connector_feature_data
-                .clone()
-                .map(ExposeInterface::expose)
-        }))
+        status: AttemptStatus,
+        payment_method_type: Option<PaymentMethodType>,
+    ) -> Option<ConnectorResponseData> {
+        matches!(status, AttemptStatus::Charged | AttemptStatus::Authorized)
+            .then(|| {
+                approved_payment_references(
+                    self.card_auth_info
+                        .as_ref()
+                        .and_then(|card_auth_info| card_auth_info.approval_code.clone()),
+                    self.auth_ref_num.clone(),
+                    payment_method_type,
+                )
+            })
+            .flatten()
     }
 
     fn transaction_response(
         &self,
-        router_data: &PSyncRouterData,
+        router_data: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         status_code: u16,
     ) -> Result<PaymentsResponseData, Report<ConnectorError>> {
         Ok(PaymentsResponseData::TransactionResponse {
             resource_id: router_data.request.connector_transaction_id.clone(),
             redirection_data: None,
-            connector_metadata: self.connector_metadata(&router_data.request, status_code)?,
+            connector_metadata: None,
             mandate_reference: None,
             network_txn_id: None,
             network_txn_link_id: None,
@@ -1041,7 +1036,9 @@ fn queried_order_id(request: &PaymentsSyncData) -> Option<String> {
     }
 }
 
-impl TryFrom<ResponseRouterData<IpayPsyncResponse, Self>> for PSyncRouterData {
+impl TryFrom<ResponseRouterData<IpayPsyncResponse, Self>>
+    for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
+{
     type Error = Report<ConnectorError>;
 
     fn try_from(item: ResponseRouterData<IpayPsyncResponse, Self>) -> Result<Self, Self::Error> {
@@ -1094,11 +1091,11 @@ impl TryFrom<ResponseRouterData<IpayPsyncResponse, Self>> for PSyncRouterData {
 }
 
 fn sync_error_router_data(
-    router_data: PSyncRouterData,
+    router_data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
     status: AttemptStatus,
     error: ErrorResponse,
-) -> PSyncRouterData {
-    PSyncRouterData {
+) -> RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData> {
+    RouterDataV2 {
         response: Err(error),
         resource_common_data: PaymentFlowData {
             status,
@@ -1108,23 +1105,33 @@ fn sync_error_router_data(
     }
 }
 
-/// Router data for a found, non-declined order; an absent `orderStatus` stays `Pending`.
+/// Router data for a found, non-declined order; an absent or unknown `orderStatus` keeps the previous status.
 fn order_found_router_data(
     response: &IpayPsyncResponse,
-    router_data: PSyncRouterData,
+    router_data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
     order_status: Option<IpayOrderStatus>,
     http_code: u16,
-) -> Result<PSyncRouterData, Report<ConnectorError>> {
+) -> Result<
+    RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+    Report<ConnectorError>,
+> {
     let currency = response.order_currency(&router_data.request, http_code)?;
     let integrity_object = response.integrity_object(&router_data.request, currency, http_code)?;
     let captured_money = response.captured_money(currency, http_code)?;
     let payments_response = response.transaction_response(&router_data, http_code)?;
+    let status = order_status
+        .and_then(IpayOrderStatus::attempt_status)
+        .unwrap_or(router_data.resource_common_data.status);
+    let approved_references =
+        response.approved_references(status, router_data.resource_common_data.payment_method_type);
 
-    Ok(PSyncRouterData {
+    Ok(RouterDataV2 {
         response: Ok(payments_response),
         resource_common_data: PaymentFlowData {
-            status: order_status.map_or(AttemptStatus::Pending, AttemptStatus::from),
+            status,
             captured_money,
+            connector_response: approved_references
+                .or(router_data.resource_common_data.connector_response),
             ..router_data.resource_common_data
         },
         request: PaymentsSyncData {
