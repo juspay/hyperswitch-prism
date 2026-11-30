@@ -121,6 +121,7 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::SatispayQr(_)
             | WalletData::Wero(_)
             | WalletData::LazyPayRedirect(_)
+            | WalletData::Masterpass {}
             | WalletData::PhonePeRedirect(_)
             | WalletData::BillDeskRedirect(_)
             | WalletData::CashfreeRedirect(_)
@@ -345,6 +346,7 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::SatispayQr(_)
             | WalletData::Wero(_)
             | WalletData::LazyPayRedirect(_)
+            | WalletData::Masterpass {}
             | WalletData::PhonePeRedirect(_)
             | WalletData::BillDeskRedirect(_)
             | WalletData::CashfreeRedirect(_)

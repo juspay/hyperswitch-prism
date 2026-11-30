@@ -235,6 +235,13 @@
     "client_secret": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
     "_comment": "Configuration for paypal connector"
   },
+  "peachpayments_s2s": {
+    "profile_id": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "publishable_key": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "merchant_id": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "payment_response_hash_key": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "api_key": { "value": "<REPLACE_WITH_YOUR_VALUE>" }
+  },
   "paybox": {
     "api_key": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
     "_comment": "Configuration for paybox connector"

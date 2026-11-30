@@ -923,6 +923,14 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             key_index: k(),
             base_url: None,
         },
+        ConnectorEnum::PeachpaymentsS2s => ConnectorSpecificConfig::PeachpaymentsS2s {
+            profile_id: k(),
+            publishable_key: k(),
+            merchant_id: k(),
+            payment_response_hash_key: k(),
+            api_key: k(),
+            base_url: None,
+        },
         ConnectorEnum::Betterpayment => ConnectorSpecificConfig::Betterpayment {
             api_key: k(),
             api_password: k(),

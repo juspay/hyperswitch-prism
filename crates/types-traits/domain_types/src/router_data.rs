@@ -1205,6 +1205,16 @@ pub enum ConnectorSpecificConfig {
         key_index: Secret<String>,
         base_url: Option<String>,
     },
+    /// Peach Payments Orchestration API credentials. This is independent of
+    /// the classic/BankInt `Peachpayments` connector variant.
+    PeachpaymentsS2s {
+        profile_id: Secret<String>,
+        publishable_key: Secret<String>,
+        merchant_id: Secret<String>,
+        payment_response_hash_key: Secret<String>,
+        api_key: Secret<String>,
+        base_url: Option<String>,
+    },
 }
 
 /// Config-patch key for a `ConnectorSpecificConfig` variant.
@@ -1230,6 +1240,7 @@ fn connector_patch_key(variant: &str) -> String {
         "GlobalpaymentsHeartland" => "globalpayments_heartland",
         "ElavonPg" => "elavon_pg",
         "GlobalpaymentsRealex" => "globalpayments_realex",
+        "PeachpaymentsS2s" => "peachpayments_s2s",
         "ClearSaleBr" => "clearsale_br",
         other => return other.to_ascii_lowercase(),
     }
@@ -1673,6 +1684,13 @@ impl ConnectorSpecificConfig {
                 merchant_id,
                 merchant_key,
                 key_index
+            },
+            PeachpaymentsS2s {
+                profile_id,
+                publishable_key,
+                merchant_id,
+                payment_response_hash_key,
+                api_key
             },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
@@ -2237,6 +2255,13 @@ impl ConnectorSpecificConfig {
                     merchant_id,
                     merchant_key,
                     key_index
+                },
+                PeachpaymentsS2s {
+                    profile_id,
+                    publishable_key,
+                    merchant_id,
+                    payment_response_hash_key,
+                    api_key
                 },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
@@ -3090,6 +3115,16 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                     .key_index
                     .unwrap_or_else(|| Secret::new("1".to_string())),
                 base_url: revpay.base_url,
+            }),
+            AuthType::PeachpaymentsS2s(peachpayments_s2s) => Ok(Self::PeachpaymentsS2s {
+                profile_id: peachpayments_s2s.profile_id.ok_or_else(err)?,
+                publishable_key: peachpayments_s2s.publishable_key.ok_or_else(err)?,
+                merchant_id: peachpayments_s2s.merchant_id.ok_or_else(err)?,
+                payment_response_hash_key: peachpayments_s2s
+                    .payment_response_hash_key
+                    .ok_or_else(err)?,
+                api_key: peachpayments_s2s.api_key.ok_or_else(err)?,
+                base_url: peachpayments_s2s.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4605,6 +4640,22 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
+                ConnectorEnum::PeachpaymentsS2s => {
+                    Err(errors::IntegrationError::FailedToObtainAuthType {
+                        context: crate::errors::IntegrationErrorContext {
+                            additional_context: Some(
+                                "Legacy connector auth cannot represent all five Peach Payments S2S credentials"
+                                    .to_string(),
+                            ),
+                            suggested_action: Some(
+                                "Use typed PeachpaymentsS2s config with flat snake_case credentials"
+                                    .to_string(),
+                            ),
+                            ..Default::default()
+                        },
+                    }
+                    .into())
+                }
                 ConnectorEnum::PinelabsOnline => match auth {
                     ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::PinelabsOnline {
                         client_id: api_key.clone(),

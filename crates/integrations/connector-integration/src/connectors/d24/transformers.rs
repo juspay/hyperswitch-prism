@@ -710,6 +710,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     | BankTransferData::MandiriVaBankTransfer {}
                     | BankTransferData::Pix { .. }
                     | BankTransferData::Pse {}
+                    | BankTransferData::PeachEft {}
                     | BankTransferData::InstantBankTransfer {}
                     | BankTransferData::InstantBankTransferFinland {}
                     | BankTransferData::InstantBankTransferPoland {}

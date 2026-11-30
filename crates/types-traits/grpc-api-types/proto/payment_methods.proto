@@ -116,6 +116,7 @@ message PaymentMethod {
     PayhereRedirectWallet payhere_redirect = 189;        // PayHere redirect wallet
     BoostRedirectWallet boost_redirect = 194;            // Axiata Boost
     AliPayPlusRedirectWallet ali_pay_plus_redirect = 195; // Alipay+ hosted checkout
+    Masterpass masterpass = 197;                         // Masterpass redirect (gateway Scan to Pay rail)
 
     // --- DEPRECATED REDIRECT WALLETS ---
     RevolutPayWallet revolut_pay = 181;                   // Revolut Pay
@@ -193,6 +194,7 @@ message PaymentMethod {
     MandiriVaBankTransfer mandiri_va_bank_transfer = 136;      // Mandiri VA Bank transfer in Indonesia
     LocalBankTransfer local_bank_transfer = 154;              // Generic local bank transfer
     IndonesianBankTransfer indonesian_bank_transfer = 155;     // Indonesian bank transfer method
+    PeachEft peach_eft = 196;                                  // PeachEFT redirect bank transfer
 
     // DIRECT DEBIT (100-109)
     Ach ach = 100;                                              // Ach - Automated Clearing House
@@ -209,6 +211,10 @@ message PaymentMethod {
     Alma alma = 113;                                           // Alma - French BNPL service
     TamaraRedirect tamara_redirect = 114;                                       // Tamara - Middle Eastern BNPL service
     Atome atome = 115;                                         // Atome - Asian BNPL service
+    FloatRedirect float_redirect = 116;                        // Float - redirect-based BNPL service
+    PayflexRedirect payflex_redirect = 117;                    // PayFlex - redirect-based BNPL service
+    HappyPayRedirect happy_pay_redirect = 118;                 // HappyPay - redirect-based BNPL service
+    PayjustnowRedirect payjustnow_redirect = 119;              // PayJustNow - redirect-based BNPL service
 
     // NETWORK TRANSACTION METHODS (120-129) - For recurring payments with network transaction IDs
     CardDetailsForNetworkTransactionId card_details_for_network_transaction_id = 120; // Card details with network transaction ID
@@ -741,6 +747,9 @@ message BoostRedirectWallet {}
 // Alipay+ is distinct from Alipay Online (Web).
 message AliPayPlusRedirectWallet {}
 
+// Masterpass redirect payment method. Peach Payments calls the gateway rail Scan to Pay.
+message Masterpass {}
+
 // Touch n Go Redirect - Malaysian e-wallet Touch 'n Go redirect payment
 message TouchNGoRedirectWallet {
   // Fields will be added as needed for Touch 'n Go redirect integration
@@ -935,6 +944,9 @@ message IndonesianBankTransfer {
   // The bank name for bank transfer
   optional BankNames bank_name = 1;
 }
+
+// PeachEFT - redirect-based electronic funds transfer
+message PeachEft {}
 
 // Instant Bank Transfer - Generic instant bank transfer method
 message InstantBankTransfer {
@@ -1195,6 +1207,18 @@ message TamaraRedirect {
 message Atome {
   // Fields will be added as needed for Atome integration
 }
+
+// Float - redirect-based BNPL service
+message FloatRedirect {}
+
+// PayFlex - redirect-based BNPL service
+message PayflexRedirect {}
+
+// HappyPay - redirect-based BNPL service
+message HappyPayRedirect {}
+
+// PayJustNow - redirect-based BNPL service
+message PayjustnowRedirect {}
 
 /*
 

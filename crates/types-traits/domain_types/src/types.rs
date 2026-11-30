@@ -482,6 +482,7 @@ pub struct Connectors {
     pub ecommpay: ConnectorParams,
     pub payhound: ConnectorParams,
     pub revpay: ConnectorParams,
+    pub peachpayments_s2s: ConnectorParams,
 }
 
 #[derive(Clone, Deserialize, Serialize, Debug, Default, PartialEq, config_patch_derive::Patch)]
@@ -900,6 +901,9 @@ impl Connectors {
             }
             ConnectorEnum::Revpay => {
                 patched.revpay.apply(params_patch);
+            }
+            ConnectorEnum::PeachpaymentsS2s => {
+                patched.peachpayments_s2s.apply(params_patch);
             }
             ConnectorEnum::Airwallex => {
                 patched.airwallex.apply(params_patch);
@@ -1692,6 +1696,9 @@ impl ForeignTryFrom<PaymentMethodData<DefaultPCIHolder>>
         use grpc_api_types::payments::payment_method::PaymentMethod as ProtoPaymentMethod;
 
         let payment_method = match payment_method_data {
+            PaymentMethodData::Wallet(payment_method_data::WalletData::Masterpass {}) => {
+                ProtoPaymentMethod::Masterpass(grpc_api_types::payments::Masterpass {})
+            }
             PaymentMethodData::BankRedirect(payment_method_data::BankRedirectData::OpenBanking {
                 account_number,
                 sort_code,
@@ -1934,6 +1941,9 @@ impl<
                 // ============================================================================
                 grpc_api_types::payments::payment_method::PaymentMethod::BluecodeRedirect(_) => Ok(
                     Self::Wallet(payment_method_data::WalletData::BluecodeRedirect {}),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::Masterpass(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::Masterpass {}),
                 ),
                 grpc_api_types::payments::payment_method::PaymentMethod::QwikcilverWalletDirect(qd) => {
                     let wallet_number = qd.wallet_number.ok_or_else(|| {
@@ -2614,6 +2624,18 @@ impl<
                 grpc_api_types::payments::payment_method::PaymentMethod::Atome(_) => Ok(
                     Self::PayLater(payment_method_data::PayLaterData::AtomeRedirect {}),
                 ),
+                grpc_api_types::payments::payment_method::PaymentMethod::FloatRedirect(_) => Ok(
+                    Self::PayLater(payment_method_data::PayLaterData::FloatRedirect {}),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::PayflexRedirect(_) => Ok(
+                    Self::PayLater(payment_method_data::PayLaterData::PayflexRedirect {}),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::HappyPayRedirect(_) => Ok(
+                    Self::PayLater(payment_method_data::PayLaterData::HappyPayRedirect {}),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::PayjustnowRedirect(_) => Ok(
+                    Self::PayLater(payment_method_data::PayLaterData::PayjustnowRedirect {}),
+                ),
                 // ============================================================================
                 // DIRECT DEBIT - Direct variants
                 // ============================================================================
@@ -2906,6 +2928,11 @@ impl<
                 grpc_api_types::payments::payment_method::PaymentMethod::Pse(_) => {
                     Ok(Self::BankTransfer(Box::new(
                         payment_method_data::BankTransferData::Pse {},
+                    )))
+                }
+                grpc_api_types::payments::payment_method::PaymentMethod::PeachEft(_) => {
+                    Ok(Self::BankTransfer(Box::new(
+                        payment_method_data::BankTransferData::PeachEft {},
                     )))
                 }
                 grpc_api_types::payments::payment_method::PaymentMethod::LocalBankTransfer(local_bank_transfer) => {
@@ -3209,6 +3236,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::GooglePay => {
                 Ok(PaymentMethodType::GooglePay)
             }
+            grpc_api_types::payments::PaymentMethodType::Masterpass => {
+                Ok(PaymentMethodType::Masterpass)
+            }
             grpc_api_types::payments::PaymentMethodType::AmazonPay => {
                 Ok(PaymentMethodType::AmazonPay)
             }
@@ -3301,6 +3331,14 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
                 Ok(PaymentMethodType::Tamara)
             }
             grpc_api_types::payments::PaymentMethodType::Affirm => Ok(PaymentMethodType::Affirm),
+            grpc_api_types::payments::PaymentMethodType::Float => Ok(PaymentMethodType::Float),
+            grpc_api_types::payments::PaymentMethodType::Payflex => Ok(PaymentMethodType::Payflex),
+            grpc_api_types::payments::PaymentMethodType::HappyPay => {
+                Ok(PaymentMethodType::HappyPay)
+            }
+            grpc_api_types::payments::PaymentMethodType::Payjustnow => {
+                Ok(PaymentMethodType::Payjustnow)
+            }
             grpc_api_types::payments::PaymentMethodType::Ach => Ok(PaymentMethodType::Ach),
             grpc_api_types::payments::PaymentMethodType::OnlineBankingFpx => {
                 Ok(PaymentMethodType::OnlineBankingFpx)
@@ -3404,6 +3442,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
                 Ok(PaymentMethodType::PromptPay)
             }
             grpc_api_types::payments::PaymentMethodType::Pse => Ok(PaymentMethodType::Pse),
+            grpc_api_types::payments::PaymentMethodType::PeachEft => {
+                Ok(PaymentMethodType::PeachEft)
+            }
             grpc_api_types::payments::PaymentMethodType::RedCompra => {
                 Ok(PaymentMethodType::RedCompra)
             }
@@ -3470,7 +3511,6 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             | grpc_api_types::payments::PaymentMethodType::Breadpay
             | grpc_api_types::payments::PaymentMethodType::EftDebitOrder
             | grpc_api_types::payments::PaymentMethodType::Flexiti
-            | grpc_api_types::payments::PaymentMethodType::Payjustnow
             | grpc_api_types::payments::PaymentMethodType::Payshap
             | grpc_api_types::payments::PaymentMethodType::PayshapProxy
             | grpc_api_types::payments::PaymentMethodType::PixAutomaticoPush
@@ -3588,6 +3628,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::RevolutPay(_) => Ok(Some(PaymentMethodType::RevolutPay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::MifinityRedirect(_) => Ok(Some(PaymentMethodType::Mifinity)),
                 grpc_api_types::payments::payment_method::PaymentMethod::BluecodeRedirect(_) => Ok(Some(PaymentMethodType::Bluecode)),
+                grpc_api_types::payments::payment_method::PaymentMethod::Masterpass(_) => Ok(Some(PaymentMethodType::Masterpass)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PazeSdk(_) => Ok(Some(PaymentMethodType::Paze)),
                 grpc_api_types::payments::payment_method::PaymentMethod::AliPayHkRedirect(_) => Ok(Some(PaymentMethodType::AliPayHk)),
                 grpc_api_types::payments::payment_method::PaymentMethod::DanaRedirect(_) => Ok(Some(PaymentMethodType::Dana)),
@@ -3638,6 +3679,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::InstantBankTransferPoland(_) => Ok(Some(PaymentMethodType::InstantBankTransferPoland)),
                 grpc_api_types::payments::payment_method::PaymentMethod::LocalBankTransfer(_) => Ok(Some(PaymentMethodType::LocalBankTransfer)),
                 grpc_api_types::payments::payment_method::PaymentMethod::IndonesianBankTransfer(_) => Ok(Some(PaymentMethodType::IndonesianBankTransfer)),
+                grpc_api_types::payments::payment_method::PaymentMethod::PeachEft(_) => Ok(Some(PaymentMethodType::PeachEft)),
                 // ============================================================================
                 // ONLINE BANKING - PaymentMethodType mappings
                 // ============================================================================
@@ -3669,6 +3711,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::Alma(_) => Ok(Some(PaymentMethodType::Alma)),
                 grpc_api_types::payments::payment_method::PaymentMethod::TamaraRedirect(_) => Ok(Some(PaymentMethodType::Tamara)),
                 grpc_api_types::payments::payment_method::PaymentMethod::Atome(_) => Ok(Some(PaymentMethodType::Atome)),
+                grpc_api_types::payments::payment_method::PaymentMethod::FloatRedirect(_) => Ok(Some(PaymentMethodType::Float)),
+                grpc_api_types::payments::payment_method::PaymentMethod::PayflexRedirect(_) => Ok(Some(PaymentMethodType::Payflex)),
+                grpc_api_types::payments::payment_method::PaymentMethod::HappyPayRedirect(_) => Ok(Some(PaymentMethodType::HappyPay)),
+                grpc_api_types::payments::payment_method::PaymentMethod::PayjustnowRedirect(_) => Ok(Some(PaymentMethodType::Payjustnow)),
                 // ============================================================================
                 // DIRECT DEBIT - PaymentMethodType mappings
                 // ============================================================================
@@ -8514,7 +8560,13 @@ pub fn generate_payment_authorize_response<T: PaymentMethodDataTypes>(
                 typed_connector_response,
                 raw_connector_request,
                 typed_connector_request,
-                connector_feature_data: None,
+                connector_feature_data: convert_connector_metadata_to_secret_string(
+                    router_data_v2
+                        .resource_common_data
+                        .connector_feature_data
+                        .as_ref()
+                        .map(|metadata| metadata.peek().clone()),
+                ),
                 state,
                 captured_amount: None,
                 capturable_amount: None,
@@ -8637,6 +8689,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::BluecodeRedirect(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::Masterpass(_)),
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
@@ -8844,6 +8900,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             } => Ok(Self::BankTransfer),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::PeachEft(_)),
+            } => Ok(Self::BankTransfer),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::LocalBankTransfer(_)),
             } => Ok(Self::BankTransfer),
             grpc_api_types::payments::PaymentMethod {
@@ -8961,6 +9021,22 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::Atome(_)),
+            } => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::FloatRedirect(_)),
+            } => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::PayflexRedirect(_)),
+            } => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::HappyPayRedirect(_)),
+            } => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::PayjustnowRedirect(_)),
             } => Ok(Self::PayLater),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
@@ -10363,7 +10439,13 @@ pub fn generate_payment_sync_response(
                 sender_payment_instrument_id: None,
                 splits: None,
                 settlement_status: None,
-                connector_feature_data: None,
+                connector_feature_data: convert_connector_metadata_to_secret_string(
+                    router_data_v2
+                        .resource_common_data
+                        .connector_feature_data
+                        .as_ref()
+                        .map(|metadata| metadata.peek().clone()),
+                ),
                 connector_returned_payment_method_details: None,
                 payment_account_reference: None,
             })
@@ -10603,6 +10685,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
 
             grpc_api_types::payments::PaymentMethodType::ApplePay => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::GooglePay => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethodType::Masterpass => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::AmazonPay => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::PayPal => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::WeChatPay => Ok(Self::Wallet),
@@ -10636,6 +10719,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::UpiIntent => Ok(Self::Upi),
 
             grpc_api_types::payments::PaymentMethodType::Affirm => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethodType::Float => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethodType::Payflex => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethodType::HappyPay => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethodType::Payjustnow => Ok(Self::PayLater),
             grpc_api_types::payments::PaymentMethodType::AfterpayClearpay => Ok(Self::PayLater),
             grpc_api_types::payments::PaymentMethodType::Alma => Ok(Self::PayLater),
             grpc_api_types::payments::PaymentMethodType::Atome => Ok(Self::PayLater),
@@ -10662,6 +10749,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::Ach => Ok(Self::BankTransfer),
             grpc_api_types::payments::PaymentMethodType::Sepa => Ok(Self::BankTransfer),
             grpc_api_types::payments::PaymentMethodType::Bacs => Ok(Self::BankTransfer),
+            grpc_api_types::payments::PaymentMethodType::PeachEft => Ok(Self::BankTransfer),
 
             grpc_api_types::payments::PaymentMethodType::ClassicReward => Ok(Self::Reward),
             grpc_api_types::payments::PaymentMethodType::Evoucher => Ok(Self::Reward),
@@ -15584,6 +15672,10 @@ pub enum PaymentMethodDataType {
     AlmaRedirect,
     TamaraRedirect,
     AtomeRedirect,
+    FloatRedirect,
+    PayflexRedirect,
+    HappyPayRedirect,
+    PayjustnowRedirect,
     BancontactCard,
     Bizum,
     Blik,
@@ -15621,6 +15713,7 @@ pub enum PaymentMethodDataType {
     MandiriVaBankTransfer,
     Pix,
     Pse,
+    PeachEft,
     Crypto,
     MandatePayment,
     Reward,
@@ -15660,6 +15753,7 @@ pub enum PaymentMethodDataType {
     Satispay,
     Wero,
     LazyPayRedirect,
+    Masterpass,
     PhonePeRedirect,
     BillDeskRedirect,
     CashfreeRedirect,

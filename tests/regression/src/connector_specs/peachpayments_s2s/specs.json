@@ -1,0 +1,51 @@
+{
+  "connector": "peachpayments_s2s",
+  "supported_suites": [
+    "PaymentService/Authorize",
+    "PaymentService/Get",
+    "PaymentService/Refund",
+    "RefundService/Get"
+  ],
+  "supported_payment_methods": [
+    "float_redirect",
+    "payflex_redirect",
+    "happy_pay_redirect",
+    "payjustnow_redirect",
+    "peach_eft",
+    "masterpass"
+  ],
+  "unsupported_scenarios": {
+    "PaymentService/Authorize": {
+      "no3ds_auto_capture_payjustnow_redirect": "Declared but not certified: PayJustNow requires a merchant profile with this rail provisioned in the target environment; enable this scenario only after that profile is verified."
+    },
+    "PaymentService/Get": {
+      "sync_payment": "The shared scenario chains to an unsupported card Authorize; use the method-specific Peach redirect sync scenarios instead.",
+      "sync_payment_with_handle_response": "The shared scenario chains to an unsupported card Authorize; use the method-specific Peach redirect sync scenarios instead.",
+      "sync_payment_payjustnow_redirect": "Declared but not certified: PayJustNow requires a merchant profile with this rail provisioned in the target environment; enable this scenario only after that profile is verified."
+    },
+    "PaymentService/Refund": {
+      "refund_full_amount": "The shared scenario chains to an unsupported card Authorize; use the eligible method-specific full-refund scenarios after shopper completion and a CHARGED-payment precondition become available. PeachEFT has no refund scenario and Masterpass is full-refund only.",
+      "refund_full_amount_float_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
+      "refund_full_amount_happy_pay_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
+      "refund_full_amount_masterpass": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before the full wallet Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
+      "refund_full_amount_payflex_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
+      "refund_full_amount_payjustnow_redirect": "Not live-runnable: PayJustNow requires a merchant profile with this rail provisioned in the target environment, and the redirect Authorize needs shopper completion to reach CHARGED before Refund. Enable only after both profile provisioning and a harness captured-payment precondition are available.",
+      "refund_partial_amount": "The shared scenario chains to an unsupported card Authorize; use the eligible PayLater partial-refund scenarios after shopper completion and a CHARGED-payment precondition become available. PeachEFT and Masterpass partial refunds are not supported.",
+      "refund_partial_amount_float_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
+      "refund_partial_amount_happy_pay_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
+      "refund_partial_amount_payflex_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
+      "refund_partial_amount_payjustnow_redirect": "Not live-runnable: PayJustNow requires a merchant profile with this rail provisioned in the target environment, and the redirect Authorize needs shopper completion to reach CHARGED before Refund. Enable only after both profile provisioning and a harness captured-payment precondition are available.",
+      "refund_with_reason": "The shared scenario chains to an unsupported card Authorize; the connector-specific paths currently cover full and eligible partial refunds without a reason."
+    },
+    "RefundService/Get": {
+      "RefundService/Get": "The exact generic RefundService/Get scenario chains to an unsupported card Authorize and generic Refund; method-specific RSync scenarios remain excluded until shopper completion can produce the required CHARGED payment.",
+      "refund_sync": "The shared scenario chains to an unsupported card Authorize and generic Refund; use method-specific scenarios only after shopper completion and a CHARGED-payment precondition become available.",
+      "refund_sync_float_redirect_full": "Not live-runnable: RSync depends on a Refund whose redirect Authorize has no shopper-completion path to CHARGED in the harness. Retain for certification once captured-payment prerequisites are supported.",
+      "refund_sync_happy_pay_redirect_full": "Not live-runnable: RSync depends on a Refund whose redirect Authorize has no shopper-completion path to CHARGED in the harness. Retain for certification once captured-payment prerequisites are supported.",
+      "refund_sync_masterpass_full": "Not live-runnable: RSync depends on a full wallet Refund whose redirect Authorize has no shopper-completion path to CHARGED in the harness. Retain for certification once captured-payment prerequisites are supported.",
+      "refund_sync_payflex_redirect_full": "Not live-runnable: RSync depends on a Refund whose redirect Authorize has no shopper-completion path to CHARGED in the harness. Retain for certification once captured-payment prerequisites are supported.",
+      "refund_sync_payjustnow_redirect_full": "Not live-runnable: PayJustNow requires a profile with this rail provisioned and a shopper-completed CHARGED payment before Refund/RSync. Enable only after profile provisioning and harness support for captured-payment prerequisites.",
+      "refund_sync_with_reason": "The shared scenario chains to an unsupported card Authorize and generic Refund; the connector-specific paths currently cover full-refund sync without a reason."
+    }
+  }
+}

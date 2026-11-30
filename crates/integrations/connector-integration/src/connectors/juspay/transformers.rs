@@ -683,6 +683,7 @@ fn wallet_to_juspay(
         | WalletData::SatispayIntent(_)
         | WalletData::SatispayQr(_)
         | WalletData::Wero(_)
+        | WalletData::Masterpass {}
         | WalletData::Paze(_)
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
@@ -774,6 +775,10 @@ fn paylater_to_juspay(
         | PayLaterData::PayBrightRedirect {}
         | PayLaterData::WalleyRedirect {}
         | PayLaterData::AlmaRedirect {}
+        | PayLaterData::FloatRedirect {}
+        | PayLaterData::PayflexRedirect {}
+        | PayLaterData::HappyPayRedirect {}
+        | PayLaterData::PayjustnowRedirect {}
         | PayLaterData::TamaraRedirect {}) => Err(error_stack::report!(
             errors::IntegrationError::NotImplemented(
                 format!(

@@ -1343,6 +1343,7 @@ impl TryFrom<common_enums::PaymentMethodType> for StripePaymentMethodType {
             | common_enums::PaymentMethodType::PagoEfectivo
             | common_enums::PaymentMethodType::PayBright
             | common_enums::PaymentMethodType::Pse
+            | common_enums::PaymentMethodType::PeachEft
             | common_enums::PaymentMethodType::RedCompra
             | common_enums::PaymentMethodType::RedPagos
             | common_enums::PaymentMethodType::SamsungPay
@@ -1392,6 +1393,7 @@ impl TryFrom<common_enums::PaymentMethodType> for StripePaymentMethodType {
             | common_enums::PaymentMethodType::BancontactQr
             | common_enums::PaymentMethodType::Wero
             | common_enums::PaymentMethodType::LazyPay
+            | common_enums::PaymentMethodType::Masterpass
             | common_enums::PaymentMethodType::PhonePe
             | common_enums::PaymentMethodType::BillDesk
             | common_enums::PaymentMethodType::Cashfree
@@ -1407,6 +1409,10 @@ impl TryFrom<common_enums::PaymentMethodType> for StripePaymentMethodType {
             | common_enums::PaymentMethodType::Payhere
             | common_enums::PaymentMethodType::Boost
             | common_enums::PaymentMethodType::AliPayPlus
+            | common_enums::PaymentMethodType::Float
+            | common_enums::PaymentMethodType::Payflex
+            | common_enums::PaymentMethodType::HappyPay
+            | common_enums::PaymentMethodType::Payjustnow
             | common_enums::PaymentMethodType::QwikcilverWallet
             | common_enums::PaymentMethodType::Ted => Err(IntegrationError::NotImplemented(
                 get_unimplemented_payment_method_error_message("stripe"),
@@ -1622,6 +1628,10 @@ impl TryFrom<&PayLaterData> for StripePaymentMethodType {
             | PayLaterData::PayBrightRedirect {}
             | PayLaterData::WalleyRedirect {}
             | PayLaterData::AtomeRedirect {}
+            | PayLaterData::FloatRedirect {}
+            | PayLaterData::PayflexRedirect {}
+            | PayLaterData::HappyPayRedirect {}
+            | PayLaterData::PayjustnowRedirect {}
             | PayLaterData::TamaraRedirect {} => Err(IntegrationError::NotImplemented(
                 get_unimplemented_payment_method_error_message("stripe"),
                 Default::default(),
@@ -1712,6 +1722,7 @@ fn get_stripe_payment_method_type_from_wallet_data(
         | WalletData::SatispayQr(_)
         | WalletData::Wero(_)
         | WalletData::LazyPayRedirect(_)
+        | WalletData::Masterpass {}
         | WalletData::PhonePeRedirect(_)
         | WalletData::BillDeskRedirect(_)
         | WalletData::CashfreeRedirect(_)
@@ -2005,6 +2016,7 @@ fn create_stripe_payment_method<
                 .into())
             }
             payment_method_data::BankTransferData::Pse {}
+            | payment_method_data::BankTransferData::PeachEft {}
             | payment_method_data::BankTransferData::LocalBankTransfer { .. }
             | payment_method_data::BankTransferData::InstantBankTransfer {}
             | payment_method_data::BankTransferData::InstantBankTransferFinland { .. }
@@ -2535,6 +2547,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | WalletData::SatispayQr(_)
             | WalletData::Wero(_)
             | WalletData::LazyPayRedirect(_)
+            | WalletData::Masterpass {}
             | WalletData::PhonePeRedirect(_)
             | WalletData::BillDeskRedirect(_)
             | WalletData::CashfreeRedirect(_)
@@ -6660,6 +6673,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 }
                 payment_method_data::BankTransferData::Pix { .. }
                 | payment_method_data::BankTransferData::Pse {}
+                | payment_method_data::BankTransferData::PeachEft {}
                 | payment_method_data::BankTransferData::PermataBankTransfer { .. }
                 | payment_method_data::BankTransferData::BcaBankTransfer { .. }
                 | payment_method_data::BankTransferData::BniVaBankTransfer { .. }

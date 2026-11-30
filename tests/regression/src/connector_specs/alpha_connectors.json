@@ -106,6 +106,9 @@
     "paytm": {},
     "payu": {},
     "peachpayments": {},
+    "peachpayments_s2s": {
+      "reason": "No live certification has been performed with CI credentials. All six redirect Authorize paths and their PSync scenarios need a profile-provisioned sandbox and shopper completion; eligible captured-payment Refund/RSync scenarios need the same shopper-completion path to CHARGED before they can run. PayJustNow additionally requires a merchant profile with that rail provisioned in the target environment. Remove this entry only after CI credentials and required profiles are provisioned and the harness can complete shoppers to certify all six redirect/PSync paths plus eligible CHARGED-payment Refund/RSync scenarios."
+    },
     "phonepe": {},
     "pinelabs_online": {},
     "placetopay": {},
