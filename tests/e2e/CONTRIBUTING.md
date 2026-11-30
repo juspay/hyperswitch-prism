@@ -8,6 +8,8 @@ Start with `scenarios/payments/create-confirm/card/one-time/no3ds/automatic-capt
 
 Keep the suite small and rigorous. One scenario represents one merchant-visible journey from required setup through its meaningful outcome; it can contain several API calls and assertion groups. A manual-capture scenario therefore authorizes and captures, a connector-mandate recurring scenario establishes and consumes the mandate, and a refund scenario creates the payment before proving the refund. Do not split a journey merely by endpoint, setup step, field or assertion. Add another scenario only for a materially different behavior, state transition, integration path or risk. If the existing journey already observes the behavior, strengthen its request and assertions instead.
 
+Derive folders and names from the HS public resource/operation, HS/UCS domain types, established payment terminology and the nearest existing scenario—in that order. Organize broad to narrow, use lowercase kebab-case, and make the full path describe the distinguishing merchant behavior and outcome. Shared paths never use a connector name or internal implementation term. A new folder axis requires an authoritative documented concept and an explanation of why the existing taxonomy cannot represent it.
+
 The complete decision rules for AI-assisted contributions are in `.skills/e2e-scenario-authoring/SKILL.md`.
 
 ## One supported contribution pattern

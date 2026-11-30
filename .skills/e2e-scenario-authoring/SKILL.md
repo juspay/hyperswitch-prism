@@ -69,6 +69,36 @@ A complete journey should assert every stable and relevant contract it already o
 
 Do not weaken a shared scenario to match an existing connector bug. Keep the general contract correct. Fix the implementation, add a narrowly justified connector expectation only when the connector's documented behavior is genuinely different, or exclude unsupported coverage with a precise reason.
 
+## Naming and folder taxonomy
+
+Treat the scenario tree as a payment-domain taxonomy, not as storage chosen for one implementation. Derive names in this order:
+
+1. HS public API/OpenAPI resource and operation;
+2. HS and UCS domain types, statuses and flow names;
+3. established payment terminology from scheme/EMVCo standards or official connector documentation;
+4. the nearest existing scenario path.
+
+Use connector documentation for connector behavior, not to rename a shared concept after one processor's proprietary term. Shared paths never contain a connector name, synthetic merchant name, ticket number or implementation class.
+
+Build paths from broad contract to narrow behavior, using only applicable segments:
+
+```text
+<resource>/<operation>/<payment-method>/<merchant-use>/<mechanism>/<authentication>/<journey>.spec.ts
+```
+
+The current structure intentionally uses public operations for directories and merchant meaning for filenames. For example, `payments/cancel/full-void-authorized-payment.spec.ts` uses the HS cancel operation while describing the payment-domain void journey. `refunds/reverse/reverse-successful-refund-before-settlement.spec.ts` follows the refund-reversal API and business outcome.
+
+Naming rules:
+
+- Use lowercase kebab-case and existing canonical terms such as `no3ds`, `three-ds`, `connector-mandate`, `network-transaction-id`, `automatic-capture` and `manual-capture`.
+- Prefer complete domain words over internal abbreviations. Use an abbreviation only when it is the established external term and define it in scenario metadata when its meaning is not obvious.
+- Make the full path read as the journey's distinguishing behavior and outcome. Filenames should expose sequencing when it matters, such as `setup-mandate-then-recurring` or `create-then-confirm`.
+- Name by behavior, not by the connector that first implements it, the helper used, or the current bug.
+- A `.planned.ts` placeholder occupies the exact path its future `.spec.ts` will use. Do not create speculative folders without a documented merchant journey.
+- Do not create two folder axes for synonyms. Preserve the established canonical term and explain API-versus-business wording when both are necessary.
+
+Before introducing or renaming a folder, state in the PR which authoritative API type, documented payment concept, or materially different journey requires it and why the existing taxonomy cannot express it. Avoid naming churn when an existing name is accurate; rename misleading paths as a deliberate migration with catalog, imports, documentation and report expectations updated together.
+
 ## Keep the journey visible
 
 The spec owns:
@@ -103,13 +133,14 @@ Do not copy stale timestamps, deprecated aliases, connector-specific metadata or
 ## Implementation workflow
 
 1. Classify the request as an extension of an existing journey or a genuinely new journey.
-2. Confirm the intended contract from HS types, UCS code, connector documentation and existing tests. Do not infer correctness only from the current sandbox response.
-3. Reuse the closest neutral JSON request fixture. Keep scenario-defining patches visible at the call site.
-4. Include all prerequisite calls needed to reach the merchant outcome and consume the artifacts they produce.
-5. Add strict assertions at meaningful checkpoints and the terminal outcome. A pending state is not success unless that state is the documented purpose of the scenario.
-6. Apply connector differences through stable call IDs and typed configuration. Never branch on connector names inside a shared spec.
-7. Run `npm run check`, `npm run list`, and the affected real sandbox journey. Run the full connector suite when shared test data, operations, fixtures or framework behavior changed.
-8. Review the published diff as a new testing-team contributor. Remove hidden behavior, duplicated journeys, unproven claims and unnecessary extension points.
+2. Place and name it from the authoritative API/payment concepts and existing taxonomy. Justify any new folder axis.
+3. Confirm the intended contract from HS types, UCS code, connector documentation and existing tests. Do not infer correctness only from the current sandbox response.
+4. Reuse the closest neutral JSON request fixture. Keep scenario-defining patches visible at the call site.
+5. Include all prerequisite calls needed to reach the merchant outcome and consume the artifacts they produce.
+6. Add strict assertions at meaningful checkpoints and the terminal outcome. A pending state is not success unless that state is the documented purpose of the scenario.
+7. Apply connector differences through stable call IDs and typed configuration. Never branch on connector names inside a shared spec.
+8. Run `npm run check`, `npm run list`, and the affected real sandbox journey. Run the full connector suite when shared test data, operations, fixtures or framework behavior changed.
+9. Review the published diff as a new testing-team contributor. Remove hidden behavior, duplicated journeys, unproven claims and unnecessary extension points.
 
 ## Final self-review
 
@@ -123,6 +154,8 @@ Do not finish until all answers are yes:
 - Would a new connector inherit the shared contract by default?
 - Are connector deviations visible, documented and data-only?
 - Is the spec understandable without reading framework internals?
+- Does its path use authoritative payment terminology and fit the existing broad-to-narrow taxonomy?
+- Is every new folder axis justified by a materially different documented concept?
 - Does the change preserve or explicitly account for relevant Cypress coverage?
 - Are all values synthetic and all reports free of secrets and real identifiers?
 
