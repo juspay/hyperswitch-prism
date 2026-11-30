@@ -502,6 +502,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             ssl_user_id: u(),
             ssl_pin: Secret::new("probe_pin".to_string()),
             base_url: None,
+            ssl_vendor_id: None,
         },
         ConnectorEnum::Fiserv => ConnectorSpecificConfig::Fiserv {
             api_key: k(),
@@ -914,6 +915,12 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             merchant_id: k(),
             app_secret: k(),
             merchant_secret: k(),
+            base_url: None,
+        },
+        ConnectorEnum::Revpay => ConnectorSpecificConfig::Revpay {
+            merchant_id: k(),
+            merchant_key: k(),
+            key_index: k(),
             base_url: None,
         },
         ConnectorEnum::Betterpayment => ConnectorSpecificConfig::Betterpayment {

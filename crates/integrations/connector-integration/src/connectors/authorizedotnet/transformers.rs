@@ -517,6 +517,8 @@ impl<T: PaymentMethodDataTypes> TryFrom<&WalletData> for PaymentDetails<T> {
             | WalletData::PayURedirect(_)
             | WalletData::EaseBuzzRedirect(_)
             | WalletData::PaymayaRedirect(_)
+            | WalletData::AliPayPlusRedirect {}
+            | WalletData::BoostRedirect {}
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
@@ -631,6 +633,8 @@ fn get_decrypted_wallet_card(
         | WalletData::PayURedirect(_)
         | WalletData::EaseBuzzRedirect(_)
         | WalletData::PaymayaRedirect(_)
+        | WalletData::AliPayPlusRedirect {}
+        | WalletData::BoostRedirect {}
         | WalletData::PayhereRedirect {}
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
@@ -4263,6 +4267,7 @@ pub struct AuthorizedotnetWebhookObjectId {
 #[serde(rename_all = "camelCase")]
 pub struct AuthorizedotnetWebhookPayload {
     pub id: Option<String>,
+    pub response_code: Option<i32>,
     /// `payload.merchantReferenceId`: echo of the request `refId`; absent when no
     /// `refId` was sent (techspec "IncomingWebhook").
     pub merchant_reference_id: Option<String>,

@@ -4,7 +4,11 @@ use std::fmt::Debug;
 
 use common_enums::CurrencyUnit;
 use common_utils::{
-    errors::CustomResult, events, ext_traits::ByteSliceExt, request::RequestContent, FloatMajorUnit,
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
+    request::{Method, Request, RequestBuilder, RequestContent},
+    FloatMajorUnit,
 };
 use domain_types::{
     connector_flow::{
@@ -12,11 +16,12 @@ use domain_types::{
         ServerAuthenticationToken, SetupMandate, Void, VoidPC,
     },
     connector_types::{
-        PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
-        PaymentsCaptureData, PaymentsIncrementalAuthorizationData, PaymentsResponseData,
-        PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
-        RepeatPaymentData, ServerAuthenticationTokenRequestData,
-        ServerAuthenticationTokenResponseData, SetupMandateRequestData,
+        ConnectorWebhookSecrets, EventType, PaymentFlowData, PaymentVoidData,
+        PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
+        PaymentsIncrementalAuthorizationData, PaymentsResponseData, PaymentsSyncData,
+        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
+        RequestDetails, ServerAuthenticationTokenRequestData,
+        ServerAuthenticationTokenResponseData, SetupMandateRequestData, WebhookResourceReference,
     },
     errors,
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
@@ -46,7 +51,7 @@ use transformers::{
     FiservcommercehubSetupMandateRequest, FiservcommercehubSetupMandateResponse,
     FiservcommercehubVoidPCRequest, FiservcommercehubVoidRequest,
     FiservcommercehubVoidResponse as FiservcommercehubVoidPCResponse,
-    FiservcommercehubVoidResponse,
+    FiservcommercehubVoidResponse, FiservcommercehubWebhookBody,
 };
 
 use super::macros;
@@ -455,24 +460,16 @@ macros::create_all_prerequisites!(
         pub fn build_repeat_payment_headers(
             &self,
             req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+            request_body_str: &str,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError>
-        where
-            Self: ConnectorIntegrationV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
         {
             let auth =
                 fiservcommercehub::FiservcommercehubAuthType::try_from(&req.connector_config)
                     .change_context(errors::IntegrationError::FailedToObtainAuthType { context: Default::default() })?;
 
-            let temp_request_body = self.get_request_body(req)?;
-            let request_body_str = match temp_request_body.map(|d| d.content) {
-                Some(RequestContent::Json(json_body)) => serde_json::to_string(&json_body)
-                    .change_context(errors::IntegrationError::RequestEncodingFailed { context: Default::default() })?,
-                None => String::new(),
-                _ => return Err(errors::IntegrationError::RequestEncodingFailed { context: Default::default() })?
-            };
             auth.build_hmac_headers(
                 self.common_get_content_type(),
-                &request_body_str,
+                request_body_str,
             )
         }
 
@@ -667,6 +664,42 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Fiservcommercehub<T>
 {
+    fn verify_webhook_source(
+        &self,
+        _request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<bool, error_stack::Report<errors::WebhookError>> {
+        Ok(false)
+    }
+
+    fn get_event_type(
+        &self,
+        request: RequestDetails,
+    ) -> Result<EventType, error_stack::Report<errors::WebhookError>> {
+        let payload: FiservcommercehubWebhookBody = request
+            .body
+            .parse_struct("FiservcommercehubWebhookBody")
+            .change_context(errors::WebhookError::WebhookBodyDecodingFailed)
+            .attach_printable(
+                "Failed to parse Fiservcommercehub webhook body to determine event type",
+            )?;
+        Ok(payload.get_event_type())
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Option<WebhookResourceReference>, error_stack::Report<errors::WebhookError>> {
+        let payload: FiservcommercehubWebhookBody = request
+            .body
+            .parse_struct("FiservcommercehubWebhookBody")
+            .change_context(errors::WebhookError::WebhookBodyDecodingFailed)
+            .attach_printable(
+                "Failed to parse Fiservcommercehub webhook body to build the webhook reference",
+            )?;
+        Ok(Some(payload.into_webhook_event_reference()))
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -809,9 +842,7 @@ macros::macro_connector_implementation!(
                 PaymentsAuthorizeData<T>,
                 PaymentsResponseData,
             >,
-        ) -> CustomResult<Option<common_utils::request::Request>, errors::IntegrationError> {
-            use common_utils::request::{Method, RequestBuilder};
-
+        ) -> CustomResult<Option<Request>, errors::IntegrationError> {
             let input_data = FiservcommercehubRouterData {
                 connector: self.to_owned(),
                 router_data: req.clone()
@@ -1089,11 +1120,29 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
-        fn get_headers(
+        fn build_request_v2(
             &self,
             req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
-        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
-            self.build_repeat_payment_headers(req)
+        ) -> CustomResult<Option<Request>, errors::IntegrationError> {
+            let input_data = FiservcommercehubRouterData {
+                connector: self.to_owned(),
+                router_data: req.clone(),
+            };
+            let request_body: FiservcommercehubRepeatPaymentRequest =
+                FiservcommercehubRepeatPaymentRequest::try_from(input_data)?;
+            let request_body_str = serde_json::to_string(&request_body)
+                .change_context(errors::IntegrationError::RequestEncodingFailed { context: Default::default() })?;
+            let headers = self.build_repeat_payment_headers(req, &request_body_str)?;
+
+            Ok(Some(
+                RequestBuilder::new()
+                    .method(Method::Post)
+                    .url(&self.get_url(req)?)
+                    .attach_default_headers()
+                    .headers(headers)
+                    .set_optional_body(Some(RequestContent::Json(Box::new(request_body))))
+                    .build(),
+            ))
         }
 
         fn get_url(
@@ -1127,9 +1176,7 @@ macros::macro_connector_implementation!(
                 SetupMandateRequestData<T>,
                 PaymentsResponseData,
             >,
-        ) -> CustomResult<Option<common_utils::request::Request>, errors::IntegrationError> {
-            use common_utils::request::{Method, RequestBuilder};
-
+        ) -> CustomResult<Option<Request>, errors::IntegrationError> {
             let input_data = FiservcommercehubRouterData {
                 connector: self.to_owned(),
                 router_data: req.clone()
