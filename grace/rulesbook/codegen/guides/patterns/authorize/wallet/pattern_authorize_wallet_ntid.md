@@ -539,7 +539,11 @@ where
 
         Ok(Self {
             source,
-            amount: item.amount,
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&item.router_data.request.money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: item.router_data.request.currency,
             previous_payment_id: previous_id,
             merchant_initiated: Some(merchant_initiated),

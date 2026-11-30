@@ -869,7 +869,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(item: ...) -> Result<Self, Self::Error> {
-        let amount = item.amount;
+        let amount = item
+            .connector
+            .amount_converter
+            .convert(&item.router_data.request.money)
+            .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?;
         let currency = item.router_data.request.currency.to_string();
 
         let wallet_data = match &item.router_data.request.payment_method_data {

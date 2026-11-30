@@ -889,7 +889,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
         };
 
         Ok(Self {
-            amount: item.amount,
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: router_data.request.currency.to_string(),
             payment_method,
             reference: router_data.resource_common_data.connector_request_reference_id.clone(),

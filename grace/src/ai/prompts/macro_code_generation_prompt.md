@@ -406,8 +406,12 @@ impl{{if flow.needs_generic}}<T: PaymentMethodDataTypes + Debug + Sync + Send + 
         let router_data = item.router_data;
         let connector = item.connector;
 
-        // Convert amount
-        let amount = item.amount;
+        // Convert amount with the connector's declared converter (noon/transformers.rs:627-630).
+        // The Money field is per flow: `money` (Authorize/PSync/...), `capture_money`, `refund_money`.
+        let amount = connector
+            .amount_converter
+            .convert(&router_data.request.money)
+            .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?;
 
         // Extract payment method if needed
         {{if flow.needs_payment_method}}

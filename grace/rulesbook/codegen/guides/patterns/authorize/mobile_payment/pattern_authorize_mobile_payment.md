@@ -314,7 +314,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         validate_msisdn(msisdn.peek())?;
 
                         Ok(Self {
-                            amount: item.amount,
+                            amount: item
+                                .connector
+                                .amount_converter
+                                .convert(&router_data.request.money)
+                                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
                             currency: router_data.request.currency.to_string(),
                             reference: router_data.resource_common_data.connector_request_reference_id.clone(),
                             msisdn: msisdn.clone(),

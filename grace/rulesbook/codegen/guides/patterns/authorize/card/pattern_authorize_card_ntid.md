@@ -518,7 +518,12 @@ where
             previous_transaction_id: Some(Secret::new(nti)),
             // MIT indicator
             merchant_initiated: true,
-            amount: item.amount.clone(),
+            // cybersource/transformers.rs:4468-4471
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&item.router_data.request.money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: item.router_data.request.currency,
         })
     }

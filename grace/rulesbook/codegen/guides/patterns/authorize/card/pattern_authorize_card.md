@@ -185,7 +185,11 @@ impl<T: PaymentMethodDataTypes> TryFrom<ConnectorRouterData<Authorize, PaymentsA
                 Ok(Self {
                     card: card_details,
                     amount: Amount {
-                        value: item.amount,
+                        value: item
+                            .connector
+                            .amount_converter
+                            .convert(&router_data.request.money)
+                            .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
                         currency: router_data.request.currency,
                     },
                 })

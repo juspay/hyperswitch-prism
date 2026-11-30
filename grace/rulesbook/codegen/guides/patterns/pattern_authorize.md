@@ -551,7 +551,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
         };
 
         Ok(Self {
-            amount: item.amount, // Use converted amount from RouterData
+            // Converter declared in `amount_converters: [..]` (cybersource/transformers.rs:4468-4471).
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: router_data.request.currency.to_string(),
             payment_method,
             reference: router_data.resource_common_data.connector_request_reference_id.clone(),

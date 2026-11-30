@@ -119,7 +119,7 @@ status: AttemptStatus::Charged, // Hardcoded!
 let status = common_enums::AttemptStatus::from(response.status.clone());
 
 // WRONG - Unnecessary validation
-if item.amount.get_amount_as_i64() <= 0 { ... } // Already validated upstream
+if router_data.request.capture_money.amount().get_amount_as_i64() <= 0 { ... } // Already validated upstream
 
 // CORRECT - API-required validation with purpose
 // Purpose: API requires original transaction reference for capture
@@ -656,7 +656,12 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, PaymentFlowData, Pa
         let transaction_id = router_data.request.get_connector_transaction_id()?;
 
         Ok(Self {
-            amount: item.amount, // Converted amount from RouterData
+            // Converter declared in `amount_converters: [..]` (noon/transformers.rs:1193-1196).
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.capture_money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: router_data.request.currency.to_string(),
             transaction_id: Some(transaction_id.clone()),
             reference: Some(router_data.resource_common_data.connector_request_reference_id.clone()),
@@ -691,7 +696,11 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, PaymentFlowData, Pa
                 merchant_authentication: auth,
                 transaction_request: {ConnectorName}CaptureTransactionDetails {
                     transaction_type: {ConnectorName}TransactionType::PriorAuthCaptureTransaction,
-                    amount: item.amount,
+                    amount: item
+                        .connector
+                        .amount_converter
+                        .convert(&router_data.request.capture_money)
+                        .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
                     ref_trans_id: transaction_id.clone(),
                 },
             },
@@ -1165,7 +1174,11 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>>
         }
 
         Ok(Self {
-            amount: item.amount,
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.capture_money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: router_data.request.currency.to_string(),
             transaction_id,
         })
@@ -1188,7 +1201,7 @@ if router_data.request.currency.to_string().len() != 3 {
 }
 
 // AVOID: Unnecessary validation - amount is already validated upstream
-if item.amount.get_amount_as_i64() <= 0 {
+if router_data.request.capture_money.amount().get_amount_as_i64() <= 0 {
     return Err(IntegrationError::InvalidDataFormat {
         field_name: "amount",
         context: Default::default(),
@@ -1490,7 +1503,7 @@ fn calculate_sequence(router_data: &RouterDataV2<Capture, ...>) -> CaptureSequen
 /// Convert amounts for partial capture requests
 fn convert_partial_amount(router_data: &CaptureRouterData) -> AmountValue {
     AmountValue {
-        amount: router_data.amount.get_amount_as_i64(),
+        amount: router_data.router_data.request.capture_money.amount().get_amount_as_i64(),
         currency: router_data.router_data.request.currency.to_string(),
     }
 }
@@ -1684,7 +1697,7 @@ impl TryFrom<CaptureRouterData> for CaptureRequest {
         } else {
             // Return complex object for partial captures
             Ok(CaptureRequest::Complex(ComplexCaptureData {
-                amount: item.amount.get_amount_as_i64(),
+                amount: router_data.request.capture_money.amount().get_amount_as_i64(),
                 currency: router_data.request.currency.to_string(),
                 reference: router_data.resource_common_data.connector_request_reference_id.clone(),
                 sequence: Some(CaptureSequence {
@@ -1766,7 +1779,7 @@ impl TryFrom<CaptureRouterData> for ConditionalCaptureRequest {
             // Full request for partial capture
             Ok(Self {
                 transaction_id: Some(router_data.request.get_connector_transaction_id()?),
-                amount: Some(item.amount.get_amount_as_i64()),
+                amount: Some(router_data.request.capture_money.amount().get_amount_as_i64()),
                 currency: Some(router_data.request.currency.to_string()),
                 reference: Some(router_data.resource_common_data.connector_request_reference_id.clone()),
                 sequence: Some(CaptureSequence { number: 1, total: 1 }),
@@ -1841,7 +1854,7 @@ impl TryFrom<CaptureRouterData> for NullAwareCaptureRequest {
             (CaptureAmount::FullCapture, None)
         } else {
             (
-                CaptureAmount::PartialCapture(item.amount.get_amount_as_i64()),
+                CaptureAmount::PartialCapture(router_data.request.capture_money.amount().get_amount_as_i64()),
                 Some(serde_json::json!({
                     "number": 1,
                     "total": 1
@@ -1917,7 +1930,7 @@ impl TryFrom<CaptureRouterData> for Value {
             // Include amount only for partial captures
             .add_field_if(
                 "amount", 
-                item.amount.get_amount_as_i64(), 
+                router_data.request.capture_money.amount().get_amount_as_i64(), 
                 !is_full_capture
             )
             // Include currency only for partial captures
@@ -2219,14 +2232,14 @@ impl TryFrom<CaptureRouterData> for ConditionalCaptureRequest {
             ComplexityLevel::Simple => {
                 // Basic capture with amount and currency
                 Ok(ConditionalCaptureRequest::SimpleCapture(SimpleCaptureRequest {
-                    amount: item.amount.get_amount_as_i64(),
+                    amount: router_data.request.capture_money.amount().get_amount_as_i64(),
                     currency: router_data.request.currency.to_string(),
                 }))
             },
             ComplexityLevel::Complex => {
                 // Advanced capture with full metadata
                 Ok(ConditionalCaptureRequest::ComplexCapture(ComplexCaptureRequest {
-                    amount: item.amount.get_amount_as_i64(),
+                    amount: router_data.request.capture_money.amount().get_amount_as_i64(),
                     currency: router_data.request.currency.to_string(),
                     reference: generate_capture_reference(&router_data),
                     sequence: calculate_capture_sequence(&router_data)?,
@@ -2653,8 +2666,13 @@ Most connectors use the same amount format for capture as authorization:
 ```rust
 impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>> for {ConnectorName}CaptureRequest {
     fn try_from(item: {ConnectorName}RouterData<...>) -> Result<Self, Self::Error> {
+        // Same converter as Authorize (noon/transformers.rs:1193-1196).
         Ok(Self {
-            amount: item.amount, // Use pre-converted amount
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&item.router_data.request.capture_money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             // ...
         })
     }
@@ -2675,7 +2693,11 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>> for {Connect
         let capture_amount = router_data.request.capture_money.amount();
 
         Ok(Self {
-            amount: item.amount, // Already converted
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.capture_money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             // Partial-capture detection is connector-specific: compare against the
             // authorized amount the connector reported on Authorize (carried in
             // `connector_feature_data` / `metadata`), or use `multiple_capture_data`.
@@ -2694,9 +2716,11 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>> for {Connect
     fn try_from(item: {ConnectorName}RouterData<...>) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         
-        // Validate currency matches original authorization
-        if let Some(original_currency) = &router_data.request.currency {
-            if original_currency != &router_data.request.currency {
+        // Validate currency matches the payment's. `request.currency` is a plain
+        // `Currency`; the payment's amount is `PaymentFlowData.money: Option<Money>`
+        // (read the same way in noon/transformers.rs:1090).
+        if let Some(payment_money) = router_data.resource_common_data.money.as_ref() {
+            if payment_money.currency() != router_data.request.currency {
                 return Err(IntegrationError::InvalidDataFormat {
                     field_name: "currency",
                     context: IntegrationErrorContext {
@@ -2712,7 +2736,11 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>> for {Connect
         }
         
         Ok(Self {
-            amount: item.amount,
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.capture_money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: router_data.request.currency.to_string(),
             // ...
         })
