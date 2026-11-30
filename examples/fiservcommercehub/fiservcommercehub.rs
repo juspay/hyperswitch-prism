@@ -1009,7 +1009,7 @@ async fn main() {
         "process_setup_recurring" => process_setup_recurring(&client, "txn_001").await,
         "process_void" => process_void(&client, "txn_001").await,
         _ => {
-            eprintln!("Unknown flow: {}. Available: process_capture, process_create_server_authentication_token, process_get, process_incremental_authorization, process_parse_event, process_recurring_charge, process_refund, process_refund_get, process_reverse, process_void", flow);
+            eprintln!("Unknown flow: {}. Available: process_checkout_autocapture, process_checkout_card, process_refund, process_void_payment, process_get_payment, process_authenticate, process_authorize, process_capture, process_create_server_authentication_token, process_get, process_incremental_authorization, process_parse_event, process_post_authenticate, process_pre_authenticate, process_proxy_authorize, process_proxy_setup_recurring, process_recurring_charge, process_refund_get, process_reverse, process_setup_recurring, process_void", flow);
             return;
         }
     };

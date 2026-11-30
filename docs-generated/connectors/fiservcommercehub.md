@@ -135,7 +135,7 @@ Simple payment that authorizes and captures in one call. Use for immediate charg
 | `PENDING` | Payment processing — await webhook for final status before fulfilling |
 | `FAILED` | Payment declined — surface error to customer, do not retry without new details |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py#L408) · [JavaScript](../../examples/fiservcommercehub/fiservcommercehub.js) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L171) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs#L505)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py#L419) · [JavaScript](../../examples/fiservcommercehub/fiservcommercehub.js) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L173) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs#L532)
 
 ### Card Payment (Authorize + Capture)
 
@@ -149,25 +149,25 @@ Two-step card payment. First authorize, then capture. Use when you need to verif
 | `PENDING` | Awaiting async confirmation — wait for webhook before capturing |
 | `FAILED` | Payment declined — surface error to customer, do not retry without new details |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py#L427) · [JavaScript](../../examples/fiservcommercehub/fiservcommercehub.js) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L187) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs#L521)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py#L438) · [JavaScript](../../examples/fiservcommercehub/fiservcommercehub.js) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L189) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs#L548)
 
 ### Refund
 
 Return funds to the customer for a completed payment.
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py#L452) · [JavaScript](../../examples/fiservcommercehub/fiservcommercehub.js) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L209) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs#L544)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py#L463) · [JavaScript](../../examples/fiservcommercehub/fiservcommercehub.js) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L211) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs#L571)
 
 ### Void Payment
 
 Cancel an authorized but not-yet-captured payment.
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py#L477) · [JavaScript](../../examples/fiservcommercehub/fiservcommercehub.js) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L231) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs#L567)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py#L488) · [JavaScript](../../examples/fiservcommercehub/fiservcommercehub.js) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L233) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs#L594)
 
 ### Get Payment Status
 
 Retrieve current payment status from the connector.
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py#L499) · [JavaScript](../../examples/fiservcommercehub/fiservcommercehub.js) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L250) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs#L586)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py#L510) · [JavaScript](../../examples/fiservcommercehub/fiservcommercehub.js) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L252) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs#L613)
 
 ## API Reference
 
@@ -325,7 +325,7 @@ Authorize a payment amount on a payment method. This reserves funds without capt
 }
 ```
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L550) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L309) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L575) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L311) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
 
 #### PaymentService.Capture
 
@@ -336,7 +336,7 @@ Finalize an authorized payment by transferring funds. Captures the authorized am
 | **Request** | `PaymentServiceCaptureRequest` |
 | **Response** | `PaymentServiceCaptureResponse` |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L210) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L132) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L584) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L323) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
 
 #### PaymentService.Get
 
@@ -347,7 +347,7 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L228) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L152) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L602) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L343) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
 
 #### PaymentService.IncrementalAuthorization
 
@@ -358,7 +358,29 @@ Increase the authorized amount for an existing payment. Enables you to capture a
 | **Request** | `PaymentServiceIncrementalAuthorizationRequest` |
 | **Response** | `PaymentServiceIncrementalAuthorizationResponse` |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L246) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L176) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L620) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L367) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+
+#### PaymentService.ProxyAuthorize
+
+Authorize using vault-aliased card data. Proxy substitutes before connector.
+
+| | Message |
+|---|---------|
+| **Request** | `PaymentServiceProxyAuthorizeRequest` |
+| **Response** | `PaymentServiceAuthorizeResponse` |
+
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L656) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L481) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+
+#### PaymentService.ProxySetupRecurring
+
+Setup recurring mandate using vault-aliased card data.
+
+| | Message |
+|---|---------|
+| **Request** | `PaymentServiceProxySetupRecurringRequest` |
+| **Response** | `PaymentServiceSetupRecurringResponse` |
+
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L665) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L517) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
 
 #### PaymentService.Refund
 
@@ -369,7 +391,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L273) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L256) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L683) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L594) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
 
 #### PaymentService.Reverse
 
@@ -380,7 +402,18 @@ Reverse a captured payment in full. Initiates a complete refund when you need to
 | **Request** | `PaymentServiceReverseRequest` |
 | **Response** | `PaymentServiceReverseResponse` |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L291) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L285) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L701) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L623) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+
+#### PaymentService.SetupRecurring
+
+Configure a payment method for recurring billing. Sets up the mandate and payment details needed for future automated charges.
+
+| | Message |
+|---|---------|
+| **Request** | `PaymentServiceSetupRecurringRequest` |
+| **Response** | `PaymentServiceSetupRecurringResponse` |
+
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L710) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L631) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
 
 #### PaymentService.Void
 
@@ -391,7 +424,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L293) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L677) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
 
 ### Refunds
 
@@ -404,7 +437,7 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L282) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L266) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L692) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L604) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
 
 ### Mandates
 
@@ -417,7 +450,7 @@ Charge using an existing stored recurring payment instruction. Processes repeat 
 | **Request** | `RecurringPaymentServiceChargeRequest` |
 | **Response** | `RecurringPaymentServiceChargeResponse` |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L264) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L218) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L674) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L556) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
 
 ### Authentication
 
@@ -430,7 +463,7 @@ Execute 3DS challenge or frictionless verification. Authenticates customer via b
 | **Request** | `PaymentMethodAuthenticationServiceAuthenticateRequest` |
 | **Response** | `PaymentMethodAuthenticationServiceAuthenticateResponse` |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L541) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L268) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L566) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L270) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
 
 #### MerchantAuthenticationService.CreateServerAuthenticationToken
 
@@ -441,4 +474,26 @@ Generate short-lived connector authentication token. Provides secure credentials
 | **Request** | `MerchantAuthenticationServiceCreateServerAuthenticationTokenRequest` |
 | **Response** | `MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse` |
 
-**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L219) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L142) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L593) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L333) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+
+#### PaymentMethodAuthenticationService.PostAuthenticate
+
+Validate authentication results with the issuing bank. Processes bank's authentication decision to determine if payment can proceed.
+
+| | Message |
+|---|---------|
+| **Request** | `PaymentMethodAuthenticationServicePostAuthenticateRequest` |
+| **Response** | `PaymentMethodAuthenticationServicePostAuthenticateResponse` |
+
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L638) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L409) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
+
+#### PaymentMethodAuthenticationService.PreAuthenticate
+
+Initiate 3DS flow before payment authorization. Collects device data and prepares authentication context for frictionless or challenge-based verification.
+
+| | Message |
+|---|---------|
+| **Request** | `PaymentMethodAuthenticationServicePreAuthenticateRequest` |
+| **Response** | `PaymentMethodAuthenticationServicePreAuthenticateResponse` |
+
+**Examples:** [Python](../../examples/fiservcommercehub/fiservcommercehub.py) · [TypeScript](../../examples/fiservcommercehub/fiservcommercehub.ts#L647) · [Kotlin](../../examples/fiservcommercehub/fiservcommercehub.kt#L446) · [Rust](../../examples/fiservcommercehub/fiservcommercehub.rs)
