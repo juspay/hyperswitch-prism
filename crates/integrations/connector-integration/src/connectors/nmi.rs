@@ -429,7 +429,7 @@ macros::create_all_prerequisites!(
             // Check if response is XML (PSync/RSync return XML)
             if response_str.trim().starts_with("<?xml") || response_str.trim().starts_with("<") {
                 // Parse XML to struct, then serialize back to JSON
-                let xml_response: SyncResponse = quick_xml::de::from_str(response_str)
+                let xml_response: SyncResponse = common_utils::xml::from_str(response_str)
                     .change_context(IntegrationError::BodySerializationFailed {
                         context: Default::default(),
                     })

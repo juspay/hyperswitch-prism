@@ -366,7 +366,7 @@ pub enum TsysTransitRegisteredUserIndicator {
     No,
 }
 pub(super) fn generate_xml<T: Serialize>(request: &T) -> Result<String, Report<IntegrationError>> {
-    let body = quick_xml::se::to_string(request).change_context(
+    let body = common_utils::xml::to_string(request).change_context(
         IntegrationError::RequestEncodingFailed {
             context: Default::default(),
         },

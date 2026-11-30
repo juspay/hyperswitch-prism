@@ -16,7 +16,7 @@ pub enum WorldpayxmlAction {
 fn generate_soap_xml<T: Serialize>(
     request: &T,
 ) -> Result<String, error_stack::Report<IntegrationError>> {
-    let xml_body = quick_xml::se::to_string(request).change_context(
+    let xml_body = common_utils::xml::to_string(request).change_context(
         IntegrationError::RequestEncodingFailed {
             context: Default::default(),
         },

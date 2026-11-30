@@ -213,7 +213,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         };
 
         // Serialize using quick-xml
-        let transaction_xml_string = quick_xml::se::to_string(&transaction_xml)
+        let transaction_xml_string = common_utils::xml::to_string(&transaction_xml)
             .unwrap_or_else(|_| String::from("<Transaction/>"));
 
         // Wrap in SOAP envelope (only the envelope structure, data is safely serialized)
@@ -1622,8 +1622,8 @@ impl GetSoapXml for BamboraapacCaptureRequest {
         };
 
         // Serialize using quick-xml
-        let capture_xml_string =
-            quick_xml::se::to_string(&capture_xml).unwrap_or_else(|_| String::from("<Capture/>"));
+        let capture_xml_string = common_utils::xml::to_string(&capture_xml)
+            .unwrap_or_else(|_| String::from("<Capture/>"));
 
         // Wrap in SOAP envelope
         format!(
@@ -1653,7 +1653,7 @@ impl GetSoapXml for BamboraapacRefundRequest {
 
         // Serialize using quick-xml
         let refund_xml_string =
-            quick_xml::se::to_string(&refund_xml).unwrap_or_else(|_| String::from("<Refund/>"));
+            common_utils::xml::to_string(&refund_xml).unwrap_or_else(|_| String::from("<Refund/>"));
 
         // Wrap in SOAP envelope
         format!(
@@ -1686,7 +1686,7 @@ impl GetSoapXml for BamboraapacSyncRequest {
         };
 
         // Serialize using quick-xml
-        let query_xml_string = quick_xml::se::to_string(&query_xml)
+        let query_xml_string = common_utils::xml::to_string(&query_xml)
             .unwrap_or_else(|_| String::from("<QueryTransaction/>"));
 
         // Wrap in SOAP envelope

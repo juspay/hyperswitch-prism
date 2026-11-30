@@ -3,7 +3,6 @@
 
 use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret, Strategy};
-use quick_xml::de;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -120,7 +119,7 @@ where
     where
         Self: Serialize,
     {
-        quick_xml::se::to_string(self)
+        crate::xml::to_string(self)
             .change_context(errors::ParsingError::EncodeError("xml"))
             .attach_printable_lazy(|| format!("Unable to convert {self:?} to a request"))
     }
@@ -264,17 +263,17 @@ where
 /// Extension trait for deserializing XML strings using `quick-xml` crate
 pub trait XmlExt {
     /// Deserialize an XML string into the specified type `<T>`.
-    fn parse_xml<T>(self) -> Result<T, de::DeError>
+    fn parse_xml<T>(self) -> Result<T, crate::xml::DeError>
     where
         T: serde::de::DeserializeOwned;
 }
 
 impl XmlExt for &str {
-    fn parse_xml<T>(self) -> Result<T, de::DeError>
+    fn parse_xml<T>(self) -> Result<T, crate::xml::DeError>
     where
         T: serde::de::DeserializeOwned,
     {
-        de::from_str(self)
+        crate::xml::from_str(self)
     }
 }
 

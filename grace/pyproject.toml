@@ -57,6 +57,8 @@ dependencies = [
     "openpyxl>=3.1.5",
     # Claude Agent SDK for spec enhancement (-e flag)
     "claude-agent-sdk>=0.1.30",
+    'soupsieve>=4.0.0; python_full_version >= "3.11.5"',
+    'filelock>=4.2.1; python_version >= "3.11"',
 ]
 
 [project.optional-dependencies]

@@ -53,7 +53,7 @@ pub fn preprocess_xml_response_bytes(
     };
 
     // Parse XML to a generic JSON Value
-    let json_value: Value = match quick_xml::de::from_str(&final_xml) {
+    let json_value: Value = match common_utils::xml::from_str(&final_xml) {
         Ok(val) => {
             tracing::info!("Successfully converted XML to JSON structure");
             val

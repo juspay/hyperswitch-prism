@@ -543,7 +543,7 @@ pub fn serialize_to_xml_string_with_root<T: Serialize>(
     root_name: &str,
     data: &T,
 ) -> Result<String, Error> {
-    let xml_content = quick_xml::se::to_string_with_root(root_name, data)
+    let xml_content = common_utils::xml::to_string_with_root(root_name, data)
         .change_context(IntegrationError::RequestEncodingFailed {
             context: Default::default(),
         })
