@@ -1031,7 +1031,8 @@ The charging call is always Authorize, never PostAuthenticate.
 - See: `guides/patterns/pattern_authentication_dispatch.md` (which leg may move money; loop termination)
 - See: `guides/patterns/pattern_authenticate.md` "Pattern C — Skipped" and
   `guides/patterns/pattern_postauthenticate.md` Appendix A (per-connector leg roster)
-- Enforced by: `grace/rulesbook/codegen/tools/threeds_gate.py` checks TDS-01/TDS-02/TDS-03
+- Enforced by: `grace/rulesbook/codegen/tools/threeds_gate.py` checks TDS-01/TDS-02/TDS-03, and
+  TDS-04 for zero-leg 3DS (`Authorize` returns the redirect; no marker declared)
 
 **Lessons Learned:**
 - Even if the connector API has a single "authenticate" endpoint, UCS requires modeling as two flows

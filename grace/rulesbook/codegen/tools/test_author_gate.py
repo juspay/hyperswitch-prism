@@ -786,6 +786,8 @@ def _replay():
     try:
         tmp = tempfile.mkdtemp()
         for d, defs in (("PaymentService_Authorize", {"auth_ok": {}}),
+                        ("PaymentService_CompleteAuthorize",
+                         {"threeds_complete_authorize_credit_card": {}}),
                         ("PaymentService_Void", {
                             "void_ok": {},
                             "void_card": {"grpc_req": {"payment_method": {"card": {}}}},
@@ -841,6 +843,20 @@ def _replay():
                            {"suite": A, "scenario": "dep", "assertion_result": "FAIL",
                             "is_dependency": True}]}
         assert check_suites(one, {}, scenario_passes(legacy), scenario_failures(legacy)) == []
+        # CompleteAuthorize dispatches as types.PaymentService/Authorize (scenario_api.rs), but
+        # its row's suite_ref names the suite, so it is proven like any declared suite and an
+        # Authorize PASS does not stand in for it
+        CA = "PaymentService/CompleteAuthorize"
+        ca = {"supported_suites": [A, CA]}
+        ca_blob = {"rows": [
+            {"method": CA, "case_id": "committed/%s/threeds_complete_authorize_credit_card" % CA,
+             "outcome": "PASS", "suite_ref": CA + "/threeds_complete_authorize_credit_card"},
+            {"method": A, "case_id": "committed/%s/auth_ok" % A, "outcome": "PASS",
+             "suite_ref": A + "/auth_ok"}]}
+        assert check_suites(ca, {}, scenario_passes(ca_blob)) == []
+        ev = check_suites(ca, {}, {(A, "auth_ok")})
+        assert [(e["suite"], e["scenario"]) for e in ev] == [
+            (CA, "threeds_complete_authorize_credit_card")], ev
         # report_rows()'s shape is refused outright, in either position
         for bad in ((one, {}, {(A, "x"): ["PASS"]}), (one, {}, set(), {(A, "x"): ["FAIL"]})):
             try:
