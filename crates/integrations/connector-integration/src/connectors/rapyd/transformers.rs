@@ -22,7 +22,10 @@ use domain_types::{
         Card, GpayTokenizationData, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber,
         WalletData,
     },
-    router_data::{ConnectorSpecificConfig, ErrorResponse},
+    router_data::{
+        AdditionalPaymentMethodConnectorResponse, ConnectorResponseData, ConnectorSpecificConfig,
+        ErrorResponse,
+    },
     router_data_v2::RouterDataV2,
     router_request_types::{AuthenticationData, BrowserInformation},
     router_response_types::RedirectForm,
@@ -238,16 +241,93 @@ impl<T: PaymentMethodDataTypes> TryFrom<(&ConnectorSpecificConfig, &Card<T>)>
     }
 }
 
-/// Rapyd `initiation_type` for `/v1/payments`. MIT replays go out as
-/// `recurring`, and customer-initiated external network token payments go
-/// out as `customer_present`. The full Rapyd vocabulary also includes
-/// `installment`, `moto`, and `unscheduled`, which are not used on this
-/// path today.
+/// Rapyd `initiation_type` for `/v1/payments`.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RapydInitiationType {
     Recurring,
     CustomerPresent,
+    Unscheduled,
+    Installment,
+}
+
+fn merge_avs_response(
+    existing: Option<ConnectorResponseData>,
+    avs_result: Option<&RapydAvsResult>,
+) -> Option<ConnectorResponseData> {
+    let Some(avs_result) = avs_result else {
+        return existing;
+    };
+    let is_overcapture_enabled = existing
+        .as_ref()
+        .and_then(ConnectorResponseData::is_overcapture_enabled);
+    let extended_authorization_response_data = existing
+        .as_ref()
+        .and_then(ConnectorResponseData::get_extended_authorization_response_data)
+        .cloned();
+    let additional_data = existing
+        .and_then(|response| response.additional_payment_method_data)
+        .unwrap_or_else(|| AdditionalPaymentMethodConnectorResponse::Card {
+            authentication_data: None,
+            payment_checks: None,
+            card_network: None,
+            domestic_network: None,
+            auth_code: None,
+            processor_card_network: None,
+            card_subtype: None,
+            card_segment_type: None,
+            funding_source: None,
+            card_type: None,
+            issuer_name: None,
+            issuer_country: None,
+        });
+    let additional_data = match additional_data {
+        AdditionalPaymentMethodConnectorResponse::Card {
+            authentication_data,
+            payment_checks,
+            card_network,
+            domestic_network,
+            auth_code,
+            processor_card_network,
+            card_subtype,
+            card_segment_type,
+            funding_source,
+            card_type,
+            issuer_name,
+            issuer_country,
+        } => AdditionalPaymentMethodConnectorResponse::Card {
+            authentication_data,
+            payment_checks: Some(match payment_checks {
+                None => serde_json::json!({"avs_result": avs_result}),
+                Some(serde_json::Value::Object(checks)) => serde_json::Value::Object(
+                    checks
+                        .into_iter()
+                        .chain(std::iter::once((
+                            "avs_result".to_string(),
+                            serde_json::json!(avs_result),
+                        )))
+                        .collect(),
+                ),
+                Some(checks) => checks,
+            }),
+            card_network,
+            domestic_network,
+            auth_code,
+            processor_card_network,
+            card_subtype,
+            card_segment_type,
+            funding_source,
+            card_type,
+            issuer_name,
+            issuer_country,
+        },
+        other => other,
+    };
+    Some(ConnectorResponseData::new(
+        Some(additional_data),
+        is_overcapture_enabled,
+        extended_authorization_response_data,
+    ))
 }
 
 impl<F, T> TryFrom<ResponseRouterData<RapydPaymentsResponse, Self>>
@@ -257,6 +337,14 @@ impl<F, T> TryFrom<ResponseRouterData<RapydPaymentsResponse, Self>>
     fn try_from(
         item: ResponseRouterData<RapydPaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
+        let connector_response = merge_avs_response(
+            item.router_data.resource_common_data.connector_response,
+            item.response
+                .data
+                .as_ref()
+                .and_then(|data| data.payment_method_data.as_ref())
+                .and_then(|data| data.avs_result.as_ref()),
+        );
         let (status, response) = match &item.response.data {
             Some(data) => {
                 let attempt_status =
@@ -372,6 +460,7 @@ impl<F, T> TryFrom<ResponseRouterData<RapydPaymentsResponse, Self>>
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
+                connector_response,
                 ..item.router_data.resource_common_data
             },
             response,
@@ -429,6 +518,7 @@ pub struct RapydIncomingWebhook {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum RapydWebhookEventType {
     PaymentSucceeded,
+    PaymentUpdated,
     PaymentCompleted,
     PaymentCaptured,
     PaymentFailed,
@@ -448,7 +538,7 @@ impl TryFrom<RapydIncomingWebhook> for domain_types::connector_types::EventType 
 
     fn try_from(event: RapydIncomingWebhook) -> Result<Self, Self::Error> {
         Ok(match event.webhook_type {
-            RapydWebhookEventType::PaymentSucceeded => {
+            RapydWebhookEventType::PaymentSucceeded | RapydWebhookEventType::PaymentUpdated => {
                 let data = event.payment_data()?;
                 match (data.status, data.next_action) {
                     (RapydPaymentStatus::Closed, _) => Self::PaymentIntentSuccess,
@@ -591,6 +681,7 @@ impl RapydIncomingWebhook {
         use domain_types::errors::WebhookError;
         match self.webhook_type {
             RapydWebhookEventType::PaymentSucceeded
+            | RapydWebhookEventType::PaymentUpdated
             | RapydWebhookEventType::PaymentCompleted
             | RapydWebhookEventType::PaymentCaptured
             | RapydWebhookEventType::PaymentCanceled
@@ -700,11 +791,17 @@ pub struct RapydPaymentsRequest<
     pub amount: StringMajorUnit,
     pub currency: common_enums::Currency,
     pub payment_method: RapydPaymentMethodData<T>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub payment_method_options: Option<RapydPaymentMethodOptions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub merchant_reference_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub capture: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub complete_payment_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error_payment_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_details: Option<RapydClientDetails>,
@@ -712,6 +809,10 @@ pub struct RapydPaymentsRequest<
     pub address: Option<Address>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub receipt_email: Option<Email>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub statement_descriptor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ewallet: Option<Secret<String>>,
     /// Inline customer used when saving a payment method.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub customer: Option<RapydInlineCustomer>,
@@ -805,8 +906,16 @@ pub struct PaymentMethodOptions {
 ///
 /// Reference: https://docs.rapyd.net/en/creating-a-card-payment-with-3ds-authentication---external-3ds.html
 #[derive(Debug, Serialize)]
+pub struct RapydPaymentMethodOptions {
+    #[serde(flatten)]
+    pub authentication: RapydAuthenticationOptions,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avs_required: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
 #[serde(untagged)]
-pub enum RapydPaymentMethodOptions {
+pub enum RapydAuthenticationOptions {
     Hosted(PaymentMethodOptions),
     External(RapydExternal3DsOptions),
     NetworkToken(RapydNetworkTokenOptions),
@@ -880,8 +989,11 @@ pub fn build_external_3ds_options(
 pub struct PaymentMethod<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> {
     #[serde(rename = "type")]
     pub pm_type: RapydPaymentMethodType,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub fields: Option<RapydPaymentMethodFields<T>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<Address>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub digital_wallet: Option<RapydWallet>,
 }
 
@@ -892,6 +1004,8 @@ pub struct PaymentFields<T: PaymentMethodDataTypes + Debug + Sync + Send + 'stat
     pub expiration_year: Secret<String>,
     pub name: Secret<String>,
     pub cvv: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recurrence_type: Option<RapydRecurrenceType>,
 }
 
 /// Rapyd `payment_method.fields` differs by method type: the PAN fields for
@@ -918,6 +1032,99 @@ pub struct RapydWalletRecurringFields {
 #[serde(rename_all = "snake_case")]
 pub enum RapydRecurrenceType {
     Recurring,
+    Unscheduled,
+    Installment,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum RapydPurposeFlow {
+    InitialSave,
+    SetupMandate,
+    RepeatPayment,
+}
+
+#[derive(Debug)]
+struct RapydPaymentPurpose {
+    recurrence_type: RapydRecurrenceType,
+    initiation_type: RapydInitiationType,
+}
+
+impl TryFrom<(Option<&common_enums::MitCategory>, RapydPurposeFlow)> for RapydPaymentPurpose {
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        (category, flow): (Option<&common_enums::MitCategory>, RapydPurposeFlow),
+    ) -> Result<Self, Self::Error> {
+        // Payment flows share this purpose mapping and support installments.
+        // Zero-amount setup applies its narrower restrictions below.
+        let (recurrence_type, initiation_type) = match (category, flow) {
+            (
+                None | Some(common_enums::MitCategory::Unscheduled),
+                RapydPurposeFlow::InitialSave | RapydPurposeFlow::SetupMandate,
+            ) => (
+                RapydRecurrenceType::Unscheduled,
+                RapydInitiationType::CustomerPresent,
+            ),
+            // Preserve the default for saved-card requests without a category.
+            (None, RapydPurposeFlow::RepeatPayment)
+            | (
+                Some(
+                    common_enums::MitCategory::Recurring | common_enums::MitCategory::Subscription,
+                ),
+                RapydPurposeFlow::SetupMandate | RapydPurposeFlow::RepeatPayment,
+            ) => (
+                RapydRecurrenceType::Recurring,
+                RapydInitiationType::Recurring,
+            ),
+            (
+                Some(
+                    common_enums::MitCategory::Recurring | common_enums::MitCategory::Subscription,
+                ),
+                RapydPurposeFlow::InitialSave,
+            ) => (
+                RapydRecurrenceType::Recurring,
+                RapydInitiationType::CustomerPresent,
+            ),
+            (Some(common_enums::MitCategory::Unscheduled), RapydPurposeFlow::RepeatPayment) => (
+                RapydRecurrenceType::Unscheduled,
+                RapydInitiationType::Unscheduled,
+            ),
+            (Some(common_enums::MitCategory::Installment), RapydPurposeFlow::InitialSave) => (
+                RapydRecurrenceType::Installment,
+                RapydInitiationType::CustomerPresent,
+            ),
+            (Some(common_enums::MitCategory::Installment), RapydPurposeFlow::RepeatPayment) => (
+                RapydRecurrenceType::Installment,
+                RapydInitiationType::Installment,
+            ),
+            (Some(common_enums::MitCategory::Installment), RapydPurposeFlow::SetupMandate) => {
+                return Err(IntegrationError::NotSupported {
+                    message: "Installment zero-amount setup".to_owned(),
+                    connector: "rapyd",
+                    context: utils::integration_ctx(
+                        "Installment SetupMandate is not supported by this integration",
+                        "Use a supported unscheduled or recurring setup purpose.",
+                    ),
+                }
+                .into());
+            }
+            (Some(common_enums::MitCategory::Resubmission), _) => {
+                return Err(IntegrationError::NotSupported {
+                    message: "Resubmission stored-card purpose".to_owned(),
+                    connector: "rapyd",
+                    context: utils::integration_ctx(
+                        "Rapyd resubmission purpose is not supported",
+                        "Use a documented unscheduled, recurring, subscription, or installment purpose.",
+                    ),
+                }
+                .into());
+            }
+        };
+        Ok(Self {
+            recurrence_type,
+            initiation_type,
+        })
+    }
 }
 
 /// Rapyd `payment_method.fields.number_type` for externally provisioned
@@ -1118,10 +1325,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             T,
         >,
     ) -> Result<Self, Self::Error> {
+        if item.router_data.request.money.amount() == MinorUnit::zero() {
+            return Err(IntegrationError::NotSupported {
+                message: "Zero-amount authorization".to_owned(),
+                connector: "rapyd",
+                context: utils::integration_ctx(
+                    "Authorize requires a nonzero payment amount",
+                    "Use SetupMandate for zero-amount verification.",
+                ),
+            }
+            .into());
+        }
         let return_url = item.router_data.request.get_router_return_url()?;
-        // Authorize always sends the real transaction amount. Zero-amount card
-        // verification is the SetupMandate flow's responsibility (hyperswitch
-        // routes `amount == 0 && setup_future_usage` there), not Authorize.
         let amount = item
             .connector
             .amount_converter
@@ -1157,10 +1372,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let payment_method_options = if is_card {
             Some(
                 match item.router_data.request.authentication_data.as_ref() {
-                    Some(authentication_data) => RapydPaymentMethodOptions::External(
+                    Some(authentication_data) => RapydAuthenticationOptions::External(
                         build_external_3ds_options(authentication_data)?,
                     ),
-                    None => RapydPaymentMethodOptions::Hosted(PaymentMethodOptions {
+                    None => RapydAuthenticationOptions::Hosted(PaymentMethodOptions {
                         three_ds: matches!(
                             item.router_data.resource_common_data.auth_type,
                             common_enums::AuthenticationType::ThreeDs
@@ -1180,7 +1395,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             ),
                         }
                     })?;
-            Some(RapydPaymentMethodOptions::NetworkToken(
+            Some(RapydAuthenticationOptions::NetworkToken(
                 RapydNetworkTokenOptions {
                     tavv,
                     external_3ds: item
@@ -1195,11 +1410,41 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         } else {
             None
         };
-        // Only network token authorizations carry a request-level initiation
-        // type on this path.
+        let payment_method_options =
+            payment_method_options.map(|authentication| RapydPaymentMethodOptions {
+                authentication,
+                avs_required: item
+                    .router_data
+                    .request
+                    .enable_avs_check
+                    .filter(|enabled| *enabled),
+            });
         let mut initiation_type = None;
         let payment_method = match item.router_data.request.payment_method_data {
             PaymentMethodData::Card(ref ccard) => {
+                let recurrence_type = if item.router_data.request.setup_future_usage.is_some()
+                    && item.router_data.request.mandate_id.is_none()
+                {
+                    if item.router_data.request.off_session == Some(true) {
+                        return Err(IntegrationError::NotSupported {
+                            message: "Off-session initial card save".to_owned(),
+                            connector: "rapyd",
+                            context: utils::integration_ctx(
+                                "An initial card save requires the customer to be present",
+                                "Use a customer-present initial save or RepeatPayment for an existing saved payment method.",
+                            ),
+                        }
+                        .into());
+                    }
+                    let purpose = RapydPaymentPurpose::try_from((
+                        item.router_data.request.mit_category.as_ref(),
+                        RapydPurposeFlow::InitialSave,
+                    ))?;
+                    initiation_type = Some(purpose.initiation_type);
+                    Some(purpose.recurrence_type)
+                } else {
+                    None
+                };
                 RapydPaymentMethodData::PaymentMethod(Box::new(PaymentMethod {
                     pm_type: RapydPaymentMethodType::try_from((
                         &item.router_data.connector_config,
@@ -1222,6 +1467,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             ),
                         })?,
                         cvv: ccard.card_cvc.to_owned(),
+                        recurrence_type,
                     })),
                     address: None,
                     digital_wallet: None,
@@ -1381,7 +1627,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                                             transaction_amount: item
                                                 .router_data
                                                 .request
-                                                .money.amount(),
+                                                .money
+                                                .amount(),
                                             payment_data_type:
                                                 RapydApplePayPaymentDataType::ThreeDSecure,
                                             payment_data: RapydApplePayCryptogram {
@@ -1450,6 +1697,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         ),
                     })?,
                 };
+                let is_initial_decrypted_wallet = item.router_data.request.mandate_id.is_none()
+                    && matches!(
+                        &rapyd_wallet.details,
+                        RapydWalletDetails::GooglePayDecrypted(_)
+                            | RapydWalletDetails::ApplePayDecrypted(_)
+                    );
+                if item
+                    .router_data
+                    .request
+                    .is_customer_initiated_mandate_payment()
+                    && is_initial_decrypted_wallet
+                {
+                    initiation_type = Some(RapydInitiationType::CustomerPresent);
+                }
                 // Wallet saved-token recurring payments require the
                 // recurring purpose marker in `payment_method.fields` on the
                 // initial payment; one-time wallets keep `fields` absent.
@@ -1558,6 +1819,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 .get_optional_billing()
                 .map(Address::from),
             receipt_email: item.router_data.request.email.clone(),
+            statement_descriptor: item
+                .router_data
+                .request
+                .billing_descriptor
+                .as_ref()
+                .and_then(|descriptor| descriptor.statement_descriptor.clone()),
+            ewallet: item
+                .router_data
+                .request
+                .additional_connector_details
+                .as_ref()
+                .and_then(|details| details.ewallet.clone()),
             customer,
             save_payment_method,
             initiation_type,
@@ -1699,6 +1972,35 @@ pub struct ResponseData {
 pub struct RapydResponsePaymentMethodData {
     #[serde(default, deserialize_with = "deserialize_network_reference_id")]
     pub network_reference_id: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avs_result: Option<RapydAvsResult>,
+}
+
+/// https://docs.rapyd.net/en/address-verification-result-codes.html
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum RapydAvsResult {
+    #[serde(rename = "X")]
+    StreetAndNineDigitZipMatch,
+    #[serde(rename = "Y")]
+    StreetAndFiveDigitZipMatch,
+    #[serde(rename = "A")]
+    StreetMatchZipMismatch,
+    #[serde(rename = "W")]
+    StreetMismatchNineDigitZipMatch,
+    #[serde(rename = "Z")]
+    StreetMismatchFiveDigitZipMatch,
+    #[serde(rename = "N")]
+    StreetAndZipMismatch,
+    #[serde(rename = "U")]
+    AddressUnavailable,
+    #[serde(rename = "R")]
+    Retry,
+    #[serde(rename = "E")]
+    InvalidAddressData,
+    #[serde(rename = "S")]
+    NotSupportedByIssuer,
+    #[serde(untagged)]
+    Unknown(String),
 }
 
 fn deserialize_network_reference_id<'de, D>(
@@ -1729,8 +2031,11 @@ where
 // Capture Request
 #[derive(Debug, Serialize, Clone)]
 pub struct CaptureRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
     amount: Option<StringMajorUnit>,
-    receipt_email: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receipt_email: Option<Email>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     statement_descriptor: Option<String>,
 }
 
@@ -1772,7 +2077,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 #[derive(Default, Debug, Serialize)]
 pub struct RapydRefundRequest {
     pub payment: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub amount: Option<StringMajorUnit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub currency: Option<common_enums::Currency>,
 }
 
@@ -2219,50 +2526,120 @@ impl TryFrom<ResponseRouterData<RapydCreateOrderResponse, Self>>
 // ============================================================================
 // SetupMandate (zero-amount card verification) — Rapyd
 // ============================================================================
-// Rapyd has no dedicated mandate endpoint. To capture a reusable card token
-// we call POST /v1/payments with `save_payment_method: true` plus an inline
-// `customer: { name, email }` object so Rapyd creates `cus_*` in the same
-// call and attaches a reusable `card_*` to it.
-//
-/// SetupMandate request – reuses the `/v1/payments` shape but asks Rapyd
-/// to save the card under a newly-created customer.
-pub type RapydSetupMandateRequest<T> = RapydPaymentsRequest<T>;
+// Reuse the card and authentication builders, but send only registration fields.
+type RapydSetupRouterData<T> = RapydRouterData<
+    RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
+    T,
+>;
 
-/// SetupMandate response – structurally identical to `RapydPaymentsResponse`
-/// but defined as a distinct type so the SetupMandate `TryFrom` does
-/// not collide with the blanket Authorize-style conversion (E0119).
+#[derive(Debug, Serialize)]
+pub struct RapydSetupMandateRequest<
+    T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
+> {
+    name: Secret<String>,
+    email: Email,
+    payment_method: RapydSetupPaymentMethod<T>,
+    payment_method_options: Option<RapydPaymentMethodOptions>,
+}
+
+#[derive(Debug, Serialize)]
+struct RapydSetupPaymentMethod<
+    T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
+> {
+    #[serde(rename = "type")]
+    pm_type: RapydPaymentMethodType,
+    fields: Option<RapydPaymentMethodFields<T>>,
+    complete_payment_url: Option<String>,
+    error_payment_url: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RapydSetupMandateResponse {
     pub status: Status,
-    pub data: Option<ResponseData>,
+    pub data: Option<RapydSetupCustomer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RapydSetupCustomer {
+    id: String,
+    payment_methods: RapydSetupCards,
+    #[serde(default, deserialize_with = "deserialize_network_reference_id")]
+    network_reference_id: Option<Secret<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RapydSetupCards {
+    data: Vec<RapydSetupCard>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RapydSetupCard {
+    id: Option<String>,
+    next_action: NextAction,
+    redirect_url: Option<Url>,
+    #[serde(default, deserialize_with = "deserialize_network_reference_id")]
+    network_reference_id: Option<Secret<String>>,
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        RapydRouterData<
-            RouterDataV2<
-                SetupMandate,
-                PaymentFlowData,
-                SetupMandateRequestData<T>,
-                PaymentsResponseData,
-            >,
-            T,
-        >,
-    > for RapydSetupMandateRequest<T>
+    TryFrom<RapydSetupRouterData<T>> for RapydSetupMandateRequest<T>
 {
     type Error = error_stack::Report<IntegrationError>;
 
-    fn try_from(
-        item: RapydRouterData<
-            RouterDataV2<
-                SetupMandate,
-                PaymentFlowData,
-                SetupMandateRequestData<T>,
-                PaymentsResponseData,
-            >,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
+    fn try_from(item: RapydSetupRouterData<T>) -> Result<Self, Self::Error> {
+        if item.router_data.resource_common_data.auth_type
+            == common_enums::AuthenticationType::NoThreeDs
+            && item.router_data.request.authentication_data.is_none()
+        {
+            return Err(IntegrationError::NotSupported {
+                message: "SetupMandate without 3DS".to_owned(),
+                connector: "rapyd",
+                context: utils::integration_ctx(
+                    "Rapyd requires 3DS during card registration",
+                    "Request hosted 3DS or provide external authentication data.",
+                ),
+            }
+            .into());
+        }
+        let payment = RapydPaymentsRequest::try_from(item)?;
+        let customer = payment
+            .customer
+            .ok_or(IntegrationError::MissingRequiredField {
+                field_name: "customer",
+                context: utils::integration_ctx(
+                    "The registration customer is missing",
+                    "Provide the customer name and email.",
+                ),
+            })?;
+        let RapydPaymentMethodData::PaymentMethod(card) = payment.payment_method else {
+            return Err(IntegrationError::RequestEncodingFailed {
+                context: utils::integration_ctx(
+                    "The setup payment method is not a card",
+                    "Use a card for SetupMandate.",
+                ),
+            }
+            .into());
+        };
+        Ok(Self {
+            name: customer.name,
+            email: customer.email,
+            payment_method: RapydSetupPaymentMethod {
+                pm_type: card.pm_type,
+                fields: card.fields,
+                complete_payment_url: payment.complete_payment_url,
+                error_payment_url: payment.error_payment_url,
+            },
+            payment_method_options: payment.payment_method_options,
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    TryFrom<RapydSetupRouterData<T>> for RapydPaymentsRequest<T>
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(item: RapydSetupRouterData<T>) -> Result<Self, Self::Error> {
         let router_data = item.router_data;
         let request = &router_data.request;
 
@@ -2298,6 +2675,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         }
         // Zero-amount verification goes as "0"; Rapyd rejects "0.00".
         let amount = StringMajorUnit::zero();
+        let purpose = RapydPaymentPurpose::try_from((
+            request.mit_category.as_ref(),
+            RapydPurposeFlow::SetupMandate,
+        ))?;
 
         let payment_method = match &request.payment_method_data {
             PaymentMethodData::Card(ccard) => {
@@ -2331,6 +2712,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         expiration_year: ccard.card_exp_year.to_owned(),
                         name: cardholder_name,
                         cvv: ccard.card_cvc.to_owned(),
+                        recurrence_type: Some(purpose.recurrence_type),
                     })),
                     address: None,
                     digital_wallet: None,
@@ -2354,13 +2736,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // Completed external 3DS results take precedence and omit the hosted
         // `3d_required` flag, matching the Authorize flow.
         // Reference: https://docs.rapyd.net/en/creating-a-card-payment-with-3ds-authentication---external-3ds.html
-        let payment_method_options = Some(match request.authentication_data.as_ref() {
-            Some(authentication_data) => RapydPaymentMethodOptions::External(
-                build_external_3ds_options(authentication_data)?,
-            ),
-            None => RapydPaymentMethodOptions::Hosted(PaymentMethodOptions {
-                three_ds: three_ds_enabled,
-            }),
+        let payment_method_options = Some(RapydPaymentMethodOptions {
+            authentication: match request.authentication_data.as_ref() {
+                Some(authentication_data) => RapydAuthenticationOptions::External(
+                    build_external_3ds_options(authentication_data)?,
+                ),
+                None => RapydAuthenticationOptions::Hosted(PaymentMethodOptions {
+                    three_ds: three_ds_enabled,
+                }),
+            },
+            avs_required: None,
         });
 
         // Rapyd REQUIRES a customer to save a payment method. We pass an
@@ -2422,8 +2807,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 .get_optional_billing()
                 .map(Address::from),
             receipt_email: request.email.clone(),
+            statement_descriptor: request
+                .billing_descriptor
+                .as_ref()
+                .and_then(|descriptor| descriptor.statement_descriptor.clone()),
+            ewallet: request
+                .additional_connector_details
+                .as_ref()
+                .and_then(|details| details.ewallet.clone()),
             save_payment_method: Some(true),
-            initiation_type: None,
+            initiation_type: Some(purpose.initiation_type),
         })
     }
 }
@@ -2442,29 +2835,78 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     fn try_from(
         item: ResponseRouterData<RapydSetupMandateResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        let mapped = Self::try_from(ResponseRouterData {
-            response: RapydPaymentsResponse {
-                status: item.response.status,
-                data: item.response.data,
-            },
-            router_data: item.router_data,
-            http_code: item.http_code,
-        })?;
-        if mapped.resource_common_data.status != common_enums::AttemptStatus::Authorized
-            || !matches!(
-                &mapped.response,
-                Ok(PaymentsResponseData::TransactionResponse { .. })
-            )
+        if item.response.status.status.as_deref() != Some("SUCCESS")
+            || !item.response.status.error_code.is_empty()
         {
-            return Ok(mapped);
+            return Ok(Self {
+                response: Err(item.response.status.to_error_response(item.http_code)),
+                ..item.router_data
+            });
         }
-        // A successful zero-value verification has no funds to capture.
+        let customer = item.response.data.ok_or_else(|| {
+            utils::response_handling_fail(item.http_code, "Missing registration customer")
+        })?;
+        let card = customer
+            .payment_methods
+            .data
+            .into_iter()
+            .next()
+            .ok_or_else(|| {
+                utils::response_handling_fail(item.http_code, "Missing registration card")
+            })?;
+        let status = match card.next_action {
+            NextAction::ThreedsVerification => common_enums::AttemptStatus::AuthenticationPending,
+            NextAction::NotApplicable
+                if item.router_data.request.authentication_data.is_some()
+                    && card.id.is_some()
+                    && card.redirect_url.is_none() =>
+            {
+                common_enums::AttemptStatus::Charged
+            }
+            _ => item.router_data.resource_common_data.status,
+        };
+        let resource_id = card
+            .redirect_url
+            .as_ref()
+            .and_then(|url| {
+                url.query_pairs().find_map(|(key, value)| {
+                    (key == "token" && value.starts_with("payment_"))
+                        .then(|| ResponseId::ConnectorTransactionId(value.into_owned()))
+                })
+            })
+            .unwrap_or(ResponseId::NoResponseId);
         Ok(Self {
             resource_common_data: PaymentFlowData {
-                status: common_enums::AttemptStatus::Charged,
-                ..mapped.resource_common_data
+                status,
+                connector_customer: Some(customer.id.clone()),
+                ..item.router_data.resource_common_data
             },
-            ..mapped
+            response: Ok(PaymentsResponseData::TransactionResponse {
+                resource_id,
+                redirection_data: card
+                    .redirect_url
+                    .map(|url| Box::new(RedirectForm::from((url, Method::Get)))),
+                mandate_reference: card.id.map(|card_id| {
+                    Box::new(MandateReference {
+                        connector_mandate_id: Some(card_id),
+                        payment_method_id: None,
+                        mandate_metadata: None,
+                        connector_mandate_request_reference_id: None,
+                    })
+                }),
+                connector_metadata: None,
+                network_txn_id: card
+                    .network_reference_id
+                    .or(customer.network_reference_id)
+                    .map(ExposeInterface::expose),
+                network_txn_link_id: None,
+                connector_response_reference_id: None,
+                incremental_authorization_allowed: None,
+                status_code: item.http_code,
+                splits: None,
+                payment_account_reference: None,
+            }),
+            ..item.router_data
         })
     }
 }
@@ -2514,20 +2956,28 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let router_data = item.router_data;
         let request = &router_data.request;
 
-        let amount = if request.money.amount().get_amount_as_i64() == 0 {
-            StringMajorUnit::zero()
-        } else {
-            item.connector
-                .amount_converter
-                .convert(&request.money)
-                .change_context(IntegrationError::AmountConversionFailed {
-                    context: utils::amount_conversion_ctx(
-                        "rapyd repeat payment",
-                        &request.money.amount(),
-                        &request.currency,
-                    ),
-                })?
-        };
+        if request.money.amount() == MinorUnit::zero() {
+            return Err(IntegrationError::NotSupported {
+                message: "Zero-amount repeat payment".to_owned(),
+                connector: "rapyd",
+                context: utils::integration_ctx(
+                    "RepeatPayment requires a nonzero payment amount",
+                    "Use SetupMandate for zero-amount verification.",
+                ),
+            }
+            .into());
+        }
+        let amount = item
+            .connector
+            .amount_converter
+            .convert(&request.money)
+            .change_context(IntegrationError::AmountConversionFailed {
+                context: utils::amount_conversion_ctx(
+                    "rapyd repeat payment",
+                    &request.money.amount(),
+                    &request.currency,
+                ),
+            })?;
 
         // The saved card token stored at CIT/SetupMandate time is the mandate
         // reference. Rapyd charges it directly — no customer id needed.
@@ -2557,10 +3007,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             router_data.resource_common_data.auth_type,
             common_enums::AuthenticationType::ThreeDs
         );
-        let payment_method_options =
-            Some(RapydPaymentMethodOptions::Hosted(PaymentMethodOptions {
+        let payment_method_options = Some(RapydPaymentMethodOptions {
+            authentication: RapydAuthenticationOptions::Hosted(PaymentMethodOptions {
                 three_ds: three_ds_enabled,
-            }));
+            }),
+            avs_required: None,
+        });
 
         // On Charge, return_url arrives on `request.router_return_url`;
         // `PaymentFlowData.return_url` is hardcoded to None for this flow.
@@ -2595,13 +3047,27 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             complete_payment_url: Some(return_url),
             customer: None,
             save_payment_method: None,
-            initiation_type: Some(RapydInitiationType::Recurring),
+            initiation_type: Some(
+                RapydPaymentPurpose::try_from((
+                    request.mit_category.as_ref(),
+                    RapydPurposeFlow::RepeatPayment,
+                ))?
+                .initiation_type,
+            ),
             client_details: request.browser_info.as_ref().map(RapydClientDetails::from),
             address: router_data
                 .resource_common_data
                 .get_optional_billing()
                 .map(Address::from),
             receipt_email: request.email.clone(),
+            statement_descriptor: request
+                .billing_descriptor
+                .as_ref()
+                .and_then(|descriptor| descriptor.statement_descriptor.clone()),
+            ewallet: request
+                .additional_connector_details
+                .as_ref()
+                .and_then(|details| details.ewallet.clone()),
         })
     }
 }
