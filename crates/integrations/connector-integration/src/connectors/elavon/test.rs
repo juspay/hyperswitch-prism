@@ -120,3 +120,59 @@ fn saved_card_mandate_keeps_cit_data_for_mit() {
     );
     assert_eq!(metadata.ssl_approval_code.as_deref(), Some("CVI877"));
 }
+
+#[test]
+fn google_pay_payload_carries_token_and_billing_address() {
+    use domain_types::{
+        payment_address::AddressDetails,
+        payment_method_data::{
+            GooglePayPaymentMethodInfo, GooglePayWalletData, GpayEncryptedTokenizationData,
+            GpayTokenizationData, WalletData,
+        },
+    };
+
+    let wallet = WalletData::GooglePay(Box::new(GooglePayWalletData {
+        pm_type: "CARD".to_string(),
+        description: "Visa 1111".to_string(),
+        info: GooglePayPaymentMethodInfo {
+            card_network: "VISA".to_string(),
+            card_details: "1111".to_string(),
+            assurance_details: None,
+        },
+        tokenization_data: GpayTokenizationData::Encrypted(GpayEncryptedTokenizationData {
+            token_type: "PAYMENT_GATEWAY".to_string(),
+            token: r#"{"signature":"sig","protocolVersion":"ECv2"}"#.to_string(),
+        }),
+    }));
+    let billing = AddressDetails {
+        line1: Some(Secret::new("1 Test St".to_string())),
+        zip: Some(Secret::new("12345".to_string())),
+        country: Some(common_enums::CountryAlpha2::US),
+        ..Default::default()
+    };
+
+    let payload = get_google_pay_payload(&wallet, Some(&billing)).expect("encrypted Google Pay");
+    let json: serde_json::Value = serde_json::from_str(&payload.expose()).expect("payload is JSON");
+    let field = |path: &str| {
+        json.pointer(path)
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    };
+    assert_eq!(
+        field("/paymentMethodData/tokenizationData/token").as_deref(),
+        Some(r#"{"signature":"sig","protocolVersion":"ECv2"}"#)
+    );
+    let address = "/paymentMethodData/info/billingAddress";
+    assert_eq!(
+        field(&format!("{address}/countryCode")).as_deref(),
+        Some("US")
+    );
+    assert_eq!(
+        field(&format!("{address}/address1")).as_deref(),
+        Some("1 Test St")
+    );
+    assert_eq!(
+        field(&format!("{address}/postalCode")).as_deref(),
+        Some("12345")
+    );
+}
