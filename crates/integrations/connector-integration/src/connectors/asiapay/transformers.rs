@@ -1,17 +1,19 @@
 use std::{fmt::Debug, marker::PhantomData};
 
-use common_enums::{AttemptStatus, AuthenticationType, CardNetwork, Currency, RefundStatus};
+use common_enums::{
+    AttemptStatus, AuthenticationType, CaptureMethod, CardNetwork, Currency, RefundStatus,
+};
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     pii::{Email, IpAddress},
     types::{MinorUnit, Money, StringMajorUnit},
 };
 use domain_types::{
-    connector_flow::{Authorize, Capture, PSync, RSync, Refund, Void},
+    connector_flow::{Authorize, PSync, RSync, Refund},
     connector_types::{
-        EventType, PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCaptureData,
-        PaymentsResponseData, PaymentsSyncData, RawConnectorStatus, RefundFlowData, RefundSyncData,
-        RefundsData, RefundsResponseData, ResponseId,
+        EventType, PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
+        RawConnectorStatus, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
+        ResponseId,
     },
     errors::{
         ConnectorError, IntegrationError, IntegrationErrorContext,
@@ -22,8 +24,8 @@ use domain_types::{
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_request_types::{
-        AuthoriseIntegrityObject, CaptureIntegrityObject, PaymentSynIntegrityObject,
-        PaymentVoidIntegrityObject, RefundIntegrityObject, RefundSyncIntegrityObject,
+        AuthoriseIntegrityObject, PaymentSynIntegrityObject, RefundIntegrityObject,
+        RefundSyncIntegrityObject,
     },
     router_response_types::RedirectForm,
     utils::CardIssuer,
@@ -41,8 +43,8 @@ use crate::types::ResponseRouterData;
 
 /// AsiaPay credentials, read out of the flat `ConnectorSpecificConfig::Asiapay`
 /// variant. `merchant_id` signs/identifies every payment call; `login_id` +
-/// `password` are for the Merchant API (Capture/Void/Refund/Query);
-/// `secure_hash_secret` never leaves the server.
+/// `password` are for the Merchant API (Refund/Query); `secure_hash_secret`
+/// never leaves the server.
 #[derive(Debug, Clone)]
 pub struct AsiapayAuthType {
     pub merchant_id: Secret<String>,
@@ -201,28 +203,16 @@ pub fn sign_payment_request(
 // AUTHORIZE REQUEST (DPC, `payComp.jsp`, application/x-www-form-urlencoded)
 // ============================================================================
 
-/// AsiaPay `payType`: `N` = normal sale (automatic capture),
-/// `H` = authorize-hold (manual capture, settled later via Capture).
+/// AsiaPay `payType`: `N` = normal sale (automatic capture).
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum AsiapayPayType {
     N,
-    H,
 }
 
 impl AsiapayPayType {
-    /// `capture_method == Automatic` → `N`; anything else → `H` (per the tech
-    /// spec's variant matrix; unspecified capture methods map to hold).
-    pub fn from_capture_method(method: Option<common_enums::CaptureMethod>) -> Self {
-        match method {
-            Some(common_enums::CaptureMethod::Automatic) => Self::N,
-            _ => Self::H,
-        }
-    }
-
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::N => "N",
-            Self::H => "H",
         }
     }
 }
@@ -593,7 +583,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         let amount = AsiapayAmountConvertor::convert(&request.money)?;
         let curr_code = request.currency.iso_4217();
-        let pay_type = AsiapayPayType::from_capture_method(request.capture_method);
+        let pay_type = AsiapayPayType::N;
         let order_ref = common.connector_request_reference_id.clone();
 
         // The amount signed into secureHash must be the exact wire string.
@@ -805,18 +795,36 @@ pub enum AsiapayAuthorizeRequest<
     LinePay(AsiapayLinePayAuthorizeRequest),
 }
 
-fn validate_line_pay_capture_method(
-    capture_method: Option<common_enums::CaptureMethod>,
+fn validate_authorize_sale_capture_method(
+    capture_method: Option<CaptureMethod>,
 ) -> Result<(), error_stack::Report<IntegrationError>> {
-    // LINE Pay CPTB only supports normal sale (payType=N), never hold.
-    if let Some(common_enums::CaptureMethod::Manual) = capture_method {
-        return Err(IntegrationError::NotImplemented(
-            "Manual capture is not supported for LINE Pay on asiapay".to_string(),
-            Default::default(),
-        )
-        .into());
+    match capture_method {
+        // An omitted method follows the framework default of automatic sale.
+        None | Some(CaptureMethod::Automatic | CaptureMethod::SequentialAutomatic) => Ok(()),
+        Some(method @ CaptureMethod::Manual)
+        | Some(method @ CaptureMethod::ManualMultiple)
+        | Some(method @ CaptureMethod::Scheduled) => Err(IntegrationError::NotSupported {
+            message: format!(
+                "asiapay Authorize is sale-only (payType=N); capture method {method:?} is not supported"
+            ),
+            connector: "asiapay",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "asiapay Card and LINE Pay native Authorize support only sale. Manual, \
+                     ManualMultiple, and Scheduled require a separate authorization/capture \
+                     flow, which this connector deliberately does not provide."
+                        .to_string(),
+                ),
+                suggested_action: Some(
+                    "Omit capture_method for framework-default automatic sale, or use Automatic \
+                     or SequentialAutomatic."
+                        .to_string(),
+                ),
+                doc_url: None,
+            },
+        }
+        .into()),
     }
-    Ok(())
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -849,8 +857,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let request = &router_data.request;
         let common = &router_data.resource_common_data;
         let auth = AsiapayAuthType::try_from(&router_data.connector_config)?;
-
-        validate_line_pay_capture_method(request.capture_method)?;
 
         let amount = AsiapayAmountConvertor::convert(&request.money)?;
         let curr_code = request.currency.iso_4217();
@@ -913,6 +919,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             T,
         >,
     ) -> Result<Self, Self::Error> {
+        validate_authorize_sale_capture_method(item.router_data.request.capture_method)?;
+
         match &item.router_data.request.payment_method_data {
             PaymentMethodData::Card(_) => {
                 let card_req = AsiapayCardAuthorizeRequest::try_from(item)?;
@@ -1198,10 +1206,6 @@ fn parse_echoed_amount(
 pub enum AsiapayActionType {
     #[serde(rename = "Query")]
     Query,
-    #[serde(rename = "Capture")]
-    Capture,
-    #[serde(rename = "OnlineReversal")]
-    OnlineReversal,
     #[serde(rename = "RequestRefund")]
     RequestRefund,
 }
@@ -1541,582 +1545,6 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
 }
 
 // ============================================================================
-// CAPTURE (Merchant API, `orderApi.jsp`, `actionType=Capture`,
-// application/x-www-form-urlencoded request AND response)
-// ============================================================================
-
-/// Merchant API Capture request posted to `{base}/eng/merchant/api/orderApi.jsp`.
-/// Captures (fully or partially) a previous authorize-hold (`payType=H`),
-/// keyed by AsiaPay's `payRef`. serde renames match the wire parameter names
-/// exactly (the body is URL-encoded from this struct).
-#[derive(Debug, Serialize)]
-pub struct AsiapayCaptureRequest {
-    #[serde(rename = "merchantId")]
-    pub merchant_id: Secret<String>,
-    #[serde(rename = "loginId")]
-    pub login_id: Secret<String>,
-    #[serde(rename = "password")]
-    pub password: Secret<String>,
-    #[serde(rename = "actionType")]
-    pub action_type: AsiapayActionType,
-    #[serde(rename = "payRef")]
-    pub pay_ref: String,
-    /// Major-unit string ("80.00"), ≤ the authorized amount (partial capture
-    /// is allowed by the gateway).
-    pub amount: StringMajorUnit,
-}
-
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        AsiapayRouterData<
-            RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
-            T,
-        >,
-    > for AsiapayCaptureRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: AsiapayRouterData<
-            RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let router_data = &item.router_data;
-        let auth = AsiapayAuthType::try_from(&router_data.connector_config)?;
-
-        // payRef SOURCE RULE: the Capture is keyed ONLY by the payment-gateway
-        // reference AsiaPay issued at authorize time, carried into Capture on
-        // `PaymentsCaptureData::connector_transaction_id`
-        // (ResponseId::ConnectorTransactionId). Never re-derive or synthesize a
-        // reference — an absent carrier is a hard MissingRequiredField.
-        let pay_ref = match &router_data.request.connector_transaction_id {
-            ResponseId::ConnectorTransactionId(pay_ref) if !pay_ref.trim().is_empty() => {
-                pay_ref.clone()
-            }
-            _ => {
-                return Err(error_stack::report!(
-                    IntegrationError::MissingRequiredField {
-                        field_name: "connector_transaction_id",
-                        context: IntegrationErrorContext {
-                            additional_context: Some(
-                                "asiapay Capture requires the payRef returned by the original \
-                                 authorize, carried on connector_transaction_id \
-                                 (ResponseId::ConnectorTransactionId), which is absent for this \
-                                 capture request."
-                                    .to_string(),
-                            ),
-                            suggested_action: Some(
-                                "Authorize the payment first and pass the authorize response's \
-                                 connector_transaction_id (AsiaPay payRef) into the capture \
-                                 request."
-                                    .to_string(),
-                            ),
-                            doc_url: None,
-                        },
-                    }
-                ));
-            }
-        };
-
-        // The amount being captured NOW (`capture_money`), which may be
-        // below the originally authorized amount — partial capture is a
-        // first-class AsiaPay feature.
-        let amount = AsiapayAmountConvertor::convert(&router_data.request.capture_money)?;
-
-        Ok(Self {
-            merchant_id: auth.merchant_id,
-            login_id: auth.login_id,
-            password: auth.password,
-            action_type: AsiapayActionType::Capture,
-            pay_ref,
-            amount,
-        })
-    }
-}
-
-/// Capture-context mapping of AsiaPay's `orderStatus`. Reuses the
-/// `AsiapayOrderStatus` wire enum but deliberately differs from the shared
-/// `From<AsiapayOrderStatus> for AttemptStatus` (PSync semantics) in one
-/// place: in a CAPTURE response, `Authorized_Adj` means the partial capture
-/// SUCCEEDED for the echoed `amt` and the remainder was left as an adjusted
-/// authorization — so the capture is Charged. Exhaustive on purpose — no `_`
-/// arm — so a new `AsiapayOrderStatus` variant breaks compilation here rather
-/// than being silently misclassified.
-fn map_capture_attempt_status(status: AsiapayOrderStatus) -> AttemptStatus {
-    match status {
-        // Full capture completed.
-        AsiapayOrderStatus::Captured => AttemptStatus::Charged,
-        // Partial capture completed for the echoed `amt` (the response
-        // handler feeds that echoed amount into the integrity object).
-        AsiapayOrderStatus::AuthorizedAdj => AttemptStatus::Charged,
-        // The payment's funds already moved (accepted for settlement, or even
-        // refunded before this capture) — the charge stands as-is.
-        AsiapayOrderStatus::Accepted
-        | AsiapayOrderStatus::AcceptedAdj
-        | AsiapayOrderStatus::Refunded
-        | AsiapayOrderStatus::PartialRefunded => AttemptStatus::Charged,
-        // Capture accepted by the gateway but not yet settled.
-        AsiapayOrderStatus::Capturing => AttemptStatus::Pending,
-        // The order is still merely authorized, in a non-capture in-flight
-        // state, or unrecognised: the capture did not take effect but is not
-        // proven failed — a later PSync reconciles.
-        AsiapayOrderStatus::Authorized
-        | AsiapayOrderStatus::Pending
-        | AsiapayOrderStatus::PendingFeedback
-        | AsiapayOrderStatus::Voiding
-        | AsiapayOrderStatus::RequestRefund
-        | AsiapayOrderStatus::RequestPartialRefund
-        // Pending-safe: an unrecognised status is not proof of failure.
-        | AsiapayOrderStatus::Unknown => AttemptStatus::Pending,
-        // A 3DS challenge is still outstanding on the order.
-        AsiapayOrderStatus::Pending3d => AttemptStatus::AuthenticationPending,
-        // The authorization was voided/reversed instead of captured.
-        AsiapayOrderStatus::Voided | AsiapayOrderStatus::ReversalAuth => AttemptStatus::Voided,
-        // The connector itself reports the order rejected: a terminal,
-        // capture-specific failure (never the generic `Failure`).
-        AsiapayOrderStatus::Rejected => AttemptStatus::CaptureFailed,
-    }
-}
-
-/// Wire response of the Merchant API Capture. The body is URL-encoded
-/// (`resultCode=0&orderStatus=Captured&ref=...&payRef=...&amt=...&cur=...`),
-/// parseable by `serde_urlencoded`; it reaches this struct as JSON via the
-/// connector's `preprocess_response_bytes`. Every field is `Option` on
-/// purpose: a failure body (`resultCode=-1&errMsg=...`) omits the success
-/// keys and must still deserialize.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AsiapayCaptureResponse {
-    /// `0` = capture succeeded; any other value (e.g. `-1`) = failed.
-    #[serde(rename = "resultCode")]
-    pub result_code: Option<String>,
-    #[serde(rename = "orderStatus")]
-    pub order_status: Option<AsiapayOrderStatus>,
-    /// Echo of the merchant order reference (`orderRef`).
-    #[serde(rename = "ref")]
-    pub order_ref: Option<String>,
-    /// Echo of AsiaPay's payment-gateway reference (the captured `payRef`).
-    #[serde(rename = "payRef")]
-    pub pay_ref: Option<String>,
-    /// Major-unit amount string actually captured (e.g. "80.00"); on a
-    /// partial capture (`Authorized_Adj`) it is below the authorized amount.
-    pub amt: Option<String>,
-    /// Numeric ISO-4217 currency code (e.g. "344").
-    pub cur: Option<String>,
-    #[serde(rename = "errMsg")]
-    pub err_msg: Option<String>,
-}
-
-impl TryFrom<ResponseRouterData<AsiapayCaptureResponse, Self>>
-    for RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<AsiapayCaptureResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let response = item.response;
-        let router_data = item.router_data;
-        let http_code = item.http_code;
-
-        // `resultCode = "0"` is the authoritative success signal of the
-        // merchant API; the endpoint answers HTTP 200 for failures too.
-        // `orderStatus` absent → the operation outcome is unknown → Pending.
-        let capture_succeeded = response.result_code.as_deref() == Some("0");
-        let status = response
-            .order_status
-            .map(map_capture_attempt_status)
-            .unwrap_or(AttemptStatus::Pending);
-
-        // Keep the raw connector outcome for observability.
-        let raw_connector_status = RawConnectorStatus {
-            code: response.result_code.clone(),
-            message: response.err_msg.clone(),
-            reason: None,
-        };
-        let pay_ref = response.pay_ref.clone();
-
-        // IN-BAND FAILURE: resultCode != "0", or an order status the connector
-        // itself reports as terminally rejected (Rejected → CaptureFailed,
-        // caught by is_payment_failure). A merchant-API capture rejection is
-        // NOT terminal for the payment: the authorization still stands and the
-        // capture can be retried or reconciled, so `attempt_status` carries
-        // the MAPPED status (Pending for a plain resultCode failure), not a
-        // forced failure.
-        if !capture_succeeded || domain_types::utils::is_payment_failure(status) {
-            return Ok(Self {
-                resource_common_data: PaymentFlowData {
-                    status,
-                    raw_connector_status: Some(raw_connector_status),
-                    ..router_data.resource_common_data.clone()
-                },
-                response: Err(ErrorResponse {
-                    // Never `.unwrap_or_default()`: the NO_ERROR_* sentinels
-                    // keep a missing code/message distinguishable from "".
-                    code: response
-                        .result_code
-                        .clone()
-                        .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
-                    message: response
-                        .err_msg
-                        .clone()
-                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-                    reason: response.err_msg.clone(),
-                    status_code: http_code,
-                    // Flow-aware: the status derived from THIS response.
-                    attempt_status: Some(FlowStatus::Payment(status)),
-                    connector_transaction_id: pay_ref,
-                    ..Default::default()
-                }),
-                ..router_data
-            });
-        }
-
-        // ---- success / pending ----
-        // Integrity: prefer the connector-echoed amt/cur. On a partial capture
-        // (`Authorized_Adj`) the echoed `amt` is the amount ACTUALLY captured,
-        // which is exactly what the integrity object must record. Fallbacks on
-        // contract violation mirror Authorize/PSync: unknown cur-code → request
-        // currency; absent amt → the requested capture amount.
-        let currency = response
-            .cur
-            .as_deref()
-            .and_then(crate::utils::currency_from_iso_4217_numeric)
-            .unwrap_or(router_data.request.currency);
-        let amount_to_capture = match response.amt.as_deref() {
-            Some(amt) => parse_echoed_amount(amt, currency, http_code)?,
-            None => router_data.request.capture_money.amount(),
-        };
-
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status,
-                raw_connector_status: Some(raw_connector_status),
-                ..router_data.resource_common_data.clone()
-            },
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                // payRef echo = the reference we captured against; by contract
-                // present on success. Fall back to the carrier we sent (the
-                // request transformer proved it is a ConnectorTransactionId)
-                // rather than severing the id chain.
-                resource_id: pay_ref
-                    .map(ResponseId::ConnectorTransactionId)
-                    .unwrap_or_else(|| router_data.request.connector_transaction_id.clone()),
-                redirection_data: None,
-                connector_metadata: None,
-                mandate_reference: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: response.order_ref.clone(),
-                incremental_authorization_allowed: None,
-                splits: None,
-                status_code: http_code,
-                payment_account_reference: None,
-            }),
-            request: PaymentsCaptureData {
-                integrity_object: Some(CaptureIntegrityObject {
-                    amount_to_capture,
-                    currency,
-                }),
-                ..router_data.request.clone()
-            },
-            ..router_data
-        })
-    }
-}
-
-// ============================================================================
-// VOID (Merchant API, `orderApi.jsp`, `actionType=OnlineReversal`,
-// application/x-www-form-urlencoded request AND response)
-// ============================================================================
-
-/// Merchant API Void request posted to `{base}/eng/merchant/api/orderApi.jsp`.
-/// Reverses a not-yet-settled payment (an authorize-hold, `payType=H`, or a
-/// same-day sale), keyed by AsiaPay's `payRef`. Only valid BEFORE AsiaPay's
-/// daily settlement cut-off — after settlement the gateway rejects the void
-/// and the remedy is a Refund. serde renames match the wire parameter names
-/// exactly (the body is URL-encoded from this struct).
-#[derive(Debug, Serialize)]
-pub struct AsiapayVoidRequest {
-    #[serde(rename = "merchantId")]
-    pub merchant_id: Secret<String>,
-    #[serde(rename = "loginId")]
-    pub login_id: Secret<String>,
-    #[serde(rename = "password")]
-    pub password: Secret<String>,
-    #[serde(rename = "actionType")]
-    pub action_type: AsiapayActionType,
-    #[serde(rename = "payRef")]
-    pub pay_ref: String,
-}
-
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        AsiapayRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for AsiapayVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: AsiapayRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let router_data = &item.router_data;
-        let auth = AsiapayAuthType::try_from(&router_data.connector_config)?;
-
-        // payRef SOURCE RULE: the Void is keyed ONLY by the payment-gateway
-        // reference AsiaPay issued at authorize time, carried into Void on
-        // `PaymentVoidData::connector_transaction_id`. Never re-derive or
-        // synthesize a reference — an empty carrier is a hard
-        // MissingRequiredField, not a silent `payRef=`.
-        let pay_ref = router_data.request.connector_transaction_id.clone();
-        if pay_ref.trim().is_empty() {
-            return Err(error_stack::report!(
-                IntegrationError::MissingRequiredField {
-                    field_name: "connector_transaction_id",
-                    context: IntegrationErrorContext {
-                        additional_context: Some(
-                            "asiapay Void requires the payRef returned by the original \
-                             payment, carried on connector_transaction_id, which is empty \
-                             for this void request."
-                                .to_string(),
-                        ),
-                        suggested_action: Some(
-                            "Pass the original payment's connector_transaction_id (AsiaPay \
-                             payRef) into the void request. Note AsiaPay only accepts a Void \
-                             before its settlement cut-off; after settlement, issue a Refund."
-                                .to_string(),
-                        ),
-                        doc_url: None,
-                    },
-                }
-            ));
-        }
-
-        Ok(Self {
-            merchant_id: auth.merchant_id,
-            login_id: auth.login_id,
-            password: auth.password,
-            action_type: AsiapayActionType::OnlineReversal,
-            pay_ref,
-        })
-    }
-}
-
-/// Void-context mapping of AsiaPay's `orderStatus`. Reuses the shared
-/// `AsiapayOrderStatus` wire enum; per the tech spec, a successful Void
-/// echoes `Voided` — or `Reversal-Auth` when the voided payment was an
-/// authorize-hold (`payType=H`): `Reversal-Auth` is AsiaPay's name for an
-/// authorization reversal, which for UCS purposes IS a completed void.
-/// Exhaustive on purpose — no `_` arm — so a new `AsiapayOrderStatus`
-/// variant breaks compilation here rather than being silently misclassified.
-fn map_void_attempt_status(status: AsiapayOrderStatus) -> AttemptStatus {
-    match status {
-        // Void completed (see the enum-level comment for `Reversal-Auth`).
-        AsiapayOrderStatus::Voided | AsiapayOrderStatus::ReversalAuth => AttemptStatus::Voided,
-        // Void accepted by the gateway but not yet applied.
-        AsiapayOrderStatus::Voiding => AttemptStatus::Pending,
-        // The connector itself reports the order rejected: a terminal,
-        // void-specific failure (never the generic `Failure`).
-        AsiapayOrderStatus::Rejected => AttemptStatus::VoidFailed,
-        // Every payment/capture/refund/in-flight state a Void response is not
-        // expected to echo: the void is not proven done, but not proven failed
-        // either — stay non-terminal; PSync reconciles the true state.
-        // Unrecognised values land here too: unknown is not proof of failure.
-        AsiapayOrderStatus::Accepted
-        | AsiapayOrderStatus::Captured
-        | AsiapayOrderStatus::AcceptedAdj
-        | AsiapayOrderStatus::Authorized
-        | AsiapayOrderStatus::AuthorizedAdj
-        | AsiapayOrderStatus::Pending
-        | AsiapayOrderStatus::PendingFeedback
-        | AsiapayOrderStatus::Capturing
-        | AsiapayOrderStatus::RequestRefund
-        | AsiapayOrderStatus::RequestPartialRefund
-        | AsiapayOrderStatus::Refunded
-        | AsiapayOrderStatus::PartialRefunded
-        | AsiapayOrderStatus::Unknown => AttemptStatus::Pending,
-        // A 3DS challenge is still outstanding on the order.
-        AsiapayOrderStatus::Pending3d => AttemptStatus::AuthenticationPending,
-    }
-}
-
-/// Wire response of the Merchant API Void. The body is URL-encoded
-/// (`resultCode=0&orderStatus=Voided&ref=...&payRef=...&amt=...&cur=...`),
-/// parseable by `serde_urlencoded`; it reaches this struct as JSON via the
-/// connector's `preprocess_response_bytes`. Every field is `Option` on
-/// purpose: a failure body (`resultCode=-1&errMsg=...`) omits the success
-/// keys and must still deserialize.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AsiapayVoidResponse {
-    /// `0` = void succeeded; any other value (e.g. `-1`) = failed.
-    #[serde(rename = "resultCode")]
-    pub result_code: Option<String>,
-    #[serde(rename = "orderStatus")]
-    pub order_status: Option<AsiapayOrderStatus>,
-    /// Echo of the merchant order reference (`orderRef`).
-    #[serde(rename = "ref")]
-    pub order_ref: Option<String>,
-    /// Echo of AsiaPay's payment-gateway reference (the voided `payRef`).
-    #[serde(rename = "payRef")]
-    pub pay_ref: Option<String>,
-    /// Major-unit amount string of the voided payment (e.g. "80.00").
-    pub amt: Option<String>,
-    /// Numeric ISO-4217 currency code (e.g. "344").
-    pub cur: Option<String>,
-    #[serde(rename = "errMsg")]
-    pub err_msg: Option<String>,
-}
-
-impl TryFrom<ResponseRouterData<AsiapayVoidResponse, Self>>
-    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<AsiapayVoidResponse, Self>) -> Result<Self, Self::Error> {
-        let response = item.response;
-        let router_data = item.router_data;
-        let http_code = item.http_code;
-
-        // `resultCode = "0"` is the authoritative success signal of the
-        // merchant API; the endpoint answers HTTP 200 for failures too.
-        // `orderStatus` absent → the void outcome is unknown → Pending.
-        let status = response
-            .order_status
-            .map(map_void_attempt_status)
-            .unwrap_or(AttemptStatus::Pending);
-
-        // Keep the raw connector outcome for observability.
-        let raw_connector_status = RawConnectorStatus {
-            code: response.result_code.clone(),
-            message: response.err_msg.clone(),
-            reason: None,
-        };
-
-        // The request transformer proved this carrier non-empty; bind it
-        // before the struct literals move `router_data`.
-        let sent_pay_ref = router_data.request.connector_transaction_id.clone();
-
-        // IN-BAND FAILURE: the merchant API answers HTTP 200 for failures too;
-        // a PRESENT, non-`0` `resultCode` is the authoritative failure signal
-        // (typical cause: the payment already passed AsiaPay's settlement
-        // cut-off — after which only a Refund can reverse it). A MISSING
-        // `resultCode` is NOT failure on its own (sandbox quirks drop keys).
-        // A connector-reported Rejected orderStatus maps to VoidFailed above
-        // and is caught here by is_payment_failure.
-        let void_failed = response
-            .result_code
-            .as_deref()
-            .is_some_and(|result_code| result_code != "0")
-            || domain_types::utils::is_payment_failure(status);
-        if void_failed {
-            return Ok(Self {
-                resource_common_data: PaymentFlowData {
-                    // A failed void is VOID-specific terminal: the gateway
-                    // explicitly reports the void did not happen, while the
-                    // payment itself is untouched (the authorization survives)
-                    // — so `VoidFailed`, never the generic `Failure`, and
-                    // never `Pending` (AsiaPay has told us the void failed;
-                    // pretending one is still in flight would be dishonest).
-                    status: AttemptStatus::VoidFailed,
-                    raw_connector_status: Some(raw_connector_status),
-                    ..router_data.resource_common_data.clone()
-                },
-                response: Err(ErrorResponse {
-                    // Never `.unwrap_or_default()`: the NO_ERROR_* sentinels
-                    // keep a missing code/message distinguishable from "".
-                    code: response
-                        .result_code
-                        .clone()
-                        .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
-                    message: response
-                        .err_msg
-                        .clone()
-                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-                    reason: response.err_msg.clone(),
-                    status_code: http_code,
-                    // Flow-aware: VoidFailed is the status this response
-                    // proves — the void did not take effect; the payment's
-                    // prior state (authorized / charged) stands.
-                    attempt_status: Some(FlowStatus::Payment(AttemptStatus::VoidFailed)),
-                    // Echoed payRef wins; the sent carrier is the proven
-                    // non-empty fallback, so this is never an empty id.
-                    connector_transaction_id: Some(
-                        response.pay_ref.clone().unwrap_or(sent_pay_ref),
-                    ),
-                    ..Default::default()
-                }),
-                ..router_data
-            });
-        }
-
-        // ---- success / pending ----
-        // `Reversal-Auth` note: an authorize-hold reverse surfaces with that
-        // orderStatus; `map_void_attempt_status` already mapped it to Voided.
-        // Integrity: `PaymentVoidIntegrityObject` carries only the transaction
-        // id — prefer the connector-echoed payRef, fall back to the proven
-        // non-empty carrier we sent. The echoed amt/cur have no slot on the
-        // void integrity object, so they complete the request's OPTIONAL
-        // amount/currency instead (the voided payment's amount): echoed values
-        // win; the request's own values are the fallback, matching how
-        // Authorize/PSync/Capture mirror on contract violation.
-        let currency = response
-            .cur
-            .as_deref()
-            .and_then(crate::utils::currency_from_iso_4217_numeric)
-            .or(router_data.request.currency);
-        let voided_money = match (response.amt.as_deref(), currency) {
-            (Some(amt), Some(currency)) => Some(parse_echoed_money(amt, currency, http_code)?),
-            // amt absent (or no usable currency to convert it against):
-            // mirror the void request's Money (may itself be None).
-            _ => router_data.request.money.clone(),
-        };
-
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status,
-                raw_connector_status: Some(raw_connector_status),
-                ..router_data.resource_common_data.clone()
-            },
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                // payRef echo = the reference we voided against; by contract
-                // present on success. Fall back to the carrier we sent rather
-                // than severing the id chain.
-                resource_id: response
-                    .pay_ref
-                    .clone()
-                    .map(ResponseId::ConnectorTransactionId)
-                    .unwrap_or_else(|| ResponseId::ConnectorTransactionId(sent_pay_ref.clone())),
-                redirection_data: None,
-                connector_metadata: None,
-                mandate_reference: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: response.order_ref.clone(),
-                incremental_authorization_allowed: None,
-                splits: None,
-                status_code: http_code,
-                payment_account_reference: None,
-            }),
-            request: PaymentVoidData {
-                money: voided_money,
-                currency,
-                integrity_object: Some(PaymentVoidIntegrityObject {
-                    connector_transaction_id: response.pay_ref.clone().unwrap_or(sent_pay_ref),
-                }),
-                ..router_data.request.clone()
-            },
-            ..router_data
-        })
-    }
-}
-
-// ============================================================================
 // REFUND (Merchant API, `orderApi.jsp`, `actionType=RequestRefund`,
 // application/x-www-form-urlencoded request AND response)
 // ============================================================================
@@ -2220,8 +1648,8 @@ fn map_refund_status(status: AsiapayOrderStatus) -> RefundStatus {
         // issuing a separate refund record — `resultCode=0` +
         // `orderStatus=Voided` + "Transaction was voided successfully"
         // (observed live). `Reversal-Auth` is the equivalent completed auth
-        // reversal for `payType=H`. Both are terminal refund successes; no
-        // later `Refunded` state follows, so Pending here would hang the
+        // reversal for a historical authorize-hold. Both are terminal refund
+        // successes; no later `Refunded` state follows, so Pending would hang the
         // refund forever.
         AsiapayOrderStatus::Voided | AsiapayOrderStatus::ReversalAuth => RefundStatus::Success,
         // Refund accepted by the gateway, settling asynchronously — the normal
@@ -2366,8 +1794,8 @@ impl TryFrom<ResponseRouterData<AsiapayRefundResponse, Self>>
         // Integrity: prefer the connector-echoed amt/cur (major → minor via
         // the connector's converter). On a partial refund the echoed `amt` is
         // the amount ACTUALLY refunded, which is exactly what the integrity
-        // object must record. Fallbacks mirror Authorize/PSync/Capture:
-        // unknown cur-code → request currency; absent amt → the requested
+        // object must record. Fallbacks mirror Authorize/PSync: unknown
+        // cur-code → request currency; absent amt → the requested
         // refund amount.
         let currency = response
             .cur

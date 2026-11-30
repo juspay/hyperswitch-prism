@@ -9,13 +9,12 @@ use common_utils::{
     events,
 };
 use domain_types::{
-    connector_flow::{Capture, PSync, RSync, Refund, Void},
+    connector_flow::{PSync, RSync, Refund},
     connector_types::{
-        ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentVoidData,
-        PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData,
-        PaymentsSyncData, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
-        RefundsData, RefundsResponseData, RequestDetails, ResponseId, WebhookDetailsResponse,
-        WebhookResourceReference,
+        ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentWebhookReference,
+        PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData, RefundFlowData,
+        RefundSyncData, RefundWebhookDetailsResponse, RefundsData, RefundsResponseData,
+        RequestDetails, ResponseId, WebhookDetailsResponse, WebhookResourceReference,
     },
     errors,
     payment_method_data::PaymentMethodDataTypes,
@@ -37,10 +36,9 @@ use interfaces::{
 };
 use serde::Serialize;
 use transformers::{
-    self as asiapay, AsiapayAuthType, AsiapayCaptureRequest, AsiapayCaptureResponse,
-    AsiapayPSyncRequest, AsiapayPSyncResponse, AsiapayRSyncRequest, AsiapayRSyncResponse,
-    AsiapayRefundRequest, AsiapayRefundResponse, AsiapaySuccessCode, AsiapayVoidRequest,
-    AsiapayVoidResponse,
+    self as asiapay, AsiapayAuthType, AsiapayPSyncRequest, AsiapayPSyncResponse,
+    AsiapayRSyncRequest, AsiapayRSyncResponse, AsiapayRefundRequest, AsiapayRefundResponse,
+    AsiapaySuccessCode,
 };
 
 use crate::{connectors::macros, types::ResponseRouterData};
@@ -59,7 +57,7 @@ fn preprocess_merchant_api_response(
 ) -> CustomResult<bytes::Bytes, errors::ConnectorError> {
     // A WAF/proxy can answer an otherwise successful HTTP response with an
     // HTML page. URL-encoded parsing is permissive enough to turn markup into
-    // an empty map, so reject it before a Refund/Void mapper can mistake
+    // an empty map, so reject it before a Refund mapper can mistake
     // missing fields for an ordinary Pending response. Never echo the body
     // because HTML can contain payment or card data.
     if bytes
@@ -110,29 +108,11 @@ macros::create_all_prerequisites!(
     generic_type: T,
     api: [
         (
-            flow: Capture,
-            request_body: AsiapayCaptureRequest,
-            response_body: AsiapayCaptureResponse,
-            // The Merchant API answers a URL-encoded `k=v&...` body. The flow
-            // opts into `preprocess_response`, whose member function re-encodes
-            // the body as JSON before the framework deserializer runs, so no
-            // `response_format` switch is needed here.
-            router_data: RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
-        ),
-        (
-            flow: Void,
-            request_body: AsiapayVoidRequest,
-            response_body: AsiapayVoidResponse,
-            // Same URL-encoded merchant-API body shape as Capture/Refund —
-            // handled by the shared preprocess_response member function below.
-            router_data: RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-        ),
-        (
             flow: Refund,
             request_body: AsiapayRefundRequest,
             response_body: AsiapayRefundResponse,
-            // Same URL-encoded merchant-API body shape as Capture — handled by
-            // the shared preprocess_response member function below.
+            // URL-encoded merchant-API body, handled by the shared
+            // preprocess_response member function below.
             router_data: RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
         ),
         (
@@ -184,8 +164,8 @@ macros::create_all_prerequisites!(
             &req.resource_common_data.connectors.asiapay.base_url
         }
 
-        /// Merchant API (`orderApi.jsp`: Capture/Void/Refund) responses are
-        /// URL-encoded `k=v&...` bodies. Re-encode them as JSON for the flow
+        /// Refund (`orderApi.jsp`) mutation responses are URL-encoded
+        /// `k=v&...` bodies. Re-encode them as JSON for the flow
         /// response deserializers. Authorize no longer reaches this hook: it
         /// is a local native-form flow with no outbound gateway response.
         pub fn preprocess_response_bytes<F, FCD, Req, Res>(
@@ -222,85 +202,12 @@ macros::macro_connector_local_flow_implementation!(
     }
 );
 
-// Capture: Merchant API (`actionType=Capture`) — captures a previously
-// authorized amount (`payType=H`) by `payRef`, partial capture allowed.
-// Response is URL-encoded, so `preprocess_response: true` is set: the shared
-// preprocessor above re-encodes the `k=v&...` body as JSON.
-macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: Asiapay,
-    curl_request: FormUrlEncoded(AsiapayCaptureRequest),
-    curl_response: AsiapayCaptureResponse,
-    flow_name: Capture,
-    resource_common_data: PaymentFlowData,
-    flow_request: PaymentsCaptureData,
-    flow_response: PaymentsResponseData,
-    http_method: Post,
-    preprocess_response: true,
-    generic_type: T,
-    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
-    other_functions: {
-        fn get_headers(
-            &self,
-            req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
-        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
-            self.build_headers(req)
-        }
-
-        fn get_url(
-            &self,
-            req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
-        ) -> CustomResult<String, errors::IntegrationError> {
-            let base_url = self.connector_base_url_payments(req);
-            Ok(format!("{base_url}/eng/merchant/api/orderApi.jsp"))
-        }
-    }
-);
-
-// Void: amountless Merchant API `actionType=OnlineReversal` — reverses a
-// not-yet-settled payment (authorize-hold `payType=H`, or a same-day sale) by
-// `payRef`. `actionType=Void` cannot be used for the authorize-hold case. Only valid
-// BEFORE AsiaPay's settlement cut-off: once the batch has settled the gateway
-// rejects the void (`resultCode=-1`) and the remedy is a Refund. Response is
-// URL-encoded, so `preprocess_response: true` reuses the shared merchant-API
-// preprocessor, exactly like Capture/Refund.
-macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: Asiapay,
-    curl_request: FormUrlEncoded(AsiapayVoidRequest),
-    curl_response: AsiapayVoidResponse,
-    flow_name: Void,
-    resource_common_data: PaymentFlowData,
-    flow_request: PaymentVoidData,
-    flow_response: PaymentsResponseData,
-    http_method: Post,
-    preprocess_response: true,
-    generic_type: T,
-    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
-    other_functions: {
-        fn get_headers(
-            &self,
-            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
-            self.build_headers(req)
-        }
-
-        fn get_url(
-            &self,
-            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-        ) -> CustomResult<String, errors::IntegrationError> {
-            let base_url = self.connector_base_url_payments(req);
-            Ok(format!("{base_url}/eng/merchant/api/orderApi.jsp"))
-        }
-    }
-);
-
-// Refund: Merchant API (`actionType=RequestRefund`) — refunds (fully or
-// partially) a settled payment by `payRef`. The gateway only ACCEPTS the
-// refund asynchronously (`orderStatus=RequestRefund` → `RefundStatus::Pending`);
-// RSync observes the terminal state. Response is URL-encoded, so
-// `preprocess_response: true` reuses the shared merchant-API preprocessor,
-// exactly like Capture.
+// Refund: Merchant API (`actionType=RequestRefund`) — refunds fully or
+// partially by `payRef`. A normal `RequestRefund` or `RequestPartialRefund`
+// response means the gateway accepted the refund asynchronously, so it remains
+// `RefundStatus::Pending` until RSync observes the terminal state. A full refund
+// of an unsettled sale can instead complete as `Voided`; that provider response
+// is handled within Refund, not by exposing a separate UCS Void flow.
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
     connector: Asiapay,
@@ -470,7 +377,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
                 .err_msg
                 .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
             // This `build_error_response` is shared by EVERY flow of this
-            // connector - Authorize, PSync, Capture, Void, Refund, RSync - so
+            // connector - Authorize, PSync, Refund, RSync - so
             // attempt_status stays None: a status forced here (e.g. a terminal
             // payment failure) would be wrong for the other flows.
             // Flow-specific classification belongs in each flow's own
@@ -492,14 +399,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Body
 // =============================================================================
 // DYNAMICALLY GENERATED IMPLEMENTATIONS
 // =============================================================================
-// Auto-generated by add_connector.sh using the macro-based pattern. All flow
-// traits not implemented above are stubbed via
-// `macros::macro_connector_flow_status_impls!` with `not_implemented` status,
-// which emits both the marker-trait impl and a stub `ConnectorIntegrationV2`
-// impl per flow.
+// Auto-generated by add_connector.sh using the macro-based pattern. Flow traits
+// not implemented above are stubbed via `macro_connector_flow_status_impls!`
+// with `not_implemented` or `not_supported` status, which emits both the marker
+// trait and a stub `ConnectorIntegrationV2` impl per flow.
 //
 // To implement a flow:
-//   1. Remove that flow's name from the `not_implemented` list below.
+//   1. Remove that flow's name from its status list below.
 //   2. Add a manual marker-trait impl, e.g.
 //        impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 //            connector_types::PaymentAuthorizeV2<T> for Asiapay<T> {}
@@ -648,18 +554,22 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Inco
         let body = asiapay::parse_asiapay_webhook_body(&request.body)?;
 
         // successcode: 0 = succeeded, 1 = failure, 2 = pending. Unknown or
-        // missing codes intentionally stay non-terminal. The data feed carries
-        // NO payType, so a successful authorize-hold (payType=H) cannot be told
-        // apart from a completed sale here: map `Succeeded` to the generic
-        // success status (Charged) — order-level sync (PSync, Merchant API
-        // Query orderStatus: Authorized vs Captured) remains the authority on
-        // preauth vs capture. Exhaustive over the named AsiapaySuccessCode
-        // variants on purpose — no `_ =>` arm.
+        // missing codes intentionally stay non-terminal. A successful feed
+        // whose exact orderStatus is Authorized represents an external or
+        // historical hold, not a completed ordinary N sale. Every other
+        // successful status keeps the existing generic success mapping; PSync
+        // remains authoritative for order-level status. Exhaustive over the
+        // named AsiapaySuccessCode variants on purpose — no `_ =>` arm.
         let status = match body
             .success_code
             .as_deref()
             .map(AsiapaySuccessCode::from_wire)
         {
+            Some(AsiapaySuccessCode::Succeeded)
+                if body.order_status.as_deref() == Some("Authorized") =>
+            {
+                AttemptStatus::Authorized
+            }
             Some(AsiapaySuccessCode::Succeeded) => AttemptStatus::Charged,
             Some(AsiapaySuccessCode::Failed) => AttemptStatus::Failure,
             // "2" (pending), an unrecognised value, or a missing successcode:
@@ -837,16 +747,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::PaymentCapture for Asiapay<T>
-{
-}
-
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::PaymentVoidV2 for Asiapay<T>
-{
-}
-
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for Asiapay<T>
 {
     fn validate_psync_reference_id(
@@ -896,8 +796,9 @@ crate::connectors::macros::macro_connector_payout_implementation!(
 
 // ===== FLOW STATUS IMPLEMENTATIONS =====
 // Emits marker-trait impls AND stub ConnectorIntegrationV2 impls for every
-// flow listed. Each stub's get_url returns
-// IntegrationError::connector_flow_not_implemented(...).
+// flow listed. Capture and Void are deliberately unsupported by this
+// sale-only, Refund-for-refunds integration, so the shared macro rejects both
+// before any HTTP request. Neither operation is bound to an outbound API.
 crate::connectors::macros::macro_connector_flow_status_impls!(
     connector: Asiapay,
     generic_type: T,
@@ -923,4 +824,5 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         SetupMandate,
         SubmitEvidence
     ],
+    not_supported: [Capture, Void],
 );
