@@ -18,7 +18,7 @@ use domain_types::{
     router_data_v2::RouterDataV2,
     utils::{convert_amount, get_unimplemented_payment_method_error_message},
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use super::GotymeSanlamPayoutsRouterData;
@@ -26,9 +26,9 @@ use super::GotymeSanlamPayoutsRouterData;
 #[derive(Debug, Clone)]
 pub struct GotymeSanlamAuthType {
     pub api_key: Secret<String>,
-    pub profile_id: Secret<String>,
-    pub merchant_id: Secret<String>,
-    pub connector_id: Secret<String>,
+    pub profile_id: String,
+    pub merchant_id: String,
+    pub connector_id: String,
 }
 
 impl TryFrom<&ConnectorSpecificConfig> for GotymeSanlamAuthType {
@@ -214,8 +214,8 @@ pub struct GotymeSanlamPayoutGetPayload {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GotymeSanlamPayoutGetRequest {
-    pub profile_id: Secret<String>,
-    pub connector_id: Secret<String>,
+    pub profile_id: String,
+    pub connector_id: String,
     pub connector_type: GotymeSanlamConnectorType,
     pub flow: GotymeSanlamPayoutFlow,
     pub payload: GotymeSanlamPayoutGetPayload,
@@ -275,8 +275,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let identifiers = GotymeSanlamAuthType::try_from(&item.router_data.connector_config)?;
 
         Ok(Self {
-            profile_id: identifiers.profile_id.peek().to_owned(),
-            connector_id: identifiers.connector_id.peek().to_owned(),
+            profile_id: identifiers.profile_id.to_owned(),
+            connector_id: identifiers.connector_id.to_owned(),
             connector_type: GotymeSanlamConnectorType::Payout,
             flow: GotymeSanlamPayoutFlow::PayoutCreate,
             payload,

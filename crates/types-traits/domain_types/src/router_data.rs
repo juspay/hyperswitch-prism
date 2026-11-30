@@ -901,9 +901,9 @@ pub enum ConnectorSpecificConfig {
     },
     GotymeSanlam {
         api_key: Secret<String>,
-        profile_id: Secret<String>,
-        merchant_id: Secret<String>,
-        connector_id: Secret<String>,
+        profile_id: String,
+        merchant_id: String,
+        connector_id: String,
         base_url: Option<String>,
     },
     PinelabsOnline {
@@ -1346,7 +1346,7 @@ impl ConnectorSpecificConfig {
                 api_key,
                 profile_id,
                 merchant_id,
-                merchant_connector_id
+                connector_id
             },
             Bamboraapac {
                 username,
@@ -2008,9 +2008,10 @@ impl ConnectorSpecificConfig {
                 },
                 AbsaSanlam { api_key, base_url },
                 GotymeSanlam {
-                    merchant_id,
+                    api_key,
                     profile_id,
-                    merchant_connector_id
+                    merchant_id,
+                    connector_id
                 },
                 Trustpay {
                     api_key,
@@ -2575,9 +2576,9 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
             }),
             AuthType::GotymeSanlam(gotyme_sanlam) => Ok(Self::GotymeSanlam {
                 api_key: gotyme_sanlam.api_key.ok_or_else(err)?,
-                merchant_id: gotyme_sanlam.merchant_id.ok_or_else(err)?,
-                profile_id: gotyme_sanlam.profile_id.ok_or_else(err)?,
-                connector_id: gotyme_sanlam.connector_id.ok_or_else(err)?,
+                merchant_id: gotyme_sanlam.merchant_id,
+                profile_id: gotyme_sanlam.profile_id,
+                connector_id: gotyme_sanlam.connector_id,
                 base_url: gotyme_sanlam.base_url,
             }),
             AuthType::Redsys(redsys) => Ok(Self::Redsys {

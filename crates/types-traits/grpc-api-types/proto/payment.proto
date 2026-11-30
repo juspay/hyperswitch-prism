@@ -5402,9 +5402,12 @@ message AbsaSanlamConfig {
 
 message GotymeSanlamConfig {
   SecretString api_key = 1;
-  SecretString profile_id = 2;
-  SecretString merchant_id = 3;
-  SecretString connector_id = 4;
+  // The profile_id of the Hyperswitch business profile to which the connector account belongs
+  string profile_id = 2;
+  // The merchant_id of the Hyperswitch merchant account to which the connector account belongs
+  string merchant_id = 3;
+  // The merchant_connector_id of the Hyperswitch merchant connector account
+  string connector_id = 4;
   optional string base_url = 50;
 }
 

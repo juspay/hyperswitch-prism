@@ -1,5 +1,8 @@
 pub mod transformers;
 
+#[cfg(test)]
+mod test;
+
 use std::fmt::Debug;
 
 use common_enums::CurrencyUnit;
@@ -200,7 +203,7 @@ macros::macro_connector_implementation!(
             Ok(format!(
                 "{}/invoke/{}",
                 self.base_url(&req.resource_common_data.connectors),
-                identifiers.merchant_id.peek().to_owned()
+                identifiers.merchant_id
             ))
         }
     }
@@ -233,7 +236,7 @@ macros::macro_connector_implementation!(
             Ok(format!(
                 "{}/invoke/{}",
                 self.base_url(&req.resource_common_data.connectors),
-                identifiers.merchant_id.peek().to_owned()
+                identifiers.merchant_id
             ))
         }
     }
