@@ -925,7 +925,7 @@ impl From<{ConnectorName}DisputeErrorResponse> for ErrorResponse {
 
 ## Testing Patterns
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -966,11 +966,7 @@ GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orche
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test request transformation
-  - [ ] Test response transformation (all status variants)
-  - [ ] Test status mapping
-  - [ ] Test error handling
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test complete Dsync flow

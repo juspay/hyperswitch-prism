@@ -1268,7 +1268,7 @@ impl ConnectorCommon for {ConnectorName} {
 
 ## Testing Patterns
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -1328,13 +1328,7 @@ GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orche
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test request transformation with card payment method
-  - [ ] Test response transformation with successful mandate
-  - [ ] Test mandate_reference extraction
-  - [ ] Test status mapping for mandate statuses
-  - [ ] Test subscription data building (if applicable)
-  - [ ] Test error handling for mandate-specific errors
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test headers generation

@@ -171,6 +171,6 @@ id because the refund id was empty.
   comparable response field.
 - No response transformer leaves `integrity_object: None` merely because the
   scaffold started that way.
-- Unit tests cover at least one success response that populates the integrity
-  object and one response where the connector omits a field that intentionally
-  falls back to the request.
+- The connector's `connector_specs` scenarios exercise at least one success
+  response that populates the integrity object and one response where the
+  connector omits a field that intentionally falls back to the request.

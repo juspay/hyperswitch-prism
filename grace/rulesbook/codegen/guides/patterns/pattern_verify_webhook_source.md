@@ -561,7 +561,7 @@ Ordered steps for implementing `VerifyWebhookSource` for a new connector.
 
 ## Testing Notes
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration-test scenarios
 

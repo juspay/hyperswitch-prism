@@ -1915,7 +1915,7 @@ fn determine_attempt_status_from_error(
 
 ## Testing Patterns
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -2001,16 +2001,7 @@ GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orche
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test sync request transformation (empty for GET, populated for POST)
-  - [ ] Test sync response transformation (success cases)
-  - [ ] Test sync response transformation (failure cases)
-  - [ ] Test sync response transformation (pending cases)
-  - [ ] Test missing transaction ID error handling
-  - [ ] Test sync URL construction
-  - [ ] Test sync status mapping for all status variants
-  - [ ] Test sync-specific error codes
-  - [ ] Test headers generation
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test sync headers generation

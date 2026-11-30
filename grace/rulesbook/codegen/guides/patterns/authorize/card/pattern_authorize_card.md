@@ -986,7 +986,7 @@ pub struct CardDetails {
 
 ## Testing Patterns
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration Test Scenarios
 
@@ -1007,10 +1007,10 @@ GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orche
 ## Cross-References
 
 - [pattern_authorize.md](../../pattern_authorize.md) - General authorize flow patterns
-- [Authorize Flow Documentation](../../flows/authorize.md) - Authorize flow implementation guide
-- [3DS Flow Documentation](../../flows/threeds.md) - 3D Secure implementation guide
-- [Capture Flow Documentation](../../flows/capture.md) - Capture flow for manual capture
-- [Refund Flow Documentation](../../flows/refund.md) - Refund implementation patterns
+- [Authorize Flow Documentation](../../pattern_authorize.md) - Authorize flow implementation guide
+- 3DS Flow Documentation - 3D Secure implementation guide
+- [Capture Flow Documentation](../../pattern_capture.md) - Capture flow for manual capture
+- [Refund Flow Documentation](../../pattern_refund.md) - Refund implementation patterns
 
 ---
 
@@ -1028,7 +1028,7 @@ When implementing Card payments for a new connector:
 - [ ] Handle 3DS responses if supported
 - [ ] Handle redirect responses if applicable
 - [ ] Implement error response handling
-- [ ] Add comprehensive unit tests
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] Test with real card numbers in sandbox
 - [ ] Document any connector-specific quirks
 

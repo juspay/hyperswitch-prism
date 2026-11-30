@@ -361,7 +361,7 @@ The UCS Connector Code Quality Feedback Database is a **living knowledge base** 
 **Focus:** Missing or inadequate tests
 
 **Examples:**
-- No unit tests for transformers
+- Implemented flow missing from `supported_suites` in `connector_specs/{connector}/specs.json`
 - Missing integration tests
 - Uncovered error scenarios
 - Missing edge case tests

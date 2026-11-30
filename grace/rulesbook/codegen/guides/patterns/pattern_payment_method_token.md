@@ -913,7 +913,7 @@ impl ConnectorCommon for {ConnectorName} {
 
 ## Testing Patterns
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -970,12 +970,7 @@ GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orche
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test request transformation with card payment method
-  - [ ] Test response transformation with successful token
-  - [ ] Test token extraction from response
-  - [ ] Test validation trait for different payment methods
-  - [ ] Test error handling for token-specific errors
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test headers generation
@@ -1117,5 +1112,5 @@ By following these patterns, you can implement a production-ready PaymentMethodT
 
 - [pattern_authorize.md](./pattern_authorize.md) - Authorization flow using tokens
 - [pattern_setup_mandate.md](./pattern_setup_mandate.md) - Mandate setup patterns
-- [repeat_payment_flow_patterns.md](./repeat_payment_flow_patterns.md) - Using tokens for repeat payments
+- [pattern_repeat_payment_flow.md](./pattern_repeat_payment_flow.md) - Using tokens for repeat payments
 - [../connector_integration_guide.md](../connector_integration_guide.md) - Complete UCS integration process

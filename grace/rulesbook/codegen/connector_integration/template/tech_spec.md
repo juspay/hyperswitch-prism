@@ -400,27 +400,9 @@ impl ConnectorCommon for {{connector_name}} {
 
 ## 7. UCS Testing Strategy
 
-### 7.1 gRPC Integration Tests
-```rust
-// File: crates/grpc-server/grpc-server/tests/{{connector_name}}_test.rs
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{{connector_name}}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
-#[tokio::test]
-async fn test_payment_authorize_success() {
-    // Test authorization via gRPC
-}
-
-#[tokio::test]
-async fn test_payment_capture() {
-    // Test capture via gRPC
-}
-
-#[tokio::test]
-async fn test_all_payment_methods() {
-    // Test all supported payment methods
-}
-```
-
-### 7.2 Test Coverage Requirements
+### 7.1 Test Coverage Requirements
 - All payment methods supported by connector
 - All flows (authorize, capture, void, refund, sync)
 - Error scenarios for each flow

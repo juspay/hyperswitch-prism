@@ -637,7 +637,7 @@ fn get_headers(
 
 ## Testing Patterns
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Guidelines
 
@@ -722,7 +722,7 @@ pub access_token: String,
 - [OAuth 2.0 Specification](https://tools.ietf.org/html/rfc6749)
 - [Pattern: Authorize Flow](./pattern_authorize.md)
 - [Pattern: PSync Flow](./pattern_psync.md)
-- [Grace-UCS Architecture](./ucs-architecture.md)
+- Grace-UCS Architecture
 
 ## Full Implementation Examples
 

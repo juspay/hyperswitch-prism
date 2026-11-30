@@ -714,33 +714,7 @@ validate_shipping_address_against_payment_method(
 
 ## Testing Patterns
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
-
-### Integration Test Example
-
-```rust
-#[tokio::test]
-async fn test_bnpl_authorize_flow() {
-    let connector = {ConnectorName}::<DefaultPCIHolder>::new();
-
-    // Create BNPL authorize request
-    let authorize_request = create_bnpl_authorize_request(
-        PayLaterData::KlarnaRedirect {}
-    );
-
-    // Test headers
-    let headers = connector.get_headers(&authorize_request).unwrap();
-    assert!(headers.contains(&("Content-Type".to_string(), "application/json".into())));
-
-    // Test URL
-    let url = connector.get_url(&authorize_request).unwrap();
-    assert!(url.contains("/payments"));
-
-    // Test request body
-    let request_body = connector.get_request_body(&authorize_request).unwrap();
-    assert!(request_body.is_some());
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ---
 
@@ -749,8 +723,8 @@ async fn test_bnpl_authorize_flow() {
 - [pattern_authorize.md](../../pattern_authorize.md) - Generic authorize flow patterns
 - [utility_functions_reference.md](../../../utility_functions_reference.md) - Helper functions for address/phone formatting
 - Connector-specific implementation guides:
-  - [Adyen Implementation](../connectors/adyen.md)
-  - [Stripe Implementation](../connectors/stripe.md)
+  - Adyen Implementation
+  - Stripe Implementation
 
 ---
 

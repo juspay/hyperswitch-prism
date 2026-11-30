@@ -1032,26 +1032,7 @@ fn try_from(
 
 ## Testing Strategies
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
-
-### Integration Test Pattern
-```rust
-#[tokio::test]
-async fn test_full_refund_flow() {
-    // 1. Create a payment first
-    let payment_response = create_test_payment().await;
-    assert!(payment_response.is_ok());
-    
-    // 2. Process refund
-    let refund_request = create_refund_request(&payment_response.unwrap());
-    let refund_response = process_refund(refund_request).await;
-    assert!(refund_response.is_ok());
-    
-    // 3. Check refund status with RSync
-    let sync_response = sync_refund_status(&refund_response.unwrap()).await;
-    assert!(sync_response.is_ok());
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration with Existing Connectors
 

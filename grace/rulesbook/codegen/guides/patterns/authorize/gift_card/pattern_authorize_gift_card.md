@@ -721,7 +721,7 @@ logger::debug!("Processing gift card payment"); // Correct
 
 ## Testing Patterns
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -743,7 +743,7 @@ GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orche
 
 ### Testing
 
-- [ ] Unit tests for each Gift Card variant
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] Integration tests with connector sandbox
 - [ ] Error handling tests
 - [ ] Partial redemption tests (if supported)
@@ -766,6 +766,6 @@ GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orche
 
 ## Cross-References
 
-- [Adyen Connector](/crates/integrations/connector-integration/src/connectors/adyen/transformers.rs:1394) - Full Gift Card implementation reference
-- [Payment Method Data](/crates/types-traits/domain_types/src/payment_method_data.rs:308) - GiftCardData enum definition
-- [Proto Definitions](/crates/types-traits/grpc-api-types/proto/payment_methods.proto:1220) - Givex and PaySafeCard proto messages
+- Adyen Connector (`crates/integrations/connector-integration/src/connectors/adyen/transformers.rs`) - Full Gift Card implementation reference
+- Payment Method Data (`crates/types-traits/domain_types/src/payment_method_data.rs`) - GiftCardData enum definition
+- Proto Definitions (`crates/types-traits/grpc-api-types/proto/payment_methods.proto`) - Givex and PaySafeCard proto messages

@@ -1054,7 +1054,7 @@ let currency = req.request.money.currency();
 
 ## Testing Patterns
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration Test Scenarios
 
@@ -1094,9 +1094,7 @@ GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orche
 
 ### Testing
 
-- [ ] Unit tests for request transformation
-- [ ] Unit tests for response parsing
-- [ ] Unit tests for status mapping
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] Integration tests with sandbox
 - [ ] Webhook event testing
 - [ ] End-to-end flow testing
@@ -1157,8 +1155,8 @@ GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orche
 - [Pattern: Authorize Flow](../../pattern_authorize.md) - General authorize flow patterns
 - [Pattern: Webhook Handling](../../pattern_IncomingWebhook_flow.md) - Webhook processing patterns
 - [Pattern: Psync Flow](../../pattern_psync.md) - Status polling patterns
-- [Pattern: Amount Handling](pattern_amount.md) - Amount conversion patterns
-- [Connector Guide](../connector-integration-guide.md) - General connector implementation
+- Pattern: Amount Handling - Amount conversion patterns
+- [Connector Guide](../../../connector_integration_guide.md) - General connector implementation
 
 ---
 

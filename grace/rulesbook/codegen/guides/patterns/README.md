@@ -416,7 +416,6 @@ Each pattern file follows a consistent structure:
 - Common pitfalls
 
 ### 6. **Testing Patterns**
-- Unit test templates
 - Integration test patterns
 - Validation checklists
 

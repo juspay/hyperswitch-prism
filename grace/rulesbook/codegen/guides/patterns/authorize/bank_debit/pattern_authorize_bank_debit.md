@@ -1235,28 +1235,7 @@ Implications when implementing a Kafka-transport connector:
 
 ## Testing Patterns
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
-
-### Integration Test for Mandate Handling
-
-```rust
-#[tokio::test]
-async fn test_bank_debit_mandate_creation() {
-    let connector = ConnectorName::new();
-
-    // Test mandate creation for recurring payment
-    let request_data = create_test_authorize_request_with_mandate();
-
-    let request_body = connector.get_request_body(&request_data).unwrap();
-    assert!(request_body.is_some());
-
-    // Verify mandate data is present
-    if let Some(RequestContent::Json(body)) = request_body {
-        let json_str = serde_json::to_string(&body).unwrap();
-        assert!(json_str.contains("mandate"));
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Implementation Checklist
 
@@ -1280,7 +1259,7 @@ async fn test_bank_debit_mandate_creation() {
 
 ### Testing
 
-- [ ] Unit test for each bank debit variant
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] Test account holder name extraction
 - [ ] Test mandate data generation
 - [ ] Test status mapping for all statuses
@@ -1300,8 +1279,8 @@ async fn test_bank_debit_mandate_creation() {
 ## Cross-References
 
 - [Pattern Authorize General](../../pattern_authorize.md) - Generic authorize flow patterns
-- [Amount Patterns](../amount_patterns.md) - Amount conversion patterns
-- [Auth Patterns](../auth_patterns.md) - Authentication patterns
+- Amount Patterns - Amount conversion patterns
+- Auth Patterns - Authentication patterns
 - [Utility Functions Reference](../../../utility_functions_reference.md) - Common helper functions
 
 ## Connector-Specific References

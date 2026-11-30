@@ -627,46 +627,7 @@ macros::macro_connector_implementation!(
 
 ## Testing Strategies
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
-
-### Integration Test Pattern
-```rust
-#[tokio::test]
-async fn test_full_void_flow() {
-    // 1. Create and authorize a payment first
-    let payment_response = create_test_payment().await;
-    assert!(payment_response.is_ok());
-    
-    // 2. Ensure payment is authorized (not captured)
-    let payment_data = payment_response.unwrap();
-    assert_eq!(payment_data.status, AttemptStatus::Authorized);
-    
-    // 3. Process void
-    let void_request = create_void_request(&payment_data);
-    let void_response = process_void(void_request).await;
-    assert!(void_response.is_ok());
-    
-    // 4. Verify void succeeded
-    let void_data = void_response.unwrap();
-    assert_eq!(void_data.status, AttemptStatus::Voided);
-}
-
-#[tokio::test]
-async fn test_void_after_capture_fails() {
-    // 1. Create, authorize, and capture a payment
-    let payment_response = create_and_capture_payment().await;
-    assert!(payment_response.is_ok());
-    
-    // 2. Try to void captured payment (should fail)
-    let void_request = create_void_request(&payment_response.unwrap());
-    let void_response = process_void(void_request).await;
-    
-    // 3. Verify void failed with appropriate error
-    assert!(void_response.is_err());
-    let error = void_response.unwrap_err();
-    assert!(error.message.contains("captured") || error.message.contains("settled"));
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Troubleshooting Guide
 

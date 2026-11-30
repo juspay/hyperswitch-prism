@@ -904,7 +904,7 @@ impl TryFrom<...> for {ConnectorName}RefundRequest {
 #### STEP 8: Register the Payment Method in Connector Specs
 1. Add every suite the new PM exercises to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json`
 2. Put PM-specific request or assertion patches in `tests/regression/src/connector_specs/{connector}/override.json` (an `extends` variant of a global scenario)
-3. Do not add Rust tests (`#[cfg(test)]`, `#[test]`); the GRACE test stage runs these suites against the live connector
+3. Do not add Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`); the GRACE test stage runs these suites against the live connector
 
 #### STEP 9: Cargo Build and Debug
 ```bash

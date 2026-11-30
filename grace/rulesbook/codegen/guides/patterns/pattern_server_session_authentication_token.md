@@ -1063,7 +1063,7 @@ impl TryFrom<ResponseRouterData<{ConnectorName}SessionTokenResponse, Self>>
 
 ## Testing Patterns
 
-GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -1106,13 +1106,7 @@ GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`; see `grace/workflow/1_orche
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test session token request transformation
-  - [ ] Test session token response transformation (success)
-  - [ ] Test session token response transformation (failure)
-  - [ ] Assert the token on `router_data.response`, not on `resource_common_data`
-  - [ ] Test session token retrieval in Authorize flow
-  - [ ] Test error response handling
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test complete flow: ServerSessionAuthenticationToken → Authorize
