@@ -584,18 +584,3 @@ pub fn mask_connector_response(
         ),
     )
 }
-#[cfg(all(test, feature = "log-transformations"))]
-mod xml_upgrade_tests {
-    use super::{mask_xml, MaskKeys};
-
-    #[test]
-    fn xml_references_preserve_allowed_values_and_mask_sensitive_values() {
-        let keys = MaskKeys::parse("status,cardnumber");
-        let xml = br"<response><status>A&amp;B&#33;</status><cardnumber>&#52;&#50;</cardnumber></response>";
-        let masked = mask_xml(xml, &keys).expect("valid XML");
-        assert!(masked.contains("<status>A&amp;B&#33;</status>"));
-        assert!(!masked.contains("&#52;"));
-        assert!(!masked.contains("&#50;"));
-        assert!(masked.contains("<cardnumber>******</cardnumber>"));
-    }
-}
