@@ -177,6 +177,12 @@ def check_loadability(plan, root):
             cache[suite] = disk_scenarios(root, suite)
         return cache[suite]
 
+    # override.json named variants (`extends`): a NEW id, loadable by the variant's own name
+    # (loader.rs merge_variants), so a waiver may name one and another variant may extend one.
+    variants = {(e.get("suite"), e.get("scenario"))
+                for h in (plan.get("test_hooks") or []) for e in (h.get("overrides") or [])
+                if e.get("extends")}
+
     seen = 0
     for h in (plan.get("test_hooks") or []):
         unit = h.get("unit")
@@ -193,6 +199,27 @@ def check_loadability(plan, root):
                          "why": err})
                     continue
                 seen += 1
+                if key == "overrides" and e.get("extends"):
+                    # a variant must NOT exist on disk, and its base must resolve
+                    if name in ids:
+                        shadow.append({"unit": unit, "suite": suite, "scenario": name,
+                                       "why": "a named variant cannot shadow an existing scenario "
+                                              "(loader.rs merge_variants rejects it)",
+                                       "legal_outcomes": [
+                                           "drop `extends` and patch that scenario",
+                                           "rename the variant"]})
+                    base = e["extends"]
+                    if base not in ids and (suite, base) not in variants:
+                        unresolved.append({
+                            "unit": unit, "bucket": "overrides.extends", "suite": suite,
+                            "scenario": name,
+                            "why": "extends unknown base %r in this suite" % base,
+                            "did_you_mean": difflib.get_close_matches(base, ids, 5, 0.4)
+                                            or sorted(ids)[:5],
+                            "legal_outcomes": ["extend a scenario that exists in this suite"]})
+                    continue
+                if key == "waivers" and (suite, name) in variants:
+                    continue
                 if name not in ids:
                     unresolved.append({
                         "unit": unit, "bucket": key, "suite": suite, "scenario": name,
@@ -434,6 +461,26 @@ def _replay():
              "reason": "PM_NOT_OFFERED: docs - n/a"}]}]}
         assert not [x for x in check_loadability(w, root)[0] if x["id"] == "DIAL-03"][0]["pass"]
 
+        # override.json named variants: a new id extending a disk id loads; one that shadows
+        # a disk id or extends nothing does not; a waiver may name a planned variant
+        var = {"test_hooks": [{"unit": "Payments",
+            "overrides": [{"suite": "PaymentService/Authorize", "scenario": "x_without_address",
+                           "extends": "no3ds_auto_capture_credit_card"},
+                          {"suite": "PaymentService/Authorize", "scenario": "x_chained",
+                           "extends": "x_without_address"}],
+            "waivers": [{"suite": "PaymentService/Authorize", "scenario": "x_chained",
+                         "reason": "PM_NOT_OFFERED: docs - n/a"}]}]}
+        c, _ = check_loadability(var, root)
+        assert all(x["pass"] for x in c), c
+        bad = {"test_hooks": [{"unit": "Payments", "overrides": [
+            {"suite": "PaymentService/Authorize", "scenario": "threeds_manual_capture_credit_card",
+             "extends": "no3ds_auto_capture_credit_card"},
+            {"suite": "PaymentService/Authorize", "scenario": "x_orphan", "extends": "nope"}]}]}
+        c, _ = check_loadability(bad, root)
+        assert not [x for x in c if x["id"] == "DIAL-04"][0]["pass"], c
+        d3 = [x for x in c if x["id"] == "DIAL-03"][0]
+        assert not d3["pass"] and d3["evidence"][0]["bucket"] == "overrides.extends", d3
+
         # an unparsable suite file is could-not-evaluate, never a pass
         with open(os.path.join(d, "scenario.json"), "w") as fh:
             fh.write("{ not json")
@@ -446,7 +493,8 @@ def _replay():
           "#json/alternation paths fail DIAL-02, the negation asymmetry is asserted, and a rule "
           "added to the harness stops being a finding with no edit here; DIAL-03 does the literal "
           "load_scenario lookup and names both legal outcomes, DIAL-04 catches the on-disk "
-          "collision the plan's jq cannot see, and an unparsable suite file is "
+          "collision the plan's jq cannot see, override variants (`extends`) must be new ids "
+          "on a base that resolves, and an unparsable suite file is "
           "could-not-evaluate rather than a pass")
     return 0
 

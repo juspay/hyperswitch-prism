@@ -374,6 +374,7 @@ impl
             sender_details: item.sender_details.clone(),
             additional_connector_details: item.additional_connector_details.clone(),
             business_country: item.business_country.clone(),
+            merchant_details: item.merchant_details.clone(),
             enable_avs_check: item.enable_avs_check,
             enable_account_name_verification: item.enable_account_name_verification,
             purpose_of_payment: item.purpose_of_payment.clone(),
@@ -756,6 +757,15 @@ impl
             capture_method: item.capture_method,
             webhook_url: item.webhook_url.clone(),
             domain_data: item.domain_data.clone(),
+            // The remaining typed 3DS request fields are not surfaced on
+            // CompositeAuthorizeRequest, so the composite path cannot drive them.
+            acquirer_details: None,
+            device_channel: None,
+            sdk_information: None,
+            three_ds_requestor_challenge_indicator: None,
+            three_ds_requestor_authentication_indicator: None,
+            message_category: None,
+            threeds_completion_indicator: None,
             // Used by connectors whose Authenticate leg charges the payment (frictionless 3DS)
             setup_future_usage: item.setup_future_usage,
             customer_acceptance: item.customer_acceptance.clone(),
@@ -763,6 +773,7 @@ impl
             payment_channel: item.payment_channel,
             billing_descriptor: item.billing_descriptor.clone(),
             l2_l3_data: item.l2_l3_data.clone(),
+            merchant_details: item.merchant_details.clone(),
         }
     }
 }
@@ -1327,6 +1338,7 @@ impl
             sender_details: request.sender_details.clone(),
             additional_connector_details: request.additional_connector_details.clone(),
             business_country: request.business_country.clone(),
+            merchant_details: request.merchant_details.clone(),
             enable_avs_check: request.enable_avs_check,
             enable_account_name_verification: request.enable_account_name_verification,
             purpose_of_payment: request.purpose_of_payment.clone(),
