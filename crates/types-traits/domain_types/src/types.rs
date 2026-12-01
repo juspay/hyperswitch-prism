@@ -1149,6 +1149,10 @@ pub struct ProxyConfig {
     pub idle_pool_connection_timeout: Option<u64>,
     /// Total timeout (seconds) for a single connector API call.
     pub connector_request_timeout: Option<u64>,
+    /// Host names that should bypass the proxy.
+    #[patch(ignore)]
+    pub bypass_hosts: Vec<String>,
+    /// Complete request URLs that should bypass the proxy.
     pub bypass_urls: Vec<String>,
     /// Named proxy entries. Treated as a full replacement on config override (same as api_tags.tags).
     pub proxies: HashMap<String, Proxy>,
@@ -1161,6 +1165,8 @@ struct ProxyConfigLegacy {
     idle_pool_connection_timeout: Option<u64>,
     #[serde(default)]
     connector_request_timeout: Option<u64>,
+    #[serde(default)]
+    bypass_hosts: Vec<String>,
     // `bypass_proxy_urls` is the pre-named-proxy-map field name; accepted as an alias so old configs keep working.
     #[serde(default, alias = "bypass_proxy_urls")]
     bypass_urls: Vec<String>,
@@ -1194,6 +1200,7 @@ impl<'de> Deserialize<'de> for ProxyConfig {
         Ok(ProxyConfig {
             idle_pool_connection_timeout: raw.idle_pool_connection_timeout,
             connector_request_timeout: raw.connector_request_timeout,
+            bypass_hosts: raw.bypass_hosts,
             bypass_urls: raw.bypass_urls,
             proxies,
         })
@@ -1563,6 +1570,27 @@ impl From<crate::connector_types::SettlementStatus> for grpc_api_types::payments
     }
 }
 
+impl ForeignFrom<grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod>
+    for Option<payment_method_data::TokenPaymentMethod>
+{
+    fn foreign_from(
+        value: grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod,
+    ) -> Self {
+        match value {
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::ApplePay => {
+                Some(payment_method_data::TokenPaymentMethod::ApplePay)
+            }
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::GooglePay => {
+                Some(payment_method_data::TokenPaymentMethod::GooglePay)
+            }
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Klarna => {
+                Some(payment_method_data::TokenPaymentMethod::Klarna)
+            }
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Unspecified => None,
+        }
+    }
+}
+
 impl ForeignFrom<payment_method_data::UpiSource> for grpc_api_types::payments::UpiSource {
     fn foreign_from(value: payment_method_data::UpiSource) -> Self {
         match value {
@@ -1875,15 +1903,9 @@ impl<
                 }
                 grpc_api_types::payments::payment_method::PaymentMethod::Token(token) => {
                     Ok(Self::PaymentMethodToken(payment_method_data::PaymentMethodToken {
-                        token_payment_method_type: match token.token_payment_method_type() {
-                            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::ApplePay => {
-                                Some(payment_method_data::TokenPaymentMethod::ApplePay)
-                            }
-                            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::GooglePay => {
-                                Some(payment_method_data::TokenPaymentMethod::GooglePay)
-                            }
-                            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Unspecified => None,
-                        },
+                        token_payment_method_type: <Option<payment_method_data::TokenPaymentMethod>>::foreign_from(
+                            token.token_payment_method_type(),
+                        ),
                         token: token
                             .token
                             .ok_or_else(|| report!(IntegrationError::MissingRequiredField {
@@ -3560,8 +3582,12 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                         }
                     }
                 }
-                grpc_api_types::payments::payment_method::PaymentMethod::Token(_) => {
-                    Ok(None)
+                // See `TokenPaymentMethod::payment_method_type`: only a Klarna token reports one.
+                grpc_api_types::payments::payment_method::PaymentMethod::Token(token) => {
+                    Ok(<Option<payment_method_data::TokenPaymentMethod>>::foreign_from(
+                        token.token_payment_method_type(),
+                    )
+                    .and_then(payment_method_data::TokenPaymentMethod::payment_method_type))
                 },
                 grpc_api_types::payments::payment_method::PaymentMethod::UpiCollect(_) => Ok(Some(PaymentMethodType::UpiCollect)),
                 grpc_api_types::payments::payment_method::PaymentMethod::UpiIntent(_) => Ok(Some(PaymentMethodType::UpiIntent)),
@@ -8572,10 +8598,14 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::NetworkToken(_)),
             } => Ok(Self::NetworkToken),
+            // See `TokenPaymentMethod::payment_method`; an untyped token stays `Wallet`.
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
-                    Some(grpc_api_types::payments::payment_method::PaymentMethod::Token(_)),
-            } => Ok(Self::Wallet),
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::Token(token)),
+            } => Ok(<Option<payment_method_data::TokenPaymentMethod>>::foreign_from(
+                token.token_payment_method_type(),
+            )
+            .map_or(Self::Wallet, payment_method_data::TokenPaymentMethod::payment_method)),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::UpiCollect(_)),
