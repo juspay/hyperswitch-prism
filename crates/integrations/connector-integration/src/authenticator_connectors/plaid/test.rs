@@ -774,7 +774,11 @@ mod tests {
                 }
                 _ => panic!("expected JSON"),
             };
-            assert_eq!(body["options"]["account_ids"], json!(["account_1"]));
+            assert_eq!(
+                body.get("options")
+                    .and_then(|options| options.get("account_ids")),
+                Some(&json!(["account_1"]))
+            );
             req.request.connector_payment_method_id = None;
             let request = integration
                 .build_request_v2(&req)
@@ -871,12 +875,20 @@ mod tests {
             else {
                 panic!("proto bank accounts")
             };
-            assert_eq!(accounts.accounts[0].account_holder_names.len(), 3);
+            let mut accounts = accounts.accounts.iter();
+            let joint = accounts.next().expect("joint account");
+            let other = accounts.next().expect("other account");
+            let empty = accounts.next().expect("account without names");
+            assert_eq!(joint.account_holder_names.len(), 3);
             assert_eq!(
-                accounts.accounts[1].account_holder_names[0].peek(),
+                other
+                    .account_holder_names
+                    .first()
+                    .expect("holder name")
+                    .peek(),
                 "Carol Example"
             );
-            assert!(accounts.accounts[2].account_holder_names.is_empty());
+            assert!(empty.account_holder_names.is_empty());
         }
     }
 }

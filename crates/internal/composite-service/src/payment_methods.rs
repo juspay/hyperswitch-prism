@@ -12,6 +12,7 @@ use grpc_api_types::payments::{
     CompositePaymentMethodRechargeResponse,
     MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse,
     PaymentMethodServiceCreateRequest, PaymentMethodServiceEligibilityRequest,
+    PaymentMethodServiceGetIdentityRequest, PaymentMethodServiceGetIdentityResponse,
     PaymentMethodServiceGetRequest, PaymentMethodServiceRechargeRequest,
     PaymentMethodServiceTokenizeRequest,
 };
