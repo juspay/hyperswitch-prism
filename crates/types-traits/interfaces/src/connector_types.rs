@@ -270,11 +270,19 @@ pub trait ValidationTrait: ConnectorCommon {
         false
     }
 
+    /// Decides whether a payment-method token (connector alias) must be minted before
+    /// the primary flow. `payment_method_data` optionally carries the full decoded
+    /// payment-method payload for connectors whose decision needs wallet evidence
+    /// (e.g. Datatrans Google Pay DPAN-vs-FPAN routing); callers that only have the
+    /// legacy scalar inputs pass `None` there.
     fn should_do_payment_method_token(
         &self,
         _payment_method: PaymentMethod,
         _payment_method_type: Option<PaymentMethodType>,
         _is_wallet_decrypted_network_token: bool,
+        _payment_method_data: Option<
+            &PaymentMethodData<domain_types::payment_method_data::DefaultPCIHolder>,
+        >,
     ) -> bool {
         false
     }
