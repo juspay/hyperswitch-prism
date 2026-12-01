@@ -590,6 +590,7 @@ fn get_preauthenticate_response(
         acs_reference_number: None,
         directory_server_id: None,
         scheme_id: None,
+        authentication_stage: None,
     });
 
     match &emv3ds.three_d_s_method_u_r_l {
@@ -722,6 +723,7 @@ fn get_payments_response(
         acs_reference_number: None,
         directory_server_id: None,
         scheme_id: None,
+        authentication_stage: None,
     });
 
     let ds_order = redsys_payments_response.ds_order.clone();
