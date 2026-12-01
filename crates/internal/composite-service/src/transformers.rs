@@ -1647,10 +1647,20 @@ impl
     }
 }
 
-// Derive Identity from the resolved Get request so both atomic lookups use the
-// same token, account selection, connector metadata, and caller context.
-impl ForeignFrom<&PaymentMethodServiceGetRequest> for PaymentMethodServiceGetAccountDetailsRequest {
-    fn foreign_from(item: &PaymentMethodServiceGetRequest) -> Self {
+// Build account details directly from the composite payload, using the same
+// caller-token/tokenize-response precedence as the Get request.
+impl
+    ForeignFrom<(
+        &CompositePaymentMethodGetRequest,
+        Option<&PaymentMethodServiceTokenizeResponse>,
+    )> for PaymentMethodServiceGetAccountDetailsRequest
+{
+    fn foreign_from(
+        (item, tokenize_response): (
+            &CompositePaymentMethodGetRequest,
+            Option<&PaymentMethodServiceTokenizeResponse>,
+        ),
+    ) -> Self {
         Self {
             merchant_payment_method_id: item.merchant_payment_method_id.clone(),
             connector_payment_method_id: item.connector_payment_method_id.clone(),
@@ -1658,7 +1668,10 @@ impl ForeignFrom<&PaymentMethodServiceGetRequest> for PaymentMethodServiceGetAcc
             metadata: item.metadata.clone(),
             test_mode: item.test_mode,
             payment_method_type: item.payment_method_type,
-            payment_method_token: item.payment_method_token.clone(),
+            payment_method_token: get_payment_method_token(
+                item.payment_method_token.clone(),
+                tokenize_response,
+            ),
         }
     }
 }

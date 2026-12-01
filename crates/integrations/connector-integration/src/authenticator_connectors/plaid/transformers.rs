@@ -381,7 +381,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static>
         Ok(Self {
             response: Ok(PaymentMethodTokenResponse {
                 token: res.access_token.expose(),
-                connector_payment_method_id: Some(res.item_id),
+                // Token exchange returns only an Item ID, not a payment account ID.
+                connector_payment_method_id: None,
                 status_code: item.http_code,
             }),
             ..item.router_data
@@ -621,7 +622,7 @@ impl TryFrom<ResponseRouterData<PlaidAuthGetResponse, Self>>
         Ok(Self {
             response: Ok(GetPaymentMethodResponseData {
                 merchant_payment_method_id: None,
-                connector_payment_method_id: Some(res.item.item_id),
+                connector_payment_method_id: None,
                 customer: None,
                 payment_method_details: Some(PaymentMethodDetails::BankAccount(
                     BankAccountDetails { accounts },

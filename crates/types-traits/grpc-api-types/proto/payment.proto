@@ -4810,11 +4810,11 @@ message PaymentMethodServiceGetRequest {
 // Request account details associated with a payment method, such as registered holder names.
 message PaymentMethodServiceGetAccountDetailsRequest {
   optional string merchant_payment_method_id = 1; // Merchant reference for the payment instrument
-  optional string connector_payment_method_id = 2; // Optional connector instrument/account reference
+  optional string connector_payment_method_id = 2; // Connector account reference.
 
   optional SecretString connector_feature_data = 3; // Connector-specific metadata for the transaction
   optional SecretString metadata = 4; // Additional metadata for the connector
-  optional bool test_mode = 5;
+  optional bool test_mode = 5; // Whether to use the connector test environment
   PaymentMethodType payment_method_type = 6; // PaymentMethodType enum (CARD, WALLET, UPI, etc.)
   optional string payment_method_token = 7;  // Connector token used to retrieve associated account details
 }
@@ -4844,7 +4844,7 @@ message PaymentMethodServiceGetResponse {
 // Associated account details reside in the matching payment_method_details branch.
 message PaymentMethodServiceGetAccountDetailsResponse {
   optional string merchant_payment_method_id = 1; // Merchant's reference ID for the payment method
-  optional string connector_payment_method_id = 2; // Connector-issued payment method ID (incase of wallet_detail it is connector_wallet_id)
+  optional string connector_payment_method_id = 2; // Connector reference associated with the returned account details
 
   PaymentMethodDetails payment_method_details = 3; // details of the Payment method
 

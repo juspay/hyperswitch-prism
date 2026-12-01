@@ -353,7 +353,8 @@ where
     async fn get_account_details(
         &self,
         connector: &ConnectorVariant,
-        inner: &PaymentMethodServiceGetRequest,
+        payload: &CompositePaymentMethodGetRequest,
+        tokenize_response: Option<&grpc_api_types::payments::PaymentMethodServiceTokenizeResponse>,
         metadata: &tonic::metadata::MetadataMap,
         extensions: &tonic::Extensions,
     ) -> Result<Option<PaymentMethodServiceGetAccountDetailsResponse>, tonic::Status> {
@@ -373,8 +374,10 @@ where
 
         match should_do_get_account_details {
             true => {
-                let account_details =
-                    PaymentMethodServiceGetAccountDetailsRequest::foreign_from(inner);
+                let account_details = PaymentMethodServiceGetAccountDetailsRequest::foreign_from((
+                    payload,
+                    tokenize_response,
+                ));
                 let mut account_details_request = tonic::Request::new(account_details);
                 *account_details_request.metadata_mut() = metadata.clone();
                 *account_details_request.extensions_mut() = extensions.clone();
@@ -474,7 +477,7 @@ where
             access_token_response.as_ref(),
             tokenize_response.as_ref(),
         ));
-        let mut inner_request = tonic::Request::new(inner.clone());
+        let mut inner_request = tonic::Request::new(inner);
         *inner_request.metadata_mut() = metadata.clone();
         *inner_request.extensions_mut() = extensions.clone();
 
@@ -484,9 +487,30 @@ where
             .await?
             .into_inner();
 
-        let get_account_details_response = self
-            .get_account_details(&connector, &inner, &metadata, &extensions)
-            .await?;
+        let get_account_details_response = if get_response.error.is_none() {
+            match self
+                .get_account_details(
+                    &connector,
+                    &payload,
+                    tokenize_response.as_ref(),
+                    &metadata,
+                    &extensions,
+                )
+                .await
+            {
+                Ok(response) => response,
+                Err(status) => {
+                    // Avoid logging status messages that may contain connector payloads.
+                    tracing::warn!(
+                        status_code = ?status.code(),
+                        "Optional account-details lookup failed; preserving Get response"
+                    );
+                    None
+                }
+            }
+        } else {
+            None
+        };
 
         Ok(tonic::Response::new(CompositePaymentMethodGetResponse {
             access_token_response,

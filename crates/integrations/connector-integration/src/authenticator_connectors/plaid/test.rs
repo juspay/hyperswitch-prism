@@ -289,6 +289,27 @@ mod tests {
         }
 
         #[test]
+        fn token_exchange_does_not_return_item_id_as_payment_method_id() {
+            let result = RouterDataV2::<
+                PaymentMethodToken, PaymentFlowData,
+                PaymentMethodTokenizationData<DefaultPCIHolder>, PaymentMethodTokenResponse,
+            >::try_from(crate::types::ResponseRouterData {
+                response: crate::authenticator_connectors::plaid::transformers::PlaidPublicTokenExchangeResponse {
+                    access_token: Secret::new("access-test".into()),
+                    item_id: "item-test".into(),
+                    request_id: "request-test".into(),
+                },
+                router_data: make_req(None),
+                http_code: 200,
+            }).expect("token response");
+            assert!(result
+                .response
+                .expect("success")
+                .connector_payment_method_id
+                .is_none());
+        }
+
+        #[test]
         fn test_build_request_valid() {
             let metadata = r#"{"public_token": "public-sandbox-token"}"#;
             let req = make_req(Some(metadata));
@@ -495,6 +516,34 @@ mod tests {
                 }
                 other => panic!("unexpected: {other:?}"),
             }
+        }
+
+        #[test]
+        fn multiple_accounts_do_not_choose_a_top_level_account_id() {
+            let accounts = ["account_1", "account_2"]
+                .iter()
+                .map(|id| {
+                    account(
+                        id,
+                        Some("checking"),
+                        None,
+                        Some(100.0),
+                        Some(common_enums::Currency::USD),
+                    )
+                })
+                .collect();
+            let numbers = PlaidNumbers {
+                ach: ["account_1", "account_2"]
+                    .iter()
+                    .map(|id| PlaidAchNumbers {
+                        account_id: Secret::new((*id).to_owned()),
+                        account: Secret::new("000123456789".to_owned()),
+                        routing: Secret::new("021000021".to_owned()),
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            assert_eq!(parse(accounts, numbers).accounts.len(), 2);
         }
 
         #[test]
