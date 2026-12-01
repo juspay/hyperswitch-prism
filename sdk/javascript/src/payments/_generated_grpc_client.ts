@@ -876,12 +876,12 @@ export class GrpcPaymentMethodClient {
     return callGrpc(this.ffi, this.config, "payment_method/create",
       req, types.PaymentMethodServiceCreateRequest, types.PaymentMethodServiceCreateResponse);
   }
-  /** PaymentMethodService.Get — Retrieve payment method details from the payment processor. */
+  /** PaymentMethodService.Get — Retrieve payment instrument details and credentials from the payment processor. */
   async paymentMethodGet(req: unknown): Promise<unknown> {
     return callGrpc(this.ffi, this.config, "payment_method/payment_method_get",
       req, types.PaymentMethodServiceGetRequest, types.PaymentMethodServiceGetResponse);
   }
-  /** PaymentMethodService.GetAccountDetails — Retrieve provider-reported identity associated with a payment instrument. This retrieves data; it does not verify identity or match ownership. */
+  /** PaymentMethodService.GetAccountDetails — Retrieve provider-reported details of the account associated with a payment method, such as registered names and contact details. Does not verify ownership. */
   async getAccountDetails(req: unknown): Promise<unknown> {
     return callGrpc(this.ffi, this.config, "payment_method/get_account_details",
       req, types.PaymentMethodServiceGetAccountDetailsRequest, types.PaymentMethodServiceGetAccountDetailsResponse);
