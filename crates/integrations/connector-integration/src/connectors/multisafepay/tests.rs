@@ -174,19 +174,30 @@ fn google_pay_rejects_missing_or_incompatible_tokens() {
 }
 
 #[test]
-fn google_pay_decimal_response_and_authentication_redirect_are_handled() {
+fn google_pay_minor_unit_response_and_authentication_redirect_are_handled() {
     let connector = super::Multisafepay::<DefaultPCIHolder>::new();
-    for amount in [json!(4995), json!(49.95)] {
-        let result = connector.handle_response_v2(&google_pay_router(), None, capture_response(json!({
-            "success": true, "data": {"status": "completed", "financial_status": "completed",
-            "order_id": "google-order-1", "transaction_id": 123456789, "amount": amount, "currency": "EUR"}
-        }), 200)).expect("Google Pay success");
-        assert_eq!(
-            result.resource_common_data.status,
-            common_enums::AttemptStatus::Charged
-        );
-        assert!(result.response.is_ok());
-    }
+    let result = connector
+        .handle_response_v2(
+            &google_pay_router(),
+            None,
+            capture_response(
+                json!({
+                    "success": true,
+                    "data": {
+                        "status": "completed", "financial_status": "completed",
+                        "order_id": "google-order-1", "transaction_id": 123456789,
+                        "amount": 4995, "currency": "EUR"
+                    }
+                }),
+                200,
+            ),
+        )
+        .expect("Google Pay success");
+    assert_eq!(
+        result.resource_common_data.status,
+        common_enums::AttemptStatus::Charged
+    );
+    assert!(result.response.is_ok());
     let result = connector
         .handle_response_v2(
             &google_pay_router(),

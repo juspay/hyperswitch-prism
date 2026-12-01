@@ -462,6 +462,13 @@ fn build_gateway_info<T: PaymentMethodDataTypes>(
                     wallet_name: "Google Pay".into(),
                     context: Default::default(),
                 })?;
+            if token.token.trim().is_empty() || token.token_type != "PAYMENT_GATEWAY" {
+                return Err(IntegrationError::InvalidWalletToken {
+                    wallet_name: "Google Pay".into(),
+                    context: Default::default(),
+                }
+                .into());
+            }
             Ok(Some(MultisafepayGatewayInfo::GooglePay(
                 GooglePayGatewayInfo {
                     payment_token: Secret::new(token.token.clone()),
