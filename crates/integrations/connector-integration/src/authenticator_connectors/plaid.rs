@@ -1,6 +1,8 @@
 use domain_types::{
-    connector_flow::GetPaymentMethodIdentity,
-    connector_types::{GetPaymentMethodIdentityData, GetPaymentMethodIdentityResponseData},
+    connector_flow::GetPaymentMethodAccountDetails,
+    connector_types::{
+        GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
+    },
 };
 use transformers::{PlaidIdentityGetRequest, PlaidIdentityGetResponse};
 pub mod sanity;
@@ -79,10 +81,10 @@ macros::create_all_prerequisites!(
             router_data: RouterDataV2<GetPaymentMethod, PaymentFlowData, GetPaymentMethodData, GetPaymentMethodResponseData>,
         ),
         (
-            flow: GetPaymentMethodIdentity,
+            flow: GetPaymentMethodAccountDetails,
             request_body: PlaidIdentityGetRequest,
             response_body: PlaidIdentityGetResponse,
-            router_data: RouterDataV2<GetPaymentMethodIdentity, PaymentFlowData, GetPaymentMethodIdentityData, GetPaymentMethodIdentityResponseData>,
+            router_data: RouterDataV2<GetPaymentMethodAccountDetails, PaymentFlowData, GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData>,
         ),
         (
             flow: PaymentMethodEligibility,
@@ -190,7 +192,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Body
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ValidationTrait for Plaid<T>
 {
-    fn should_do_get_identity(&self) -> bool {
+    fn should_do_get_account_details(&self) -> bool {
         true
     }
 
@@ -239,7 +241,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::GetPaymentMethodIdentityV2 for Plaid<T>
+    connector_types::GetPaymentMethodAccountDetailsV2 for Plaid<T>
 {
 }
 
@@ -405,10 +407,10 @@ macros::macro_connector_implementation!(
     connector: Plaid,
     curl_request: Json(plaid::PlaidIdentityGetRequest),
     curl_response: plaid::PlaidIdentityGetResponse,
-    flow_name: GetPaymentMethodIdentity,
+    flow_name: GetPaymentMethodAccountDetails,
     resource_common_data: PaymentFlowData,
-    flow_request: GetPaymentMethodIdentityData,
-    flow_response: GetPaymentMethodIdentityResponseData,
+    flow_request: GetPaymentMethodAccountDetailsData,
+    flow_response: GetPaymentMethodAccountDetailsResponseData,
     http_method: Post,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
@@ -416,10 +418,10 @@ macros::macro_connector_implementation!(
         fn get_url(
             &self,
             req: &RouterDataV2<
-                GetPaymentMethodIdentity,
+                GetPaymentMethodAccountDetails,
                 PaymentFlowData,
-                GetPaymentMethodIdentityData,
-                GetPaymentMethodIdentityResponseData,
+                GetPaymentMethodAccountDetailsData,
+                GetPaymentMethodAccountDetailsResponseData,
             >,
         ) -> CustomResult<String, IntegrationError> {
             Ok(format!(
@@ -431,10 +433,10 @@ macros::macro_connector_implementation!(
         fn get_headers(
             &self,
             _req: &RouterDataV2<
-                GetPaymentMethodIdentity,
+                GetPaymentMethodAccountDetails,
                 PaymentFlowData,
-                GetPaymentMethodIdentityData,
-                GetPaymentMethodIdentityResponseData,
+                GetPaymentMethodAccountDetailsData,
+                GetPaymentMethodAccountDetailsResponseData,
             >,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
             Ok(vec![(

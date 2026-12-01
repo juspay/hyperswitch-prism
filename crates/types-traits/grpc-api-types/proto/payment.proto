@@ -4808,7 +4808,7 @@ message PaymentMethodServiceGetRequest {
 }
 
 // Fetch provider-reported identity associated with an instrument, without verification.
-message PaymentMethodServiceGetIdentityRequest {
+message PaymentMethodServiceGetAccountDetailsRequest {
   optional string merchant_payment_method_id = 1; // Merchant reference for the payment instrument
   optional string connector_payment_method_id = 2; // Optional connector instrument/account reference
 
@@ -4842,7 +4842,7 @@ message PaymentMethodServiceGetResponse {
 }
 
 // Identity resides in the appropriate payment_method_details instrument branch.
-message PaymentMethodServiceGetIdentityResponse {
+message PaymentMethodServiceGetAccountDetailsResponse {
   optional string merchant_payment_method_id = 1; // Merchant's reference ID for the payment method
   optional string connector_payment_method_id = 2; // Connector-issued payment method ID (incase of wallet_detail it is connector_wallet_id)
 

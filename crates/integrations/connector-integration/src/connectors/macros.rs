@@ -2519,15 +2519,15 @@ macro_rules! expand_flow_status_impl {
             response: ::domain_types::connector_types::GetPaymentMethodResponseData,
         );
     };
-    (connector: $c:ident, flow: GetPaymentMethodIdentity, status: $st:ident, generic_type: $g:tt, [$($b:tt)*]) => {
-        impl<$g: $($b)*> ::interfaces::connector_types::GetPaymentMethodIdentityV2 for $c<$g> {}
+    (connector: $c:ident, flow: GetPaymentMethodAccountDetails, status: $st:ident, generic_type: $g:tt, [$($b:tt)*]) => {
+        impl<$g: $($b)*> ::interfaces::connector_types::GetPaymentMethodAccountDetailsV2 for $c<$g> {}
         $crate::connectors::macros::flow_status_emit!(
             connector: $c, status: $st, generic_type: $g, [$($b)*],
-            flow: ::domain_types::connector_flow::GetPaymentMethodIdentity,
-            flow_name: "get_payment_method_identity",
+            flow: ::domain_types::connector_flow::GetPaymentMethodAccountDetails,
+            flow_name: "get_payment_method_account_details",
             flow_common_data: ::domain_types::connector_types::PaymentFlowData,
-            request: ::domain_types::connector_types::GetPaymentMethodIdentityData,
-            response: ::domain_types::connector_types::GetPaymentMethodIdentityResponseData,
+            request: ::domain_types::connector_types::GetPaymentMethodAccountDetailsData,
+            response: ::domain_types::connector_types::GetPaymentMethodAccountDetailsResponseData,
         );
     };
     (connector: $c:ident, flow: PreAuthenticate, status: $st:ident, generic_type: $g:tt, [$($b:tt)*]) => {

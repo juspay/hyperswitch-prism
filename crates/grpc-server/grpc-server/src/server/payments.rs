@@ -1,10 +1,12 @@
 use domain_types::{
-    connector_flow::GetPaymentMethodIdentity,
-    connector_types::{GetPaymentMethodIdentityData, GetPaymentMethodIdentityResponseData},
-    types::generate_get_payment_method_identity_response,
+    connector_flow::GetPaymentMethodAccountDetails,
+    connector_types::{
+        GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
+    },
+    types::generate_get_payment_method_account_details_response,
 };
 use grpc_api_types::payments::{
-    PaymentMethodServiceGetIdentityRequest, PaymentMethodServiceGetIdentityResponse,
+    PaymentMethodServiceGetAccountDetailsRequest, PaymentMethodServiceGetAccountDetailsResponse,
 };
 use std::{fmt::Debug, sync::Arc};
 
@@ -2394,11 +2396,11 @@ impl PaymentMethodService for PaymentMethod {
     }
 
     #[tracing::instrument(
-        name = "get_payment_method_identity",
+        name = "get_payment_method_account_details",
         fields(
             name = common_utils::consts::NAME,
             service_name = common_utils::consts::PAYMENT_METHOD_SERVICE_NAME,
-            service_method = "GetIdentity",
+            service_method = "GetAccountDetails",
             request_body = tracing::field::Empty,
             response_body = tracing::field::Empty,
             error_message = tracing::field::Empty,
@@ -2409,15 +2411,15 @@ impl PaymentMethodService for PaymentMethod {
             message_ = "Golden Log Line (incoming)",
             response_time = tracing::field::Empty,
             tenant_id = tracing::field::Empty,
-            flow = FlowName::GetPaymentMethodIdentity.as_str(),
+            flow = FlowName::GetPaymentMethodAccountDetails.as_str(),
             flow_specific_fields.status = tracing::field::Empty,
         ),
         skip(self, request)
     )]
-    async fn get_identity(
+    async fn get_account_details(
         &self,
-        request: tonic::Request<PaymentMethodServiceGetIdentityRequest>,
-    ) -> Result<tonic::Response<PaymentMethodServiceGetIdentityResponse>, tonic::Status> {
+        request: tonic::Request<PaymentMethodServiceGetAccountDetailsRequest>,
+    ) -> Result<tonic::Response<PaymentMethodServiceGetAccountDetailsResponse>, tonic::Status> {
         info!("GET_PAYMENT_METHOD_IDENTITY_FLOW: initiated");
         let service_name = request
             .extensions()
@@ -2430,8 +2432,8 @@ impl PaymentMethodService for PaymentMethod {
             request,
             &service_name,
             config.clone(),
-            FlowName::GetPaymentMethodIdentity,
-            |request_data| Box::pin(self.internal_get_payment_method_identity(request_data)),
+            FlowName::GetPaymentMethodAccountDetails,
+            |request_data| Box::pin(self.internal_get_payment_method_account_details(request_data)),
         )
         .await
     }
@@ -2581,17 +2583,17 @@ impl PaymentMethod {
     );
 
     implement_connector_operation!(
-        fn_name: internal_get_payment_method_identity,
+        fn_name: internal_get_payment_method_account_details,
         log_prefix: "GET_PAYMENT_METHOD_IDENTITY",
-        request_type: PaymentMethodServiceGetIdentityRequest,
-        response_type: PaymentMethodServiceGetIdentityResponse,
-        flow_marker: GetPaymentMethodIdentity,
+        request_type: PaymentMethodServiceGetAccountDetailsRequest,
+        response_type: PaymentMethodServiceGetAccountDetailsResponse,
+        flow_marker: GetPaymentMethodAccountDetails,
         resource_common_data_type: PaymentFlowData,
-        request_data_type: GetPaymentMethodIdentityData,
-        response_data_type: GetPaymentMethodIdentityResponseData,
-        request_data_constructor: GetPaymentMethodIdentityData::foreign_try_from,
+        request_data_type: GetPaymentMethodAccountDetailsData,
+        response_data_type: GetPaymentMethodAccountDetailsResponseData,
+        request_data_constructor: GetPaymentMethodAccountDetailsData::foreign_try_from,
         common_flow_data_constructor: PaymentFlowData::foreign_try_from,
-        generate_response_fn: generate_get_payment_method_identity_response,
+        generate_response_fn: generate_get_payment_method_account_details_response,
         connector_data_types: [ConnectorData<DefaultPCIHolder>, AuthenticatorConnectorData],
         all_keys_required: None
     );

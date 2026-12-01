@@ -12,7 +12,7 @@ use grpc_api_types::payments::{
     CompositePaymentMethodRechargeResponse,
     MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse,
     PaymentMethodServiceCreateRequest, PaymentMethodServiceEligibilityRequest,
-    PaymentMethodServiceGetIdentityRequest, PaymentMethodServiceGetIdentityResponse,
+    PaymentMethodServiceGetAccountDetailsRequest, PaymentMethodServiceGetAccountDetailsResponse,
     PaymentMethodServiceGetRequest, PaymentMethodServiceRechargeRequest,
     PaymentMethodServiceTokenizeRequest,
 };
@@ -351,37 +351,37 @@ where
 
     /// Fetch provider-reported identity for the instrument when the connector
     /// enables it.
-    async fn get_identity(
+    async fn get_account_details(
         &self,
         connector: &ConnectorVariant,
         inner: &PaymentMethodServiceGetRequest,
         metadata: &tonic::metadata::MetadataMap,
         extensions: &tonic::Extensions,
-    ) -> Result<Option<PaymentMethodServiceGetIdentityResponse>, tonic::Status> {
-        let should_do_get_identity = match connector {
+    ) -> Result<Option<PaymentMethodServiceGetAccountDetailsResponse>, tonic::Status> {
+        let should_do_get_account_details = match connector {
             ConnectorVariant::Payment(c) => ConnectorData::<
                 domain_types::payment_method_data::DefaultPCIHolder,
             >::get_connector_by_name(c)
             .connector
-            .should_do_get_identity(),
+            .should_do_get_account_details(),
             ConnectorVariant::Authenticator(c) => AuthenticatorConnectorData::<
                 domain_types::payment_method_data::DefaultPCIHolder,
             >::get_connector_by_name(c)
             .connector
-            .should_do_get_identity(),
+            .should_do_get_account_details(),
             _ => false,
         };
 
-        match should_do_get_identity {
+        match should_do_get_account_details {
             true => {
-                let identity = PaymentMethodServiceGetIdentityRequest::foreign_from(inner);
+                let identity = PaymentMethodServiceGetAccountDetailsRequest::foreign_from(inner);
                 let mut identity_request = tonic::Request::new(identity);
                 *identity_request.metadata_mut() = metadata.clone();
                 *identity_request.extensions_mut() = extensions.clone();
 
                 Ok(Some(
                     self.payment_method_service
-                        .get_identity(identity_request)
+                        .get_account_details(identity_request)
                         .await?
                         .into_inner(),
                 ))
@@ -484,15 +484,15 @@ where
             .await?
             .into_inner();
 
-        let get_identity_response = self
-            .get_identity(&connector, &inner, &metadata, &extensions)
+        let get_account_details_response = self
+            .get_account_details(&connector, &inner, &metadata, &extensions)
             .await?;
 
         Ok(tonic::Response::new(CompositePaymentMethodGetResponse {
             access_token_response,
             get_response: Some(get_response),
             tokenize_response,
-            get_identity_response,
+            get_account_details_response,
         }))
     }
 

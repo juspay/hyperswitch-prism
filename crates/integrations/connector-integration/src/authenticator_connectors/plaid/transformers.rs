@@ -1,7 +1,7 @@
 use common_enums::{BankHolderType, BankType};
 use common_utils::{pii::Email, types::FloatMajorUnit};
 use domain_types::connector_types::{
-    GetPaymentMethodIdentityData, GetPaymentMethodIdentityResponseData,
+    GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
 };
 
 use domain_types::{
@@ -946,10 +946,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     TryFrom<
         PlaidRouterData<
             RouterDataV2<
-                domain_types::connector_flow::GetPaymentMethodIdentity,
+                domain_types::connector_flow::GetPaymentMethodAccountDetails,
                 PaymentFlowData,
-                GetPaymentMethodIdentityData,
-                GetPaymentMethodIdentityResponseData,
+                GetPaymentMethodAccountDetailsData,
+                GetPaymentMethodAccountDetailsResponseData,
             >,
             T,
         >,
@@ -960,10 +960,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     fn try_from(
         item: PlaidRouterData<
             RouterDataV2<
-                domain_types::connector_flow::GetPaymentMethodIdentity,
+                domain_types::connector_flow::GetPaymentMethodAccountDetails,
                 PaymentFlowData,
-                GetPaymentMethodIdentityData,
-                GetPaymentMethodIdentityResponseData,
+                GetPaymentMethodAccountDetailsData,
+                GetPaymentMethodAccountDetailsResponseData,
             >,
             T,
         >,
@@ -1035,10 +1035,10 @@ pub struct PlaidIdentityOwner {
 
 impl TryFrom<ResponseRouterData<PlaidIdentityGetResponse, Self>>
     for RouterDataV2<
-        domain_types::connector_flow::GetPaymentMethodIdentity,
+        domain_types::connector_flow::GetPaymentMethodAccountDetails,
         PaymentFlowData,
-        GetPaymentMethodIdentityData,
-        GetPaymentMethodIdentityResponseData,
+        GetPaymentMethodAccountDetailsData,
+        GetPaymentMethodAccountDetailsResponseData,
     >
 {
     type Error = error_stack::Report<ConnectorError>;
@@ -1069,7 +1069,7 @@ impl TryFrom<ResponseRouterData<PlaidIdentityGetResponse, Self>>
             })
             .collect();
         Ok(Self {
-            response: Ok(GetPaymentMethodIdentityResponseData {
+            response: Ok(GetPaymentMethodAccountDetailsResponseData {
                 merchant_payment_method_id: item
                     .router_data
                     .request

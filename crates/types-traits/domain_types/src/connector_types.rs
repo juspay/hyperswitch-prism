@@ -2337,7 +2337,7 @@ pub struct GetPaymentMethodData {
 }
 
 #[derive(Debug, Clone)]
-pub struct GetPaymentMethodIdentityData {
+pub struct GetPaymentMethodAccountDetailsData {
     pub merchant_payment_method_id: Option<String>,
     pub connector_payment_method_id: Option<String>,
     pub payment_method_type: PaymentMethodType,
@@ -2355,7 +2355,7 @@ pub struct GetPaymentMethodResponseData {
 }
 
 #[derive(Debug, Clone)]
-pub struct GetPaymentMethodIdentityResponseData {
+pub struct GetPaymentMethodAccountDetailsResponseData {
     pub merchant_payment_method_id: Option<String>,
     pub connector_payment_method_id: Option<String>,
     pub customer: Option<CustomerInfo>,

@@ -56,8 +56,8 @@ use grpc_api_types::payments::{
     PaymentMethodServiceCreateResponse,
     PaymentMethodServiceEligibilityRequest,
     PaymentMethodServiceEligibilityResponse,
-    PaymentMethodServiceGetIdentityRequest,
-    PaymentMethodServiceGetIdentityResponse,
+    PaymentMethodServiceGetAccountDetailsRequest,
+    PaymentMethodServiceGetAccountDetailsResponse,
     PaymentMethodServiceGetRequest,
     PaymentMethodServiceGetResponse,
     PaymentMethodServiceRechargeRequest,
@@ -331,10 +331,10 @@ impl_grpc_client!(
         PaymentMethodServiceGetResponse
     ),
     (
-        get_identity,
-        get_identity,
-        PaymentMethodServiceGetIdentityRequest,
-        PaymentMethodServiceGetIdentityResponse
+        get_account_details,
+        get_account_details,
+        PaymentMethodServiceGetAccountDetailsRequest,
+        PaymentMethodServiceGetAccountDetailsResponse
     ),
     (
         refresh,

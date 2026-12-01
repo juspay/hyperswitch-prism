@@ -17,7 +17,7 @@ use grpc_api_types::payments::{
     PaymentMethodAuthenticationServicePostAuthenticateResponse,
     PaymentMethodAuthenticationServicePreAuthenticateRequest,
     PaymentMethodAuthenticationServicePreAuthenticateResponse, PaymentMethodServiceCreateRequest,
-    PaymentMethodServiceEligibilityRequest, PaymentMethodServiceGetIdentityRequest,
+    PaymentMethodServiceEligibilityRequest, PaymentMethodServiceGetAccountDetailsRequest,
     PaymentMethodServiceGetRequest, PaymentMethodServiceRechargeRequest,
     PaymentMethodServiceTokenizeRequest, PaymentMethodServiceTokenizeResponse,
     PaymentServiceAuthorizeRequest, PaymentServiceCaptureRequest, PaymentServiceCreateOrderRequest,
@@ -1649,7 +1649,7 @@ impl
 
 // Derive Identity from the resolved Get request so both atomic lookups use the
 // same token, account selection, connector metadata, and caller context.
-impl ForeignFrom<&PaymentMethodServiceGetRequest> for PaymentMethodServiceGetIdentityRequest {
+impl ForeignFrom<&PaymentMethodServiceGetRequest> for PaymentMethodServiceGetAccountDetailsRequest {
     fn foreign_from(item: &PaymentMethodServiceGetRequest) -> Self {
         Self {
             merchant_payment_method_id: item.merchant_payment_method_id.clone(),

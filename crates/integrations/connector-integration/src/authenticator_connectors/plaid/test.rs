@@ -712,9 +712,10 @@ mod tests {
             types::ResponseRouterData,
         };
         use domain_types::{
-            connector_flow::GetPaymentMethodIdentity,
+            connector_flow::GetPaymentMethodAccountDetails,
             connector_types::{
-                GetPaymentMethodIdentityData, GetPaymentMethodIdentityResponseData, PaymentFlowData,
+                GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
+                PaymentFlowData,
             },
             payment_method_data::{DefaultPCIHolder, PaymentMethodDetails},
             router_data::ErrorResponse,
@@ -728,10 +729,10 @@ mod tests {
         use std::marker::PhantomData;
 
         type IdentityRouter = RouterDataV2<
-            GetPaymentMethodIdentity,
+            GetPaymentMethodAccountDetails,
             PaymentFlowData,
-            GetPaymentMethodIdentityData,
-            GetPaymentMethodIdentityResponseData,
+            GetPaymentMethodAccountDetailsData,
+            GetPaymentMethodAccountDetailsResponseData,
         >;
         fn router() -> IdentityRouter {
             let base = super::auth_get::make_router_data();
@@ -739,7 +740,7 @@ mod tests {
                 flow: PhantomData,
                 resource_common_data: base.resource_common_data,
                 connector_config: base.connector_config,
-                request: GetPaymentMethodIdentityData {
+                request: GetPaymentMethodAccountDetailsData {
                     merchant_payment_method_id: base.request.merchant_payment_method_id,
                     connector_payment_method_id: base.request.connector_payment_method_id,
                     payment_method_type: base.request.payment_method_type,
@@ -755,10 +756,10 @@ mod tests {
             let connector = Plaid::<DefaultPCIHolder>::new();
             let integration: BoxedConnectorIntegrationV2<
                 '_,
-                GetPaymentMethodIdentity,
+                GetPaymentMethodAccountDetails,
                 PaymentFlowData,
-                GetPaymentMethodIdentityData,
-                GetPaymentMethodIdentityResponseData,
+                GetPaymentMethodAccountDetailsData,
+                GetPaymentMethodAccountDetailsResponseData,
             > = connector.get_connector_integration_v2();
             let mut req = router();
             req.request.connector_payment_method_id = Some("account_1".into());
@@ -803,8 +804,9 @@ mod tests {
                 status_code: 400,
                 ..ErrorResponse::default()
             });
-            let response = domain_types::types::generate_get_payment_method_identity_response(data)
-                .expect("error response conversion");
+            let response =
+                domain_types::types::generate_get_payment_method_account_details_response(data)
+                    .expect("error response conversion");
             assert_eq!(response.status_code, 400);
             assert!(response.payment_method_details.is_none());
             let details = response

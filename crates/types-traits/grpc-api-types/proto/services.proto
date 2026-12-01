@@ -256,7 +256,7 @@ service PaymentMethodService {
 
   // Retrieve provider-reported identity associated with a payment instrument.
   // This retrieves data; it does not verify identity or match ownership.
-  rpc GetIdentity(PaymentMethodServiceGetIdentityRequest) returns (PaymentMethodServiceGetIdentityResponse);
+  rpc GetAccountDetails(PaymentMethodServiceGetAccountDetailsRequest) returns (PaymentMethodServiceGetAccountDetailsResponse);
 
   // Refresh a payment method the caller already holds in full. The request carries the
   // instrument itself, not a reference to it: use Refresh when you own the complete

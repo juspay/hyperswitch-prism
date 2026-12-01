@@ -1272,7 +1272,7 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         DefendDispute,
         GetConnectorCustomer,
         GetPaymentMethod,
-        GetPaymentMethodIdentity,
+        GetPaymentMethodAccountDetails,
         IncrementalAuthorization,
         PostAuthenticate,
         PreAuthenticate,

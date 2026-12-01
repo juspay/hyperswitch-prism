@@ -1,5 +1,5 @@
 use core::result::Result;
-use grpc_api_types::payments::PaymentMethodServiceGetIdentityResponse;
+use grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsResponse;
 use std::{borrow::Cow, collections::HashMap, fmt::Debug, str::FromStr};
 
 pub use crate::payment_method_data::{
@@ -8,17 +8,17 @@ pub use crate::payment_method_data::{
 
 use crate::{
     connector_flow::{
-        CreatePaymentMethod, GetPaymentMethod, GetPaymentMethodIdentity, MandateRevoke,
+        CreatePaymentMethod, GetPaymentMethod, GetPaymentMethodAccountDetails, MandateRevoke,
         PaymentMethodEligibility, Recharge,
     },
     connector_types::{
         self, AuthenticatorConnectorEnum, CaptureSyncResponse, ConnectorEnum,
         CreatePaymentMethodData, CreatePaymentMethodResponseData, EligibilityErrorInfo,
-        FrmConnectorEnum, GetPaymentMethodData, GetPaymentMethodIdentityData,
-        GetPaymentMethodIdentityResponseData, GetPaymentMethodResponseData,
-        IntegritySpecifications, PMEligibility, PaymentMethodEligibilityData,
-        PaymentMethodEligibilityResponse, PayoutConnectorEnum, RechargeRequestData,
-        RechargeResponseData, SurchargeConnectorEnum,
+        FrmConnectorEnum, GetPaymentMethodAccountDetailsData,
+        GetPaymentMethodAccountDetailsResponseData, GetPaymentMethodData,
+        GetPaymentMethodResponseData, IntegritySpecifications, PMEligibility,
+        PaymentMethodEligibilityData, PaymentMethodEligibilityResponse, PayoutConnectorEnum,
+        RechargeRequestData, RechargeResponseData, SurchargeConnectorEnum,
     },
     payment_method_data::SamsungPayWalletCredentials,
     router_request_types::AuthoriseIntegrityObject,
@@ -17225,13 +17225,13 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodServiceGetRequest>
     }
 }
 
-impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodServiceGetIdentityRequest>
-    for connector_types::GetPaymentMethodIdentityData
+impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsRequest>
+    for connector_types::GetPaymentMethodAccountDetailsData
 {
     type Error = IntegrationError;
 
     fn foreign_try_from(
-        value: grpc_api_types::payments::PaymentMethodServiceGetIdentityRequest,
+        value: grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let payment_method_type =
             grpc_api_types::payments::PaymentMethodType::try_from(value.payment_method_type)
@@ -17332,7 +17332,7 @@ impl
 
 impl
     ForeignTryFrom<(
-        grpc_api_types::payments::PaymentMethodServiceGetIdentityRequest,
+        grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsRequest,
         Connectors,
         &MaskedMetadata,
     )> for PaymentFlowData
@@ -17341,7 +17341,7 @@ impl
 
     fn foreign_try_from(
         (value, _connectors, metadata): (
-            grpc_api_types::payments::PaymentMethodServiceGetIdentityRequest,
+            grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsRequest,
             Connectors,
             &MaskedMetadata,
         ),
@@ -23744,14 +23744,14 @@ pub fn generate_get_payment_method_response(
     }
 }
 
-pub fn generate_get_payment_method_identity_response(
+pub fn generate_get_payment_method_account_details_response(
     router_data_v2: RouterDataV2<
-        GetPaymentMethodIdentity,
+        GetPaymentMethodAccountDetails,
         PaymentFlowData,
-        GetPaymentMethodIdentityData,
-        GetPaymentMethodIdentityResponseData,
+        GetPaymentMethodAccountDetailsData,
+        GetPaymentMethodAccountDetailsResponseData,
     >,
-) -> Result<PaymentMethodServiceGetIdentityResponse, error_stack::Report<ConnectorError>> {
+) -> Result<PaymentMethodServiceGetAccountDetailsResponse, error_stack::Report<ConnectorError>> {
     let response = router_data_v2.response;
     let raw_connector_response = router_data_v2
         .resource_common_data
@@ -23769,7 +23769,7 @@ pub fn generate_get_payment_method_identity_response(
         .map(Secret::new);
 
     match response {
-        Ok(response) => Ok(PaymentMethodServiceGetIdentityResponse {
+        Ok(response) => Ok(PaymentMethodServiceGetAccountDetailsResponse {
             merchant_payment_method_id: response.merchant_payment_method_id,
             connector_payment_method_id: response.connector_payment_method_id,
             payment_method_details: response
@@ -23789,7 +23789,7 @@ pub fn generate_get_payment_method_identity_response(
             raw_connector_request,
             typed_connector_request,
         }),
-        Err(error) => Ok(PaymentMethodServiceGetIdentityResponse {
+        Err(error) => Ok(PaymentMethodServiceGetAccountDetailsResponse {
             merchant_payment_method_id: None,
             connector_payment_method_id: error.connector_transaction_id.clone(),
             payment_method_details: None,

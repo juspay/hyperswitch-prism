@@ -13,10 +13,12 @@
 //! If a connector needs a real implementation, add it in the connector's own file.
 
 use domain_types::{
-    connector_flow::GetPaymentMethodIdentity,
-    connector_types::{GetPaymentMethodIdentityData, GetPaymentMethodIdentityResponseData},
+    connector_flow::GetPaymentMethodAccountDetails,
+    connector_types::{
+        GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
+    },
 };
-use interfaces::connector_types::GetPaymentMethodIdentityV2;
+use interfaces::connector_types::GetPaymentMethodAccountDetailsV2;
 
 use crate::{authenticator_connectors::Netcetera, connectors::*};
 use common_utils::{request::Request, CustomResult};
@@ -632,33 +634,33 @@ macro_rules! default_impl_get_payment_method_v2_single {
 }
 
 #[macro_export]
-macro_rules! default_impl_get_payment_method_identity_v2_single {
+macro_rules! default_impl_get_payment_method_account_details_v2_single {
     ($connector:ident) => {
         impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + serde::Serialize>
-            GetPaymentMethodIdentityV2 for $connector<T>
+            GetPaymentMethodAccountDetailsV2 for $connector<T>
         {
         }
 
         impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + serde::Serialize>
             ConnectorIntegrationV2<
-                GetPaymentMethodIdentity,
+                GetPaymentMethodAccountDetails,
                 PaymentFlowData,
-                GetPaymentMethodIdentityData,
-                GetPaymentMethodIdentityResponseData,
+                GetPaymentMethodAccountDetailsData,
+                GetPaymentMethodAccountDetailsResponseData,
             > for $connector<T>
         {
             fn get_url(
                 &self,
                 _req: &RouterDataV2<
-                    GetPaymentMethodIdentity,
+                    GetPaymentMethodAccountDetails,
                     PaymentFlowData,
-                    GetPaymentMethodIdentityData,
-                    GetPaymentMethodIdentityResponseData,
+                    GetPaymentMethodAccountDetailsData,
+                    GetPaymentMethodAccountDetailsResponseData,
                 >,
             ) -> CustomResult<String, IntegrationError> {
                 Err(::domain_types::errors::IntegrationError::connector_flow_not_implemented(
                     ::interfaces::api::ConnectorCommon::id(self),
-                    "get_payment_method_identity",
+                    "get_payment_method_account_details",
                     ::domain_types::errors::IntegrationErrorContext::default(),
                 )
                 .into())
@@ -675,9 +677,9 @@ macro_rules! default_impl_get_payment_method_v2 {
 }
 
 #[macro_export]
-macro_rules! default_impl_get_payment_method_identity_v2 {
+macro_rules! default_impl_get_payment_method_account_details_v2 {
     ( $( $connector:ident ),* $(,)? ) => {
-        $( $crate::default_impl_get_payment_method_identity_v2_single!($connector); )*
+        $( $crate::default_impl_get_payment_method_account_details_v2_single!($connector); )*
     };
 }
 
@@ -929,7 +931,7 @@ default_impl_get_payment_method_v2!(
     Payhere,
     Reddot,
 );
-default_impl_get_payment_method_identity_v2!(
+default_impl_get_payment_method_account_details_v2!(
     Qwikcilver,
     Maya,
     Revpay,

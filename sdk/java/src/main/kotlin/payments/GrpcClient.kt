@@ -280,10 +280,10 @@ class GrpcPaymentMethodClient internal constructor(
     suspend fun payment_method_get(req: PaymentMethodServiceGetRequest): PaymentMethodServiceGetResponse =
         callGrpc(config, "payment_method/payment_method_get", req, PaymentMethodServiceGetResponse.parser())
     /**
-     * PaymentMethodService.GetIdentity — Retrieve provider-reported identity associated with a payment instrument. This retrieves data; it does not verify identity or match ownership.
+     * PaymentMethodService.GetAccountDetails — Retrieve provider-reported identity associated with a payment instrument. This retrieves data; it does not verify identity or match ownership.
      */
-    suspend fun get_identity(req: PaymentMethodServiceGetIdentityRequest): PaymentMethodServiceGetIdentityResponse =
-        callGrpc(config, "payment_method/get_identity", req, PaymentMethodServiceGetIdentityResponse.parser())
+    suspend fun get_account_details(req: PaymentMethodServiceGetAccountDetailsRequest): PaymentMethodServiceGetAccountDetailsResponse =
+        callGrpc(config, "payment_method/get_account_details", req, PaymentMethodServiceGetAccountDetailsResponse.parser())
     /**
      * PaymentMethodService.Refresh — Refresh a payment method the caller already holds in full. The request carries the instrument itself, not a reference to it: use Refresh when you own the complete payment method details and the provider exposes an endpoint that evaluates them.
      */
