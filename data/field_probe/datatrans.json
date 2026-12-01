@@ -239,12 +239,12 @@
         "error": "This feature is not implemented: Selected payment method through Datatrans. Datatrans Authorize supports Google Pay and Apple Pay only"
       },
       "GooglePay": {
-        "status": "error",
-        "error": "Stuck on field: payment_method_token — Failed to parse Google Pay wallet token. Datatrans Google Pay Authorize requires tokenization_data.token to be a JSON string containing signature, protocolVersion, signedMessage, and intermediateSigningKey"
+        "status": "not_supported",
+        "error": "Datatrans Google Pay requires alias tokenization before charging / registering is not supported by datatrans. This raw Google Pay token has incomplete assurance details. Tokenize it through POST /v1/aliases/tokenize before retrying; do not fall back to a direct PAY request"
       },
       "GooglePayDecrypted": {
-        "status": "error",
-        "error": "Stuck on field: google_pay.tokenization_data.token. Datatrans Google Pay Authorize requires the encrypted Google Pay tokenization_data.token — Missing required field: google_pay.tokenization_data.token. Datatrans Google Pay Authorize requires the encrypted Google Pay tokenization_data.token"
+        "status": "not_supported",
+        "error": "Datatrans Google Pay requires alias tokenization before charging / registering is not supported by datatrans. This raw Google Pay token has incomplete assurance details. Tokenize it through POST /v1/aliases/tokenize before retrying; do not fall back to a direct PAY request"
       },
       "GooglePayThirdPartySdk": {
         "status": "not_implemented",
@@ -720,44 +720,8 @@
     },
     "proxy_setup_recurring": {
       "default": {
-        "status": "supported",
-        "proto_request": {
-          "merchant_recurring_payment_id": "probe_proxy_mandate_001",
-          "amount": {
-            "minor_amount": 0,
-            "currency": "USD"
-          },
-          "card_proxy": {
-            "card_number": "4111111111111111",
-            "card_exp_month": "03",
-            "card_exp_year": "2030",
-            "card_cvc": "123",
-            "card_holder_name": "John Doe",
-            "card_network": "VISA"
-          },
-          "address": {
-            "billing_address": {
-              "first_name": "John",
-              "email": "test@example.com"
-            }
-          },
-          "customer_acceptance": {
-            "acceptance_type": "OFFLINE",
-            "accepted_at": 0
-          },
-          "auth_type": "NO_THREE_DS",
-          "setup_future_usage": "OFF_SESSION"
-        },
-        "sample": {
-          "url": "https://api.sandbox.datatrans.com/v1/transactions",
-          "method": "Post",
-          "headers": {
-            "authorization": "Basic cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
-            "content-type": "application/json",
-            "via": "HyperSwitch"
-          },
-          "body": "{\"currency\":\"USD\",\"refno\":\"probe_proxy_mandate_001\",\"card\":{\"type\":\"PLAIN\",\"number\":\"{{$card_number}}\",\"expiryMonth\":\"03\",\"expiryYear\":\"30\",\"cvv\":\"{{$card_cvc}}\",\"3D\":{\"cardholder\":{\"cardholderName\":\"John\",\"email\":\"test@example.com\"}}},\"autoSettle\":true,\"redirect\":{\"successUrl\":null,\"cancelUrl\":null,\"errorUrl\":null},\"customer\":{\"email\":\"test@example.com\",\"firstName\":\"John\"},\"option\":{\"createAlias\":true}}"
-        }
+        "status": "error",
+        "error": "Stuck on field: email or payment_method_data.billing.email. Datatrans native 3DS requires the cardholder email — Missing required field: email or payment_method_data.billing.email. Datatrans native 3DS requires the cardholder email"
       }
     },
     "recurring_charge": {
@@ -842,48 +806,8 @@
     },
     "setup_recurring": {
       "default": {
-        "status": "supported",
-        "proto_request": {
-          "merchant_recurring_payment_id": "probe_mandate_001",
-          "amount": {
-            "minor_amount": 0,
-            "currency": "USD"
-          },
-          "payment_method": {
-            "card": {
-              "card_number": "4111111111111111",
-              "card_exp_month": "03",
-              "card_exp_year": "2030",
-              "card_cvc": "737",
-              "card_holder_name": "John Doe"
-            }
-          },
-          "address": {
-            "billing_address": {
-              "first_name": "John",
-              "email": "test@example.com"
-            }
-          },
-          "auth_type": "NO_THREE_DS",
-          "enrolled_for_3ds": false,
-          "return_url": "https://example.com/mandate-return",
-          "setup_future_usage": "OFF_SESSION",
-          "request_incremental_authorization": false,
-          "customer_acceptance": {
-            "acceptance_type": "OFFLINE",
-            "accepted_at": 0
-          }
-        },
-        "sample": {
-          "url": "https://api.sandbox.datatrans.com/v1/transactions",
-          "method": "Post",
-          "headers": {
-            "authorization": "Basic cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
-            "content-type": "application/json",
-            "via": "HyperSwitch"
-          },
-          "body": "{\"currency\":\"USD\",\"refno\":\"probe_mandate_001\",\"card\":{\"type\":\"PLAIN\",\"number\":\"4111111111111111\",\"expiryMonth\":\"03\",\"expiryYear\":\"30\",\"cvv\":\"737\",\"3D\":{\"cardholder\":{\"cardholderName\":\"John\",\"email\":\"test@example.com\"}}},\"autoSettle\":true,\"redirect\":{\"successUrl\":\"https://example.com/mandate-return\",\"cancelUrl\":\"https://example.com/mandate-return\",\"errorUrl\":\"https://example.com/mandate-return\"},\"customer\":{\"email\":\"test@example.com\",\"firstName\":\"John\"},\"option\":{\"createAlias\":true}}"
-        }
+        "status": "error",
+        "error": "Stuck on field: email or payment_method_data.billing.email. Datatrans native 3DS requires the cardholder email — Missing required field: email or payment_method_data.billing.email. Datatrans native 3DS requires the cardholder email"
       }
     },
     "token_authorize": {
@@ -910,58 +834,14 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"currency\":\"USD\",\"amount\":1000,\"refno\":\"probe_tokenized_txn_001\",\"card\":{\"type\":\"ALIAS\",\"alias\":\"pm_1AbcXyzStripeTestToken\",\"cardOnFile\":{\"enroll\":true}},\"autoSettle\":true,\"option\":null}"
+          "body": "{\"currency\":\"USD\",\"amount\":1000,\"refno\":\"probe_tokenized_txn_001\",\"card\":{\"type\":\"ALIAS\",\"alias\":\"pm_1AbcXyzStripeTestToken\"},\"autoSettle\":true,\"option\":null}"
         }
       }
     },
     "token_setup_recurring": {
       "default": {
-        "status": "supported",
-        "proto_request": {
-          "merchant_recurring_payment_id": "probe_tokenized_mandate_001",
-          "amount": {
-            "minor_amount": 0,
-            "currency": "USD"
-          },
-          "connector_token": "pm_1AbcXyzStripeTestToken",
-          "address": {
-            "billing_address": {
-              "first_name": "John",
-              "email": "test@example.com"
-            }
-          },
-          "customer_acceptance": {
-            "acceptance_type": "ONLINE",
-            "accepted_at": 0,
-            "online_mandate_details": {
-              "ip_address": "127.0.0.1",
-              "user_agent": "Mozilla/5.0"
-            }
-          },
-          "setup_mandate_details": {
-            "mandate_type": {
-              "multi_use": {
-                "amount": 0,
-                "currency": "USD",
-                "amount_money": {
-                  "minor_amount": 0,
-                  "currency": "USD"
-                }
-              }
-            }
-          },
-          "setup_future_usage": "OFF_SESSION"
-        },
-        "sample": {
-          "url": "https://api.sandbox.datatrans.com/v1/transactions",
-          "method": "Post",
-          "headers": {
-            "authorization": "Basic cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
-            "content-type": "application/json",
-            "via": "HyperSwitch"
-          },
-          "body": "{\"currency\":\"USD\",\"refno\":\"probe_tokenized_mandate_001\",\"card\":{\"type\":\"ALIAS\",\"alias\":\"pm_1AbcXyzStripeTestToken\",\"cardOnFile\":{\"enroll\":true},\"3D\":{\"cardholder\":{\"cardholderName\":\"John\",\"email\":\"test@example.com\"}}},\"autoSettle\":true,\"redirect\":{\"successUrl\":null,\"cancelUrl\":null,\"errorUrl\":null},\"customer\":{\"email\":\"test@example.com\",\"firstName\":\"John\"},\"option\":null}"
-        }
+        "status": "error",
+        "error": "Stuck on field: card.card_holder_name or payment_method_data.billing.address.first_name. Datatrans native 3DS requires the cardholder name; provide it on the card or billing address — Missing required field: card.card_holder_name or payment_method_data.billing.address.first_name. Datatrans native 3DS requires the cardholder name; provide it on the card or billing address"
       }
     },
     "verify_redirect": {
