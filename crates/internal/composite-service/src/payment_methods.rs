@@ -364,11 +364,11 @@ where
             >::get_connector_by_name(c)
             .connector
             .should_do_get_identity(),
-            ConnectorVariant::Authenticator(c) => {
-                AuthenticatorConnectorData::get_connector_by_name(c)
-                    .connector
-                    .should_do_get_identity()
-            }
+            ConnectorVariant::Authenticator(c) => AuthenticatorConnectorData::<
+                domain_types::payment_method_data::DefaultPCIHolder,
+            >::get_connector_by_name(c)
+            .connector
+            .should_do_get_identity(),
             _ => false,
         };
 
