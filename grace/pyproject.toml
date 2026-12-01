@@ -7,7 +7,7 @@ name = "grace-cli"
 version = "1.0.0"
 description = "Grace CLI - Technical specification generator with Firecrawl and PDF support"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11.5"
 license = {text = "MIT"}
 authors = [
     {name = "Grace Team"}
@@ -19,8 +19,6 @@ classifiers = [
     "Topic :: Software Development :: Libraries",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
 ]
@@ -57,8 +55,8 @@ dependencies = [
     "openpyxl>=3.1.5",
     # Claude Agent SDK for spec enhancement (-e flag)
     "claude-agent-sdk>=0.1.30",
-    'soupsieve>=4.0.0; python_full_version >= "3.11.5"',
-    'filelock>=4.2.1; python_version >= "3.11"',
+    'soupsieve==4.1.3',
+    'filelock>=4.2.1',
 ]
 
 [project.optional-dependencies]
@@ -93,7 +91,7 @@ zip-safe = false
 
 [tool.black]
 line-length = 100
-target-version = ['py39', 'py310', 'py311', 'py312']
+target-version = ['py311', 'py312']
 include = '\.pyi?$'
 extend-exclude = '''
 /(
@@ -112,7 +110,7 @@ extend-exclude = '''
 '''
 
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false

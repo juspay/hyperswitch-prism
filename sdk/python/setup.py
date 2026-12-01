@@ -10,10 +10,10 @@ setup(
         "payments": ["generated/*.dylib", "generated/*.so", "generated/*.py"],
     },
     include_package_data=True,
-    python_requires=">=3.9",
+    python_requires=">=3.10",
     install_requires=[
         "httpx[http2]>=0.27.0",
         "protobuf>=6.31.1",
-        'anyio>=4.14.2; python_version >= "3.10"',
+        'anyio>=4.14.2',
     ],
 )
