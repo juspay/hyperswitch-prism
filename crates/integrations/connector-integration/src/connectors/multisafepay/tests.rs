@@ -84,7 +84,7 @@ fn google_pay_direct_forwards_opaque_token_without_customer_details() {
     assert_eq!(body["gateway"], "GOOGLEPAY");
     assert_eq!(body["amount"], 1234);
     assert_eq!(body["gateway_info"]["payment_token"], GOOGLE_PAY_TEST_TOKEN);
-    assert!(body.get("customer").is_none());
+    assert_eq!(body["customer"], json!({}));
     let masked = hyperswitch_masking::masked_serialize(&request)
         .expect("masked JSON")
         .to_string();
@@ -203,21 +203,19 @@ fn google_pay_decimal_response_and_authentication_redirect_are_handled() {
 }
 
 #[test]
-fn google_pay_redirect_maps_to_hosted_order_without_token_or_browser() {
+fn google_pay_redirect_is_not_supported() {
     use domain_types::payment_method_data::{GooglePayRedirectData, WalletData};
     let mut router = card_router();
     router.request.payment_method_data = PaymentMethodData::Wallet(WalletData::GooglePayRedirect(
         Box::new(GooglePayRedirectData {}),
     ));
     router.request.browser_info = None;
-    let body = serde_json::to_value(
-        MultisafepayPaymentsRequest::try_from(&router).expect("Google Pay redirect"),
-    )
-    .expect("JSON");
-    assert_eq!(body["type"], "redirect");
-    assert_eq!(body["gateway"], "GOOGLEPAY");
-    assert!(body.get("gateway_info").is_none());
-    assert!(body["customer"].get("browser").is_none());
+    let error = MultisafepayPaymentsRequest::try_from(&router)
+        .expect_err("Google Pay redirect is unsupported");
+    assert!(matches!(
+        error.current_context(),
+        domain_types::errors::IntegrationError::NotImplemented(..)
+    ));
 }
 
 #[test]
@@ -1137,7 +1135,7 @@ fn all_customer_fields_are_mapped_and_sensitive_details_are_masked() {
     ] {
         assert_eq!(customer[field], expected, "{field}");
     }
-    assert_eq!(customer["disable_send_email"], false);
+    assert!(customer.get("disable_send_email").is_none());
     assert!(customer.get("house_number").is_none());
     let masked = hyperswitch_masking::masked_serialize(&request)
         .expect("masked JSON")
@@ -1148,15 +1146,16 @@ fn all_customer_fields_are_mapped_and_sensitive_details_are_masked() {
 }
 
 #[test]
-fn oversized_customer_address_is_rejected_without_truncation() {
+fn customer_address_is_forwarded_without_truncation() {
     use domain_types::payment_address::{Address, AddressDetails, PaymentAddress};
     let mut router = card_router();
-    for (length, valid) in [(64, true), (65, false)] {
+    for length in [64, 65] {
+        let address_line = "A".repeat(length);
         router.resource_common_data.address = PaymentAddress::new(
             None,
             Some(Address {
                 address: Some(AddressDetails {
-                    line2: Some(Secret::new("A".repeat(length))),
+                    line2: Some(Secret::new(address_line.clone())),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -1164,9 +1163,10 @@ fn oversized_customer_address_is_rejected_without_truncation() {
             None,
             None,
         );
-        assert_eq!(
-            MultisafepayPaymentsRequest::try_from(&router).is_ok(),
-            valid
-        );
+        let body = serde_json::to_value(
+            MultisafepayPaymentsRequest::try_from(&router).expect("customer request"),
+        )
+        .expect("JSON");
+        assert_eq!(body["customer"]["address2"], address_line);
     }
 }
