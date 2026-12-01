@@ -7604,19 +7604,11 @@ impl PaymentDmnNotification {
             .cloned()
     }
     pub(super) fn refund_merchant_references(&self) -> (Option<String>, Option<String>) {
-        let merchant_reference = self.merchant_reference();
-        let request_id = self
+        let refund_id = self
             .client_request_id
-            .as_deref()
+            .clone()
             .filter(|id| !id.trim().is_empty());
-
-        // Older requests sent the refund ID in both fields.
-        match (merchant_reference, request_id) {
-            (Some(payment_id), Some(refund_id)) if payment_id != refund_id => {
-                (Some(payment_id), Some(refund_id.to_owned()))
-            }
-            (refund_id, _) => (None, refund_id),
-        }
+        (self.merchant_reference(), refund_id)
     }
 
     /// DMN -> getTransactionDetails shape (hyperswitch
