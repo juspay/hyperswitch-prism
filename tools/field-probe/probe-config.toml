@@ -143,6 +143,12 @@ default = '{}'
 "connector_transaction_id" = "19260723171214000233"
 "connector_feature_data" = '{"transaction_type":"credit","reference_trace_numbers":{"authorization_number":"123456","retrieval_ref_number":"123456789012","system_trace_number":"000001"}}'
 
+# Worldpay RAFT PSync must know whether to replay credit or debit authorization.
+# The generic GET probe has no payment context, so use CREDIT to probe the supported path.
+[connector_overrides.get.worldpayraft]
+"payment_method_type" = 24 # PaymentMethodType::Credit
+"capture_method" = "MANUAL"
+
 # An incremental authorization continues an estimated Visa authorization. The
 # connector metadata matches the original response; 1100 is the new cumulative
 # amount and 100 is the additional amount to authorize.

@@ -645,7 +645,7 @@ pub struct PaymentsSyncData {
     pub connector_transaction_id: ResponseId,
     /// Card funding type, preserved from the sync request for connectors that distinguish
     /// credit and debit transactions during recovery.
-    pub card_type: Option<payment_method_data::CardType>,
+    pub card_type: Option<common_enums::CardType>,
     pub encoded_data: Option<String>,
     pub capture_method: Option<common_enums::CaptureMethod>,
     pub connector_feature_data: Option<SecretSerdeValue>,

@@ -1,6 +1,7 @@
 use crate::{types::ResponseRouterData, utils::missing_field_err};
 use common_enums::{
-    AttemptStatus, AuthorizationStatus, CardNetwork, FutureUsage, MitCategory, RefundStatus,
+    AttemptStatus, AuthorizationStatus, CardNetwork, CardType, FutureUsage, MitCategory,
+    RefundStatus,
 };
 use common_utils::{
     consts::NO_ERROR_MESSAGE,
@@ -22,7 +23,7 @@ use domain_types::{
     },
     errors,
     payment_method_data::{
-        ApplePayPaymentData, Card, CardDetailsForNetworkTransactionId, CardType, CardWithNoCvc,
+        ApplePayPaymentData, Card, CardDetailsForNetworkTransactionId, CardWithNoCvc,
         DefaultPCIHolder, GpayTokenizationData, NetworkTokenData, PaymentMethodData,
         PaymentMethodDataTypes, RawCardNumber, WalletData,
     },

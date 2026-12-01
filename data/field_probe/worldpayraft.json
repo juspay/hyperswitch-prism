@@ -666,8 +666,27 @@
     },
     "get": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: payment_method_type. Worldpay RAFT cannot safely replay payment sync without knowing whether the original authorization was credit or debit — Missing required field: payment_method_type. Worldpay RAFT cannot safely replay payment sync without knowing whether the original authorization was credit or debit"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_merchant_txn_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "capture_method": "MANUAL",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method_type": "CREDIT"
+        },
+        "sample": {
+          "url": "https://ws-cert.vantiv.com/merchant/servicing/apitransactions/NativeRaftApi/v1/credit/authorization",
+          "method": "Post",
+          "headers": {
+            "authorization": "VANTIV license=\"probe_key\"",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"creditauth\":{\"MiscAmountsBalances\":{\"TransactionAmount\":\"10.00\"},\"WorldPayMerchantID\":\"probe_key\",\"APITransactionID\":\"probe_merchant_t\",\"LocalDateTime\":\"2020-01-01T00:00:00+00:00\"}}"
+        }
       }
     },
     "handle_event": {

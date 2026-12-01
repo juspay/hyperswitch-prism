@@ -9111,12 +9111,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceGetRequest> for Paym
         let payment_method_type =
             <Option<PaymentMethodType>>::foreign_try_from(value.payment_method_type())?;
         let card_type = match value.payment_method_type() {
-            grpc_payment_types::PaymentMethodType::Credit => {
-                Some(crate::payment_method_data::CardType::Credit)
-            }
-            grpc_payment_types::PaymentMethodType::Debit => {
-                Some(crate::payment_method_data::CardType::Debit)
-            }
+            grpc_payment_types::PaymentMethodType::Credit => Some(common_enums::CardType::Credit),
+            grpc_payment_types::PaymentMethodType::Debit => Some(common_enums::CardType::Debit),
             _ => None,
         };
         let amount = value.amount.ok_or(IntegrationError::MissingRequiredField {
