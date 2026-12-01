@@ -5006,6 +5006,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 acs_reference_number: None,
                 directory_server_id: None,
                 scheme_id: None,
+                authentication_stage: None,
             });
 
         // Frictionless Sale/Auth (or external 3DS): this leg charged, so it

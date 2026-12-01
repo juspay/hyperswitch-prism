@@ -2270,6 +2270,7 @@ fn build_moneris_authentication_data(
         acs_reference_number: None,
         directory_server_id: None,
         scheme_id: None,
+        authentication_stage: None,
     }
 }
 
