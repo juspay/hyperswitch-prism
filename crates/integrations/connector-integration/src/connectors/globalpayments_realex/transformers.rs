@@ -792,7 +792,7 @@ impl GetSoapXml for GlobalpaymentsRealexPaymentsRequest {
     fn to_soap_xml(&self) -> String {
         // On a serialization failure we emit a minimal, well-formed document rather than panicking;
         // the gateway answers it with `502 Mandatory Fields missing`, which surfaces cleanly.
-        common_utils::xml::to_string_with_root("request", self).unwrap_or_else(|error| {
+        quick_xml::se::to_string_with_root("request", self).unwrap_or_else(|error| {
             tracing::error!(
                 connector = "globalpayments_realex",
                 ?error,
@@ -1294,7 +1294,7 @@ impl GetSoapXml for GlobalpaymentsRealexCaptureRequest {
     fn to_soap_xml(&self) -> String {
         // Mirrors the Authorize flow: a serialization failure emits a minimal well-formed document
         // that the gateway answers with `502 Mandatory Fields missing`, rather than panicking.
-        common_utils::xml::to_string_with_root("request", self).unwrap_or_else(|error| {
+        quick_xml::se::to_string_with_root("request", self).unwrap_or_else(|error| {
             tracing::error!(
                 connector = "globalpayments_realex",
                 ?error,
@@ -1709,7 +1709,7 @@ impl GetSoapXml for GlobalpaymentsRealexVoidRequest {
     fn to_soap_xml(&self) -> String {
         // Mirrors the other flows: a serialization failure emits a minimal well-formed document
         // that the gateway answers with `502 Mandatory Fields missing`, rather than panicking.
-        common_utils::xml::to_string_with_root("request", self).unwrap_or_else(|error| {
+        quick_xml::se::to_string_with_root("request", self).unwrap_or_else(|error| {
             tracing::error!(
                 connector = "globalpayments_realex",
                 ?error,
@@ -2053,7 +2053,7 @@ impl GetSoapXml for GlobalpaymentsRealexRefundRequest {
     fn to_soap_xml(&self) -> String {
         // Mirrors the other flows: a serialization failure emits a minimal well-formed document
         // that the gateway answers with `502 Mandatory Fields missing`, rather than panicking.
-        common_utils::xml::to_string_with_root("request", self).unwrap_or_else(|error| {
+        quick_xml::se::to_string_with_root("request", self).unwrap_or_else(|error| {
             tracing::error!(
                 connector = "globalpayments_realex",
                 ?error,
@@ -2380,7 +2380,7 @@ impl GetSoapXml for GlobalpaymentsRealexPSyncRequest {
     fn to_soap_xml(&self) -> String {
         // Mirrors the other flows: a serialization failure emits a minimal well-formed document
         // that the gateway answers with `502 Mandatory Fields missing`, rather than panicking.
-        common_utils::xml::to_string_with_root("request", self).unwrap_or_else(|error| {
+        quick_xml::se::to_string_with_root("request", self).unwrap_or_else(|error| {
             tracing::error!(
                 connector = "globalpayments_realex",
                 ?error,
@@ -4937,8 +4937,7 @@ mod tests {
                 currency,
                 value: format_amount(MinorUnit::new(1001), currency).expect("amount"),
             };
-            let xml =
-                common_utils::xml::to_string_with_root("amount", &element).expect("serialise");
+            let xml = quick_xml::se::to_string_with_root("amount", &element).expect("serialise");
             assert_eq!(
                 xml,
                 format!(
