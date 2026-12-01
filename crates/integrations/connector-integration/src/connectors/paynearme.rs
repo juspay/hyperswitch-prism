@@ -15,16 +15,14 @@
 //! Authorize acts on it; the plain `PaymentService/Authorize` and
 //! `PaymentService/SetupRecurring` handlers make exactly one connector call, so a
 //! caller of those runs `CreateOrder` itself and passes the id as
-//! `connector_order_id` (Authorize) or `order_id` (SetupRecurring). CreateOrder
-//! carries the payment's `customer` and `setup_future_usage`: an order for a
-//! payment that stores the card (`OffSession`) is created standing and owned by
-//! `customer.id`, because PayNearMe cannot change either after creation.
+//! `connector_order_id` (Authorize) or `order_id` (SetupRecurring).
 //!
-//! A merchant-initiated charge needs no new order: `/make_payment` pays the
-//! standing order the card was stored on, and both identifiers travel in
-//! `connector_mandate_id` (see `PaynearmeMandateReference`). Standing orders "can
-//! be repeatedly paid for"; non-standing orders "can only be paid once"
-//! (<https://apidocs.paynearme.com/devdocs/docs/learning-the-basics>).
+//! Each merchant-initiated charge also needs a new order for the same customer.
+//! Send the same reference as `merchant_order_id` on CreateOrder and
+//! `merchant_charge_id` on Charge. `/make_payment` uses this reference as
+//! `site_order_identifier` and the stored card token from `connector_mandate_id`.
+//! The original order ID remains in stored mandate references for compatibility;
+//! it does not select the order for a later charge.
 //!
 //! Implemented scope: Card — one-time payments; storing a card for later
 //! merchant-initiated charges, either tokenise-only (SetupMandate) or tokenise and
@@ -37,7 +35,7 @@
 //! | `CreateOrder`   | `POST /create_order` |
 //! | `Authorize`     | `POST /create_payment_method` with `send_payment=true` (customer-initiated mandate payment: the stored card is also returned as the mandate reference) |
 //! | `SetupMandate`  | `POST /create_payment_method` without `send_payment` (tokenise only) |
-//! | `RepeatPayment` | `POST /make_payment` with the stored `payment_method_identifier`, against the standing order |
+//! | `RepeatPayment` | `POST /make_payment` with the stored `payment_method_identifier`, against the new order |
 //! | `PSync`         | `POST /find_payment` |
 //! | `Void`         | `POST /cancel_payment` |
 //! | `Refund`       | `POST /refund_payment` |
@@ -376,9 +374,9 @@ macros::macro_connector_implementation!(
 );
 
 // ===== REPEAT PAYMENT — POST /make_payment =====
-// Charges a stored card (`payment_method_identifier`) against the standing order
-// it was stored on. Both identifiers come from `connector_mandate_id`; the
-// RecurringPaymentService/Charge request carries no connector order id.
+// Charges a stored card (`payment_method_identifier`) against a new order.
+// The token comes from `connector_mandate_id`; the order uses the current attempt's
+// site reference because RecurringPaymentService/Charge carries no connector order id.
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
     connector: Paynearme,
@@ -599,8 +597,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // Authorize flow reads the resulting `pnm_order_identifier` back out of
         // `connector_order_id`. Only the composite Authorize consults this; the
         // plain Authorize / SetupRecurring handlers expect the caller to have run
-        // CreateOrder. RepeatPayment needs no order create: it pays the standing
-        // order named in `connector_mandate_id`.
+        // CreateOrder. RepeatPayment callers also create a new order, using the
+        // same merchant reference on CreateOrder and Charge.
         true
     }
 }

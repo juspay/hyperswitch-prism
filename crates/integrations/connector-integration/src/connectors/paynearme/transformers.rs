@@ -9,8 +9,7 @@
 //!
 //! Scope of this module: Card — one-time payments, storing a card for later
 //! merchant-initiated use, and charging the stored card.
-//! * `CreateOrder` -> `POST /create_order` (a standing order for
-//!   `setup_future_usage = OffSession`, see [`PaynearmeOrderSettings`])
+//! * `CreateOrder` -> `POST /create_order` (a separate one-time order for each payment)
 //! * `Authorize`   -> `POST /create_payment_method` with `send_payment=true`
 //!   (tokenises the card and charges it in one round trip; for a
 //!   customer-initiated mandate payment the stored card is also returned as the
@@ -19,7 +18,7 @@
 //!   (tokenises only; the token becomes the mandate reference, see
 //!   [`PaynearmeMandateReference`])
 //! * `RepeatPayment` -> `POST /make_payment` (charges the stored token against the
-//!   standing order, both read from `connector_mandate_id`)
+//!   new order identified by the current attempt reference)
 //! * `PSync`       -> `POST /find_payment`
 //! * `Void`        -> `POST /cancel_payment`
 //! * `Refund`      -> `POST /refund_payment`
@@ -36,7 +35,7 @@
 //! authorize with either wallet is rejected with `NotSupported` (see
 //! [`apple_pay_not_supported`] and [`google_pay_not_supported`]).
 
-use common_enums::{AttemptStatus, AuthenticationType, Currency, FutureUsage, RefundStatus};
+use common_enums::{AttemptStatus, AuthenticationType, Currency, RefundStatus};
 use common_utils::{
     crypto::SignMessage,
     types::{FloatMajorUnit, StringMajorUnit},
@@ -82,15 +81,8 @@ const SIGNATURE_REQUIRED_FIELDS: [&str; 3] = ["site_identifier", "timestamp", "v
 
 /// `order_type` for a one-time payment of a known amount (`any` | `exact` | `up-to`).
 pub(super) const ORDER_TYPE_EXACT: &str = "exact";
-/// `order_type` for a standing order that holds a stored card: later
-/// merchant-initiated charges need not equal the order amount. This is the value
-/// PayNearMe's own standing-order recipe pairs with `order_is_standing="true"`.
-const ORDER_TYPE_ANY: &str = "any";
 /// A one-time order: paid once, then done.
 pub(super) const ORDER_IS_STANDING_FALSE: &str = "false";
-/// "If the order can be repeatedly paid for, enter `true`" — required for an order
-/// a stored card will be charged against more than once.
-const ORDER_IS_STANDING_TRUE: &str = "true";
 /// Hyperswitch persists `connector_mandate_id` in a `VARCHAR(128)` column. A
 /// longer reference is refused rather than truncated: a truncated reference would
 /// be stored as valid and fail on the first merchant-initiated charge.
@@ -324,10 +316,8 @@ fn stored_credential_customer_identifier(
 // CREATE ORDER — `POST /create_order`
 // =============================================================================
 
-/// The three `/create_order` fields that decide whether an order can be paid
-/// again and whose it is. PayNearMe fixes them when the order is created:
-/// `/create_payment_method` and `/make_payment` have no field to change them
-/// (<https://apidocs.paynearme.com/devdocs/reference/post_create-order>).
+/// Each payment has a one-time order. Stored payment methods belong to its
+/// customer and can be used on other orders for that same customer.
 #[derive(Debug)]
 pub struct PaynearmeOrderSettings {
     pub(super) order_type: &'static str,
@@ -336,67 +326,18 @@ pub struct PaynearmeOrderSettings {
 }
 
 impl PaynearmeOrderSettings {
-    /// Chooses the order from the payment it is created for.
-    ///
-    /// * `setup_future_usage = OffSession`: the payment stores the card for
-    ///   merchant-initiated charges (a customer-initiated Authorize, or a SetupMandate),
-    ///   and each of those charges pays this same order again. So the order is
-    ///   standing ("If the order can be repeatedly paid for, enter `true`"), with
-    ///   `order_type="any"` because those charges need not equal the order amount.
-    ///   The stored card is linked to the order's customer, and the Authorize /
-    ///   SetupMandate response is checked against `customer.id`, so `customer.id`
-    ///   is required. A per-order fallback would mint a fresh PayNearMe customer
-    ///   and orphan the card.
-    /// * `OnSession` or unset: a one-time `exact` order that is paid once.
-    ///   `site_customer_identifier` is required and is a client-created unique
-    ///   string, so without a `customer.id` it falls back to the attempt reference.
-    ///
-    /// An empty `customer.id` counts as absent: it cannot identify a customer.
-    pub(super) fn new(
-        setup_future_usage: Option<FutureUsage>,
-        customer_id: Option<&str>,
-        connector_request_reference_id: &str,
-    ) -> Result<Self, error_stack::Report<IntegrationError>> {
+    /// Preserve a supplied customer ID so later orders can use its stored card.
+    /// A one-time payment without a customer uses the attempt reference.
+    pub(super) fn new(customer_id: Option<&str>, connector_request_reference_id: &str) -> Self {
         let customer_id = customer_id.filter(|customer_id| !customer_id.is_empty());
-        match setup_future_usage {
-            Some(FutureUsage::OffSession) => {
-                let site_customer_identifier = customer_id.ok_or_else(|| {
-                    error_stack::report!(IntegrationError::MissingRequiredField {
-                        field_name: "customer.id",
-                        context: IntegrationErrorContext {
-                            suggested_action: Some(
-                                "Send customer.id on CreateOrder when setup_future_usage is \
-                                 OFF_SESSION, with the same value later sent as customer.id on \
-                                 the Authorize or SetupRecurring that stores the card"
-                                    .to_string(),
-                            ),
-                            doc_url: Some(
-                                "https://apidocs.paynearme.com/devdocs/reference/post_create-order"
-                                    .to_string(),
-                            ),
-                            additional_context: Some(
-                                "setup_future_usage=OFF_SESSION creates a standing PayNearMe \
-                                 order, and its site_customer_identifier owns the stored card"
-                                    .to_string(),
-                            ),
-                        },
-                    })
-                })?;
-                Ok(Self {
-                    order_type: ORDER_TYPE_ANY,
-                    order_is_standing: ORDER_IS_STANDING_TRUE,
-                    site_customer_identifier: Secret::new(site_customer_identifier.to_string()),
-                })
-            }
-            Some(FutureUsage::OnSession) | None => Ok(Self {
-                order_type: ORDER_TYPE_EXACT,
-                order_is_standing: ORDER_IS_STANDING_FALSE,
-                site_customer_identifier: Secret::new(
-                    customer_id
-                        .unwrap_or(connector_request_reference_id)
-                        .to_string(),
-                ),
-            }),
+        Self {
+            order_type: ORDER_TYPE_EXACT,
+            order_is_standing: ORDER_IS_STANDING_FALSE,
+            site_customer_identifier: Secret::new(
+                customer_id
+                    .unwrap_or(connector_request_reference_id)
+                    .to_string(),
+            ),
         }
     }
 }
@@ -485,14 +426,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // SetupMandate later send as `customer.id` (their `PaymentFlowData.customer_id`)
         // and compare the order's customer against.
         let settings = PaynearmeOrderSettings::new(
-            router_data.request.setup_future_usage,
             router_data
                 .request
                 .customer_id
                 .as_ref()
                 .map(|customer_id| customer_id.get_string_repr()),
             &common.connector_request_reference_id,
-        )?;
+        );
 
         Self::signed(
             auth,
@@ -877,9 +817,8 @@ pub struct PaynearmeSetupMandateRequest {
     pub timestamp: String,
     pub version: String,
     pub signature: Secret<String>,
-    /// The standing order a prior CreateOrder created (with
-    /// `setup_future_usage = OffSession` and the same `customer.id`, see
-    /// [`PaynearmeOrderSettings`]), passed to SetupRecurring as `order_id`.
+    /// The order a prior CreateOrder created for the same `customer.id`,
+    /// passed to SetupRecurring as `order_id`.
     pub pnm_order_identifier: String,
     #[serde(flatten)]
     pub card: PaynearmeCardPaymentMethod,
@@ -937,15 +876,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         // `/create_payment_method` attaches the card to an existing order, and the
         // SetupRecurring handler makes a single connector call (no order-create
-        // pre-step), so the caller must supply it. Hyperswitch sends no `order_id`
-        // on SetupRecurring today.
+        // pre-step), so the caller must supply it.
         let pnm_order_identifier = common.connector_order_id.clone().ok_or_else(|| {
             error_stack::report!(IntegrationError::MissingRequiredField {
                 field_name: "order_id",
                 context: IntegrationErrorContext {
                     suggested_action: Some(
-                        "Call PaymentService/CreateOrder with setup_future_usage \
-                         OFF_SESSION and this customer.id, and pass its connector_order_id \
+                        "Call PaymentService/CreateOrder with this customer.id, \
+                         and pass its connector_order_id \
                          as order_id"
                             .to_string(),
                     ),
@@ -1614,9 +1552,8 @@ fn envelope_is_ok(status: Option<&str>, response_code: Option<&str>) -> bool {
 /// * No payment at all: tokenised but not charged, so `Pending` rather than
 ///   `Charged`, again with the order id.
 ///
-/// RepeatPayment does not use this: its order is the standing order every
-/// merchant-initiated charge shares, so it requires the payment identifier (see
-/// its response `TryFrom`).
+/// RepeatPayment requires the payment identifier returned by `/make_payment`
+/// rather than using an order identifier as a transaction identifier.
 fn payment_outcome(
     payment: Option<&PaynearmePayment>,
     order_identifier: Option<&String>,
@@ -1930,19 +1867,9 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeAuthorizeRes
 
 /// What `connector_mandate_id` carries for a card stored at PayNearMe.
 ///
-/// A merchant-initiated charge (`/make_payment`, the RepeatPayment flow) needs two
-/// PayNearMe identifiers: the card token (`payment_method_identifier`) and an order
-/// to charge it against (`pnm_order_identifier`, the standing order the card was
-/// stored on). The RecurringCharge request carries no connector order id
-/// (`PaymentFlowData.connector_order_id` is `None` on that path), so both have to
-/// travel inside the mandate reference. They travel together in
-/// `connector_mandate_id` because:
-/// * it is the mandate field every caller persists and sends back, and what
-///   RepeatPayment reads through `get_connector_mandate_id()`;
-///   `connector_mandate_request_reference_id` means something else (a
-///   merchant-side request reference) and is not guaranteed to be round-tripped;
-/// * a token without its order cannot be charged, so splitting the two across
-///   fields only adds a way to receive one without the other.
+/// The card token is reused on orders for the same customer. Keep the original
+/// order ID in the reference so existing stored references remain valid.
+/// RepeatPayment uses only the token; its order comes from the current attempt.
 ///
 /// The keys are three letters so the JSON stays well inside
 /// [`CONNECTOR_MANDATE_ID_MAX_LEN`]: with the documented id shapes (a 13-character
@@ -2358,8 +2285,8 @@ fn stored_credential_reference<T: PaymentMethodDataTypes>(
 ///
 /// The token is identified with the charged payment's own
 /// `payment_method_identifier` (see
-/// [`PaynearmeStoredCredentialOrder::identify_card_token`]), and the order must be
-/// standing and belong to `customer.id` exactly as for SetupMandate.
+/// [`PaynearmeStoredCredentialOrder::identify_card_token`]), and the order must
+/// belong to `customer.id` exactly as for SetupMandate.
 fn off_session_mandate_reference<T: PaymentMethodDataTypes>(
     response: &PaynearmeAuthorizeResponse,
     payment: Option<&PaynearmePayment>,
@@ -2390,13 +2317,10 @@ fn off_session_mandate_reference<T: PaymentMethodDataTypes>(
 /// customer-initiated Authorize (tokenise and charge), which establish the same
 /// credential and must therefore check the same things:
 ///
-/// 1. The order is standing. RepeatPayment charges it again for every
-///    merchant-initiated payment, and "Non-standing orders can only be paid once"
-///    (<https://apidocs.paynearme.com/devdocs/docs/learning-the-basics>).
-/// 2. The order belongs to `customer.id`. The card is linked to the order's
+/// 1. The order belongs to `customer.id`. The card is linked to the order's
 ///    customer; an order keyed on a per-order fallback, or on another customer,
 ///    would orphan it.
-/// 3. Exactly one active card account is the card that was sent.
+/// 2. Exactly one active card account is the card that was sent.
 fn stored_card_mandate_id<T: PaymentMethodDataTypes>(
     order: &PaynearmeStoredCredentialOrder,
     pnm_order_identifier: &str,
@@ -2404,14 +2328,6 @@ fn stored_card_mandate_id<T: PaymentMethodDataTypes>(
     payment_method_data: &PaymentMethodData<T>,
     charged_token: Option<&Secret<String>>,
 ) -> Result<String, String> {
-    if order.order_is_standing != Some(true) {
-        return Err(format!(
-            "PayNearMe order {pnm_order_identifier} is not a standing order, so the stored \
-             card could not be charged against it again; create the order with \
-             setup_future_usage OFF_SESSION and this customer.id"
-        ));
-    }
-
     let expected_customer = stored_credential_customer_identifier(common)
         .map_err(|_| "the request carried no customer.id".to_string())?;
     let order_customer = order
@@ -2538,15 +2454,15 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeSetupMandate
 
 /// `/make_payment` request: a merchant-initiated charge of a stored card.
 ///
-/// Sent: the "Make a Payment Using the PayNearMe Order ID" option of
-/// <https://apidocs.paynearme.com/devdocs/reference/post_make-payment>, whose
+/// Sent: the "Make a Payment Using the Site Order ID" option of
+/// <https://apidocs.paynearme.com/devdocs/reference/make_payment>, whose
 /// required set is `payment_amount`, `payment_currency`, `payment_method_identifier`,
-/// `pnm_order_identifier`, `signature`, `site_channel`, `site_identifier`,
+/// `site_order_identifier`, `signature`, `site_channel`, `site_identifier`,
 /// `timestamp` and `version`, plus the optional `recurring` and
 /// `site_payment_identifier`.
 ///
 /// Deliberately not sent: `cvv_pii` (optional, and a merchant-initiated charge has
-/// no security code); `site_order_identifier` (the PayNearMe order id is used);
+/// no security code); `pnm_order_identifier` (the current site order ID is used);
 /// `notification_contact`, `site_customer_phone`, `agent_identifier`,
 /// `ach_sec_code`, `ext_pin4_code_pii` (not applicable to a card charged by the
 /// merchant).
@@ -2556,8 +2472,9 @@ pub struct PaynearmeRepeatPaymentRequest {
     pub timestamp: String,
     pub version: String,
     pub signature: Secret<String>,
-    /// The standing order the card was stored on, from `connector_mandate_id`.
-    pub pnm_order_identifier: String,
+    /// The current order's site reference, also sent as `merchant_order_id`
+    /// on the preceding CreateOrder and `merchant_charge_id` on this Charge.
+    pub site_order_identifier: String,
     /// The stored card token, from `connector_mandate_id`.
     pub payment_method_identifier: Secret<String>,
     pub payment_amount: StringMajorUnit,
@@ -2584,11 +2501,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let common = &router_data.resource_common_data;
         let request = &router_data.request;
 
-        // The stored card and the standing order to charge it against. The
-        // Charge request carries no connector order id
-        // (`PaymentFlowData.connector_order_id` is `None` on this path), so both
-        // come from the mandate reference.
+        // Keep accepting existing mandate references, but use only their card
+        // token. Their order ID belongs to the setup or initial payment.
         let mandate = PaynearmeMandateReference::try_from(&request.mandate_reference)?;
+        stored_credential_customer_identifier(common)?;
+        if common.connector_request_reference_id.is_empty() {
+            return Err(crate::utils::missing_field_err("merchant_charge_id")());
+        }
 
         // No 3-D Secure surface exists in the API, so authentication results sent
         // with a merchant-initiated charge could not be forwarded and are refused.
@@ -2635,7 +2554,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             timestamp: current_timestamp(),
             version: PAYNEARME_API_VERSION.to_string(),
             signature: Secret::new(String::new()),
-            pnm_order_identifier: mandate.pnm_order_identifier,
+            site_order_identifier: common.connector_request_reference_id.clone(),
             payment_method_identifier: mandate.payment_method_identifier,
             payment_amount,
             payment_currency,
@@ -2664,17 +2583,6 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeRepeatPaymen
     ) -> Result<Self, Self::Error> {
         let response = item.response.0;
         let payment = response.payment.as_ref();
-
-        // The standing order this charge was made against: the reference id every
-        // PayNearMe flow reports. The request builder already refused a reference
-        // that does not decode, so the `Err` arm is not expected here; it reports
-        // no reference id rather than failing a charge PayNearMe accepted.
-        let order_identifier = match PaynearmeMandateReference::try_from(
-            &item.router_data.request.mandate_reference,
-        ) {
-            Ok(mandate) => Some(mandate.pnm_order_identifier),
-            Err(_) => None,
-        };
 
         let rejected = payment
             .and_then(|payment| payment.payment_status.as_ref())
@@ -2710,8 +2618,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeRepeatPaymen
 
         // The documented response carries the payment this call created, keyed on
         // `pnm_payment_identifier`. Without it the charge cannot be reported: the
-        // standing order id is shared by every charge against the mandate, and
-        // `/find_payment` cannot look an order id up, so a `Pending` under it would
+        // site order reference cannot be used by `/find_payment`, so a `Pending` under it would
         // never resolve. Neither is it declared failed: PayNearMe answered ok, and
         // the money may have moved. So it is a response that does not match the
         // documented shape, and no status is claimed.
@@ -2732,8 +2639,6 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeRepeatPaymen
         };
         let status = payment.attempt_status();
         let resource_id = ResponseId::ConnectorTransactionId(pnm_payment_identifier);
-        let connector_metadata = order_connector_metadata(order_identifier.as_ref());
-
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
                 resource_id,
@@ -2742,13 +2647,14 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeRepeatPaymen
                 // that established it; echoing it back on a charge would be read as
                 // a new mandate and rotate the stored id.
                 mandate_reference: None,
-                connector_metadata,
+                connector_metadata: None,
                 // PayNearMe returns no scheme transaction id on `/make_payment` (or
                 // anywhere else), so there is none to report.
                 network_txn_id: None,
                 network_txn_link_id: None,
-                // `pnm_order_identifier`, the reference id every flow reports.
-                connector_response_reference_id: order_identifier,
+                // The response has no order ID. Keep the caller's CreateOrder
+                // reference rather than replacing it with the original mandate's order.
+                connector_response_reference_id: None,
                 incremental_authorization_allowed: None,
                 splits: None,
                 status_code: item.http_code,
