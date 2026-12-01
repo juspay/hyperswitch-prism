@@ -1080,7 +1080,6 @@ impl TryFrom<ResponseRouterData<PlaidIdentityGetResponse, Self>>
                     .request
                     .connector_payment_method_id
                     .clone(),
-                customer: None,
                 payment_method_details: Some(PaymentMethodDetails::BankAccount(
                     BankAccountDetails { accounts },
                 )),

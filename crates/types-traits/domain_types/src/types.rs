@@ -23775,10 +23775,6 @@ pub fn generate_get_payment_method_account_details_response(
             payment_method_details: response
                 .payment_method_details
                 .map(grpc_api_types::payments::PaymentMethodDetails::foreign_from),
-            customer: response
-                .customer
-                .map(grpc_api_types::payments::Customer::foreign_from),
-            address: None,
             error: None,
             status_code: response.status_code as u32,
             response_headers: router_data_v2
@@ -23793,8 +23789,6 @@ pub fn generate_get_payment_method_account_details_response(
             merchant_payment_method_id: None,
             connector_payment_method_id: error.connector_transaction_id.clone(),
             payment_method_details: None,
-            customer: None,
-            address: None,
             error: Some(grpc_api_types::payments::ErrorInfo {
                 unified_details: None,
                 connector_details: Some(grpc_api_types::payments::ConnectorErrorDetails {

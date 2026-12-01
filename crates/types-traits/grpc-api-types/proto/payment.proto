@@ -4848,20 +4848,16 @@ message PaymentMethodServiceGetAccountDetailsResponse {
 
   PaymentMethodDetails payment_method_details = 3; // details of the Payment method
 
-  // Customer Information
-  optional Customer customer = 4;
-  optional Address address = 5;
-
   // Error Information
-  optional ErrorInfo error = 6;
-  uint32 status_code = 7;
-  map<string, string> response_headers = 8;
+  optional ErrorInfo error = 4;
+  uint32 status_code = 5;
+  map<string, string> response_headers = 6;
 
   // Raw Response/Request for debugging
-  optional SecretString raw_connector_response = 9;
-  optional SecretString typed_connector_response = 11;
-  optional SecretString raw_connector_request = 10;
-  optional SecretString typed_connector_request = 12;
+  optional SecretString raw_connector_response = 7;
+  optional SecretString typed_connector_response = 9;
+  optional SecretString raw_connector_request = 8;
+  optional SecretString typed_connector_request = 10;
 }
 
 // Refresh a stored card against the network updater.

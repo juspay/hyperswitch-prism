@@ -2358,7 +2358,6 @@ pub struct GetPaymentMethodResponseData {
 pub struct GetPaymentMethodAccountDetailsResponseData {
     pub merchant_payment_method_id: Option<String>,
     pub connector_payment_method_id: Option<String>,
-    pub customer: Option<CustomerInfo>,
     pub payment_method_details: Option<payment_method_data::PaymentMethodDetails>,
     pub status_code: u16,
 }
