@@ -175,4 +175,19 @@ fn google_pay_payload_carries_token_and_billing_address() {
         field(&format!("{address}/postalCode")).as_deref(),
         Some("12345")
     );
+    // Absent address parts are left out rather than sent empty.
+    assert!(json.pointer(&format!("{address}/locality")).is_none());
+    assert!(json.pointer(&format!("{address}/sortingCode")).is_none());
+}
+
+#[test]
+fn cvv_indicator_serializes_as_converge_code() {
+    assert_eq!(
+        serde_json::to_string(&CvvIndicator::Present).expect("serializes"),
+        "1"
+    );
+    assert_eq!(
+        serde_json::to_string(&CvvIndicator::Bypassed).expect("serializes"),
+        "0"
+    );
 }

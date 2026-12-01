@@ -285,7 +285,7 @@ pub struct CardPaymentRequest<
     pub ssl_card_number: RawCardNumber<T>,
     pub ssl_exp_date: Secret<String>,
     pub ssl_cvv2cvc2: Option<Secret<String>>,
-    pub ssl_cvv2cvc2_indicator: Option<i32>,
+    pub ssl_cvv2cvc2_indicator: Option<CvvIndicator>,
     pub ssl_first_name: Option<Secret<String>>,
     pub ssl_last_name: Option<Secret<String>>,
     pub ssl_email: Option<common_utils::pii::Email>,
@@ -344,6 +344,33 @@ pub enum ElavonPaymentsRequest<
 }
 
 /// Elavon's wallet samples send `X_HPP`; the Google Pay schema requires a value.
+/// `ssl_cvv2cvc2_indicator`: whether a card security code is sent.
+/// <https://developer.elavon.com/products/xml-api/v1/supported-transaction-input-fields>
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CvvIndicator {
+    Bypassed,
+    Present,
+}
+
+impl CvvIndicator {
+    fn from_card<T: PaymentMethodDataTypes>(card: &Card<T>) -> Self {
+        if card.card_cvc.peek().is_empty() {
+            Self::Bypassed
+        } else {
+            Self::Present
+        }
+    }
+}
+
+impl Serialize for CvvIndicator {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(match self {
+            Self::Bypassed => 0,
+            Self::Present => 1,
+        })
+    }
+}
+
 const WALLET_TRANSACTION_SOURCE: &str = "X_HPP";
 
 fn elavon_wallet_not_supported(
@@ -360,6 +387,76 @@ fn elavon_wallet_not_supported(
     })
 }
 
+/// The Google Pay `PaymentData` object Converge reads from `ssl_google_pay`.
+/// <https://developer.elavon.com/products/xml-api/v1/wallets>
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ElavonGooglePayPaymentData<'a> {
+    api_version_minor: u8,
+    api_version: u8,
+    payment_method_data: ElavonGooglePayPaymentMethodData<'a>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ElavonGooglePayPaymentMethodData<'a> {
+    description: &'a str,
+    #[serde(rename = "type")]
+    pm_type: &'a str,
+    info: ElavonGooglePayCardInfo<'a>,
+    tokenization_data: ElavonGooglePayTokenizationData<'a>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ElavonGooglePayCardInfo<'a> {
+    card_network: &'a str,
+    card_details: &'a str,
+    billing_address: Option<ElavonGooglePayBillingAddress>,
+}
+
+#[derive(Debug, Serialize)]
+struct ElavonGooglePayTokenizationData<'a> {
+    #[serde(rename = "type")]
+    token_type: &'static str,
+    token: &'a str,
+}
+
+/// Google Pay's `Address` object. Converge reads a Google Pay payment's address only from
+/// here, not from `ssl_avs_address`/`ssl_avs_zip`: without `countryCode` it rejects the payment
+/// with a bare `GooglePay` error, and AVS terminals also need `address1` and `postalCode`.
+/// Hyperswitch moves Google's billing address into the payment's billing address, so it is
+/// rebuilt from that. `sortingCode` is left out: Converge approves without it.
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ElavonGooglePayBillingAddress {
+    name: Option<Secret<String>>,
+    address1: Option<Secret<String>>,
+    address2: Option<Secret<String>>,
+    address3: Option<Secret<String>>,
+    locality: Option<Secret<String>>,
+    administrative_area: Option<Secret<String>>,
+    country_code: Option<common_enums::CountryAlpha2>,
+    postal_code: Option<Secret<String>>,
+}
+
+impl From<&AddressDetails> for ElavonGooglePayBillingAddress {
+    fn from(billing: &AddressDetails) -> Self {
+        Self {
+            name: billing.get_optional_full_name(),
+            address1: billing.get_optional_line1(),
+            address2: billing.get_optional_line2(),
+            address3: billing.line3.clone(),
+            locality: billing.get_optional_city(),
+            administrative_area: billing.get_optional_state(),
+            country_code: billing.get_optional_country(),
+            postal_code: billing.get_optional_zip(),
+        }
+    }
+}
+
 /// Returns the `ssl_google_pay` payload. Converge decrypts Google Pay itself and has no field
 /// for a pre-decrypted DPAN and cryptogram, so only the encrypted token passes.
 pub(super) fn get_google_pay_payload(
@@ -369,24 +466,28 @@ pub(super) fn get_google_pay_payload(
     match wallet {
         WalletData::GooglePay(google_pay) => match &google_pay.tokenization_data {
             GpayTokenizationData::Encrypted(encrypted) => {
-                let payment_data = serde_json::json!({
-                    "apiVersionMinor": 0,
-                    "apiVersion": 2,
-                    "paymentMethodData": {
-                        "description": google_pay.description,
-                        "type": google_pay.pm_type,
-                        "info": {
-                            "cardNetwork": google_pay.info.card_network,
-                            "cardDetails": google_pay.info.card_details,
-                            "billingAddress": billing.map(get_google_pay_billing_address),
+                let payment_data = ElavonGooglePayPaymentData {
+                    api_version_minor: 0,
+                    api_version: 2,
+                    payment_method_data: ElavonGooglePayPaymentMethodData {
+                        description: &google_pay.description,
+                        pm_type: &google_pay.pm_type,
+                        info: ElavonGooglePayCardInfo {
+                            card_network: &google_pay.info.card_network,
+                            card_details: &google_pay.info.card_details,
+                            billing_address: billing.map(ElavonGooglePayBillingAddress::from),
                         },
-                        "tokenizationData": {
-                            "type": "PAYMENT_GATEWAY",
-                            "token": encrypted.token,
+                        tokenization_data: ElavonGooglePayTokenizationData {
+                            token_type: "PAYMENT_GATEWAY",
+                            token: &encrypted.token,
                         },
                     },
-                });
-                Ok(Secret::new(payment_data.to_string()))
+                };
+                serde_json::to_string(&payment_data)
+                    .map(Secret::new)
+                    .change_context(IntegrationError::RequestEncodingFailed {
+                        context: Default::default(),
+                    })
             }
             GpayTokenizationData::Decrypted(_) => Err(elavon_wallet_not_supported(
                 "Pre-decrypted Google Pay",
@@ -400,25 +501,6 @@ pub(super) fn get_google_pay_payload(
             Default::default()
         ))),
     }
-}
-
-/// Converge reads a Google Pay payment's address only from `info.billingAddress`, not from
-/// `ssl_avs_address`/`ssl_avs_zip`. Without `countryCode` it rejects the payment with a bare
-/// `GooglePay` error, and AVS terminals also need `address1` and `postalCode`. Hyperswitch
-/// moves Google's billing address into the payment's billing address, so it is rebuilt here.
-fn get_google_pay_billing_address(billing: &AddressDetails) -> serde_json::Value {
-    let text = |value: Option<Secret<String>>| value.map(|v| v.expose()).unwrap_or_default();
-    serde_json::json!({
-        "name": text(billing.get_optional_full_name()),
-        "address1": text(billing.get_optional_line1()),
-        "address2": text(billing.get_optional_line2()),
-        "address3": text(billing.line3.clone()),
-        "locality": text(billing.get_optional_city()),
-        "administrativeArea": text(billing.get_optional_state()),
-        "countryCode": billing.get_optional_country().map(|c| c.to_string()).unwrap_or_default(),
-        "postalCode": text(billing.get_optional_zip()),
-        "sortingCode": "",
-    })
 }
 
 fn get_avs_details_from_payment_address(
@@ -523,11 +605,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     &router_data.resource_common_data.address,
                 ));
 
-                let cvv_indicator = if card.card_cvc.peek().is_empty() {
-                    Some(0)
-                } else {
-                    Some(1)
-                };
+                let cvv_indicator = Some(CvvIndicator::from_card(card));
 
                 let customer_id_str = request_data
                     .customer_id
@@ -2365,7 +2443,7 @@ pub struct ElavonSetupMandateRequest<
     pub ssl_card_number: Option<RawCardNumber<T>>,
     pub ssl_exp_date: Option<Secret<String>>,
     pub ssl_cvv2cvc2: Option<Secret<String>>,
-    pub ssl_cvv2cvc2_indicator: Option<i32>,
+    pub ssl_cvv2cvc2_indicator: Option<CvvIndicator>,
     pub ssl_transaction_source: Option<&'static str>,
     pub ssl_google_pay: Option<Secret<String>>,
     pub ssl_avs_address: Option<Secret<String>>,
@@ -2476,7 +2554,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             ssl_card_number: card.map(|card| card.card_number.clone()),
             ssl_exp_date: card.map(get_card_exp_date),
             ssl_cvv2cvc2: card.map(|card| card.card_cvc.clone()),
-            ssl_cvv2cvc2_indicator: card.map(|_| 1),
+            ssl_cvv2cvc2_indicator: card.map(CvvIndicator::from_card),
             ssl_transaction_source: google_pay.is_some().then_some(WALLET_TRANSACTION_SOURCE),
             ssl_google_pay: google_pay,
             ssl_avs_address: avs_address,
