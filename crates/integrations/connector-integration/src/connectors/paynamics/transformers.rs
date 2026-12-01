@@ -69,12 +69,10 @@ pub struct PaynamicsErrorResponse {
 }
 
 use super::PaynamicsRouterData;
-use crate::{
-    connectors::nexixpay::transformers::NexixpayConnectorMetaData, types::ResponseRouterData,
-};
+use crate::types::ResponseRouterData;
 use common_enums::{AttemptStatus, CaptureMethod};
 use common_utils::types::{
-    AmountConvertor, MinorUnit, Money, StringMajorUnitWithTwoDecimals,
+    AmountConvertor, MinorUnit, MinorUnitForConnector, Money, StringMajorUnitWithTwoDecimals,
     StringMajorUnitWithTwoDecimalsForConnector,
 };
 use domain_types::{
@@ -210,8 +208,9 @@ fn convert_amount(
     amount: MinorUnit,
     currency: common_enums::Currency,
 ) -> Result<StringMajorUnitWithTwoDecimals, RequestError> {
-    StringMajorUnitWithTwoDecimalsForConnector
-        .convert(&Money::from_minor_unit(amount, currency))
+    MinorUnitForConnector
+        .convert_back(amount, currency)
+        .and_then(|money| StringMajorUnitWithTwoDecimalsForConnector.convert(&money))
         .and_then(|converted| converted.validate_unsigned("amount"))
         .change_context(errors::IntegrationError::AmountConversionFailed {
             context: errors::IntegrationErrorContext {

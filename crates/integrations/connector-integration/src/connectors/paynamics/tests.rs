@@ -1,3 +1,6 @@
+// Test fixtures construct domain Money directly.
+#![allow(clippy::disallowed_methods)]
+
 use super::*;
 use serde_json::json;
 
@@ -8,7 +11,7 @@ fn payment_flow_data() -> PaymentFlowData {
         connector_customer: None,
         payment_id: "pay_test".to_string(),
         attempt_id: "attempt_test".to_string(),
-        status: common_enums::AttemptStatus::Pending,
+        status: AttemptStatus::Pending,
         payment_method: common_enums::PaymentMethod::BankTransfer,
         payment_method_type: None,
         description: None,
