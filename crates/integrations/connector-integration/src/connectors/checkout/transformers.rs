@@ -1773,6 +1773,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let (source_var, previous_payment_id, merchant_initiated, store_for_future_use) =
             match item.router_data.request.payment_method_data.clone() {
                 PaymentMethodData::Card(ccard) => {
+                    let expiry_year = ccard.get_expiry_year_4_digit();
                     let (first_name, last_name) = split_account_holder_name(ccard.card_holder_name);
                     let first_name = first_name.or_else(|| {
                         item.router_data
@@ -1789,7 +1790,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         source_type: CheckoutSourceTypes::Card,
                         number: ccard.card_number.clone(),
                         expiry_month: ccard.card_exp_month.clone(),
-                        expiry_year: ccard.card_exp_year.clone(),
+                        expiry_year,
                         cvv: Some(ccard.card_cvc),
                         billing_address: billing_details,
                         phone: build_source_phone(&item.router_data.resource_common_data),
@@ -2030,13 +2031,21 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             let purpose = item
                 .router_data
                 .request
-                .additional_connector_details
-                .as_ref()
-                .and_then(|details| details.checkout.as_ref())
-                .and_then(|checkout| checkout.purpose_of_payment.clone())
-                .ok_or_else(utils::missing_field_err(
-                    "additional_connector_details.checkout.purpose_of_payment",
-                ))?;
+                .purpose_of_payment
+                .clone()
+                .or_else(|| {
+                    item.router_data
+                        .request
+                        .additional_connector_details
+                        .as_ref()
+                        .and_then(|details| {
+                            details
+                                .checkout
+                                .as_ref()
+                                .and_then(|checkout| checkout.purpose_of_payment.clone())
+                        })
+                })
+                .ok_or_else(utils::missing_field_err("purpose_of_payment"))?;
 
             (
                 Some(build_checkout_recipient(
@@ -2213,7 +2222,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             source_type: CheckoutSourceTypes::Card,
                             number: card_details.card_number.clone(),
                             expiry_month: card_details.card_exp_month.clone(),
-                            expiry_year: card_details.card_exp_year.clone(),
+                            expiry_year: card_details.get_expiry_year_4_digit(),
                             cvv: None,
                             billing_address: billing_details,
                             phone: build_source_phone(&item.router_data.resource_common_data),
@@ -2469,13 +2478,21 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             let purpose = item
                 .router_data
                 .request
-                .additional_connector_details
-                .as_ref()
-                .and_then(|details| details.checkout.as_ref())
-                .and_then(|checkout| checkout.purpose_of_payment.clone())
-                .ok_or_else(utils::missing_field_err(
-                    "additional_connector_details.checkout.purpose_of_payment",
-                ))?;
+                .purpose_of_payment
+                .clone()
+                .or_else(|| {
+                    item.router_data
+                        .request
+                        .additional_connector_details
+                        .as_ref()
+                        .and_then(|details| {
+                            details
+                                .checkout
+                                .as_ref()
+                                .and_then(|checkout| checkout.purpose_of_payment.clone())
+                        })
+                })
+                .ok_or_else(utils::missing_field_err("purpose_of_payment"))?;
 
             (
                 Some(build_checkout_recipient(
@@ -2621,6 +2638,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             store_for_future_use,
         ) = match item.router_data.request.payment_method_data.clone() {
             PaymentMethodData::Card(ccard) => {
+                let expiry_year = ccard.get_expiry_year_4_digit();
                 let (first_name, last_name) = split_account_holder_name(ccard.card_holder_name);
                 let first_name = first_name.or_else(|| {
                     item.router_data
@@ -2637,7 +2655,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     source_type: CheckoutSourceTypes::Card,
                     number: ccard.card_number.clone(),
                     expiry_month: ccard.card_exp_month.clone(),
-                    expiry_year: ccard.card_exp_year.clone(),
+                    expiry_year,
                     cvv: Some(ccard.card_cvc),
                     billing_address: billing_details,
                     phone: build_source_phone(&item.router_data.resource_common_data),
@@ -2833,13 +2851,21 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             let purpose = item
                 .router_data
                 .request
-                .additional_connector_details
-                .as_ref()
-                .and_then(|details| details.checkout.as_ref())
-                .and_then(|checkout| checkout.purpose_of_payment.clone())
-                .ok_or_else(utils::missing_field_err(
-                    "additional_connector_details.checkout.purpose_of_payment",
-                ))?;
+                .purpose_of_payment
+                .clone()
+                .or_else(|| {
+                    item.router_data
+                        .request
+                        .additional_connector_details
+                        .as_ref()
+                        .and_then(|details| {
+                            details
+                                .checkout
+                                .as_ref()
+                                .and_then(|checkout| checkout.purpose_of_payment.clone())
+                        })
+                })
+                .ok_or_else(utils::missing_field_err("purpose_of_payment"))?;
 
             (
                 Some(build_checkout_recipient(
@@ -3642,13 +3668,9 @@ impl<F> TryFrom<ResponseRouterData<PaymentsResponse, Self>>
                         .into());
                     }
                 },
-                None => {
-                    return Err(ConnectorError::response_handling_failed_with_context(
-                        item.http_code,
-                        Some("Checkout PSync: capture_method absent on payment intent".to_string()),
-                    )
-                    .into());
-                }
+                None => CheckoutMeta {
+                    psync_flow: CheckoutPaymentIntent::Capture,
+                },
             },
         };
 
@@ -3764,10 +3786,18 @@ pub struct PaymentVoidResponse {
 /// `/voids` and stays `Pending` until PSync confirms — never `VoidFailed`, which would report a
 /// failure the connector did not state. Non-2xx responses go through `build_error_response`.
 fn http_code_to_attempt_status_for_void_flow(http_code: u16) -> common_enums::AttemptStatus {
-    if matches!(http_code, 200 | 202) {
+    if matches!(http_code, 200) {
         common_enums::AttemptStatus::Voided
     } else {
         common_enums::AttemptStatus::Pending
+    }
+}
+
+fn http_code_to_attempt_status_for_refund_flow(http_code: u16) -> common_enums::RefundStatus {
+    if matches!(http_code, 200) {
+        common_enums::RefundStatus::Success
+    } else {
+        common_enums::RefundStatus::Pending
     }
 }
 
@@ -4444,7 +4474,7 @@ impl<F> TryFrom<ResponseRouterData<PaymentCaptureResponse, Self>>
         // 202 = capture accepted; 200 = "Payment is already captured" (Checkout's idempotent
         // success for a repeated capture). Both mean the funds are captured. Any other 2xx is
         // undocumented for /captures and stays Pending until PSync confirms.
-        let (status, amount_captured) = if matches!(item.http_code, 200 | 202) {
+        let (status, amount_captured) = if matches!(item.http_code, 200) {
             (
                 common_enums::AttemptStatus::Charged,
                 Some(item.router_data.request.capture_money.clone()),
@@ -4538,7 +4568,8 @@ impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>
         // `payment_refund_declined` webhooks. Mapping 202 to Success would report a refund the
         // issuer can still decline (sandbox amount 3738). Non-2xx answers take the error path.
         // This intentionally diverges from Hyperswitch, which maps 202 to Success.
-        let refund_status = common_enums::RefundStatus::Pending;
+        let refund_status: common_enums::RefundStatus =
+            http_code_to_attempt_status_for_refund_flow(item.http_code);
         Ok(Self {
             response: Ok(RefundsResponseData {
                 connector_refund_id: item.response.action_id.clone(),
@@ -4843,6 +4874,8 @@ pub enum CheckoutWebhookEventType {
     PaymentApproved,
     PaymentCaptured,
     PaymentDeclined,
+    #[serde(rename = "payment_paid")]
+    PayoutPaid,
     PaymentRefunded,
     PaymentRefundDeclined,
     PaymentAuthenticationFailed,
@@ -4874,12 +4907,23 @@ pub enum CheckoutWebhookEventType {
     Unknown,
 }
 
-/// Thin body used by `get_event_type` — deserialises only the `type` field so we
-/// avoid pulling in the full data payload during the stateless ParseEvent phase.
+/// Thin body used to classify events without requiring payment-specific fields.
 #[derive(Debug, Deserialize)]
 pub struct CheckoutWebhookEventTypeBody {
     #[serde(rename = "type")]
     pub transaction_type: CheckoutWebhookEventType,
+    pub data: Option<CheckoutWebhookEventTypeData>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CheckoutWebhookEventTypeData {
+    pub destination: Option<CheckoutPayoutDestination>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CheckoutPayoutDestination {
+    #[serde(rename = "type")]
+    pub payout_destination_type: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -4893,6 +4937,8 @@ pub struct CheckoutWebhookData {
     pub response_code: Option<String>,
     pub response_summary: Option<String>,
     pub auth_code: Option<String>,
+    /// Destination supplied on card-payout payment events.
+    pub destination: Option<CheckoutPayoutDestination>,
     /// Scheme transaction identifier (network transaction id) carried by
     /// `payment_approved` / `payment_declined` / `card_verified` events.
     pub scheme_id: Option<String>,
@@ -4975,9 +5021,21 @@ pub fn is_chargeback_event(event_code: &CheckoutWebhookEventType) -> bool {
     )
 }
 
-impl From<CheckoutWebhookEventType> for domain_types::connector_types::EventType {
-    fn from(event: CheckoutWebhookEventType) -> Self {
-        match event {
+pub fn is_payout_webhook(body: &CheckoutWebhookBody) -> bool {
+    match &body.transaction_type {
+        CheckoutWebhookEventType::PayoutPaid => true,
+        CheckoutWebhookEventType::PaymentApproved | CheckoutWebhookEventType::PaymentDeclined => {
+            body.data.destination.is_some()
+        }
+        _ => false,
+    }
+}
+
+impl From<CheckoutWebhookEventTypeBody> for domain_types::connector_types::EventType {
+    fn from(body: CheckoutWebhookEventTypeBody) -> Self {
+        let has_payout_destination = body.data.is_some_and(|data| data.destination.is_some());
+
+        match body.transaction_type {
             CheckoutWebhookEventType::AuthenticationStarted
             | CheckoutWebhookEventType::AuthenticationApproved
             | CheckoutWebhookEventType::AuthenticationAttempted => Self::PaymentActionRequired,
@@ -4986,8 +5044,15 @@ impl From<CheckoutWebhookEventType> for domain_types::connector_types::EventType
             | CheckoutWebhookEventType::PaymentAuthenticationFailed => {
                 Self::PaymentIntentAuthorizationFailure
             }
+            CheckoutWebhookEventType::PaymentApproved if has_payout_destination => {
+                Self::PayoutSuccess
+            }
             CheckoutWebhookEventType::PaymentApproved => Self::PaymentIntentAuthorizationSuccess,
             CheckoutWebhookEventType::PaymentCaptured => Self::PaymentIntentSuccess,
+            CheckoutWebhookEventType::PayoutPaid => Self::PayoutSuccess,
+            CheckoutWebhookEventType::PaymentDeclined if has_payout_destination => {
+                Self::PayoutFailure
+            }
             CheckoutWebhookEventType::PaymentDeclined => Self::PaymentIntentFailure,
             CheckoutWebhookEventType::PaymentCanceled => Self::PaymentIntentCancelFailure,
             CheckoutWebhookEventType::PaymentCaptureDeclined => Self::PaymentIntentCaptureFailure,
@@ -5046,7 +5111,8 @@ impl TryFrom<CheckoutWebhookEventType> for common_enums::AttemptStatus {
             | CheckoutWebhookEventType::PaymentRetryScheduled => Ok(Self::Pending),
             CheckoutWebhookEventType::PaymentVoided => Ok(Self::Voided),
             CheckoutWebhookEventType::PaymentVoidDeclined => Ok(Self::VoidFailed),
-            CheckoutWebhookEventType::PaymentRefunded
+            CheckoutWebhookEventType::PayoutPaid
+            | CheckoutWebhookEventType::PaymentRefunded
             | CheckoutWebhookEventType::PaymentRefundDeclined
             | CheckoutWebhookEventType::PaymentRefundPending
             | CheckoutWebhookEventType::DisputeReceived
@@ -5108,6 +5174,7 @@ impl TryFrom<CheckoutWebhookEventType> for common_enums::RefundStatus {
             | CheckoutWebhookEventType::DisputeArbitrationWon
             | CheckoutWebhookEventType::DisputeWon
             | CheckoutWebhookEventType::DisputeLost
+            | CheckoutWebhookEventType::PayoutPaid
             | CheckoutWebhookEventType::Unknown => Err(error_stack::report!(
                 domain_types::errors::WebhookError::WebhookEventTypeNotFound
             )),

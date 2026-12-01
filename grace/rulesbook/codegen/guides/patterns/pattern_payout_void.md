@@ -592,11 +592,9 @@ Follow this ordered sequence when wiring a new connector's `PayoutVoid`:
    For XML connectors, branch on the error element inside the response `TryFrom` first — see
    `crate::utils::build_error_response(error.code, error.message, item.http_code, None)` in
    `payout_connectors/worldpayxml/transformers.rs`.
-7. Add unit tests in `payout_connectors/<name>/transformers.rs` covering (a) missing
+7. Do not add Rust tests or a `payout_flows_test.rs` case (`grace/workflow/1_orchestrator.md` Rule 3); record a manual sandbox run in the PR covering (a) missing
    `connector_payout_id`, (b) successful cancellation, (c) connector reports "cannot cancel, already
-   settled".
-8. Add an integration test alongside
-   `crates/grpc-server/grpc-server/tests/payout_flows_test.rs`. Note that **no `connector_specs`
+   settled". **No `connector_specs`
    entry is required or possible**: `tests/regression/src/bin/check_connector_specs.rs` enumerates connectors from
    `connectors/` only, never `payout_connectors/`, and `PayoutService` is in its `IGNORE_SERVICES`
    (and `check_coverage.rs`'s), so payouts sit outside the merge-blocking certification gate. No
@@ -671,14 +669,7 @@ Follow this ordered sequence when wiring a new connector's `PayoutVoid`:
 
 ## Testing Notes
 
-### Unit Tests (in `<connector>/transformers.rs`)
-
-Each connector that implements PayoutVoid should cover:
-
-- `TryFrom<&RouterDataV2<PayoutVoid, ...>>` with `connector_payout_id = Some("abc")` — success path, asserts the serialized body/URL.
-- `TryFrom<&RouterDataV2<PayoutVoid, ...>>` with `connector_payout_id = None` — asserts `IntegrationError::MissingRequiredField`.
-- Response parsing for connector "cancellation accepted" → `PayoutStatus::Cancelled`.
-- Response parsing for connector "cannot cancel, already paid" → error-response branch returning `ErrorResponse`.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Payouts have no `connector_specs` suite, so prove the cases below with a manual sandbox run recorded in the PR.
 
 ### Integration Scenarios
 

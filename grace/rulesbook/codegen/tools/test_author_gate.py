@@ -13,8 +13,18 @@ These checks police the diff the run authored.
   WAIV-01    every `unsupported_scenarios` reason must carry a class and evidence
   WAIV-02    no waiver may be added for a scenario that PASSed earlier in this run
   WAIV-03    no waiver may be added for a scenario a P0 plan hook names
-  SUITE-01   every suite the run declares must have at least one COMMITTED scenario's PASS
-             behind it (a row with no `suite_ref` came from an ad-hoc matrix, not the suite)
+  SUITE-01   committed-scenario proof for every declared suite. A connector CI certifies live
+             (not a key of alpha_connectors.json `.connectors`): every applicable scenario has a
+             COMMITTED PASS and none fails -- verify-new-connectors.sh / certify-connectors.sh run
+             them all and fail on any one. An alpha connector (CI runs none of its scenarios
+             live: verify-new-connectors.sh `continue`s, certify-connectors.sh skips `is_alpha`):
+             each declared suite has >=1 committed PASS and no committed non-PASS; a scenario
+             that cannot pass is excluded via `unsupported_scenarios` or the suite is dropped.
+             Applicable = the global suite's scenarios filtered by `supported_payment_methods`,
+             plus override.json `extends` variants, minus `unsupported_scenarios`. A row with no
+             `suite_ref` came from an ad-hoc matrix, not the suite, and proves nothing here.
+             Evaluated only when the report's `tree_sha` equals --tree-sha; a report from an
+             older tree is SKIPPED (stale-report), not failed.
 
 Exit codes: 0 pass, 1 fail, 2 could not evaluate (treated as fail by the caller).
 Stdlib only.
@@ -189,6 +199,60 @@ def scenario_passes(blob):
     return passed
 
 
+def scenario_failures(blob):
+    """(suite, scenario) pairs with any non-PASS committed row in one report blob.
+
+    Same join as scenario_passes(): only rows carrying a `suite_ref` (or legacy harness rows)
+    are committed scenarios. A pair that both passed and failed in one round is a failure --
+    CI runs it once and an unstable scenario fails it as often as not.
+    """
+    failed = set()
+    for entry in (blob or {}).get("rows") or []:
+        ref = entry.get("suite_ref")
+        if ref and "/" in ref and entry.get("outcome") != "PASS":
+            suite, _, scenario = ref.rpartition("/")
+            failed.add((suite, scenario))
+    for entry in (blob or {}).get("runs") or []:          # legacy harness report
+        if entry.get("is_dependency"):
+            continue
+        if entry.get("assertion_result") != "PASS":
+            failed.add((entry.get("suite"), entry.get("scenario")))
+    return failed
+
+
+def scenario_payment_method(defn):
+    """Mirror of scenario_loader.rs scenario_payment_method()."""
+    defn = defn if isinstance(defn, dict) else {}
+    if defn.get("required_payment_method"):
+        return defn["required_payment_method"]
+    pm = (defn.get("grpc_req") or {}).get("payment_method")
+    return next(iter(pm), None) if isinstance(pm, dict) and pm else None
+
+
+def applicable_scenarios(suite, specs, ovr, priv):
+    """Scenario names the harness would run for this connector in `suite`, or None when the
+    global suite file cannot be read. Mirrors scenario_api.rs run_suite_test_with_options():
+    global scenarios filtered by `supported_payment_methods` (empty = all), plus connector-local
+    ones (override.json `extends` variants, a pre-existing private file) unfiltered, minus
+    `unsupported_scenarios`."""
+    path = os.path.join(SUITES_DIR, suite_dir(suite), "scenario.json")
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            global_defs = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(global_defs, dict):
+        return None
+    methods = (specs or {}).get("supported_payment_methods") or []
+    names = {n for n, d in global_defs.items()
+             if not methods or scenario_payment_method(d) in (None, *methods)}
+    names |= {n for n, p in ((ovr or {}).get(suite) or {}).items()
+              if isinstance(p, dict) and p.get("extends")}
+    names |= set(((priv or {}).get(suite) or {}).keys())
+    names -= set((((specs or {}).get("unsupported_scenarios") or {}).get(suite) or {}).keys())
+    return names
+
+
 def prior_passes(run_dir):
     """(suite, scenario) pairs that PASSed in ANY earlier round of this run.
 
@@ -280,8 +344,8 @@ def check_context_map(cur_ovr, base_ovr):
 
 def check_private_closed(cur_priv, base_priv):
     """A run may not create `connector_specific_scenarios.json`. The bucket is closed
-    (`2.3a_plan.md`): a connector-only dimension belongs in `override.json` on the nearest
-    global scenario, or in `specs.json` `unsupported_scenarios` with its reason. Three runs
+    (`2.3a_plan.md`): a connector-only case belongs in `override.json` as an `extends` variant
+    of a global scenario, and its prerequisites in `specs.json` `suite_dependencies`. Three runs
     each shipped a different private patch to shared test infrastructure to make this file
     load -- that is what this check exists to stop. A file already in the base ref
     (cybersource, nuvei, travelhub) is pre-existing and not this run's doing."""
@@ -349,36 +413,103 @@ def check_waivers(cur_specs, base_specs, passed_before, plan):
     return ev01, ev02, ev03
 
 
-def check_suites(cur_specs, base_specs, passes):
-    """SUITE-01: a suite this run declares must have a committed scenario's PASS behind it.
+def is_alpha(connector, specs_dir):
+    """True when `connector` is a key of <specs_dir>/alpha_connectors.json `.connectors`.
+    Unreadable or malformed file -> False: the strict rule is the safe default."""
+    try:
+        with open(os.path.join(specs_dir, "alpha_connectors.json"), "r", encoding="utf-8") as fh:
+            conns = json.load(fh).get("connectors")
+    except (OSError, ValueError, AttributeError):
+        return False
+    return isinstance(conns, dict) and connector in conns
 
-    `passes` is scenario_passes()'s (suite, scenario) set, which counts a gRPC row only
-    when it carries a `suite_ref` -- that is, only when a scenario committed to
-    specs.json/override.json drove it. Joining on the row's `method` instead would accept
-    an ad-hoc grpcurl matrix, because `method` and `supported_suites` share the
-    `Service/Method` shape: the suite would read as proven while `make test-connector`
-    reproduced none of it. That is the exact hole this check exists to close, so the join
-    has to be the same one WAIV-02 already uses.
+
+def report_is_current(blob, tree_sha):
+    """(current, reason). SUITE-01 judges the tree the report ran against; a report from an
+    older tree (a fix batch landed after it, the sweep that tests the fix has not run yet) is
+    stale and its failures are the ones being fixed."""
+    recorded = (blob or {}).get("tree_sha")
+    if not recorded:
+        return False, "stale-report: the report records no tree_sha"
+    if recorded != tree_sha:
+        return False, "stale-report: report tree_sha %s != current %s" % (recorded, tree_sha)
+    return True, None
+
+
+def check_suites(cur_specs, base_specs, passes, failures=frozenset(), cur_ovr=None,
+                 cur_priv=None, alpha=False):
+    """SUITE-01: declared suites are proven by committed scenarios.
+
+    Non-alpha connector: every applicable scenario PASSed and none failed. CI runs every
+    applicable scenario of every suite in `supported_suites` against the live sandbox and fails
+    the PR on any one -- verify-new-connectors.sh for a new connector, certify-connectors.sh
+    (`is_spec_modified`, no merge-base arbitration) when the PR edits an existing connector's
+    specs.json/override.json. The only exclusions the harness honours are
+    `supported_payment_methods` and `unsupported_scenarios`.
+
+    Alpha connector (`alpha=True`, a key of alpha_connectors.json): CI runs none of its
+    scenarios live, so the bar is >=1 committed PASS per declared suite and no committed
+    non-PASS. A scenario that cannot pass is still excluded via `unsupported_scenarios` (or the
+    suite dropped) -- a committed failure is not left in the data.
+
+    `passes` / `failures` are scenario_passes() / scenario_failures() sets, which count a gRPC
+    row only when it carries a `suite_ref` -- that is, only when a scenario committed to
+    specs.json/override.json drove it. Joining on the row's `method` instead would accept an
+    ad-hoc grpcurl matrix, because `method` and `supported_suites` share the `Service/Method`
+    shape. When the global suite file cannot be read, applicability is unknown and the check
+    falls back to "at least one PASS and no failure" for a suite this run added.
     """
-    if isinstance(passes, dict):
-        # report_rows()'s dict is keyed by (method, case_id), so iterating it yields 2-tuples
-        # too and the comprehension below would silently reinstate the `method` join. Refuse
-        # the shape instead of accepting it quietly: the caller treats a crash as a failure.
-        raise TypeError(
-            "check_suites takes scenario_passes()'s (suite, scenario) set, not report_rows()'s "
-            "method-keyed dict; that dict's keys unpack the same way and would restore the "
-            "ad-hoc-matrix join SUITE-01 exists to reject")
+    for given in (passes, failures):
+        if isinstance(given, dict):
+            # report_rows()'s dict is keyed by (method, case_id), so iterating it yields
+            # 2-tuples too and would silently reinstate the `method` join. Refuse the shape.
+            raise TypeError(
+                "check_suites takes scenario_passes()/scenario_failures() (suite, scenario) sets, "
+                "not report_rows()'s method-keyed dict; that dict's keys unpack the same way and "
+                "would restore the ad-hoc-matrix join SUITE-01 exists to reject")
     evidence = []
-    cur = set((cur_specs or {}).get("supported_suites") or [])
+    declared = list(dict.fromkeys((cur_specs or {}).get("supported_suites") or []))
     base = set((base_specs or {}).get("supported_suites") or [])
-    proven = {suite for suite, _scenario in (passes or set())}
-    for suite in sorted(cur - base):
-        if suite not in proven:
+    waived = (cur_specs or {}).get("unsupported_scenarios") or {}
+    passed = {}
+    for suite, scenario in (passes or set()):
+        passed.setdefault(suite, set()).add(scenario)
+    for suite in sorted(declared):
+        skip = set((waived.get(suite) or {}).keys())
+        for _s, scenario in sorted(f for f in (failures or set()) if f[0] == suite):
+            if scenario in skip:
+                continue
             evidence.append({
-                "file": SPECS, "suite": suite, "scenario": None,
-                "detail": "declared in supported_suites but no committed scenario of it PASSed in "
-                          "the report (declaring a suite with nothing behind it is what lets a "
-                          "green run hide an untested flow; a PASS whose row carries no "
+                "file": SPECS, "suite": suite, "scenario": scenario,
+                "detail": "declared suite has a committed scenario that did not PASS; CI runs it "
+                          "and fails the PR. Fix it, waive it in unsupported_scenarios with its "
+                          "reason, or do not declare the suite"})
+        applicable = applicable_scenarios(suite, cur_specs, cur_ovr, cur_priv)
+        got = passed.get(suite, set())
+        if applicable is None:
+            if suite not in base and not got:
+                evidence.append({
+                    "file": SPECS, "suite": suite, "scenario": None,
+                    "detail": "declared in supported_suites but no committed scenario of it PASSed "
+                              "(global suite file unreadable, so applicability is unknown; a PASS "
+                              "whose row carries no suite_ref came from an ad-hoc matrix and is not "
+                              "the suite)"})
+            continue
+        if alpha:
+            if not got:
+                evidence.append({
+                    "file": SPECS, "suite": suite, "scenario": None,
+                    "detail": "alpha connector: declared suite has no committed scenario that "
+                              "PASSed (a PASS whose row carries no suite_ref came from an ad-hoc "
+                              "matrix and is not the suite)"})
+            continue
+        for scenario in sorted(applicable - got):
+            if any(f == (suite, scenario) for f in (failures or set())):
+                continue                       # already reported above
+            evidence.append({
+                "file": SPECS, "suite": suite, "scenario": scenario,
+                "detail": "applicable scenario of a declared suite has no committed PASS in the "
+                          "report; CI runs every one of them (a PASS whose row carries no "
                           "suite_ref came from an ad-hoc matrix and is not the suite)"})
     return evidence
 
@@ -391,6 +522,9 @@ def main():
     ap.add_argument("--specs-dir", default=SPECS_DIR)
     ap.add_argument("--report", default="none",
                     help="this round's test/grpc/r<N>.json; omit before the first test round")
+    ap.add_argument("--tree-sha", default=None,
+                    help="current tree hash (2.3b Phase 7 recipe); required with --report. "
+                         "SUITE-01 runs only when the report's tree_sha equals it")
     ap.add_argument("--run-dir", default="none",
                     help="RUN_DIR, so WAIV-02 can see earlier rounds' reports")
     ap.add_argument("--plan", default="none")
@@ -448,6 +582,11 @@ def main():
             "why": "%s, so the checks that need it could not run; that is a failure, not a skip"
                    % report_error})
     have_report = bool(rows)
+    if have_report and not args.tree_sha:
+        report["unparsed"].append({
+            "what": "--tree-sha",
+            "why": "--report was given without --tree-sha, so SUITE-01 cannot tell whether the "
+                   "report ran against the current tree"})
     passed_before = prior_passes(None if args.run_dir == "none" else args.run_dir)
 
     ev01, ev02 = check_assertions(cur_priv, base_priv, cur_ovr, base_ovr)
@@ -478,8 +617,9 @@ def main():
         check_private_closed(cur_priv, base_priv),
         "connector_specific_scenarios.json is closed to runs: its loader has never worked end "
         "to end, so every run that authored one also patched the shared harness to make it load. "
-        "Put the case in override.json on the nearest global scenario, or waive it in specs.json "
-        "unsupported_scenarios with the reason, or raise the missing GLOBAL scenario as a finding.")
+        "Put the case in override.json as a named variant (`extends: <global scenario>` plus its "
+        "differences, optional depends_on/dependency_scope), its prerequisites in specs.json "
+        "suite_dependencies, or raise a scenario that >=2 connectors need as a GLOBAL proposal.")
     add("WAIV-01", "waiver_reason_parses", w1,
         "A waiver is the only record of why a scenario is not run. It must name a class and cite "
         "evidence.")
@@ -494,15 +634,27 @@ def main():
             skipped=("--report %s: %s" % (args.report, report_error)) if report_missing
             else "no report from an earlier round")
 
-    if have_report:
-        add("SUITE-01", "declared_suite_has_a_pass",
-            check_suites(cur_specs, base_specs, scenario_passes(report_blob)),
-            "A declared suite with no passing scenario behind it is an untested flow that reads "
-            "as covered.")
+    current, stale_reason = report_is_current(report_blob, args.tree_sha)
+    alpha = is_alpha(args.connector, args.specs_dir)
+    if have_report and args.tree_sha and current:
+        add("SUITE-01", "declared_suite_all_scenarios_pass",
+            check_suites(cur_specs, base_specs, scenario_passes(report_blob),
+                         scenario_failures(report_blob), cur_ovr, cur_priv, alpha),
+            ("Alpha connector (alpha_connectors.json): CI runs none of its scenarios live. Each "
+             "declared suite needs a committed PASS and no committed failure; exclude what cannot "
+             "pass in unsupported_scenarios, with its reason, or do not declare the suite.")
+            if alpha else
+            "CI runs every applicable scenario of every declared suite live and fails on any one. "
+            "Every one needs a committed PASS; waive what cannot pass, with its reason, or do not "
+            "declare the suite.")
+    elif have_report and args.tree_sha:
+        add("SUITE-01", "declared_suite_all_scenarios_pass", [], "",
+            skipped="%s; enforced by the next gate run against a report of this tree"
+                    % stale_reason)
     else:
-        add("SUITE-01", "declared_suite_has_a_pass", [], "",
+        add("SUITE-01", "declared_suite_all_scenarios_pass", [], "",
             skipped=("--report %s: %s" % (args.report, report_error)) if report_missing
-            else "no --report given")
+            else "--report given without --tree-sha" if have_report else "no --report given")
 
     for chk in report["checks"]:
         if chk.get("skipped"):
@@ -626,36 +778,100 @@ def _replay():
     # an unchanged waiver is not re-reported
     assert check_waivers(cur_specs, cur_specs, set(), {}) == ([], [], [])
 
-    # -- SUITE-01: a declared suite needs an executed PASS behind it ---------------------
-    cur_specs2 = {"supported_suites": ["PaymentService/Authorize", "PaymentService/Void"]}
-    base_specs2 = {"supported_suites": ["PaymentService/Authorize"]}
-    ev = check_suites(cur_specs2, base_specs2, set())
-    assert len(ev) == 1 and ev[0]["suite"] == "PaymentService/Void", ev
-    assert check_suites(cur_specs2, base_specs2, {("PaymentService/Void", "void_ok")}) == []
-    # a suite already in base is not re-checked even with no PASS
-    assert check_suites(base_specs2, base_specs2, set()) == []
-
-    # the join must be scenario_passes', not the row's `method`: a gRPC row with no
-    # suite_ref came from an ad-hoc matrix, and `method` shares supported_suites' shape,
-    # so joining on it would read the suite as proven while the committed suite is empty.
-    blob = {"rows": [{"method": "PaymentService/Void", "case_id": "Void/card/ok",
-                      "outcome": "PASS", "suite_ref": None}]}
-    assert scenario_passes(blob) == set(), scenario_passes(blob)
-    assert len(check_suites(cur_specs2, base_specs2, scenario_passes(blob))) == 1
-    blob["rows"][0]["suite_ref"] = "PaymentService/Void/void_ok"
-    assert check_suites(cur_specs2, base_specs2, scenario_passes(blob)) == []
-    # the legacy harness report still counts: those rows ARE committed scenarios
-    legacy = {"runs": [{"suite": "PaymentService/Void", "scenario": "void_ok",
-                        "assertion_result": "PASS"}]}
-    assert check_suites(cur_specs2, base_specs2, scenario_passes(legacy)) == []
-    # report_rows()'s shape is refused outright -- its keys unpack like the pass set, so
-    # accepting it would reinstate the `method` join without changing a visible line
+    # -- SUITE-01: every applicable scenario of every declared suite PASSed ----------------
+    # Non-alpha: CI (verify-new-connectors.sh / certify-connectors.sh) runs them all and fails on any one,
+    # so one PASS per suite is not enough. Fixture suites keep applicability deterministic.
+    A, V = "PaymentService/Authorize", "PaymentService/Void"
+    saved = SUITES_DIR
     try:
-        check_suites(cur_specs2, base_specs2, {("PaymentService/Void", "x"): ["PASS"]})
-    except TypeError:
-        pass
-    else:
-        raise AssertionError("check_suites must refuse report_rows()'s method-keyed dict")
+        tmp = tempfile.mkdtemp()
+        for d, defs in (("PaymentService_Authorize", {"auth_ok": {}}),
+                        ("PaymentService_CompleteAuthorize",
+                         {"threeds_complete_authorize_credit_card": {}}),
+                        ("PaymentService_Void", {
+                            "void_ok": {},
+                            "void_card": {"grpc_req": {"payment_method": {"card": {}}}},
+                            "void_upi": {"grpc_req": {"payment_method": {"upi_collect": {}}}}})):
+            os.makedirs(os.path.join(tmp, d))
+            with open(os.path.join(tmp, d, "scenario.json"), "w") as fh:
+                json.dump(defs, fh)
+        SUITES_DIR = tmp
+
+        specs = {"supported_suites": [A, V], "supported_payment_methods": ["card"]}
+        base = {"supported_suites": [A]}
+        all_pass = {(A, "auth_ok"), (V, "void_ok"), (V, "void_card")}
+        # an all-pass suite passes; void_upi is filtered out by supported_payment_methods
+        assert check_suites(specs, base, all_pass) == []
+        assert applicable_scenarios(V, specs, None, None) == {"void_ok", "void_card"}
+
+        # a suite with ONE failing scenario is rejected, naming that scenario only
+        ev = check_suites(specs, base, all_pass - {(V, "void_card")}, {(V, "void_card")})
+        assert [(e["suite"], e["scenario"]) for e in ev] == [(V, "void_card")], ev
+        assert "did not PASS" in ev[0]["detail"], ev
+        # ...even when another scenario of it passed (the old one-PASS-per-suite rule)
+        assert check_suites(specs, base, {(A, "auth_ok"), (V, "void_ok")}) != []
+        # an applicable scenario with no committed row at all is unproven, not passing
+        ev = check_suites(specs, base, all_pass - {(V, "void_card")})
+        assert [e["scenario"] for e in ev] == ["void_card"] and "no committed PASS" in ev[0]["detail"]
+        # unsupported_scenarios is the exclusion CI honours: a waived failure is not counted
+        waived = dict(specs, unsupported_scenarios={V: {"void_card": "PM_NOT_OFFERED: x - y"}})
+        assert check_suites(waived, base, all_pass - {(V, "void_card")}, {(V, "void_card")}) == []
+        # a suite already in base is checked too: an edited specs.json reruns every suite in CI
+        ev = check_suites(specs, base, all_pass - {(A, "auth_ok")}, {(A, "auth_ok")})
+        assert [(e["suite"], e["scenario"]) for e in ev] == [(A, "auth_ok")], ev
+        # an override.json `extends` variant is applicable and must pass as well
+        ovr = {V: {"void_variant": {"extends": "void_ok"}, "void_ok": {"grpc_req": {}}}}
+        ev = check_suites(specs, base, all_pass, set(), ovr)
+        assert [e["scenario"] for e in ev] == ["void_variant"], ev
+        assert check_suites(specs, base, all_pass | {(V, "void_variant")}, set(), ovr) == []
+
+        # the join must be scenario_passes', not the row's `method`: a gRPC row with no
+        # suite_ref came from an ad-hoc matrix, and `method` shares supported_suites' shape.
+        blob = {"rows": [{"method": A, "case_id": "Authorize/card/ok", "outcome": "PASS",
+                          "suite_ref": None}]}
+        assert scenario_passes(blob) == set() and scenario_failures(blob) == set()
+        one = {"supported_suites": [A]}
+        assert len(check_suites(one, {}, scenario_passes(blob))) == 1
+        blob["rows"][0]["suite_ref"] = A + "/auth_ok"
+        assert check_suites(one, {}, scenario_passes(blob), scenario_failures(blob)) == []
+        blob["rows"].append({"method": A, "case_id": "c2", "outcome": "FAIL",
+                             "suite_ref": A + "/auth_ok"})
+        assert scenario_failures(blob) == {(A, "auth_ok")}, "PASS then FAIL in one round fails"
+        assert check_suites(one, {}, scenario_passes(blob), scenario_failures(blob)) != []
+        # the legacy harness report still counts: those rows ARE committed scenarios
+        legacy = {"runs": [{"suite": A, "scenario": "auth_ok", "assertion_result": "PASS"},
+                           {"suite": A, "scenario": "dep", "assertion_result": "FAIL",
+                            "is_dependency": True}]}
+        assert check_suites(one, {}, scenario_passes(legacy), scenario_failures(legacy)) == []
+        # CompleteAuthorize dispatches as types.PaymentService/Authorize (scenario_api.rs), but
+        # its row's suite_ref names the suite, so it is proven like any declared suite and an
+        # Authorize PASS does not stand in for it
+        CA = "PaymentService/CompleteAuthorize"
+        ca = {"supported_suites": [A, CA]}
+        ca_blob = {"rows": [
+            {"method": CA, "case_id": "committed/%s/threeds_complete_authorize_credit_card" % CA,
+             "outcome": "PASS", "suite_ref": CA + "/threeds_complete_authorize_credit_card"},
+            {"method": A, "case_id": "committed/%s/auth_ok" % A, "outcome": "PASS",
+             "suite_ref": A + "/auth_ok"}]}
+        assert check_suites(ca, {}, scenario_passes(ca_blob)) == []
+        ev = check_suites(ca, {}, {(A, "auth_ok")})
+        assert [(e["suite"], e["scenario"]) for e in ev] == [
+            (CA, "threeds_complete_authorize_credit_card")], ev
+        # report_rows()'s shape is refused outright, in either position
+        for bad in ((one, {}, {(A, "x"): ["PASS"]}), (one, {}, set(), {(A, "x"): ["FAIL"]})):
+            try:
+                check_suites(*bad)
+            except TypeError:
+                pass
+            else:
+                raise AssertionError("check_suites must refuse report_rows()'s method-keyed dict")
+        # no readable global suite file: applicability unknown, fall back to one PASS for a
+        # suite this run added
+        nope = {"supported_suites": ["PaymentService/Nope"]}
+        assert len(check_suites(nope, {}, set())) == 1
+        assert check_suites(nope, {}, {("PaymentService/Nope", "x")}) == []
+    finally:
+        SUITES_DIR = saved
 
     # -- PRIV-01: a run may not create the private-scenario file -----------------------
     priv = {"PaymentService/Authorize": {"x_only_here": {"assert": {"status": "CHARGED"}}}}
@@ -669,13 +885,57 @@ def _replay():
     # absent -> nothing to say
     assert check_private_closed(None, None) == []
 
+    # -- SUITE-01 alpha rule and alpha detection ----------------------------------------
+    saved = SUITES_DIR
+    try:
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "PaymentService_Void"))
+        with open(os.path.join(tmp, "PaymentService_Void", "scenario.json"), "w") as fh:
+            json.dump({"void_ok": {}, "void_card": {}}, fh)
+        SUITES_DIR = tmp
+        V = "PaymentService/Void"
+        specs = {"supported_suites": [V]}
+        # alpha: one PASS, nothing failing, void_card never ran -> passes
+        assert check_suites(specs, {}, {(V, "void_ok")}, set(), alpha=True) == []
+        # alpha: a committed FAIL fails, even next to a PASS
+        ev = check_suites(specs, {}, {(V, "void_ok")}, {(V, "void_card")}, alpha=True)
+        assert [e["scenario"] for e in ev] == ["void_card"], ev
+        # alpha: no PASS at all fails
+        assert len(check_suites(specs, {}, set(), set(), alpha=True)) == 1
+        # alpha: a waived failure is excluded
+        w = dict(specs, unsupported_scenarios={V: {"void_card": "PM_NOT_OFFERED: x - y"}})
+        assert check_suites(w, {}, {(V, "void_ok")}, {(V, "void_card")}, alpha=True) == []
+        # non-alpha: the same one-PASS report fails on the missing scenario
+        ev = check_suites(specs, {}, {(V, "void_ok")}, set())
+        assert [e["scenario"] for e in ev] == ["void_card"], ev
+
+        os.makedirs(os.path.join(tmp, "specs"))
+        assert not is_alpha("acme", os.path.join(tmp, "specs")), "unreadable -> not alpha"
+        with open(os.path.join(tmp, "specs", "alpha_connectors.json"), "w") as fh:
+            json.dump({"connectors": {"acme": {}}}, fh)
+        assert is_alpha("acme", os.path.join(tmp, "specs"))
+        assert not is_alpha("other", os.path.join(tmp, "specs"))
+        with open(os.path.join(tmp, "specs", "alpha_connectors.json"), "w") as fh:
+            fh.write("[1]")
+        assert not is_alpha("acme", os.path.join(tmp, "specs")), "malformed -> not alpha"
+    finally:
+        SUITES_DIR = saved
+
+    # -- SUITE-01 staleness: a report from an older tree is skipped, not failed -------------
+    assert report_is_current({"tree_sha": "t1"}, "t1") == (True, None)
+    ok, why = report_is_current({"tree_sha": "t0"}, "t1")
+    assert not ok and why.startswith("stale-report"), why
+    ok, why = report_is_current({"rows": []}, "t1")
+    assert not ok and "no tree_sha" in why, why
+
     print("replay OK: response_asserting rejects a must_not_exist-only block (the shape that let "
           "a suite go green over four defects), ASSERT-01/02 fire only on scenarios this run "
           "changed and grade money suites S0, CTX-01 matches nested overrides against "
           "context_map targets and honours same_endpoint_justified while the private-scenario "
           "case stays advisory, WAIV-01/02/03 catch a malformed reason / waiving a passing test / "
-          "waiving a P0 hook, and SUITE-01 refuses a suite declared with no COMMITTED PASS behind it "
-          "(a suite_ref-less ad-hoc row does not count), and PRIV-01 refuses a connector_specific_scenarios.json this run created while leaving a pre-existing one alone")
+          "waiving a P0 hook, and SUITE-01 refuses a declared suite unless every applicable scenario "
+          "(payment-method filtered, override variants in, waivers out) has a COMMITTED PASS and none "
+          "failed (a suite_ref-less ad-hoc row does not count) -- or, for an alpha connector, one PASS and no committed failure per suite -- and is skipped on a report from an older tree, and PRIV-01 refuses a connector_specific_scenarios.json this run created while leaving a pre-existing one alone")
     return 0
 
 
