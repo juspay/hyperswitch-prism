@@ -742,7 +742,6 @@ mod tests {
                 request: GetPaymentMethodIdentityData {
                     merchant_payment_method_id: base.request.merchant_payment_method_id,
                     connector_payment_method_id: base.request.connector_payment_method_id,
-                    customer: base.request.customer,
                     payment_method_type: base.request.payment_method_type,
                     connector_feature_data: base.request.connector_feature_data,
                     payment_method_token: base.request.payment_method_token,

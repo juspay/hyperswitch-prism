@@ -17196,15 +17196,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodServiceGetIdentityReq
                 })
                 .and_then(common_enums::PaymentMethodType::foreign_try_from)?;
 
-        let customer = value
-            .customer
-            .as_ref()
-            .map(CustomerInfo::foreign_try_from)
-            .transpose()?;
         Ok(Self {
             merchant_payment_method_id: value.merchant_payment_method_id,
             connector_payment_method_id: value.connector_payment_method_id,
-            customer,
             payment_method_type,
             connector_feature_data: value
                 .connector_feature_data
@@ -17308,12 +17302,6 @@ impl
         ),
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let merchant_id_from_header = extract_merchant_id_from_metadata(metadata)?;
-        let access_token = value
-            .state
-            .as_ref()
-            .and_then(|state| state.access_token.as_ref())
-            .map(ServerAuthenticationTokenResponseData::foreign_try_from)
-            .transpose()?;
         let payment_method_type =
             grpc_api_types::payments::PaymentMethodType::try_from(value.payment_method_type)
                 .change_context(IntegrationError::MissingRequiredField {
@@ -17347,7 +17335,7 @@ impl
             captured_money: None,
             capturable_money: None,
             money: None,
-            access_token,
+            access_token: None,
             session_token: None,
             reference_id: None,
             connector_order_id: None,

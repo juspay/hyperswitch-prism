@@ -1624,8 +1624,6 @@ impl ForeignFrom<&PaymentMethodServiceGetRequest> for PaymentMethodServiceGetIde
         Self {
             merchant_payment_method_id: item.merchant_payment_method_id.clone(),
             connector_payment_method_id: item.connector_payment_method_id.clone(),
-            customer: item.customer.clone(),
-            state: item.state.clone(),
             connector_feature_data: item.connector_feature_data.clone(),
             metadata: item.metadata.clone(),
             test_mode: item.test_mode,

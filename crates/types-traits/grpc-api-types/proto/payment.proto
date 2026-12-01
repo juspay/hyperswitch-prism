@@ -4793,9 +4793,8 @@ message PaymentMethodServiceGetIdentityRequest {
   optional string merchant_payment_method_id = 1; // Merchant reference for the payment instrument
   optional string connector_payment_method_id = 2; // Optional connector instrument/account reference
 
-  // Optional caller context; identity retrieval does not perform matching.
-  optional Customer customer = 3;
-  optional ConnectorState state = 4;   // Connector authentication state
+  reserved 3, 4;
+  reserved "customer", "state";
   optional SecretString connector_feature_data = 5; // Connector-specific metadata for the transaction
   optional SecretString metadata = 6; // Additional metadata for the connector
   optional bool test_mode = 7;
