@@ -561,9 +561,9 @@ examples_python: examples/moneris/moneris.py
 ## Multisafepay
 connector_id: multisafepay
 doc: docs/connectors/multisafepay.md
-scenarios: checkout_autocapture, refund, get_payment
-payment_methods: AliPayRedirect, Card, Eps, Giropay, GooglePay, GooglePayDecrypted, Ideal, PaypalRedirect, Sepa, Sofort, Trustly, Webpay
-flows: authorize, create_client_authentication_token, get, proxy_authorize, refund, refund_get
+scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
+payment_methods: AliPayRedirect, Card, Eps, Giropay, GooglePay, Ideal, PaypalRedirect, Sepa, Sofort, Trustly
+flows: authorize, capture, create_client_authentication_token, get, proxy_authorize, refund, refund_get, void
 examples_python: examples/multisafepay/multisafepay.py
 
 ## Netcetera
