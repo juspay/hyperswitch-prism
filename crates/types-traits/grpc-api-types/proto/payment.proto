@@ -6676,7 +6676,7 @@ message ConnectorSpecificConfig {
     // REVPAY = 158
     RevpayConfig revpay = 169;
     // PEACHPAYMENTS_S2S = 159
-    PeachpaymentsS2sConfig peachpayments_s2s = 170;
+    PeachpaymentsS2sConfig peachpayments_s2s = 171;
     // NETCETERA = 50
     NetceteraConfig netcetera = 170;
   }
