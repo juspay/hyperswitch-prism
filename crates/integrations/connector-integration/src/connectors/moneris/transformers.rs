@@ -212,6 +212,50 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             T,
         >,
     ) -> Result<Self, Self::Error> {
+        // /validations takes no amount, so a non-zero setup would report a charge that never happened.
+        let has_positive_amount = item
+            .router_data
+            .request
+            .money
+            .as_ref()
+            .map(|money| {
+                item.connector
+                    .amount_converter
+                    .convert(money)
+                    .change_context(IntegrationError::AmountConversionFailed {
+                        context: IntegrationErrorContext {
+                            suggested_action: Some(
+                                "Verify that the setup-mandate amount can be represented by \
+                                 the Moneris amount converter."
+                                    .to_string(),
+                            ),
+                            doc_url: None,
+                            additional_context: Some(
+                                "Failed to convert the Moneris SetupMandate amount using the \
+                                 connector amount converter."
+                                    .to_string(),
+                            ),
+                        },
+                    })
+            })
+            .transpose()?
+            .is_some_and(|amount| amount > common_utils::types::MinorUnit::zero());
+
+        if has_positive_amount {
+            return Err(error_stack::report!(IntegrationError::FlowNotSupported {
+                flow: "SetupMandate with a non-zero amount".to_string(),
+                connector: "Moneris".to_string(),
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "Moneris SetupMandate (/validations) is a zero-amount verification and \
+                         cannot charge an amount"
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                },
+            }));
+        }
+
         let connector_reference = &item
             .router_data
             .resource_common_data
@@ -2222,6 +2266,10 @@ fn build_moneris_authentication_data(
         challenge_code_reason: None,
         message_extension: None,
         authentication_type: None,
+        acs_signed_content: None,
+        acs_reference_number: None,
+        directory_server_id: None,
+        scheme_id: None,
     }
 }
 
