@@ -89,7 +89,7 @@ pub fn build_authenticate_request() -> PaymentMethodAuthenticationServiceAuthent
             authentication_stage: Some(AuthenticationStage::DeviceDataCollectionPending.into()),  // Current stage of connector-managed authentication, separate from the issuer's trans_status. Omitted for external authentication pass-through.
             ..Default::default()
         }),
-        return_url: Some("https://example.com/3ds-return".to_string()),  // URLs for Redirection.
+        return_url: Some("https://example.com/3ds-return".to_string()),  // URLs for Redirection. For 3DS this is the browser challenge return URL (EMVCo notificationURL / threeDSRequestorURL).
         state: Some(ConnectorState {  // State Information.
             access_token: Some(AccessToken {  // Access token obtained from connector.
                 token: Some(Secret::new("probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB".to_string())),  // The token string.
