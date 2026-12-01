@@ -497,8 +497,9 @@ commit. Splitting the PR does not change that. Every connector this skill produc
    `alpha_connectors.json` entry with a **specific, non-empty `reason`**. A bare `{}` entry
    is `exit 1` for a new connector. Listing it posts a public "merging without live sandbox
    proof" comment on the PR; removing the name later is a *promotion* that pulls the
-   connector into the full sweep, so `add_connector.sh` deliberately never edits that file —
-   add the entry by hand
+   connector into the full sweep, so `add_connector.sh` only ever adds an entry (for a
+   connector whose `connector_specs/<name>/` it created) and never removes one — sharpen its
+   default reason by hand
 5. Proto ordinal re-checked against `origin/main` after the last commit (someone may have
    merged an enum value first — renumber if the max is `>=` yours)
 6. Superposition URLs + `Connectors::patch_connector_urls` verified
