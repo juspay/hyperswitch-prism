@@ -3290,15 +3290,15 @@ pub enum HttpMethod {
 #[derive(Debug, Clone)]
 pub struct RequestDetails {
     pub method: HttpMethod,
-    pub uri: Option<String>,
-    pub headers: HashMap<String, String>,
-    pub body: Vec<u8>,
-    pub query_params: Option<String>,
+    pub uri: Option<Secret<String>>,
+    pub headers: HashMap<String, Secret<String>>,
+    pub body: Secret<Vec<u8>>,
+    pub query_params: Option<Secret<String>>,
 }
 
 #[derive(Debug, Clone)]
 pub struct ConnectorWebhookSecrets {
-    pub secret: Vec<u8>,
+    pub secret: Secret<Vec<u8>>,
     pub additional_secret: Option<Secret<String>>,
 }
 
@@ -3309,7 +3309,7 @@ pub struct EventContext {
 
 #[derive(Debug, Clone)]
 pub struct ConnectorRedirectResponseSecrets {
-    pub secret: Vec<u8>,
+    pub secret: Secret<Vec<u8>>,
     pub additional_secret: Option<Secret<String>>,
 }
 
@@ -3708,17 +3708,17 @@ impl ForeignTryFrom<grpc_api_types::payments::RequestDetails> for RequestDetails
 
         Ok(Self {
             method,
-            uri: value.uri,
+            uri: value.uri.map(Secret::new),
             // HTTP header names are case-insensitive. Callers forward them in whatever case
             // they received (`Cko-Signature`, `x-signature`), so normalise once here and
             // connectors look them up in lowercase.
             headers: value
                 .headers
                 .into_iter()
-                .map(|(name, value)| (name.to_ascii_lowercase(), value))
+                .map(|(name, value)| (name.to_ascii_lowercase(), Secret::new(value)))
                 .collect(),
-            body: value.body,
-            query_params: value.query_params,
+            body: Secret::new(value.body),
+            query_params: value.query_params.map(Secret::new),
         })
     }
 }
@@ -3730,7 +3730,7 @@ impl ForeignTryFrom<grpc_api_types::payments::WebhookSecrets> for ConnectorWebho
         value: grpc_api_types::payments::WebhookSecrets,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            secret: value.secret.into(),
+            secret: Secret::new(value.secret.into_bytes()),
             additional_secret: value.additional_secret.map(Secret::new),
         })
     }
@@ -3777,7 +3777,7 @@ impl ForeignTryFrom<grpc_api_types::payments::RedirectResponseSecrets>
         value: grpc_api_types::payments::RedirectResponseSecrets,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            secret: value.secret.into(),
+            secret: Secret::new(value.secret.into_bytes()),
             additional_secret: value.additional_secret.map(Secret::new),
         })
     }

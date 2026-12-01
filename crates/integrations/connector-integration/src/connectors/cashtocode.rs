@@ -81,8 +81,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .ok_or_else(|| report!(WebhookError::WebhookSignatureNotFound))?;
 
         Ok(common_utils::crypto::constant_time_equal(
-            base64_signature.as_bytes(),
-            &webhook_secret.secret,
+            base64_signature.peek().as_bytes(),
+            webhook_secret.secret.peek(),
         ))
     }
 
@@ -109,6 +109,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     > {
         let webhook: transformers::CashtocodePaymentsSyncResponse = request
             .body
+            .peek()
             .parse_struct("CashtocodePaymentsSyncResponse")
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
@@ -128,7 +129,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             connector_request_reference_id: None,
             error_code: None,
             error_message: None,
-            raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
+            raw_connector_response: Some(String::from_utf8_lossy(request.body.peek()).to_string()),
             response_headers: None,
             captured_money: None,
             error_reason: None,

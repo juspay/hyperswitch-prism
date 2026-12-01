@@ -255,7 +255,7 @@ fn captured_wero_form_postback_decodes_and_routes() {
     let raw = "transaction_id=f585d8d3-93c0-4e1a-9021-30611639674e&payment_type=wero&status_code=5&status=canceled&order_id=34533343&message=CONSENT%20DENIED&additional_transaction_data=customer_id%3D123ABC%2C%20billing_info%3D12345678&amount=15.9&recurring=0&included_fees=0.00&checksum=bc2423a3f1c94d1f49c3af563a3f16726f483a63";
     let request = form_webhook(raw);
     let parsed: BetterpaymentWebhookBody =
-        serde_urlencoded::from_bytes(&request.body).expect("decode captured form");
+        serde_urlencoded::from_bytes(request.body.peek()).expect("decode captured form");
     assert_eq!(parsed.message.as_deref(), Some("CONSENT DENIED"));
     assert_eq!(
         connector.get_event_type(request.clone()).expect("event"),

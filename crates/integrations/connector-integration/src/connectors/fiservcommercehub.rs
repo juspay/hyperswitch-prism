@@ -32,7 +32,7 @@ use domain_types::{
     types::Connectors,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::Maskable;
+use hyperswitch_masking::{Maskable, PeekInterface};
 use interfaces::{
     api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2, connector_types,
     decode::BodyDecoding, verification::SourceVerification,
@@ -679,6 +679,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<EventType, error_stack::Report<errors::WebhookError>> {
         let payload: FiservcommercehubWebhookBody = request
             .body
+            .peek()
             .parse_struct("FiservcommercehubWebhookBody")
             .change_context(errors::WebhookError::WebhookBodyDecodingFailed)
             .attach_printable(
@@ -693,6 +694,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Option<WebhookResourceReference>, error_stack::Report<errors::WebhookError>> {
         let payload: FiservcommercehubWebhookBody = request
             .body
+            .peek()
             .parse_struct("FiservcommercehubWebhookBody")
             .change_context(errors::WebhookError::WebhookBodyDecodingFailed)
             .attach_printable(
