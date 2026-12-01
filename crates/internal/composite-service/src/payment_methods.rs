@@ -598,12 +598,12 @@ where
         &self,
         request: tonic::Request<CompositePaymentMethodGetRequest>,
     ) -> Result<tonic::Response<CompositePaymentMethodGetResponse>, tonic::Status> {
-        crate::utils::composite_grpc_logging_wrapper(
+        Box::pin(crate::utils::composite_grpc_logging_wrapper(
             request,
             "CompositePaymentMethodService",
             common_utils::events::FlowName::GetPaymentMethod,
-            |request| async move { self.process_get(request).await },
-        )
+            |request| async move { Box::pin(self.process_get(request)).await },
+        ))
         .await
     }
 
