@@ -1103,7 +1103,8 @@
             "minor_amount": 1000,
             "currency": "USD"
           },
-          "reason": "customer_request"
+          "reason": "customer_request",
+          "connector_order_id": "connector_order_id"
         },
         "sample": {
           "url": "https://ppp-test.nuvei.com/ppp/api/v1/refundTransaction.do",
@@ -1112,7 +1113,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"merchantId\":\"probe_merchant\",\"merchantSiteId\":\"probe_id\",\"clientRequestId\":\"probe_refund_001\",\"clientUniqueId\":\"probe_refund_001\",\"amount\":\"10.00\",\"currency\":\"USD\",\"relatedTransactionId\":\"probe_connector_txn_001\",\"timeStamp\":\"00000000000000\",\"checksum\":\"a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3\"}"
+          "body": "{\"merchantId\":\"probe_merchant\",\"merchantSiteId\":\"probe_id\",\"clientRequestId\":\"probe_refund_001\",\"clientUniqueId\":\"connector_order_id\",\"amount\":\"10.00\",\"currency\":\"USD\",\"relatedTransactionId\":\"probe_connector_txn_001\",\"timeStamp\":\"00000000000000\",\"checksum\":\"a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3\"}"
         }
       }
     },
