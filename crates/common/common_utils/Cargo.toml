@@ -27,7 +27,7 @@ serde_urlencoded = "0.7.1"
 thiserror = { workspace = true }
 strum = { version = "0.26", features = ["derive"] }
 utoipa = { version = "4.2.0", features = ["preserve_order", "preserve_path_order"] }
-quick-xml = { version = "0.31.0", features = ["serialize"] }
+quick-xml = { version = "0.41.0", features = ["serialize"] }
 rust_decimal = { version = "1.0" }
 time = { version = "0.3.36", features = ["formatting", "parsing", "macros"] }
 url = "2.5.0"
