@@ -5392,14 +5392,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .connector_request_reference_id
             .clone();
         // Euler supplies the original payment txn ID in connector_order_id.
-        let client_unique_id = get_valid_client_unique_id(
-            router_data
-                .request
-                .connector_order_id
-                .as_deref()
-                .filter(|id| !id.trim().is_empty())
-                .unwrap_or(&client_request_id),
-        )?;
+        let payment_txn_id = router_data
+            .request
+            .connector_order_id
+            .as_deref()
+            .filter(|id| !id.trim().is_empty())
+            .ok_or_else(|| {
+                nuvei_missing_field(
+                    "connector_order_id",
+                    "Send the original merchant payment transaction ID as connector_order_id",
+                )
+            })?;
+        let client_unique_id = get_valid_client_unique_id(payment_txn_id)?;
 
         // Txns supplies the Sale ID or the capture ID selected by its existing
         // capture-update configuration. Validate missing IDs here in Prism.
