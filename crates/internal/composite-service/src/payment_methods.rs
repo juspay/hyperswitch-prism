@@ -349,8 +349,7 @@ where
         }
     }
 
-    /// Fetch provider-reported identity for the instrument when the connector
-    /// enables it.
+    /// Fetch associated account details when enabled; return them separately from Get.
     async fn get_account_details(
         &self,
         connector: &ConnectorVariant,
@@ -374,14 +373,15 @@ where
 
         match should_do_get_account_details {
             true => {
-                let identity = PaymentMethodServiceGetAccountDetailsRequest::foreign_from(inner);
-                let mut identity_request = tonic::Request::new(identity);
-                *identity_request.metadata_mut() = metadata.clone();
-                *identity_request.extensions_mut() = extensions.clone();
+                let account_details =
+                    PaymentMethodServiceGetAccountDetailsRequest::foreign_from(inner);
+                let mut account_details_request = tonic::Request::new(account_details);
+                *account_details_request.metadata_mut() = metadata.clone();
+                *account_details_request.extensions_mut() = extensions.clone();
 
                 Ok(Some(
                     self.payment_method_service
-                        .get_account_details(identity_request)
+                        .get_account_details(account_details_request)
                         .await?
                         .into_inner(),
                 ))

@@ -2420,7 +2420,7 @@ impl PaymentMethodService for PaymentMethod {
         &self,
         request: tonic::Request<PaymentMethodServiceGetAccountDetailsRequest>,
     ) -> Result<tonic::Response<PaymentMethodServiceGetAccountDetailsResponse>, tonic::Status> {
-        info!("GET_PAYMENT_METHOD_IDENTITY_FLOW: initiated");
+        info!("GET_PAYMENT_METHOD_ACCOUNT_DETAILS_FLOW: initiated");
         let service_name = request
             .extensions()
             .get::<String>()
@@ -2584,7 +2584,7 @@ impl PaymentMethod {
 
     implement_connector_operation!(
         fn_name: internal_get_payment_method_account_details,
-        log_prefix: "GET_PAYMENT_METHOD_IDENTITY",
+        log_prefix: "GET_PAYMENT_METHOD_ACCOUNT_DETAILS",
         request_type: PaymentMethodServiceGetAccountDetailsRequest,
         response_type: PaymentMethodServiceGetAccountDetailsResponse,
         flow_marker: GetPaymentMethodAccountDetails,

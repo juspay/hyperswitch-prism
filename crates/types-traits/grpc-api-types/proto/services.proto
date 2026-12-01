@@ -251,11 +251,11 @@ service PaymentMethodService {
   // Create payment method at connector. Establishes a new payment method and returns connector-specific details.
   rpc Create(PaymentMethodServiceCreateRequest) returns (PaymentMethodServiceCreateResponse);
 
-  // Retrieve payment method details from the payment processor.
+  // Retrieve payment instrument details and credentials from the payment processor.
   rpc Get(PaymentMethodServiceGetRequest) returns (PaymentMethodServiceGetResponse);
 
-  // Retrieve provider-reported identity associated with a payment instrument.
-  // This retrieves data; it does not verify identity or match ownership.
+  // Retrieve provider-reported details of the account associated with a payment method,
+  // such as registered names and contact details. Does not verify ownership.
   rpc GetAccountDetails(PaymentMethodServiceGetAccountDetailsRequest) returns (PaymentMethodServiceGetAccountDetailsResponse);
 
   // Refresh a payment method the caller already holds in full. The request carries the
