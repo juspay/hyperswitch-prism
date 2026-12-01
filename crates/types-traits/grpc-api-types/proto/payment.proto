@@ -427,10 +427,15 @@ enum ThreeDsCompletionIndicator {
 // Server-selected stage of a connector-managed authentication flow. Forward
 // this value from the previous response; browser callbacks must not set it.
 enum AuthenticationStage {
+  // Call PreAuthenticate to begin connector-managed 3DS.
   AUTHENTICATION_STAGE_UNSPECIFIED = 0;
+  // Complete browser device-data collection, then call Authenticate.
   AUTHENTICATION_STAGE_DEVICE_DATA_COLLECTION_PENDING = 1;
+  // Complete the issuer challenge, then call PostAuthenticate.
   AUTHENTICATION_STAGE_CHALLENGE_PENDING = 2;
+  // Call Authorize with the returned authentication data.
   AUTHENTICATION_STAGE_READY_TO_AUTHORIZE = 3;
+  // Stop the flow and report authentication failure; do not call Authorize.
   AUTHENTICATION_STAGE_FAILED = 4;
 }
 

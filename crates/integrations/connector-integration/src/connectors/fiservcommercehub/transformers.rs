@@ -1328,7 +1328,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         let router_data = item.router_data;
 
-        let currency = router_data.request.currency;
+        let currency = router_data.request.money.currency();
         let total =
             utils::convert_amount(item.connector.amount_converter, &router_data.request.money)?;
 
@@ -3680,34 +3680,13 @@ fn build_managed_three_ds_charge_request<T: PaymentMethodDataTypes>(
         common_enums::AuthenticationStage::ReadyToAuthorize,
     ))?;
 
-    let currency_matches = amount.currency == request.money.currency();
     let authentication_status = request
         .authentication_data
         .as_ref()
         .and_then(|authentication_data| authentication_data.trans_status.as_ref());
-    match (currency_matches, authentication_status) {
-        (false, _) => Err(error_stack::Report::new(
-            errors::IntegrationError::InvalidDataFormat {
-                field_name: "currency",
-                context: errors::IntegrationErrorContext {
-                    suggested_action: Some(
-                        "Use the same currency in the authorization request and its \
-                        money field."
-                            .to_string(),
-                    ),
-                    doc_url: Some(FISERV_THREE_DS_DOC_URL.to_string()),
-                    additional_context: Some(
-                        "The authorization currency must match request.money.currency.".to_string(),
-                    ),
-                },
-            },
-        )),
-        (
-            true,
-            Some(
-                common_enums::TransactionStatus::Success
-                | common_enums::TransactionStatus::NotVerified,
-            ),
+    match authentication_status {
+        Some(
+            common_enums::TransactionStatus::Success | common_enums::TransactionStatus::NotVerified,
         ) => Ok(FiservcommercehubAuthenticatedChargeRequest {
             amount,
             merchant_details: build_three_ds_merchant_details(&auth),
@@ -3724,7 +3703,7 @@ fn build_managed_three_ds_charge_request<T: PaymentMethodDataTypes>(
                 .then(FiservcommercehubStoredCredentials::new_cit),
             additional_data_3ds: authentication_reference,
         }),
-        (true, _) => Err(error_stack::Report::new(
+        _ => Err(error_stack::Report::new(
             errors::IntegrationError::InvalidDataFormat {
                 field_name: "authentication_data.trans_status",
                 context: errors::IntegrationErrorContext {
@@ -3828,8 +3807,8 @@ fn build_three_ds_merchant_details(
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct FiservcommercehubAuthenticationReference {
-    authentication_transaction_id: String,
+pub(super) struct FiservcommercehubAuthenticationReference {
+    pub(super) authentication_transaction_id: String,
 }
 
 impl
@@ -4445,8 +4424,17 @@ pub struct FiservcommercehubThreeDsResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FiservcommercehubThreeDsGatewayResponse {
-    transaction_type: String,
+    transaction_type: FiservcommercehubThreeDsTransactionType,
     transaction_state: FiservcommercehubThreeDsTransactionState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum FiservcommercehubThreeDsTransactionType {
+    Initialize,
+    Authentication,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -4463,20 +4451,38 @@ enum FiservcommercehubThreeDsTransactionState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FiservcommercehubThreeDsProcessorResponse {
-    approval_status: Option<String>,
-    response_code: String,
+    approval_status: Option<FiservcommercehubThreeDsApprovalStatus>,
+    response_code: FiservcommercehubThreeDsResponseCode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+enum FiservcommercehubThreeDsApprovalStatus {
+    #[serde(rename = "APPROVED")]
+    Approved,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+enum FiservcommercehubThreeDsResponseCode {
+    #[serde(rename = "000")]
+    Success,
+    #[serde(rename = "364")]
+    ChallengeRequired,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct FiservcommercehubAuthenticationResult {
+pub(super) struct FiservcommercehubAuthenticationResult {
     authentication_transaction_id: String,
     service_provider: Option<String>,
-    authentication_status: Option<String>,
+    authentication_status: Option<FiservcommercehubThreeDsAuthenticationStatus>,
     challenge_indicator: Option<bool>,
     challenge_token: Option<Secret<String>>,
     step_up_url: Option<String>,
-    method_data: Option<FiservcommercehubMethodData>,
+    pub(super) method_data: Option<FiservcommercehubMethodData>,
     server_transaction_id: Option<String>,
     ds_transaction_id: Option<String>,
     acs_transaction_id: Option<String>,
@@ -4484,9 +4490,27 @@ struct FiservcommercehubAuthenticationResult {
     version_data: Option<FiservcommercehubThreeDsVersionData>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+enum FiservcommercehubThreeDsAuthenticationStatus {
+    #[serde(rename = "Y")]
+    Authenticated,
+    #[serde(rename = "A")]
+    Attempted,
+    #[serde(rename = "C")]
+    ChallengeRequired,
+    #[serde(rename = "N")]
+    Failed,
+    #[serde(rename = "R")]
+    Rejected,
+    #[serde(rename = "U")]
+    Unavailable,
+    #[serde(other)]
+    Unknown,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct FiservcommercehubMethodData {
+pub(super) struct FiservcommercehubMethodData {
     encoded_token: Secret<String>,
     data_collection_url: String,
 }
@@ -4559,17 +4583,29 @@ impl FiservcommercehubAuthenticationResult {
     ) -> AuthenticationData {
         AuthenticationData {
             authentication_stage: Some(authentication_stage),
-            trans_status: match self.authentication_status.as_deref() {
-                Some("Y") => Some(common_enums::TransactionStatus::Success),
-                Some("A") => Some(common_enums::TransactionStatus::NotVerified),
-                Some("C") => Some(common_enums::TransactionStatus::ChallengeRequired),
-                Some("N") => Some(common_enums::TransactionStatus::Failure),
-                Some("R") => Some(common_enums::TransactionStatus::Rejected),
-                Some("U") => Some(common_enums::TransactionStatus::VerificationNotPerformed),
+            trans_status: match self.authentication_status {
+                Some(FiservcommercehubThreeDsAuthenticationStatus::Authenticated) => {
+                    Some(common_enums::TransactionStatus::Success)
+                }
+                Some(FiservcommercehubThreeDsAuthenticationStatus::Attempted) => {
+                    Some(common_enums::TransactionStatus::NotVerified)
+                }
+                Some(FiservcommercehubThreeDsAuthenticationStatus::ChallengeRequired) => {
+                    Some(common_enums::TransactionStatus::ChallengeRequired)
+                }
+                Some(FiservcommercehubThreeDsAuthenticationStatus::Failed) => {
+                    Some(common_enums::TransactionStatus::Failure)
+                }
+                Some(FiservcommercehubThreeDsAuthenticationStatus::Rejected) => {
+                    Some(common_enums::TransactionStatus::Rejected)
+                }
+                Some(FiservcommercehubThreeDsAuthenticationStatus::Unavailable) => {
+                    Some(common_enums::TransactionStatus::VerificationNotPerformed)
+                }
                 // Initialize may omit this field. Fiserv's Additional Data 3DS reference
                 // does not enumerate all status codes; authentication_outcome rejects
                 // missing or unsupported values before Authenticate/Verify can advance.
-                _ => None,
+                None | Some(FiservcommercehubThreeDsAuthenticationStatus::Unknown) => None,
             },
             transaction_id: Some(self.authentication_transaction_id.clone()),
             cavv: self.mpi_data.as_ref().and_then(|data| data.cavv.clone()),
@@ -4595,14 +4631,23 @@ impl FiservcommercehubAuthenticationResult {
     }
 }
 
-struct FiservcommercehubAuthenticationOutcome {
-    attempt_status: AttemptStatus,
-    authentication_data: AuthenticationData,
-    redirection_data: Option<Box<RedirectForm>>,
+#[derive(Debug)]
+pub(super) struct FiservcommercehubAuthenticationOutcome {
+    pub(super) attempt_status: AttemptStatus,
+    pub(super) authentication_data: AuthenticationData,
+    pub(super) redirection_data: Option<Box<RedirectForm>>,
+}
+
+pub(super) fn challenge_indicator_allows_success(
+    expected_stage: common_enums::AuthenticationStage,
+    challenge_indicator: Option<bool>,
+) -> bool {
+    challenge_indicator != Some(true)
+        || expected_stage == common_enums::AuthenticationStage::ChallengePending
 }
 
 impl FiservcommercehubThreeDsResponse {
-    fn authentication_result(
+    pub(super) fn authentication_result(
         &self,
         http_status: u16,
     ) -> Result<&FiservcommercehubAuthenticationResult, error_stack::Report<errors::ConnectorError>>
@@ -4638,7 +4683,7 @@ impl FiservcommercehubThreeDsResponse {
         Ok(authentication_result)
     }
 
-    fn authentication_outcome(
+    pub(super) fn authentication_outcome(
         &self,
         authentication_reference: &FiservcommercehubAuthenticationReference,
         expected_stage: common_enums::AuthenticationStage,
@@ -4646,7 +4691,8 @@ impl FiservcommercehubThreeDsResponse {
     ) -> Result<FiservcommercehubAuthenticationOutcome, error_stack::Report<errors::ConnectorError>>
     {
         let authentication_result = self.authentication_result(http_status)?;
-        if self.gateway_response.transaction_type != "AUTHENTICATION"
+        if self.gateway_response.transaction_type
+            != FiservcommercehubThreeDsTransactionType::Authentication
             || authentication_result.authentication_transaction_id
                 != authentication_reference.authentication_transaction_id
         {
@@ -4661,14 +4707,15 @@ impl FiservcommercehubThreeDsResponse {
                 ),
             ));
         }
-        let authentication_status = authentication_result.authentication_status.as_deref();
+        let authentication_status = authentication_result.authentication_status;
         let (next_stage, attempt_status, redirection_data) = match authentication_status {
-            Some("C")
+            Some(FiservcommercehubThreeDsAuthenticationStatus::ChallengeRequired)
                 if expected_stage
                     == common_enums::AuthenticationStage::DeviceDataCollectionPending
                     && self.gateway_response.transaction_state
                         == FiservcommercehubThreeDsTransactionState::Waiting
-                    && self.processor_response_details.response_code == "364"
+                    && self.processor_response_details.response_code
+                        == FiservcommercehubThreeDsResponseCode::ChallengeRequired
                     && authentication_result.challenge_indicator == Some(true) =>
             {
                 (
@@ -4683,13 +4730,19 @@ impl FiservcommercehubThreeDsResponse {
             }
             // Fiserv documents A (attempted) on APPROVED/AUTHENTICATED responses.
             // Permit the payment while preserving A as NotVerified for callers.
-            Some("Y" | "A")
-                if self.gateway_response.transaction_state
-                    == FiservcommercehubThreeDsTransactionState::Authenticated
-                    && self.processor_response_details.response_code == "000"
-                    && self.processor_response_details.approval_status.as_deref()
-                        == Some("APPROVED")
-                    && authentication_result.challenge_indicator != Some(true) =>
+            Some(
+                FiservcommercehubThreeDsAuthenticationStatus::Authenticated
+                | FiservcommercehubThreeDsAuthenticationStatus::Attempted,
+            ) if self.gateway_response.transaction_state
+                == FiservcommercehubThreeDsTransactionState::Authenticated
+                && self.processor_response_details.response_code
+                    == FiservcommercehubThreeDsResponseCode::Success
+                && self.processor_response_details.approval_status
+                    == Some(FiservcommercehubThreeDsApprovalStatus::Approved)
+                && challenge_indicator_allows_success(
+                    expected_stage,
+                    authentication_result.challenge_indicator,
+                ) =>
             {
                 (
                     common_enums::AuthenticationStage::ReadyToAuthorize,
@@ -4697,25 +4750,33 @@ impl FiservcommercehubThreeDsResponse {
                     None,
                 )
             }
-            Some("N" | "R" | "U") => (
+            Some(
+                FiservcommercehubThreeDsAuthenticationStatus::Failed
+                | FiservcommercehubThreeDsAuthenticationStatus::Rejected
+                | FiservcommercehubThreeDsAuthenticationStatus::Unavailable,
+            ) => (
                 common_enums::AuthenticationStage::Failed,
                 AttemptStatus::AuthenticationFailed,
                 None,
             ),
-            _ => {
+            Some(FiservcommercehubThreeDsAuthenticationStatus::ChallengeRequired)
+            | Some(FiservcommercehubThreeDsAuthenticationStatus::Authenticated)
+            | Some(FiservcommercehubThreeDsAuthenticationStatus::Attempted)
+            | Some(FiservcommercehubThreeDsAuthenticationStatus::Unknown)
+            | None => {
                 return Err(error_stack::Report::new(
                     errors::ConnectorError::response_handling_failed_with_context(
                         http_status,
                         Some(format!(
                             "CommerceHub 3DS is incomplete, unsupported or inconsistent; \
                             authorization is blocked. authenticationStatus={authentication_status:?}, \
-                            transactionState={:?}, responseCode={}, challengeIndicator={:?}.",
+                            transactionState={:?}, responseCode={:?}, challengeIndicator={:?}.",
                             self.gateway_response.transaction_state,
                             self.processor_response_details.response_code,
                             authentication_result.challenge_indicator,
                         )),
                     ),
-                ))
+                ));
             }
         };
         Ok(FiservcommercehubAuthenticationOutcome {
@@ -4723,6 +4784,37 @@ impl FiservcommercehubThreeDsResponse {
             authentication_data: authentication_result.authentication_data(next_stage),
             redirection_data,
         })
+    }
+
+    pub(super) fn initialization_result(
+        &self,
+        http_status: u16,
+    ) -> Result<&FiservcommercehubAuthenticationResult, error_stack::Report<errors::ConnectorError>>
+    {
+        let authentication_result = self.authentication_result(http_status)?;
+        if self.gateway_response.transaction_type
+            != FiservcommercehubThreeDsTransactionType::Initialize
+            || self.gateway_response.transaction_state
+                != FiservcommercehubThreeDsTransactionState::Initialized
+            || self.processor_response_details.response_code
+                != FiservcommercehubThreeDsResponseCode::Success
+        {
+            return Err(error_stack::Report::new(
+                errors::ConnectorError::response_handling_failed_with_context(
+                    http_status,
+                    Some("CommerceHub device-data initialization was not successful.".to_string()),
+                ),
+            ));
+        }
+        if authentication_result.method_data.is_none() {
+            return Err(error_stack::Report::new(
+                errors::ConnectorError::response_handling_failed_with_context(
+                    http_status,
+                    Some("CommerceHub initialization omitted methodData.".to_string()),
+                ),
+            ));
+        }
+        Ok(authentication_result)
     }
 }
 
@@ -4743,23 +4835,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<FiservcommercehubThre
             mut router_data,
             http_code: http_status_code,
         } = response_router_data;
-        let authentication_result = connector_response.authentication_result(http_status_code)?;
-        let gateway_response = &connector_response.gateway_response;
-        let processor_response = &connector_response.processor_response_details;
-        match (
-            gateway_response.transaction_type.as_str(),
-            gateway_response.transaction_state,
-            processor_response.response_code.as_str(),
-        ) {
-            ("INITIALIZE", FiservcommercehubThreeDsTransactionState::Initialized, "000") => Ok(()),
-            _ => Err(
-                errors::ConnectorError::response_handling_failed_with_context(
-                    http_status_code,
-                    Some("CommerceHub device-data initialization was not successful.".to_string()),
-                ),
-            ),
-        }?;
-
+        let authentication_result = connector_response.initialization_result(http_status_code)?;
         let device_collection_data =
             authentication_result.method_data.as_ref().ok_or_else(|| {
                 error_stack::Report::new(
