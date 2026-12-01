@@ -72,6 +72,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ".types.SecretString",
         "::hyperswitch_masking::Secret<String>",
     );
+
+    // TODO: Retarget these attributes to the legacy_* fields when typed webhook fields are
+    // added, then remove them after all HTTP/gRPC callers and rollback versions migrate.
+    for field in [
+        ".types.WebhookSecrets.secret",
+        ".types.RedirectResponseSecrets.secret",
+        ".types.RequestDetails.body",
+    ] {
+        config.field_attribute(
+            field,
+            "#[serde(default, serialize_with = \"crate::serialize_secret\")]",
+        );
+    }
+    for field in [
+        ".types.WebhookSecrets.additional_secret",
+        ".types.RedirectResponseSecrets.additional_secret",
+        ".types.RequestDetails.uri",
+        ".types.RequestDetails.query_params",
+    ] {
+        config.field_attribute(
+            field,
+            "#[serde(serialize_with = \"crate::serialize_optional_secret\")]",
+        );
+    }
+    config.field_attribute(
+        ".types.RequestDetails.headers",
+        "#[serde(default, serialize_with = \"crate::serialize_secret_headers\")]",
+    );
     // Add serde rename_all = "snake_case" for oneof enum types to output proper proto JSON
     // This ensures variant names like "ApplePay" serialize as "apple_pay"
     config.type_attribute(
