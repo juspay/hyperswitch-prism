@@ -4793,13 +4793,11 @@ message PaymentMethodServiceGetIdentityRequest {
   optional string merchant_payment_method_id = 1; // Merchant reference for the payment instrument
   optional string connector_payment_method_id = 2; // Optional connector instrument/account reference
 
-  reserved 3, 4;
-  reserved "customer", "state";
-  optional SecretString connector_feature_data = 5; // Connector-specific metadata for the transaction
-  optional SecretString metadata = 6; // Additional metadata for the connector
-  optional bool test_mode = 7;
-  PaymentMethodType payment_method_type = 8; // PaymentMethodType enum (CARD, WALLET, UPI, etc.)
-  optional string payment_method_token = 9;  // Connector token used to access instrument identity
+  optional SecretString connector_feature_data = 3; // Connector-specific metadata for the transaction
+  optional SecretString metadata = 4; // Additional metadata for the connector
+  optional bool test_mode = 5;
+  PaymentMethodType payment_method_type = 6; // PaymentMethodType enum (CARD, WALLET, UPI, etc.)
+  optional string payment_method_token = 7;  // Connector token used to access instrument identity
 }
 
 message PaymentMethodServiceGetResponse {
