@@ -19,6 +19,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.01.2
+
+### Features
+
+- **connector:**
+  - Add fiservcommercehub 3ds flow ([#2944](https://github.com/juspay/connector-service/pull/2944)) ([`44855ee`](https://github.com/juspay/connector-service/commit/44855ee5153843d013b0cccf3dd2f0b6d668131e))
+  - [KGP] add Omise-backed KGP connector ([#2648](https://github.com/juspay/connector-service/pull/2648)) ([`ecb88dc`](https://github.com/juspay/connector-service/commit/ecb88dc4c8b7224635ddb2329aa46a59bf8e200b))
+
+### Bug Fixes
+
+- **connector:** [Rapyd] Omit customer interaction fields from MITs ([#2982](https://github.com/juspay/connector-service/pull/2982)) ([`755ee92`](https://github.com/juspay/connector-service/commit/755ee92cf53f502860106daef6e967593e54dccb))
+- **paco:** Map approval code to auth code ([#2521](https://github.com/juspay/connector-service/pull/2521)) ([`d186410`](https://github.com/juspay/connector-service/commit/d18641076a2f7fb3eadbd76a700f2c2aed4cb458))
+
+**Full Changelog:** [`2026.12.01.1...2026.12.01.2`](https://github.com/juspay/connector-service/compare/2026.12.01.1...2026.12.01.2)
+
+- - -
+
 ## 2026.12.01.1
 
 ### Miscellaneous Tasks
