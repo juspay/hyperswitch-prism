@@ -86,7 +86,7 @@ fn parse_connector_response(
     xml: &str,
     payment_method_type: PaymentMethodType,
 ) -> AdditionalPaymentMethodConnectorResponse {
-    let response: WorldpayxmlAuthorizeResponse = common_utils::xml::from_str(xml)
+    let response: WorldpayxmlAuthorizeResponse = quick_xml::de::from_str(xml)
         .expect("fixture must deserialize as a Worldpay payment response");
     let order = response.reply.order_status.expect("fixture order status");
     let payment = order.payment.as_ref().expect("fixture payment");
@@ -522,7 +522,7 @@ mod sender_party {
             secret("4111111111111111"),
         )
         .map(|party| {
-            common_utils::xml::to_string_with_root("fundingParty", &party)
+            quick_xml::se::to_string_with_root("fundingParty", &party)
                 .expect("funding party serializes")
         })
     }

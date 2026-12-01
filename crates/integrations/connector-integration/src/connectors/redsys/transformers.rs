@@ -1831,7 +1831,7 @@ pub fn construct_sync_request(
         message: sync_message,
     };
 
-    let version_data = common_utils::xml::to_string(&version).change_context(
+    let version_data = quick_xml::se::to_string(&version).change_context(
         IntegrationError::RequestEncodingFailed {
             context: Default::default(),
         },
@@ -1845,7 +1845,7 @@ pub fn construct_sync_request(
         signature_version: SIGNATURE_VERSION.to_owned(),
     };
 
-    let cdata = common_utils::xml::to_string(&messages).change_context(
+    let cdata = quick_xml::se::to_string(&messages).change_context(
         IntegrationError::RequestEncodingFailed {
             context: Default::default(),
         },

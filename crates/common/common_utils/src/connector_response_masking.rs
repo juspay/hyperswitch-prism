@@ -377,28 +377,13 @@ fn mask_xml(body: &[u8], keys: &MaskKeys) -> Option<String> {
     let mut current: Option<String> = None;
     let mut open: Vec<String> = Vec::new();
     let mut first_event = true;
-    // quick-xml reports entity references (`&amp;`) as separate `GeneralRef` events between
-    // `Text` events. Collapse a run of masked pieces into one `MASKED` so a masked value
-    // still renders as a single `***`, and its shape (where entities sat) is not leaked.
-    let mut masked_run = false;
 
     fn pinned(keys: &MaskKeys, open: &[String]) -> bool {
         keys.has_paths() && keys.names_location(open)
     }
 
-    let in_allowed_element = |current: &Option<String>, open: &[String]| {
-        current
-            .as_deref()
-            .is_some_and(|name| allowed(keys, name, pinned(keys, open)))
-    };
-
     loop {
-        let event = reader.read_event().ok()?;
-        let continues_text = matches!(event, Event::Text(_) | Event::GeneralRef(_));
-        if !continues_text {
-            masked_run = false;
-        }
-        match event {
+        match reader.read_event().ok()? {
             Event::Eof => break,
             Event::Start(tag) => {
                 let name = String::from_utf8_lossy(tag.name().as_ref()).into_owned();
@@ -420,31 +405,23 @@ fn mask_xml(body: &[u8], keys: &MaskKeys) -> Option<String> {
                 writer.write_event(Event::End(tag)).ok()?;
             }
             Event::Text(text) => {
-                if in_allowed_element(&current, &open) {
+                let keep = text.iter().all(u8::is_ascii_whitespace)
+                    || current
+                        .as_deref()
+                        .is_some_and(|name| allowed(keys, name, pinned(keys, &open)));
+                if keep {
                     writer.write_event(Event::Text(text)).ok()?;
-                } else if text.iter().all(u8::is_ascii_whitespace) {
-                    if !masked_run {
-                        writer.write_event(Event::Text(text)).ok()?;
-                    }
-                } else if !masked_run {
+                } else {
                     writer
                         .write_event(Event::Text(BytesText::new(MASKED)))
                         .ok()?;
-                    masked_run = true;
-                }
-            }
-            Event::GeneralRef(reference) => {
-                if in_allowed_element(&current, &open) {
-                    writer.write_event(Event::GeneralRef(reference)).ok()?;
-                } else if !masked_run {
-                    writer
-                        .write_event(Event::Text(BytesText::new(MASKED)))
-                        .ok()?;
-                    masked_run = true;
                 }
             }
             Event::CData(data) => {
-                if in_allowed_element(&current, &open) {
+                if current
+                    .as_deref()
+                    .is_some_and(|name| allowed(keys, name, pinned(keys, &open)))
+                {
                     writer.write_event(Event::CData(data)).ok()?;
                 } else {
                     writer
@@ -594,53 +571,4 @@ pub fn mask_connector_response(
             || serde_json::json!({ "_format": "unparsable", "_bytes": body.len() }),
         ),
     )
-}
-
-#[cfg(all(test, feature = "log-transformations"))]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    fn mask(xml: &str, keys: &str) -> String {
-        mask_xml(xml.as_bytes(), &MaskKeys::parse(keys)).unwrap()
-    }
-
-    #[test]
-    fn masked_value_with_entities_collapses_to_single_marker() {
-        assert_eq!(
-            mask("<r><token>ab&amp;cd&lt; &gt;ef</token></r>", ""),
-            "<r><token>***</token></r>"
-        );
-        assert_eq!(
-            mask("<r><token>&amp;</token></r>", ""),
-            "<r><token>***</token></r>"
-        );
-    }
-
-    #[test]
-    fn allowed_value_keeps_entities() {
-        assert_eq!(
-            mask("<r><status>A&amp;B &lt;ok&gt;</status></r>", "status"),
-            "<r><status>A&amp;B &lt;ok&gt;</status></r>"
-        );
-    }
-
-    #[test]
-    fn always_masked_key_wins_over_allow_list() {
-        assert_eq!(
-            mask("<r><pan>4111&amp;1111</pan></r>", "pan"),
-            "<r><pan>***</pan></r>"
-        );
-    }
-
-    #[test]
-    fn attributes_and_layout_whitespace() {
-        assert_eq!(
-            mask(
-                "<r id=\"1\" secret=\"x&amp;y\">\n  <status>ok</status>\n</r>",
-                "id,status"
-            ),
-            "<r id=\"1\" secret=\"***\">\n  <status>ok</status>\n</r>"
-        );
-    }
 }

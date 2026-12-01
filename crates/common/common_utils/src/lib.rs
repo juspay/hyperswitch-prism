@@ -24,7 +24,6 @@ pub mod superposition_config;
 #[cfg(feature = "deja")]
 pub mod synth_shape;
 pub mod types;
-pub mod xml;
 // Re-export commonly used items
 pub use errors::{CustomResult, EventPublisherError, ParsingError, ValidationError};
 #[cfg(feature = "kafka")]
