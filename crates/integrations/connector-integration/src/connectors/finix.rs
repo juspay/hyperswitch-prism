@@ -6,7 +6,7 @@ use std::fmt::Debug;
 use common_enums::CurrencyUnit;
 use common_enums::{PaymentMethod, PaymentMethodType};
 use common_utils::{
-    crypto::{self, SignMessage},
+    crypto::{self, VerifySignature},
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
@@ -181,7 +181,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // with the hex-encoded signature carried in the comma-separated
 // `Finix-Signature: timestamp=...,sig=...` header.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for Finix<T>
+    interfaces::webhooks::IncomingWebhook for Finix<T>
 {
     fn verify_webhook_source(
         &self,
@@ -214,12 +214,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         )
         .into_bytes();
 
-        let signed_message = crypto::HmacSha256
-            .sign_message(&connector_webhook_secrets.secret, &message)
+        crypto::HmacSha256
+            .verify_signature(&connector_webhook_secrets.secret, &signature, &message)
             .change_context(WebhookError::WebhookSourceVerificationFailed)
-            .attach_printable("failed to compute the HMAC-SHA256 over the Finix webhook message")?;
-
-        Ok(signed_message.eq(&signature))
+            .attach_printable("failed to verify the HMAC-SHA256 over the Finix webhook message")
     }
 
     fn get_event_type(
@@ -257,7 +255,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         _event_context: Option<EventContext>,
     ) -> Result<WebhookDetailsResponse, error_stack::Report<WebhookError>> {
         let webhook_body = finix::parse_finix_webhook_body(&request.body)?;
-        finix::build_finix_payment_webhook_response(&webhook_body, &request.body)
+        finix::build_finix_payment_webhook_response(self, &webhook_body, &request.body)
     }
 
     fn process_refund_webhook(
@@ -313,6 +311,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for Finix<T>
 {
+    fn validate_psync_reference_id(
+        &self,
+        data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), IntegrationError> {
+        connector_types::validate_psync_connector_transaction_id(data)
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -357,6 +362,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::verification::SourceVerification for Finix<T>
 {
 }
+
+macros::create_amount_converter_wrapper!(connector_name: Finix, amount_type: MinorUnit);
 
 macros::create_all_prerequisites!(
     connector_name: Finix,

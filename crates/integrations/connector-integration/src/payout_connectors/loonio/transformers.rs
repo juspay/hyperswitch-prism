@@ -200,16 +200,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                         .map(|c| c.to_string()),
                 };
 
-                let amount = utils::convert_amount(
-                    &FloatMajorUnitForConnector,
-                    req.request.amount,
-                    req.request.source_currency,
-                )?;
+                let amount =
+                    utils::convert_amount(&FloatMajorUnitForConnector, &req.request.money)?;
 
                 let customer_id = req.request.get_customer_id()?;
 
                 Ok(Self {
-                    currency_code: req.request.source_currency,
+                    currency_code: req.request.money.currency(),
                     customer_profile,
                     amount,
                     customer_id,

@@ -57,7 +57,7 @@ or `BodyDecoding`. Do not write those impls for a payout-only connector.
 
 **No `config/superposition.toml` entry and no `connector_specs/<connector>/specs.json` entry are
 required.** Three independent reasons, all in
-`crates/internal/integration-tests/src/bin/check_connector_specs.rs`:
+`tests/regression/src/bin/check_connector_specs.rs`:
 
 1. `main()` enumerates connectors by reading
    `crates/integrations/connector-integration/src/connectors/` only — a connector under
@@ -221,7 +221,7 @@ Current implementation coverage: **0 of 10 payout connectors.**
 | _(none)_ | — | — | — | — | See Stub Implementations below. |
 
 This is a **coverage gap, not a decision that the flow should never be covered** — the same framing
-`crates/internal/integration-tests/src/bin/check_connector_specs.rs` applies to uncovered flows.
+`tests/regression/src/bin/check_connector_specs.rs` applies to uncovered flows.
 
 ### Stub Implementations
 
@@ -579,12 +579,11 @@ shape with the appropriate converter from `common_utils::types`; both in-tree pa
 5. In `payout_connectors/<connector>/transformers.rs`, add a `TryFrom<&RouterDataV2<PayoutStage, ...>>` impl that produces the connector's quote-request struct, plus a `TryFrom<ResponseRouterData<…>>` for the `RouterDataV2`. Use the same amount-conversion pattern as `ItaubankTransferRequest::try_from` in `payout_connectors/itaubank/transformers.rs`, and call `finalize_connector_response!` from `handle_response_v2`.
 6. Add a response-side `TryFrom<ResponseRouterData<..>, Self>>` that maps the quote id (usually) into `connector_payout_id` and sets `payout_status` to `PayoutStatus::RequiresConfirmation`.
 7. Plumb `merchant_quote_id` into whatever "reference" field the connector exposes so the quote can be correlated by merchant systems.
-8. Write unit tests for the quote success and quote-rejection paths, and an integration test
-   alongside `crates/grpc-server/grpc-server/tests/payout_flows_test.rs`.
+8. Do not add Rust tests or a `payout_flows_test.rs` case (`grace/workflow/1_orchestrator.md` Rule 3); record a manual sandbox run in the PR covering the quote success and quote-rejection paths.
 9. **Register the connector at all six sites** listed in the scope note above (the four shared wiring sites below plus the connector file itself and its `payout_connectors.rs` export), and add
    **no** `config/superposition.toml` entry and **no** `connector_specs/<connector>/specs.json`
    entry — `PayoutService` is in `IGNORE_SERVICES` in both
-   `crates/internal/integration-tests/src/bin/check_connector_specs.rs` and `check_coverage.rs`.
+   `tests/regression/src/bin/check_connector_specs.rs` and `check_coverage.rs`.
 
 ## Best Practices
 
@@ -613,13 +612,7 @@ shape with the appropriate converter from `common_utils::types`; both in-tree pa
 
 ## Testing Notes
 
-### Unit Tests
-
-Each connector implementing PayoutStage should cover:
-
-- `TryFrom<&RouterDataV2<PayoutStage, ...>>` — valid USD-to-EUR quote, asserts body has correct currency codes and minor-unit amount.
-- `TryFrom<ResponseRouterData<ConnectorQuoteResponse, Self>>` — maps quote id → `connector_payout_id` and status → `PayoutStatus::RequiresConfirmation`.
-- Unsupported currency pair — connector returns 422 → error path emits `ErrorResponse` with the connector's code and reason.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Payouts have no `connector_specs` suite, so prove the cases below with a manual sandbox run recorded in the PR.
 
 ### Integration Scenarios
 
@@ -631,7 +624,7 @@ Each connector implementing PayoutStage should cover:
 | Zero-amount stage | amount=0 | — (error, `IntegrationError::InvalidDataFormat { field_name, context }` (errors.rs)) | 422 |
 
 No payout connector exercises these scenarios today. There is no `connector_specs` suite for
-payouts either — `crates/internal/integration-tests/src/bin/check_connector_specs.rs` enumerates
+payouts either — `tests/regression/src/bin/check_connector_specs.rs` enumerates
 connectors from `connectors/` only, never `payout_connectors/`, and `PayoutService` is in its
 `IGNORE_SERVICES` (and `check_coverage.rs`'s), so this flow sits outside the merge-blocking
 certification gate. The in-repo gRPC-level harness is

@@ -42,11 +42,14 @@ permissions:
 # ─────────────────────────────────────────────────────────────────────────────
 
 jobs:
-
   # ── Change Detection ──────────────────────────────────────────────────────
   changes:
     name: Detect Changes
-    runs-on: ubuntu-latest
+    # Preserve public-fork runner selection; internal jobs use GitHub-hosted x64.
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          'ubuntu-latest' || 'ubuntu-24.04' }}
     permissions:
       pull-requests: read
     outputs:
@@ -66,12 +69,13 @@ jobs:
       spec-modified-connectors: ${{ steps.spec-modified-connectors.outputs.list }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Detect changed paths
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v3.0.4
         id: filter
         with:
           list-files: json
@@ -82,18 +86,25 @@ jobs:
               - 'crates/grpc-server/**'
               - 'crates/ffi/**'
               - 'crates/internal/composite-service/**'
-              - 'crates/internal/field-probe/**'
-              - 'crates/internal/uniffi-bindgen/**'
-              - 'crates/internal/integration-tests/src/harness/**'
-              - 'crates/internal/integration-tests/src/global_suites/**'
-              - 'crates/internal/integration-tests/src/lib.rs'
+              - 'tools/field-probe/**'
+              - 'sdk/codegen/uniffi-bindgen/**'
+              - 'tests/regression/src/harness/**'
+              - 'tests/regression/src/global_suites/**'
+              - 'tests/regression/src/lib.rs'
               - 'Cargo.toml'
               - 'Cargo.lock'
             connector:
               - 'crates/integrations/**'
-              - 'crates/internal/integration-tests/src/connector_specs/**'
+              - 'tests/regression/src/connector_specs/**'
             any-rust:
               - 'crates/**'
+              - 'tools/**'
+              - 'tests/support/**'
+              - 'sdk/codegen/**'
+              # The regression framework includes Rust, scenario data, its
+              # browser worker, and runner scripts. Any change here must run
+              # the test job; narrower filters below decide certification scope.
+              - 'tests/regression/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'config/**'
@@ -105,7 +116,7 @@ jobs:
             docs-trigger:
               - 'crates/integrations/**'
               - 'crates/types-traits/**'
-              - 'crates/internal/field-probe/**'
+              - 'tools/field-probe/**'
               - 'docs/**'
               - 'docs-generated/**'
               - 'examples/**'
@@ -113,7 +124,7 @@ jobs:
             stripe:
               - 'crates/integrations/connector-integration/src/connectors/stripe.rs'
               - 'crates/integrations/connector-integration/src/connectors/stripe/**'
-              - 'crates/internal/integration-tests/src/connector_specs/stripe/**'
+              - 'tests/regression/src/connector_specs/stripe/**'
             any-rs:
               - '**/*.rs'
             ci:
@@ -121,9 +132,11 @@ jobs:
             # Read at run time by certification; they match no connector path.
             # Separate from rust-core, which seven other jobs also gate on.
             certification-inputs:
-              - 'crates/internal/connector-creds/**'
-              - 'crates/internal/integration-tests/src/bin/**'
-              - 'crates/internal/integration-tests/src/webhook_signatures.rs'
+              - 'tests/regression/browser-automation/**'
+              - 'tests/regression/scripts/**'
+              - 'tests/support/connector-creds/**'
+              - 'tests/regression/src/bin/**'
+              - 'tests/regression/src/webhook_signatures.rs'
               - 'scripts/**'
               - 'config/**'
               - '.github/scripts/**'
@@ -144,8 +157,8 @@ jobs:
           # tip before the queued batch) is the only correct base here.
           BASE_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
-          alpha=crates/internal/integration-tests/src/connector_specs/alpha_connectors.json
-          live=crates/internal/integration-tests/src/connector_specs/live_connectors.json
+          alpha=tests/regression/src/connector_specs/alpha_connectors.json
+          live=tests/regression/src/connector_specs/live_connectors.json
           base_ref="${BASE_REF}"
           if [[ -z "${base_ref}" ]]; then
             echo "::error::BASE_REF resolved empty — none of pull_request.base.sha, merge_group.base_sha, or event.before matched this trigger. Diffing against nothing would silently misreport every connector as changed."
@@ -178,18 +191,18 @@ jobs:
             if touched_under "crates/integrations/connector-integration/src/connectors" "${name}"; then
               payment_touched="${payment_touched}${payment_touched:+,}${name}"
             fi
-          done < <(names_in_dir crates/integrations/connector-integration/src/connectors crates/internal/integration-tests/src/connector_specs)
+          done < <(names_in_dir crates/integrations/connector-integration/src/connectors tests/regression/src/connector_specs)
 
           # A connector's specs.json/override.json can change without any of
           # its own Rust files changing, so specs-only edits need their own
           # pass against the same real, known list.
           while IFS= read -r name; do
             [ -n "${name}" ] || continue
-            if touched_under "crates/internal/integration-tests/src/connector_specs" "${name}" && \
+            if touched_under "tests/regression/src/connector_specs" "${name}" && \
                ! echo ",${payment_touched}," | grep -q ",${name},"; then
               payment_touched="${payment_touched}${payment_touched:+,}${name}"
             fi
-          done < <(find crates/internal/integration-tests/src/connector_specs -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort -u)
+          done < <(find tests/regression/src/connector_specs -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort -u)
 
           # authenticator/payout/surcharge connectors have no connector_specs/
           # entry, so names_in_dir's specs.json check does not apply here —
@@ -252,12 +265,13 @@ jobs:
           new_list=""
           IFS=',' read -ra CONNECTORS <<< "${CHANGED_LIST}"
           for c in "${CONNECTORS[@]}"; do
-            spec_dir="crates/internal/integration-tests/src/connector_specs/$c"
+            spec_dir="tests/regression/src/connector_specs/$c"
+            legacy_spec_dir="crates/internal/integration-tests/src/connector_specs/$c"
             # A connector is "new" in this PR if its spec directory does not
-            # exist at the PR's base commit, regardless of whether it exists
-            # now. Compares against the merge-base, not just the immediate
-            # parent, so it's correct for PRs with multiple commits.
-            if ! git cat-file -e "${base_ref}:${spec_dir}" 2>/dev/null; then
+            # exist at the PR's base commit. A directory moved unchanged from
+            # the legacy regression-test location is an existing connector.
+            if ! git cat-file -e "${base_ref}:${spec_dir}" 2>/dev/null && \
+               ! git cat-file -e "${base_ref}:${legacy_spec_dir}" 2>/dev/null; then
               new_list="${new_list}${new_list:+,}${c}"
             fi
           done
@@ -275,8 +289,8 @@ jobs:
           # tip before the queued batch) is the only correct base here.
           BASE_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
-          alpha=crates/internal/integration-tests/src/connector_specs/alpha_connectors.json
-          live=crates/internal/integration-tests/src/connector_specs/live_connectors.json
+          alpha=tests/regression/src/connector_specs/alpha_connectors.json
+          live=tests/regression/src/connector_specs/live_connectors.json
           base_ref="${BASE_REF}"
           if [[ -z "${base_ref}" ]]; then
             echo "::error::BASE_REF resolved empty — none of pull_request.base.sha, merge_group.base_sha, or event.before matched this trigger. Diffing against nothing would silently misreport every connector as changed."
@@ -309,7 +323,7 @@ jobs:
 
           IFS=',' read -ra CONNECTORS <<< "${CHANGED_LIST}"
           for c in "${CONNECTORS[@]}"; do
-            spec_dir="crates/internal/integration-tests/src/connector_specs/$c"
+            spec_dir="tests/regression/src/connector_specs/$c"
             # A newly added connector has no merge-base content to diff against
             # and is already held to a stricter bar by verify-new-connectors.sh
             # (every failure attributable, no arbitration at all) — skip it here
@@ -336,16 +350,20 @@ jobs:
           echo "list=$modified_list" >> $GITHUB_OUTPUT
           echo "Connectors with a modified specs.json/override.json, promoted off alpha, or newly live: $modified_list"
 
-
   # ── Fast Checks ───────────────────────────────────────────────────────────
 
   typos:
     name: Spell check
     if: "!github.event.pull_request.draft"
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          'ubuntu-latest' || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Spell check
         uses: crate-ci/typos@master
@@ -356,10 +374,15 @@ jobs:
     name: Clippy check
     needs: changes
     if: "!github.event.pull_request.draft && (needs.changes.outputs.any-rust == 'true' || needs.changes.outputs.proto == 'true')"
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          'ubuntu-latest' || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@master
@@ -368,13 +391,16 @@ jobs:
           components: clippy
 
       - name: Install Protoc
-        uses: arduino/setup-protoc@v3
+        uses: arduino/setup-protoc@v3.0.0
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: Swatinem/rust-cache@v2.7.8
         with:
           shared-key: "ci-clippy"
+
+      - name: Check money boundary enforcement
+        run: bash scripts/validation/check-money-boundary.sh
 
       - name: Run Clippy
         env:
@@ -396,7 +422,10 @@ jobs:
        needs.changes.outputs.docs-trigger == 'true' ||
        needs.changes.outputs.sdk == 'true' ||
        needs.changes.outputs.proto == 'true')
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          'ubuntu-latest' || 'ubuntu-24.04' }}
     permissions:
       contents: write
     outputs:
@@ -404,14 +433,17 @@ jobs:
     steps:
       - name: Generate bot token
         id: generate_token
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v1.12.0
         with:
           app-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
+          permission-contents: write
+          repositories: ${{ github.event.repository.name }}
           private-key: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
 
       - name: Checkout PR branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.ref }}
           token: ${{ steps.generate_token.outputs.token }}
@@ -436,27 +468,27 @@ jobs:
           cache-targets: true
 
       - name: Install Protoc
-        uses: arduino/setup-protoc@v3
+        uses: arduino/setup-protoc@v3.0.0
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v5.6.0
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v4.9.1
         with:
-          java-version: '17'
-          distribution: 'temurin'
+          java-version: "17"
+          distribution: "temurin"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v4.4.0
         with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: sdk/javascript/package-lock.json
+          node-version: "24.22.1"
+          cache: "npm"
+          cache-dependency-path: sdk/javascript/package.json
 
       - name: Install Python dependencies
         run: |
@@ -467,7 +499,7 @@ jobs:
         run: |
           pip install -r sdk/python/requirements.txt grpcio-tools protobuf
           make -C sdk install-deps
-          cd sdk/javascript && npm ci && cd ../..
+          cd sdk/javascript && npm install && cd ../..
 
       - name: Format Rust code
         run: cargo +nightly fmt --all
@@ -480,13 +512,13 @@ jobs:
       - name: Restore docs binaries cache
         id: field-probe-cache-restore
         if: needs.changes.outputs.docs-trigger == 'true' || needs.changes.outputs.ci == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v4.3.0
         with:
           path: |
             target/x86_64-unknown-linux-gnu/release-fast/field-probe
             target/x86_64-unknown-linux-gnu/release-fast/libconnector_service_ffi.so
             target/x86_64-unknown-linux-gnu/release-fast/uniffi-bindgen
-          key: docs-binaries-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'crates/**/*.proto') }}
+          key: docs-binaries-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'crates/**/*.proto', 'tools/field-probe/**', 'sdk/codegen/uniffi-bindgen/**') }}
 
       - name: Build field-probe + FFI + uniffi-bindgen (cache miss)
         if: >-
@@ -502,13 +534,13 @@ jobs:
         if: >-
           (needs.changes.outputs.docs-trigger == 'true' || needs.changes.outputs.ci == 'true') &&
           steps.field-probe-cache-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v4.3.0
         with:
           path: |
             target/x86_64-unknown-linux-gnu/release-fast/field-probe
             target/x86_64-unknown-linux-gnu/release-fast/libconnector_service_ffi.so
             target/x86_64-unknown-linux-gnu/release-fast/uniffi-bindgen
-          key: docs-binaries-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'crates/**/*.proto') }}
+          key: docs-binaries-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'crates/**/*.proto', 'tools/field-probe/**', 'sdk/codegen/uniffi-bindgen/**') }}
 
       - name: Generate Java protobuf stubs
         if: needs.changes.outputs.docs-trigger == 'true' || needs.changes.outputs.ci == 'true'
@@ -534,6 +566,8 @@ jobs:
 
       - name: Check for changes and commit
         id: commit
+        env:
+          PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
         run: |
           git config user.name 'hyperswitch-bot[bot]'
           git config user.email '148525504+hyperswitch-bot[bot]@users.noreply.github.com'
@@ -556,7 +590,7 @@ jobs:
 
           This commit was automatically generated by GitHub Actions."
 
-            git push
+            git push "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD
             echo "✅ Auto-fix committed — new CI run will trigger on clean code"
             echo "pushed=true" >> $GITHUB_OUTPUT
           fi
@@ -571,10 +605,15 @@ jobs:
       github.event_name != 'pull_request' &&
       (needs.changes.outputs.any-rs == 'true' ||
        needs.changes.outputs.ci == 'true')
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          'ubuntu-latest' || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@master
@@ -600,7 +639,10 @@ jobs:
       (needs.changes.outputs.any-rust == 'true' ||
        needs.changes.outputs.proto == 'true' ||
        needs.changes.outputs.ci == 'true')
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          'ubuntu-latest' || 'ubuntu-24.04' }}
 
     env:
       RUSTFLAGS: "-D warnings"
@@ -611,7 +653,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@master
@@ -619,7 +663,7 @@ jobs:
           toolchain: stable
 
       - name: Install Protoc
-        uses: arduino/setup-protoc@v3
+        uses: arduino/setup-protoc@v3.0.0
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -639,6 +683,11 @@ jobs:
       - name: Run Superposition Config Validation
         run: cargo test -p grpc-server --all-features --test test_superposition_config
 
+      # Keep this outside the connector-name filter in the test job. Connector
+      # changes can alter logged response shapes without touching logging code.
+      - name: Run Log Transformation Regression Tests
+        run: cargo test -p grpc-server --all-features --test log_transformation_regression --locked
+
   # ── Tests ─────────────────────────────────────────────────────────────────
 
   test:
@@ -656,7 +705,10 @@ jobs:
       (needs.changes.outputs.any-rust == 'true' ||
        needs.changes.outputs.proto == 'true' ||
        needs.changes.outputs.ci == 'true')
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          'ubuntu-latest' || 'ubuntu-24.04' }}
 
     env:
       RUSTFLAGS: "-D warnings"
@@ -675,7 +727,9 @@ jobs:
 
       - name: Checkout code
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install Rust
         if: ${{ env.RUN_TESTS == 'true' }}
@@ -685,7 +739,7 @@ jobs:
 
       - name: Install Protoc
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: arduino/setup-protoc@v3
+        uses: arduino/setup-protoc@v3.0.0
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -696,7 +750,7 @@ jobs:
 
       - name: Install nextest
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@v2.90.8
         with:
           tool: nextest
           checksum: true
@@ -761,21 +815,20 @@ jobs:
         env:
           # Debug test binaries overflow the 2 MiB default thread stack.
           RUST_MIN_STACK: "8388608"
-        run: |
           # Includes non-payment connector types too — this only scopes a
           # Rust test-name filter, not certification.
-          CONNECTOR_NAMES="${{ needs.changes.outputs.all-connector-names }}"
-          CORE_CHANGED="${{ needs.changes.outputs.rust-core }}"
-          PROTO_CHANGED="${{ needs.changes.outputs.proto }}"
-          CI_CHANGED="${{ needs.changes.outputs.ci }}"
-
+          CONNECTOR_NAMES: ${{ needs.changes.outputs.all-connector-names }}
+          CORE_CHANGED: ${{ needs.changes.outputs.rust-core }}
+          PROTO_CHANGED: ${{ needs.changes.outputs.proto }}
+          CI_CHANGED: ${{ needs.changes.outputs.ci }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
           SCHEMA_EXCLUDE='not test(=all_supported_scenarios_match_proto_schema_for_all_connectors)'
 
           # Scoped tests only on pull_request for connector-only changes.
           # push (main) and merge_group always run the full suite as a safety net.
-          EVENT="${{ github.event_name }}"
 
-          if [[ "$EVENT" == "pull_request" && -n "$CONNECTOR_NAMES" && "$CORE_CHANGED" != "true" && "$PROTO_CHANGED" != "true" && "$CI_CHANGED" != "true" ]]; then
+          if [[ "$EVENT_NAME" == "pull_request" && -n "$CONNECTOR_NAMES" && "$CORE_CHANGED" != "true" && "$PROTO_CHANGED" != "true" && "$CI_CHANGED" != "true" ]]; then
             FILTER=""
             IFS=',' read -ra CONNECTORS <<< "$CONNECTOR_NAMES"
             for c in "${CONNECTORS[@]}"; do
@@ -808,6 +861,22 @@ jobs:
         run: |
           cargo build --workspace --bins \
             --features grpc-server/connector-request-kafka,grpc-server/log-transformations
+
+      - name: Set up Node for browser worker checks
+        if: ${{ env.RUN_TESTS == 'true' && (needs.changes.outputs.connector == 'true' || needs.changes.outputs.rust-core == 'true' || needs.changes.outputs.proto == 'true' || needs.changes.outputs.certification-inputs == 'true') }}
+        uses: actions/setup-node@v4.4.0
+        with:
+          node-version: "24.22.1"
+
+      - name: Build and verify isolated browser worker
+        if: ${{ env.RUN_TESTS == 'true' && (needs.changes.outputs.connector == 'true' || needs.changes.outputs.rust-core == 'true' || needs.changes.outputs.proto == 'true' || needs.changes.outputs.certification-inputs == 'true') }}
+        working-directory: tests/regression/browser-automation
+        run: |
+          npm install --ignore-scripts
+          npm run check
+          npm test
+          npm run build:worker
+          npm run test:container
 
       # The test harness shells out to grpcurl to make the actual call.
       - name: Install grpcurl
@@ -851,17 +920,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: .github/scripts/certify-connectors.sh
 
-      # Every request and response is already recorded per scenario; without this
-      # the file dies with the runner and only the assertion text survives.
-      - name: Upload certification reports
-        if: ${{ always() && env.RUN_TESTS == 'true' && (needs.changes.outputs.connector == 'true' || needs.changes.outputs.rust-core == 'true' || needs.changes.outputs.proto == 'true' || needs.changes.outputs.certification-inputs == 'true') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: certification-reports
-          path: ${{ runner.temp }}/certify-*.json
-          if-no-files-found: ignore
-          retention-days: 2
-
       # A connector whose connector_specs/<name>/ directory did not exist at this
       # PR's base commit must prove itself on its own PR. Its specs.json states
       # what it supports in `supported_suites`.
@@ -872,7 +930,7 @@ jobs:
       # summary and in a PR comment. It certifies once that entry is removed.
       - name: Comment unproven connector declarations on the PR
         if: ${{ github.event_name == 'pull_request' && steps.verify-new-connectors.outputs.unproven == 'true' }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v7.1.0
         env:
           UNPROVEN_FILE: ${{ runner.temp }}/unproven.txt
         with:
@@ -921,7 +979,10 @@ jobs:
        needs.changes.outputs.proto == 'true' ||
        needs.changes.outputs.ci == 'true' ||
        needs.changes.outputs.stripe == 'true')
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          'ubuntu-latest' || 'ubuntu-24.04' }}
 
     env:
       RUSTFLAGS: "-D warnings"
@@ -932,7 +993,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@master
@@ -940,22 +1003,22 @@ jobs:
           toolchain: stable
 
       - name: Install Protoc
-        uses: arduino/setup-protoc@v3
+        uses: arduino/setup-protoc@v3.0.0
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v5.6.0
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Compute SDK binaries cache key
         id: cache-key
-        run: echo "key=sdk-v2-${{ runner.os }}-${{ hashFiles('crates/ffi/**/*.rs', 'sdk/grpc-ffi/**/*.rs', 'crates/internal/uniffi-bindgen/**/*.rs', 'sdk/rust/smoke-test/**/*.rs', 'crates/grpc-server/**/*.rs', 'crates/types-traits/grpc-api-types/proto/**') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=sdk-v2-${{ runner.os }}-${{ hashFiles('crates/ffi/**/*.rs', 'sdk/grpc-ffi/**/*.rs', 'sdk/codegen/uniffi-bindgen/**/*.rs', 'sdk/rust/smoke-test/**/*.rs', 'crates/grpc-server/**/*.rs', 'crates/types-traits/grpc-api-types/proto/**') }}" >> "$GITHUB_OUTPUT"
 
       - name: Restore SDK binaries cache
         id: sdk-cache-restore
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v4.3.0
         with:
           path: |
             target/*/*/libconnector_service_ffi.so
@@ -993,7 +1056,7 @@ jobs:
 
       - name: Save SDK binaries cache
         if: steps.sdk-cache-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v4.3.0
         with:
           path: |
             target/*/*/libconnector_service_ffi.so
@@ -1018,7 +1081,10 @@ jobs:
     name: SDK Tests (${{ matrix.name }})
     needs: [sdk-build]
     if: needs.sdk-build.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          'ubuntu-latest' || 'ubuntu-24.04' }}
 
     strategy:
       fail-fast: false
@@ -1055,7 +1121,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@master
@@ -1063,34 +1131,34 @@ jobs:
           toolchain: stable
 
       - name: Install Protoc
-        uses: arduino/setup-protoc@v3
+        uses: arduino/setup-protoc@v3.0.0
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Java
         if: matrix.java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v4.9.1
         with:
-          java-version: '17'
-          distribution: 'temurin'
+          java-version: "17"
+          distribution: "temurin"
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v5.6.0
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Setup Node.js
         if: matrix.node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v4.4.0
         with:
-          node-version: '20'
-          cache: 'npm'
+          node-version: "24.22.1"
+          cache: "npm"
           cache-dependency-path: |
-            sdk/javascript/package-lock.json
+            sdk/javascript/package.json
             sdk/tests/package.json
 
       - name: Cache pip dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v4.3.0
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ hashFiles('sdk/python/requirements.txt') }}
@@ -1105,14 +1173,14 @@ jobs:
       - name: Install Node dependencies
         if: matrix.node
         run: |
-          cd sdk/javascript && npm ci && cd ../..
+          cd sdk/javascript && npm install && cd ../..
           cd sdk/tests && npm install && cd ../..
 
       - name: Generate flows.json
         run: python3 scripts/generators/code/generate.py --lang rust
 
       - name: Restore SDK binaries cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v4.3.0
         with:
           path: |
             target/*/*/libconnector_service_ffi.so
@@ -1150,38 +1218,51 @@ jobs:
     name: CI Result
     if: always()
     needs: [typos, clippy, formatting, auto-fix, check, test, sdk-build, sdk-test]
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          'ubuntu-latest' || 'ubuntu-24.04' }}
     steps:
       - name: Evaluate CI results
+        env:
+          TYPOS: ${{ needs.typos.result }}
+          CLIPPY: ${{ needs.clippy.result }}
+          FORMATTING: ${{ needs.formatting.result }}
+          AUTO_FIX: ${{ needs.auto-fix.result }}
+          CHECK: ${{ needs.check.result }}
+          TEST: ${{ needs.test.result }}
+          SDK_BUILD: ${{ needs.sdk-build.result }}
+          SDK_TEST: ${{ needs.sdk-test.result }}
+          AUTO_FIX_PUSHED: ${{ needs.auto-fix.outputs.pushed }}
         run: |
           echo "Job results:"
-          echo "  typos:         ${{ needs.typos.result }}"
-          echo "  clippy:        ${{ needs.clippy.result }}"
-          echo "  formatting:    ${{ needs.formatting.result }}"
-          echo "  auto-fix:      ${{ needs.auto-fix.result }}"
-          echo "  check:         ${{ needs.check.result }}"
-          echo "  test:          ${{ needs.test.result }}"
-          echo "  sdk-build:     ${{ needs.sdk-build.result }}"
-          echo "  sdk-test:      ${{ needs.sdk-test.result }}"
-          echo "  auto-fix pushed: ${{ needs.auto-fix.outputs.pushed }}"
+          echo "  typos:         ${TYPOS}"
+          echo "  clippy:        ${CLIPPY}"
+          echo "  formatting:    ${FORMATTING}"
+          echo "  auto-fix:      ${AUTO_FIX}"
+          echo "  check:         ${CHECK}"
+          echo "  test:          ${TEST}"
+          echo "  sdk-build:     ${SDK_BUILD}"
+          echo "  sdk-test:      ${SDK_TEST}"
+          echo "  auto-fix pushed: ${AUTO_FIX_PUSHED}"
           echo ""
 
           # If auto-fix pushed a commit, this run is stale — pass unconditionally.
           # The new CI run on the bot commit will validate everything.
-          if [[ "${{ needs.auto-fix.outputs.pushed }}" == "true" ]]; then
+          if [[ "${AUTO_FIX_PUSHED}" == "true" ]]; then
             echo "✅ Auto-fix committed changes — new CI run will validate clean code"
             exit 0
           fi
 
           results=(
-            "${{ needs.typos.result }}"
-            "${{ needs.clippy.result }}"
-            "${{ needs.formatting.result }}"
-            "${{ needs.auto-fix.result }}"
-            "${{ needs.check.result }}"
-            "${{ needs.test.result }}"
-            "${{ needs.sdk-build.result }}"
-            "${{ needs.sdk-test.result }}"
+            "${TYPOS}"
+            "${CLIPPY}"
+            "${FORMATTING}"
+            "${AUTO_FIX}"
+            "${CHECK}"
+            "${TEST}"
+            "${SDK_BUILD}"
+            "${SDK_TEST}"
           )
           for result in "${results[@]}"; do
             if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then

@@ -107,7 +107,15 @@ fn convert_payout_amount(
     destination_currency: common_enums::Currency,
 ) -> Result<StringMajorUnit, Report<IntegrationError>> {
     StringMajorUnitForConnector
-        .convert(amount, destination_currency)
+        .convert(&{
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Temporary payout currency contract: nuvei-transfer-amount; see PR #2642"
+            )]
+            let legacy_money =
+                common_utils::types::Money::from_minor_unit(amount, destination_currency);
+            legacy_money
+        })
         .change_context(IntegrationError::InvalidDataFormat {
             field_name: "amount",
             context: nuvei_context(
@@ -141,7 +149,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             })),
         }?;
         let request = &data.request;
-        let amount = convert_payout_amount(request.amount, request.destination_currency)?;
+        let amount = convert_payout_amount(request.money.amount(), request.destination_currency)?;
         let currency = request.destination_currency.to_string();
         let time_stamp = NuveiAuthType::get_timestamp();
         let reference = match &data.resource_common_data.connector_request_reference_id {
@@ -264,15 +272,20 @@ impl NuveiPayoutResponse {
     fn payout_status(&self, status_code: u16) -> Result<PayoutStatus, Report<ConnectorError>> {
         match self.status {
             NuveiPaymentStatus::Failed | NuveiPaymentStatus::Error => Ok(PayoutStatus::Failure),
-            NuveiPaymentStatus::Processing => Ok(PayoutStatus::Pending),
+            // An unrecognised envelope status is not terminal; a later sync settles it.
+            NuveiPaymentStatus::Processing | NuveiPaymentStatus::Unknown => {
+                Ok(PayoutStatus::Pending)
+            }
             NuveiPaymentStatus::Success => match self.transaction_status {
                 Some(NuveiTransactionStatus::Approved) => Ok(PayoutStatus::Success),
                 Some(NuveiTransactionStatus::Declined | NuveiTransactionStatus::Error) => {
                     Ok(PayoutStatus::Failure)
                 }
-                Some(NuveiTransactionStatus::Pending | NuveiTransactionStatus::Processing) => {
-                    Ok(PayoutStatus::Pending)
-                }
+                Some(
+                    NuveiTransactionStatus::Pending
+                    | NuveiTransactionStatus::Processing
+                    | NuveiTransactionStatus::Unknown,
+                ) => Ok(PayoutStatus::Pending),
                 Some(NuveiTransactionStatus::Redirect) => Ok(PayoutStatus::Ineligible),
                 None => Err(Report::new(
                     crate::utils::response_handling_fail_for_connector(status_code, "nuvei"),

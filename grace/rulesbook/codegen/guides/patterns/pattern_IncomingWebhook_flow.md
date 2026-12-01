@@ -240,7 +240,7 @@ Used by: Bluesnap, Trustpay, Revolut, Noon, Novalnet
 
 ```rust
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for {ConnectorName}<T>
+    interfaces::webhooks::IncomingWebhook for {ConnectorName}<T>
 {
     fn verify_webhook_source(
         &self,
@@ -311,7 +311,7 @@ Used by: Fiuu
 
 ```rust
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for {ConnectorName}<T>
+    interfaces::webhooks::IncomingWebhook for {ConnectorName}<T>
 {
     fn verify_webhook_source(
         &self,
@@ -579,6 +579,9 @@ fn get_webhook_event_reference(
             connector_transaction_id: Some(webhook_object.order_id.to_string()),
             // The caller-assigned order/invoice id, if the connector echoes one back.
             merchant_transaction_id: None,
+            // PSP id from a preprocessing/source step. No Default on this struct,
+            // so it must be listed even when the connector has none.
+            connector_preprocessing_id: None,
         },
     )))
 }
@@ -616,9 +619,13 @@ fn process_payment_webhook(
         None
     };
 
-    // `WebhookDetailsResponse` is a plain struct (17 fields) — no functional-update
-    // shorthand is used by real connectors, every field must be listed.
+    // `WebhookDetailsResponse` is a plain struct (18 fields, no `Default`) — every
+    // field must be listed (domain_types/src/connector_types.rs). Amounts are
+    // domain `Money`: convert the connector's value back with
+    // `utils::convert_back_amount_to_money_for_webhook(&<Unit>ForConnector, amount, currency)`.
     Ok(WebhookDetailsResponse {
+        raw_connector_status: None,
+        amount: None,
         resource_id,
         status,
         connector_response_reference_id: webhook_body.reference_number,
@@ -630,8 +637,17 @@ fn process_payment_webhook(
         raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
         status_code: 200,
         response_headers: None,
-        amount_captured: webhook_body.amount_captured,
-        minor_amount_captured: webhook_body.minor_amount_captured,
+        // `amount_captured` here is a MinorUnit; use your connector's unit convertor.
+        captured_money: webhook_body
+            .amount_captured
+            .map(|amount| {
+                utils::convert_back_amount_to_money_for_webhook(
+                    &common_utils::types::MinorUnitForConnector,
+                    amount,
+                    webhook_body.currency,
+                )
+            })
+            .transpose()?,
         network_txn_id: webhook_body.network_txn_id,
         payment_method_update: None,
         sender_payment_instrument_id: None,
@@ -665,6 +681,7 @@ fn process_refund_webhook(
     };
 
     Ok(RefundWebhookDetailsResponse {
+        raw_connector_status: None,
         connector_refund_id: Some(connector_refund_id),
         merchant_transaction_id: webhook_body.merchant_transaction_id,
         status,
@@ -704,19 +721,25 @@ fn process_dispute_webhook(
     let dispute_status = transformers::get_dispute_status(notif.event.event_type);
 
     Ok(DisputeWebhookDetailsResponse {
-        amount: utils::convert_amount(
+        // Converters take `&Money` (exemplar: novalnet.rs process_dispute_webhook):
+        // connector amount -> Money -> the StringMinorUnit this field carries.
+        amount: utils::convert_amount_for_webhook(
             self.amount_converter,
-            amount.ok_or_else(|| {
-                error_stack::report!(WebhookError::WebhookAmountConversionFailed {
-                    reason: "dispute amount missing from webhook payload".to_string(),
-                })
-            })?,
-            transformers::option_to_result(currency)?,
+            &utils::convert_back_amount_to_money_for_webhook(
+                &common_utils::types::MinorUnitForConnector,
+                amount.ok_or_else(|| {
+                    error_stack::report!(WebhookError::WebhookAmountConversionFailed {
+                        reason: "dispute amount missing from webhook payload".to_string(),
+                    })
+                })?,
+                transformers::option_to_result(currency)?,
+            )?,
         )?,
         currency: transformers::option_to_result(currency)?,
         stage: common_enums::DisputeStage::Dispute,
         dispute_id: notif.event.tid.to_string(),
         connector_reason_code: reason_code,
+        additional_details: None,
         status: common_enums::DisputeStatus::foreign_try_from(dispute_status)?,
         connector_response_reference_id: None,
         dispute_message: reason,
@@ -751,7 +774,7 @@ fn get_webhook_resource_object(
 ```rust
 // ===== WEBHOOK TRAIT IMPLEMENTATIONS =====
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for Bluesnap<T>
+    interfaces::webhooks::IncomingWebhook for Bluesnap<T>
 {
     fn verify_webhook_source(
         &self,
@@ -839,7 +862,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
 ```rust
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for {ConnectorName}<T>
+    interfaces::webhooks::IncomingWebhook for {ConnectorName}<T>
 {
     // Uses default verify_webhook_source (returns false - falls back to psync)
 
@@ -868,6 +891,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
         Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
             resource_id: Some(ResponseId::ConnectorTransactionId(webhook_body.transaction_id)),
             status: common_enums::AttemptStatus::from(webhook_body.status),
             connector_response_reference_id: webhook_body.reference,
@@ -879,8 +904,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
             status_code: 200,
             response_headers: None,
-            amount_captured: None,
-            minor_amount_captured: None,
+            captured_money: None,
             network_txn_id: None,
             payment_method_update: None,
             sender_payment_instrument_id: None,
@@ -892,130 +916,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
 ## Testing Patterns
 
-### Unit Test Structure
-
-```rust
-#[cfg(test)]
-mod webhook_tests {
-    use super::*;
-
-    #[test]
-    fn test_webhook_signature_verification() {
-        let connector = {ConnectorName}::new();
-
-        // Create test request. `RequestDetails` fields are
-        // `method: HttpMethod` / `uri: Option<String>` / `headers` / `body` /
-        // `query_params: Option<String>` — there is no `url: String` field.
-        let request = RequestDetails {
-            method: HttpMethod::Post,
-            uri: Some("/webhooks".to_string()),
-            headers: {
-                let mut headers = std::collections::HashMap::new();
-                headers.insert("x-signature".to_string(), "expected_signature".to_string());
-                headers
-            },
-            body: b"test webhook body".to_vec(),
-            query_params: None,
-        };
-
-        let webhook_secret = ConnectorWebhookSecrets {
-            secret: b"test_secret".to_vec(),
-            additional_secret: None,
-        };
-
-        // Test signature extraction
-        let signature = connector
-            .get_webhook_source_verification_signature(&request, &webhook_secret)
-            .unwrap();
-        assert!(!signature.is_empty());
-
-        // Test message construction
-        let message = connector
-            .get_webhook_source_verification_message(&request, &webhook_secret)
-            .unwrap();
-        assert!(!message.is_empty());
-    }
-
-    #[test]
-    fn test_event_type_parsing() {
-        let connector = {ConnectorName}::new();
-
-        let request = RequestDetails {
-            method: HttpMethod::Post,
-            uri: Some("/webhooks".to_string()),
-            headers: std::collections::HashMap::new(),
-            body: r#"{"event_type": "payment.success"}"#.as_bytes().to_vec(),
-            query_params: None,
-        };
-
-        // `get_event_type` takes exactly ONE argument besides `&self` —
-        // passing secrets/auth to it is E0061.
-        let event_type = connector.get_event_type(request).unwrap();
-
-        assert_eq!(event_type, EventType::PaymentIntentSuccess);
-    }
-
-    #[test]
-    fn test_payment_webhook_processing() {
-        let connector = {ConnectorName}::new();
-
-        let request = RequestDetails {
-            method: HttpMethod::Post,
-            uri: Some("/webhooks".to_string()),
-            headers: std::collections::HashMap::new(),
-            body: r#"{
-                "transaction_id": "txn_123",
-                "status": "success",
-                "amount": 1000,
-                "currency": "USD"
-            }"#.as_bytes().to_vec(),
-            query_params: None,
-        };
-
-        // FOUR arguments besides `&self`: request, webhook secret, account
-        // details, and `event_context: Option<EventContext>`. Three is E0061.
-        let response = connector
-            .process_payment_webhook(request, None, None, None)
-            .unwrap();
-
-        assert_eq!(response.status, common_enums::AttemptStatus::Charged);
-        assert!(response.resource_id.is_some());
-    }
-}
-```
-
-### Integration Test Pattern
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_full_webhook_flow() {
-        let connector = {ConnectorName}::new();
-
-        // Test webhook with valid signature
-        let valid_webhook = create_test_webhook("payment.success", true);
-        let is_valid = connector
-            .verify_webhook_source(valid_webhook.request, valid_webhook.secret, None)
-            .unwrap();
-        assert!(is_valid);
-
-        // Test webhook with invalid signature
-        let invalid_webhook = create_test_webhook("payment.success", false);
-        let is_valid = connector
-            .verify_webhook_source(invalid_webhook.request, invalid_webhook.secret, None)
-            .unwrap();
-        assert!(!is_valid);
-    }
-
-    fn create_test_webhook(event_type: &str, valid_signature: bool) -> TestWebhook {
-        // Helper function to create test webhooks
-        // ... implementation
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -1077,14 +978,7 @@ mod integration_tests {
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test signature verification with valid signatures
-  - [ ] Test signature verification with invalid signatures
-  - [ ] Test message construction
-  - [ ] Test event type parsing for all event types
-  - [ ] Test webhook processing for success cases
-  - [ ] Test webhook processing for failure cases
-  - [ ] Test error handling for malformed webhooks
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test complete webhook flow with valid webhooks

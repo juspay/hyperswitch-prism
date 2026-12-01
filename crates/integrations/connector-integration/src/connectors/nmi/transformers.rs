@@ -280,6 +280,29 @@ pub struct NmiShippingDetails {
     shipping_email: Option<common_utils::pii::Email>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct NmiBillingDescriptor {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    descriptor: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    descriptor_phone: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    descriptor_city: Option<Secret<String>>,
+}
+
+impl From<&domain_types::connector_types::BillingDescriptor> for NmiBillingDescriptor {
+    fn from(billing_descriptor: &domain_types::connector_types::BillingDescriptor) -> Self {
+        Self {
+            descriptor: billing_descriptor
+                .statement_descriptor
+                .clone()
+                .map(Secret::new),
+            descriptor_phone: billing_descriptor.phone.clone(),
+            descriptor_city: billing_descriptor.city.clone(),
+        }
+    }
+}
+
 // ===== PAYMENT REQUEST =====
 
 #[derive(Debug, Serialize)]
@@ -324,6 +347,9 @@ pub struct NmiPaymentsRequest<T: PaymentMethodDataTypes> {
     three_ds_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     directory_server_id: Option<Secret<String>>,
+    #[serde(flatten)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    billing_descriptor: Option<NmiBillingDescriptor>,
 }
 
 // Implementation for NmiRouterData wrapper (needed by macros)
@@ -415,10 +441,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
             let converter = FloatMajorUnitForConnector;
             let amount = converter
-                .convert(
-                    router_data.request.amount.amount,
-                    router_data.request.currency,
-                )
+                .convert(&router_data.request.money)
                 .change_context(IntegrationError::RequestEncodingFailed {
                     context: Default::default(),
                 })?;
@@ -454,6 +477,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 cvv,
                 three_ds_version: three_ds_data.three_ds_version,
                 directory_server_id: three_ds_data.directory_server_id,
+                billing_descriptor: router_data
+                    .request
+                    .billing_descriptor
+                    .as_ref()
+                    .map(NmiBillingDescriptor::from),
             })
         } else {
             // Regular authorization flow
@@ -518,10 +546,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
             let converter = FloatMajorUnitForConnector;
             let amount = converter
-                .convert(
-                    router_data.request.amount.amount,
-                    router_data.request.currency,
-                )
+                .convert(&router_data.request.money)
                 .change_context(IntegrationError::RequestEncodingFailed {
                     context: Default::default(),
                 })?;
@@ -609,6 +634,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 cvv: None,
                 three_ds_version: None,
                 directory_server_id: None,
+                billing_descriptor: router_data
+                    .request
+                    .billing_descriptor
+                    .as_ref()
+                    .map(NmiBillingDescriptor::from),
             })
         }
     }
@@ -972,10 +1002,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // Convert amount from minor to major units using framework converter
         let converter = FloatMajorUnitForConnector;
         let amount = converter
-            .convert(
-                router_data.request.amount_to_capture.amount,
-                router_data.request.currency,
-            )
+            .convert(&router_data.request.capture_money)
             .change_context(IntegrationError::RequestEncodingFailed {
                 context: Default::default(),
             })?;
@@ -1088,10 +1115,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // Convert amount from minor to major units using framework converter
         let converter = FloatMajorUnitForConnector;
         let amount = converter
-            .convert(
-                router_data.request.refund_amount.amount,
-                router_data.request.currency,
-            )
+            .convert(&router_data.request.refund_money)
             .change_context(IntegrationError::RequestEncodingFailed {
                 context: Default::default(),
             })?;
@@ -1478,7 +1502,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             address1: billing_address.line1.clone(),
             address2: billing_address.line2.clone(),
             city: billing_address.city.clone(),
-            state: billing_address.state.clone(),
+            state: billing_address.get_optional_state(),
             zip: billing_address.zip.clone(),
             country: billing_address.country,
             customer_vault: CustomerAction::AddCustomer,
@@ -1505,7 +1529,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NmiVaultResponse, Sel
                     .change_context(ConnectorError::ResponseHandlingFailed {
                         context: Default::default(),
                     })?;
-                let amount_data = item.router_data.request.amount.amount;
+                let amount_data = item.router_data.request.money.amount();
                 let currency_data = item.router_data.request.currency.ok_or(
                     ConnectorError::ResponseHandlingFailed {
                         context: Default::default(),
@@ -1628,6 +1652,9 @@ pub struct NmiSetupMandateRequest<
     country: Option<common_enums::CountryAlpha2>,
     #[serde(flatten)]
     shipping_details: NmiShippingDetails,
+    #[serde(flatten)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    billing_descriptor: Option<NmiBillingDescriptor>,
 }
 
 /// Payment method for SetupMandate - supports Card and ACH
@@ -1706,9 +1733,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // Hyperswitch parity: NMI SetupMandate (Validate) only supports zero amount.
         if router_data
             .request
-            .amount
+            .money
             .as_ref()
-            .map(|money| money.amount)
+            .map(|money| money.amount())
             .is_some_and(|amount| amount > common_utils::types::MinorUnit::zero())
         {
             return Err(IntegrationError::NotSupported {
@@ -1790,6 +1817,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 shipping_country: common_data.get_optional_shipping_country(),
                 shipping_email: common_data.get_optional_shipping_email(),
             },
+            billing_descriptor: router_data
+                .request
+                .billing_descriptor
+                .as_ref()
+                .map(NmiBillingDescriptor::from),
         })
     }
 }
@@ -1916,6 +1948,9 @@ pub struct NmiRepeatPaymentRequest {
     #[serde(flatten)]
     #[serde(skip_serializing_if = "Option::is_none")]
     shipping_details: Option<NmiShippingDetails>,
+    #[serde(flatten)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    billing_descriptor: Option<NmiBillingDescriptor>,
 }
 
 pub type NmiRepeatPaymentResponse = NmiSetupMandateResponse;
@@ -1968,10 +2003,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         };
 
         let amount = FloatMajorUnitForConnector
-            .convert(
-                router_data.request.amount.amount,
-                router_data.request.currency,
-            )
+            .convert(&router_data.request.money)
             .change_context(IntegrationError::RequestEncodingFailed {
                 context: Default::default(),
             })?;
@@ -2002,12 +2034,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             zip: common_data.get_optional_billing_zip(),
             country: common_data.get_optional_billing_country(),
             phone: common_data.get_optional_billing_phone_number(),
-            // Prefer the billing-address email (mirrors the hyperswitch reference
-            // NMI MIT path), falling back to the top-level `RepeatPaymentData.email`
-            // so the customer email is still sent when no billing email is present.
-            email: common_data
-                .get_optional_billing_email()
-                .or_else(|| router_data.request.email.clone()),
+            // hyperswitch sends only the address emails on every NMI flow, MIT included
+            // (`NmiRouterData::get_billing_details` / `get_shipping_details`). A
+            // customer-email fallback here makes UCS emit fields the direct path omits.
+            email: common_data.get_optional_billing_email(),
             shipping_details: Some(NmiShippingDetails {
                 shipping_firstname: common_data.get_optional_shipping_first_name(),
                 shipping_lastname: common_data.get_optional_shipping_last_name(),
@@ -2017,12 +2047,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 shipping_state: common_data.get_optional_shipping_state(),
                 shipping_zip: common_data.get_optional_shipping_zip(),
                 shipping_country: common_data.get_optional_shipping_country(),
-                // Same precedence for the shipping email: shipping-address email
-                // first, then the top-level `RepeatPaymentData.email` fallback.
-                shipping_email: common_data
-                    .get_optional_shipping_email()
-                    .or_else(|| router_data.request.email.clone()),
+                shipping_email: common_data.get_optional_shipping_email(),
             }),
+            billing_descriptor: router_data
+                .request
+                .billing_descriptor
+                .as_ref()
+                .map(NmiBillingDescriptor::from),
         })
     }
 }

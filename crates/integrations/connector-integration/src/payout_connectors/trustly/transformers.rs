@@ -556,11 +556,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             }
         };
 
-        let amount = domain_utils::convert_amount(
-            &StringMajorUnitForConnector,
-            item.request.amount,
-            item.request.source_currency,
-        )?;
+        let amount =
+            domain_utils::convert_amount(&StringMajorUnitForConnector, &item.request.money)?;
 
         let notification_url = item
             .request

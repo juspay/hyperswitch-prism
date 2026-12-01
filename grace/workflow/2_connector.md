@@ -17,7 +17,7 @@ and, in S1m, `data/integration-source-links.json`. Linux only; all commands run 
 | Parameter | Description | Example |
 |---|---|---|
 | `{CONNECTOR}` | Connector name, exact casing | `Braintree` |
-| `{FLOWS}` | Comma list or JSON array of units: flow marker (`crates/types-traits/domain_types/src/connector_flow.rs`), flow group, `IncomingWebhook`, or `Marker/PaymentMethod`. A single `{FLOW}` is a one-element list | `Refund,RSync,3DS,Authorize/Wallet` |
+| `{FLOWS}` | Comma list or JSON array of units: flow marker (`crates/types-traits/domain_types/src/connector_flow.rs`), flow group (its name, an alias or a 3DS-only leg; `Authorize` and `Authorize/PaymentMethod` stay `Authorize` units), `IncomingWebhook`, or `Marker/PaymentMethod`. A single `{FLOW}` is a one-element list | `Refund,RSync,3DS,Authorize/Wallet` |
 | `{HS_REPO_PATH}` | Hyperswitch checkout; empty → HS surfaces `E2E_SKIPPED` | `/home/dev/hyperswitch` |
 | `{RUN_ID}` | Optional: resume `grace/runs/{RUN_ID}/` (see Resume) | `braintree-a1b2c3` |
 | `{MAX_RUN_HOURS}` | R9 time budget; default 24 | `24` |
@@ -107,9 +107,12 @@ order:
 
 - a flow marker → its exact casing, from the `pub struct <Marker>;` lines of
   `crates/types-traits/domain_types/src/connector_flow.rs`;
-- a flow group **or any member of one** → the group name, from the `## FLOW-GROUP MAP (Authoritative)` table of
-  `grace/rulesbook/codegen/.gracerules_add_flow`. The group map wins over the marker list, so a member resolves to
-  its group (`PreAuthenticate` → `ThreeDS`), never to itself;
+- a flow group's name or alias, **or one of its 3DS-only legs** → the group name, from the
+  `## FLOW-GROUP MAP (Authoritative)` section of `grace/rulesbook/codegen/.gracerules_add_flow`. The group map wins
+  over the marker list, so a leg resolves to its group (`PreAuthenticate` → `ThreeDS`), never to itself.
+  `Authorize` is not a leg: an entry naming it, with or without `/PaymentMethod`, stays an `Authorize` unit
+  (`Authorize/Card` → `Authorize/Card`), though the `ThreeDS` unit still implements the 3DS wiring it needs on
+  `Authorize`;
 - `incomingwebhook`, `webhook`, `webhooks` → `IncomingWebhook`;
 - anything else passes through unchanged.
 
@@ -176,9 +179,9 @@ them to this contract (`now` = `date -u +%FT%TZ`):
 The rest are not bookkeeping — git safety, selection rules and process ownership. Write them as given:
 
 ```bash
-snap_tree() { local i="$R/.snap.index"; rm -f "$i"; GIT_INDEX_FILE="$i" git read-tree HEAD
+snap_tree() { local i="$R/.snap.index"; mv -f "$i" "$i.prev" 2>/dev/null || :; GIT_INDEX_FILE="$i" git read-tree HEAD
   claimed_ucs | GIT_INDEX_FILE="$i" xargs git update-index --add --remove -- 2>/dev/null
-  GIT_INDEX_FILE="$i" git write-tree; rm -f "$i"; }
+  GIT_INDEX_FILE="$i" git write-tree; mv -f "$i" "$i.prev" 2>/dev/null || :; }
 snapshot() {  # label stage unit — HEAD, index and working tree untouched; never pushed
   local n t c ref; n=$(printf %03d $(( $(cat "$R/snapshots.tsv" 2>/dev/null | wc -l) + 1 )))
   t=$(snap_tree); c=$(git commit-tree "$t" -p HEAD -m "grace snapshot $RUN_ID $n-$1"); ref="refs/grace/$RUN_ID/$n-$1"
@@ -210,7 +213,8 @@ select_checks() {  # N bug_ids_csv changed_units_csv → test/select/r<N>.json =
 kill_warm() {  # [ucs|hs …] (default both) — R12 carve-out: the setsid bash wrapper leads its process group
   local n p; for n in ${@:-ucs hs}; do p=$(cat "$R/warm/$n.pid" 2>/dev/null) || continue
     case "$(readlink "/proc/$p/exe" 2>/dev/null)" in */bash) ;; *) continue;; esac
-    { tr '\0' ' ' < "/proc/$p/cmdline"; } 2>/dev/null | grep -qF "$R/warm/warm.sh" && kill -TERM -- "-$p" 2>/dev/null; done; }
+    { tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || ps -o args= -p "$p" 2>/dev/null; } \
+      | grep -qF "$R/warm/warm.sh" && kill -TERM -- "-$p" 2>/dev/null; done; }
 ```
 
 `snapshots.tsv` = `seq ref stage unit commit tree utc`. Snapshot after every UCS tree-writing return: S1m (`s1m`), each
@@ -282,7 +286,13 @@ init ─ S0 ─┬─ S1 wave (links common | links × unit | hs_scout) ─ S1m 
 
 There is no test lane. Test *data* is written by S4 itself (`2.3b_codegen_unit.md` Phase 2t) into the
 connector's committed `connector_specs/` JSON, from plan §8. Nothing in this run designs a case, renders a
-request or stages a harness root — the repo's harness owns all three, and the data it runs is in the diff.
+request or stages a harness root — the repo's harness owns all three, and the data it runs is
+in the diff. **Hard rule: a run never edits shared test infrastructure.** Never stage, and never edit,
+anything under `tests/regression/src/harness/`, nor `src/bin/check_connector_specs.rs`,
+nor `src/webhook_signatures.rs`, nor any `global_suites/` file; and never create
+`connector_specs/<connector>/connector_specific_scenarios.json`. A connector run that changes how every
+connector's tests load has escaped its scope — raise it as a finding and let it be reviewed as
+infrastructure, in its own PR.
 ```
 
 ### S0 — `2.0_preflight.md` (foreground)
@@ -900,7 +910,8 @@ On every terminal exit (success, skip, abort, failure, any stop), under R12: `ki
 `. "$R/env/.vars.sh"` and `own_stop "$R/env/ucs.pid" "$(jq -r .ucs.binary "$R/env/env.json")" 20` (`2.6a_test_env.md`
 Phase 0), the same for `env/hs.pid` with `.hs.binary` and 30 when `.hs.pid` is non-null (run-owned), and `docker stop`
 each `.hs.db_containers[]` (2.6a REPAIR restarts them on Resume); after S7 returned, also `docker rm` them and
-`rm -f ~/.local/state/grace/<run_id>/secrets.env` (earlier stops keep both for Resume);
+delete `~/.local/state/grace/<run_id>/secrets.env` with the `2.0_preflight.md` Rule 4 heredoc form
+(`bash -s "$f" <<'SH'` / `rm -f -- "$1"` / `SH`) (earlier stops keep both for Resume);
 `rj --arg s <STATUS> '.ended_at = (now | todate) | .status = $s'` (STATUS from the table below); write `summary.md`
 (`.tmp` + `mv`) from files only — this return block, the per-unit table of `pr/status.json` (else `test/final.json`),
 the `run.json` rows (id, result, attempt, started, ended), the `events.log` `SKIP` and `LOOPBACK` lines, and `flags`.

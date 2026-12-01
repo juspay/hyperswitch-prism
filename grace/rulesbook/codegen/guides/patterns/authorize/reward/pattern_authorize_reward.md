@@ -233,10 +233,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = item
             .connector
             .amount_converter
-            .convert(
-                item.router_data.request.minor_amount,
-                item.router_data.request.currency,
-            )
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::RequestEncodingFailed { context: Default::default() })?;
 
         match item.router_data.resource_common_data.payment_method {
@@ -438,102 +435,7 @@ pub struct CashtocodeErrors {
 
 ## Testing Patterns
 
-### Unit Test Structure
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_classic_reward_request_transformation() {
-        // Test ClassicReward request transformation
-        let router_data = create_test_router_data(
-            common_enums::PaymentMethodType::ClassicReward
-        );
-        let connector_req = CashtocodePaymentsRequest::try_from(&router_data);
-        assert!(connector_req.is_ok());
-    }
-
-    #[test]
-    fn test_evoucher_request_transformation() {
-        // Test Evoucher request transformation
-        let router_data = create_test_router_data(
-            common_enums::PaymentMethodType::Evoucher
-        );
-        let connector_req = CashtocodePaymentsRequest::try_from(&router_data);
-        assert!(connector_req.is_ok());
-    }
-
-    #[test]
-    fn test_redirect_form_for_classic_reward() {
-        let response_data = CashtocodePaymentsResponseData {
-            pay_url: "https://example.com/pay?token=abc".parse().unwrap(),
-        };
-        let form = get_redirect_form_data(
-            common_enums::PaymentMethodType::ClassicReward,
-            response_data
-        ).unwrap();
-
-        match form {
-            RedirectForm::Form { method, form_fields, .. } => {
-                assert_eq!(method, Method::Post);
-                assert!(form_fields.is_empty());
-            }
-            _ => panic!("Expected Form variant for ClassicReward"),
-        }
-    }
-
-    #[test]
-    fn test_redirect_form_for_evoucher() {
-        let response_data = CashtocodePaymentsResponseData {
-            pay_url: "https://example.com/pay?token=abc".parse().unwrap(),
-        };
-        let form = get_redirect_form_data(
-            common_enums::PaymentMethodType::Evoucher,
-            response_data
-        ).unwrap();
-
-        match form {
-            RedirectForm::Form { method, .. } => {
-                assert_eq!(method, Method::Get);
-            }
-            _ => panic!("Expected Form variant for Evoucher"),
-        }
-    }
-}
-```
-
-### Integration Test Pattern
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_authorize_flow_for_reward() {
-        let connector = Cashtocode::new();
-
-        // Test with Reward payment method
-        let request_data = create_test_authorize_request(
-            PaymentMethodData::Reward,
-            Some(common_enums::PaymentMethodType::ClassicReward)
-        );
-
-        // Test headers generation
-        let headers = connector.get_headers(&request_data).unwrap();
-        assert!(headers.contains(&(
-            "Content-Type".to_string(),
-            "application/json".into()
-        )));
-
-        // Test request body generation
-        let request_body = connector.get_request_body(&request_data).unwrap();
-        assert!(request_body.is_some());
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -577,9 +479,7 @@ mod integration_tests {
 
 ### Testing
 
-- [ ] Unit tests for request transformation (both sub-types)
-- [ ] Unit tests for response transformation
-- [ ] Unit tests for redirect form construction
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] Integration tests for complete authorize flow
 - [ ] Webhook handling tests
 - [ ] Error scenario tests
@@ -657,8 +557,8 @@ RedirectForm::from((response_data.pay_url, Method::Get))
 
 ## Cross-References
 
-- [pattern_authorize.md](./pattern_authorize.md) - Generic authorize flow patterns
-- [utility_functions_reference.md](./utility_functions_reference.md) - Common utility functions
+- [pattern_authorize.md](../../pattern_authorize.md) - Generic authorize flow patterns
+- [utility_functions_reference.md](../../../utility_functions_reference.md) - Common utility functions
 - Connector-specific implementations in `crates/integrations/connector-integration/src/connectors/`
 
 ---

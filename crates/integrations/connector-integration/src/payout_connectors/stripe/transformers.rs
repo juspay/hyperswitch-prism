@@ -2,7 +2,7 @@
 
 use std::fmt::Debug;
 
-use common_utils::types::MinorUnit;
+use common_utils::types::{MinorUnit, Money};
 use domain_types::{
     connector_flow::{
         PayoutCreate, PayoutCreateRecipient, PayoutEnrollDisburseAccount, PayoutGet,
@@ -101,6 +101,30 @@ pub struct StripeConnectPayoutCreateRequest {
     pub transfer_group: Option<String>,
 }
 
+fn validate_payout_currency(
+    money: &Money,
+    destination_currency: common_enums::Currency,
+) -> Result<(), error_stack::Report<IntegrationError>> {
+    if money.currency() == destination_currency {
+        Ok(())
+    } else {
+        Err(report!(IntegrationError::InvalidDataFormat {
+            field_name: "destination_currency",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "Stripe transfer amount currency must match destination_currency; this API does not perform currency conversion"
+                        .to_string(),
+                ),
+                suggested_action: Some(
+                    "Provide the transfer amount in destination_currency before calling the connector"
+                        .to_string(),
+                ),
+                doc_url: Some("https://docs.stripe.com/api/transfers/create".to_string()),
+            },
+        }))
+    }
+}
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<
         super::StripePayoutsRouterData<
@@ -129,8 +153,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         let request = &router_data.request;
-        let amount = StripeAmountConvertor::convert(request.amount, request.destination_currency)?;
-        let currency = request.destination_currency;
+        validate_payout_currency(&request.money, request.destination_currency)?;
+        let amount = StripeAmountConvertor::convert(&request.money)?;
+        let currency = request.money.currency();
 
         let destination = request
             .customer
@@ -236,8 +261,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         let request = &router_data.request;
-        let amount = StripeAmountConvertor::convert(request.amount, request.destination_currency)?;
-        let currency = request.destination_currency;
+        validate_payout_currency(&request.money, request.destination_currency)?;
+        let amount = StripeAmountConvertor::convert(&request.money)?;
+        let currency = request.money.currency();
         Ok(Self { amount, currency })
     }
 }
@@ -619,7 +645,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let addr_line2 = billing.and_then(|addr| addr.get_optional_line2());
         let addr_zip = billing.and_then(|addr| addr.get_optional_zip());
         let addr_city = billing.and_then(|addr| addr.get_optional_city());
-        let addr_state = billing.and_then(|addr| addr.state.clone());
+        let addr_state = billing.and_then(|addr| addr.get_optional_state());
         let addr_country = billing
             .and_then(|addr| addr.get_optional_country())
             .ok_or_else(|| {

@@ -2,23 +2,36 @@ use std::fmt::Debug;
 
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD_ENGINE, Engine};
 use common_enums::{AttemptStatus, CaptureMethod, RefundStatus};
+use common_utils::{
+    errors::CustomResult,
+    pii::SecretSerdeValue,
+    types::{MinorUnit, MinorUnitForConnector, Money, StringMinorUnitForConnector},
+};
 use domain_types::{
     connector_flow::{
         Authorize, Capture, PSync, PreAuthenticate, RSync, Refund, RepeatPayment, SetupMandate,
         Void, VoidPC,
     },
     connector_types::{
-        ContinueRedirectionResponse, MandateReference, MandateReferenceId, PaymentFlowData,
-        PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
-        PaymentsPreAuthenticateData, PaymentsResponseData, PaymentsSyncData, RecipientAccount,
-        RecipientBankAccount, RecipientDetails, RefundFlowData, RefundSyncData, RefundsData,
-        RefundsResponseData, RepeatPaymentData, ResponseId, SetupMandateRequestData,
+        ContinueRedirectionResponse, CustomerInfo, DisputeWebhookDetailsResponse,
+        DisputeWebhookReference, EventContext, EventType, MandateReference, MandateReferenceId,
+        PaymentFlowData, PaymentVoidData, PaymentWebhookReference, PaymentsAuthorizeData,
+        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsPreAuthenticateData,
+        PaymentsResponseData, PaymentsSyncData, PayoutWebhookDetailsResponse,
+        PayoutWebhookReference, RawConnectorStatus, RecipientAccount, RecipientBankAccount,
+        RecipientDetails, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
+        RefundWebhookReference, RefundsData, RefundsResponseData, RepeatPaymentData, ResponseId,
+        SenderAddress, SenderDetails, SetupMandateRequestData, WebhookDetailsResponse,
+        WebhookResourceReference,
     },
-    errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
+    errors::{ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError},
     payment_method_data::{
         Card, GpayTokenizationData, PaymentMethodData, PaymentMethodDataTypes, WalletData,
     },
-    router_data::{ConnectorResponseData, ConnectorSpecificConfig, ErrorResponse, FlowStatus},
+    router_data::{
+        AdditionalPaymentMethodConnectorResponse, ConnectorResponseData, ConnectorSpecificConfig,
+        ErrorResponse, FlowStatus,
+    },
     router_data_v2::RouterDataV2,
     router_response_types::{RedirectForm, Response},
 };
@@ -33,22 +46,244 @@ use super::{
 };
 use crate::{types::ResponseRouterData, utils};
 
-fn get_worldpayxml_auth_code(
+#[derive(Debug, Clone, Copy, strum::EnumString)]
+enum WorldpayXmlCardClass {
+    C,
+    D,
+    H,
+    P,
+    R,
+}
+
+impl WorldpayXmlCardClass {
+    fn as_card_type(self) -> common_enums::CardType {
+        match self {
+            Self::C => common_enums::CardType::Credit,
+            Self::D => common_enums::CardType::Debit,
+            Self::H => common_enums::CardType::ChargeCard,
+            Self::P => common_enums::CardType::Prepaid,
+            Self::R => common_enums::CardType::Debit,
+        }
+    }
+
+    fn as_funding_source(self) -> common_enums::FundingSource {
+        match self {
+            Self::C => common_enums::FundingSource::Credit,
+            Self::D => common_enums::FundingSource::Debit,
+            Self::H => common_enums::FundingSource::ChargeCard,
+            Self::P => common_enums::FundingSource::Prepaid,
+            Self::R => common_enums::FundingSource::DeferredDebit,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, strum::EnumString)]
+enum WorldpayXmlProductType {
+    #[strum(serialize = "CN")]
+    Consumer,
+    #[strum(serialize = "CP")]
+    Commercial,
+}
+
+impl WorldpayXmlProductType {
+    fn as_card_segment_type(self) -> common_enums::CardSegmentType {
+        match self {
+            Self::Consumer => common_enums::CardSegmentType::Consumer,
+            Self::Commercial => common_enums::CardSegmentType::Commercial,
+        }
+    }
+}
+
+/// The `<paymentMethod>` scheme codes Worldpay returns in an order status reply. Each code is
+/// matched whole because `EFTPOS_AU-SSL` and commercial scheme codes contain underscores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString)]
+enum WorldpayXmlPaymentMethodCode {
+    #[strum(serialize = "CARD-SSL")]
+    AnyCard,
+    #[strum(serialize = "AMEX-SSL")]
+    Amex,
+    #[strum(serialize = "VISA-SSL")]
+    Visa,
+    #[strum(serialize = "ECMC-SSL")]
+    Ecmc,
+    #[strum(serialize = "AIRPLUS-SSL")]
+    AirPlus,
+    #[strum(serialize = "AURORE-SSL")]
+    Aurore,
+    #[strum(serialize = "CB-SSL")]
+    CarteBancaire,
+    #[strum(serialize = "DINERS-SSL")]
+    Diners,
+    #[strum(serialize = "DISCOVER-SSL")]
+    Discover,
+    #[strum(serialize = "EFTPOS_AU-SSL")]
+    EftposAu,
+    #[strum(serialize = "GECAPITAL-SSL")]
+    GeCapital,
+    #[strum(serialize = "MAESTRO-SSL")]
+    Maestro,
+    #[strum(serialize = "JCB-SSL")]
+    Jcb,
+    #[strum(serialize = "UATP-SSL")]
+    Uatp,
+    #[strum(serialize = "UNIONPAY-SSL")]
+    UnionPay,
+    #[strum(serialize = "VISA_CREDIT-SSL")]
+    VisaCredit,
+    #[strum(serialize = "VISA_DEBIT-SSL")]
+    VisaDebit,
+    #[strum(serialize = "VISA_COMMERCIAL_CREDIT-SSL")]
+    VisaCommercialCredit,
+    #[strum(serialize = "VISA_COMMERCIAL_DEBIT-SSL")]
+    VisaCommercialDebit,
+    #[strum(serialize = "VISA_ELECTRON-SSL")]
+    VisaElectron,
+    #[strum(serialize = "ECMC_CREDIT-SSL")]
+    EcmcCredit,
+    #[strum(serialize = "ECMC_DEBIT-SSL")]
+    EcmcDebit,
+    #[strum(serialize = "ECMC_COMMERCIAL_CREDIT-SSL")]
+    EcmcCommercialCredit,
+    #[strum(serialize = "ECMC_COMMERCIAL_DEBIT-SSL")]
+    EcmcCommercialDebit,
+}
+
+impl WorldpayXmlPaymentMethodCode {
+    /// The scheme code supplies the network; BIN attributes come from `<cardBin>`.
+    fn card_network(self) -> Option<common_enums::CardNetwork> {
+        match self {
+            Self::Amex => Some(common_enums::CardNetwork::AmericanExpress),
+            Self::Visa
+            | Self::VisaCredit
+            | Self::VisaDebit
+            | Self::VisaCommercialCredit
+            | Self::VisaCommercialDebit
+            | Self::VisaElectron => Some(common_enums::CardNetwork::Visa),
+            Self::Ecmc
+            | Self::EcmcCredit
+            | Self::EcmcDebit
+            | Self::EcmcCommercialCredit
+            | Self::EcmcCommercialDebit => Some(common_enums::CardNetwork::Mastercard),
+            Self::CarteBancaire => Some(common_enums::CardNetwork::CartesBancaires),
+            Self::Diners => Some(common_enums::CardNetwork::DinersClub),
+            Self::Discover => Some(common_enums::CardNetwork::Discover),
+            Self::Jcb => Some(common_enums::CardNetwork::JCB),
+            Self::UnionPay => Some(common_enums::CardNetwork::UnionPay),
+            Self::Maestro => Some(common_enums::CardNetwork::Maestro),
+            Self::AirPlus => Some(common_enums::CardNetwork::AirPlus),
+            Self::Aurore => Some(common_enums::CardNetwork::Aurore),
+            Self::EftposAu => Some(common_enums::CardNetwork::EftposAustralia),
+            Self::GeCapital => Some(common_enums::CardNetwork::GeCapital),
+            Self::Uatp => Some(common_enums::CardNetwork::Uatp),
+            // Worldpay's "card type not known", so there is no scheme to report.
+            Self::AnyCard => None,
+        }
+    }
+}
+
+pub(super) fn get_worldpayxml_connector_response(
     payment: &responses::WorldpayxmlPayment,
+    token: Option<&responses::WorldpayxmlToken>,
     payment_method_type: Option<common_enums::PaymentMethodType>,
 ) -> Option<ConnectorResponseData> {
-    payment
+    let auth_code = payment
         .authorisation_id
         .as_ref()
-        .and_then(|auth_id| auth_id.id.clone())
-        .map(|auth_code| {
-            ConnectorResponseData::with_auth_code(
+        .and_then(|auth_id| auth_id.id.clone());
+
+    let card_bin = payment.card_bin.as_ref();
+    let issuer_name = card_bin.and_then(|card_bin| card_bin.issuer_name.clone());
+    let issuer_country = card_bin
+        .and_then(|card_bin| card_bin.issuer_country_code.as_deref())
+        .and_then(utils::parse_country_code);
+    // Wallet replies can also carry issuer details outside the extended BIN metadata.
+    let (issuer_name, issuer_country) = match payment_method_type {
+        Some(
+            common_enums::PaymentMethodType::GooglePay | common_enums::PaymentMethodType::ApplePay,
+        ) => (
+            issuer_name.or_else(|| payment.issuer_name.clone()),
+            issuer_country.or_else(|| {
+                payment
+                    .issuer_country_code
+                    .as_deref()
+                    .and_then(utils::parse_country_code)
+            }),
+        ),
+        _ => (issuer_name, issuer_country),
+    };
+    let card_subtype = token
+        .and_then(|token| token.payment_instrument.as_ref())
+        .and_then(|instrument| instrument.emvco_token_details.as_ref())
+        .and_then(|details| details.derived.as_ref())
+        .and_then(|derived| derived.card_sub_brand.clone());
+    let card_class = card_bin
+        .and_then(|card_bin| card_bin.card_class.as_deref())
+        .and_then(utils::parse_or_log_unrecognised::<WorldpayXmlCardClass>);
+    let card_type = card_class.map(WorldpayXmlCardClass::as_card_type);
+    let funding_source = card_class.map(WorldpayXmlCardClass::as_funding_source);
+    let card_segment_type = card_bin
+        .and_then(|card_bin| card_bin.product_type.as_deref())
+        .and_then(utils::parse_or_log_unrecognised::<WorldpayXmlProductType>)
+        .map(WorldpayXmlProductType::as_card_segment_type);
+
+    let additional_payment_method_data = match payment_method_type {
+        Some(common_enums::PaymentMethodType::GooglePay) => {
+            AdditionalPaymentMethodConnectorResponse::GooglePay {
                 auth_code,
-                payment_method_type.unwrap_or(common_enums::PaymentMethodType::Card),
-            )
-        })
+                payment_checks: None,
+                // No confirmed source distinguishes device PAN and underlying-card BINs here.
+                device_pan_bin: None,
+                card_bin: None,
+                card_subtype,
+                card_segment_type,
+                funding_source,
+                card_type,
+                issuer_name,
+                issuer_country,
+            }
+        }
+        Some(common_enums::PaymentMethodType::ApplePay) => {
+            AdditionalPaymentMethodConnectorResponse::ApplePay {
+                auth_code,
+                payment_checks: None,
+                // No confirmed source distinguishes device PAN and underlying-card BINs here.
+                device_pan_bin: None,
+                card_bin: None,
+                card_subtype,
+                card_segment_type,
+                funding_source,
+                issuer_name,
+                issuer_country,
+            }
+        }
+        _ => {
+            let processor_card_network = payment
+                .payment_method
+                .as_deref()
+                .and_then(utils::parse_or_log_unrecognised::<WorldpayXmlPaymentMethodCode>)
+                .and_then(WorldpayXmlPaymentMethodCode::card_network);
+
+            AdditionalPaymentMethodConnectorResponse::Card {
+                authentication_data: None,
+                payment_checks: None,
+                card_network: None,
+                domestic_network: None,
+                auth_code,
+                processor_card_network,
+                card_type,
+                funding_source,
+                card_segment_type,
+                card_subtype,
+                issuer_name,
+                issuer_country,
+            }
+        }
+    };
+
+    Some(ConnectorResponseData::with_additional_payment_method_data(
+        additional_payment_method_data,
+    ))
 }
-use common_utils::{errors::CustomResult, pii::SecretSerdeValue};
 
 const API_VERSION: &str = "1.4";
 const WORLDPAYXML_SUPPORTED_3DS_MAJOR_VERSION: u64 = 2;
@@ -481,7 +716,7 @@ fn get_worldpayxml_billing_address(
             address3: addr.line3.clone(),
             postal_code,
             city,
-            state: addr.state.clone(),
+            state: addr.get_optional_state(),
             country_code,
             telephone_number,
         },
@@ -655,13 +890,30 @@ pub(crate) fn handle_pre_authenticate_response<
 
     let bin = match &data.request.payment_method_data {
         Some(PaymentMethodData::Card(card)) => {
+            let _card_holder_name = card
+                .card_holder_name
+                .clone()
+                .or_else(|| data.resource_common_data.get_optional_billing_full_name())
+                .ok_or(utils::response_handling_fail(
+                    res.status_code,
+                    "worldpayxml: card_holder_name or billing full name is required for device data collection.",
+                ))?;
+
             card.card_number.peek().chars().take(6).collect::<String>()
         }
         Some(PaymentMethodData::Wallet(WalletData::GooglePay(gpay))) => {
             match &gpay.tokenization_data {
-                GpayTokenizationData::Decrypted(decrypt_data) => decrypt_data
-                    .application_primary_account_number
-                    .get_card_isin(),
+                GpayTokenizationData::Decrypted(decrypt_data) => {
+                    let _billing_full_name = data
+                        .resource_common_data
+                        .get_billing_full_name()
+                        .change_context(utils::response_handling_fail(
+                            res.status_code,
+                            "worldpayxml: billing full name is required for decrypted google pay flow.",
+                        ))?;
+
+                    decrypt_data.application_primary_account_number.get_card_isin()
+                }
                 GpayTokenizationData::Encrypted(_) => {
                     return Err(utils::response_handling_fail(
                         res.status_code,
@@ -808,7 +1060,7 @@ fn parse_worldpayxml_funding_transaction_type(
 ) -> Result<requests::WorldpayxmlFundingTransactionType, Report<IntegrationError>> {
     serde_json::from_value(serde_json::Value::String(raw.to_owned())).change_context(
         IntegrationError::InvalidConnectorConfig {
-            config: "additional_connector_details.worldpayxml.funding_transaction_type",
+            config: "additional_connector_details.funding_transaction_type",
             context: IntegrationErrorContext {
                 additional_context: Some(format!("unknown funding transaction type {raw}")),
                 suggested_action: Some(
@@ -825,7 +1077,7 @@ fn parse_worldpayxml_payment_purpose(
 ) -> Result<requests::WorldpayxmlPaymentPurpose, Report<IntegrationError>> {
     serde_json::from_value(serde_json::Value::String(raw.to_owned())).change_context(
         IntegrationError::InvalidConnectorConfig {
-            config: "additional_connector_details.worldpayxml.payment_purpose",
+            config: "purpose_of_payment",
             context: IntegrationErrorContext {
                 additional_context: Some(format!("unknown payment purpose {raw}")),
                 suggested_action: Some("send a supported worldpayxml payment purpose".to_string()),
@@ -916,6 +1168,7 @@ fn build_worldpayxml_recipient_party(
         .address
         .as_ref()
         .ok_or_else(utils::missing_field_err("recipient_details.address"))?;
+    let country = *address.get_country()?;
 
     let account_reference = recipient_details
         .account
@@ -928,15 +1181,21 @@ fn build_worldpayxml_recipient_party(
         account_reference,
         full_name: requests::WorldpayxmlFullName {
             first: address.get_first_name()?.clone(),
+            middle: None,
             last: address.get_last_name()?.clone(),
         },
         funding_address: requests::WorldpayxmlFundingAddress {
             address1: address.get_line1()?.clone(),
             address2: address.get_optional_line2(),
-            postal_code: address.get_zip()?.clone(),
+            address3: address.line3.clone(),
+            postal_code: address.get_optional_zip(),
             city: address.get_city()?.clone().expose(),
-            state: address.get_state()?.clone(),
-            country_code: *address.get_country()?,
+            state: get_worldpayxml_funding_state(
+                address.get_optional_state(),
+                country,
+                "recipient_details.address.state",
+            )?,
+            country_code: country,
         },
         funding_data: recipient_details
             .phone_number
@@ -958,18 +1217,89 @@ fn build_worldpayxml_recipient_party(
     })
 }
 
-fn build_worldpayxml_sender_party<
-    T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
->(
-    router_data: &RouterDataV2<
-        Authorize,
-        PaymentFlowData,
-        PaymentsAuthorizeData<T>,
-        PaymentsResponseData,
-    >,
+/// Worldpay has no company-name element, so a corporate sender's name is spread over the
+/// `fullName` parts: first word, middle words, last word. AFT requires both a first and a last
+/// name, so a one-word name is rejected.
+fn get_worldpayxml_company_full_name(
+    company_name: &Secret<String>,
+) -> Result<requests::WorldpayxmlFullName, Report<IntegrationError>> {
+    let words: Vec<&str> = company_name.peek().split_whitespace().collect();
+    match words.as_slice() {
+        [] | [_] => Err(IntegrationError::InvalidDataFormat {
+            field_name: "sender_details.company_name",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "For AFT, both a first name and a second name of the company is mandatory"
+                        .to_string(),
+                ),
+                suggested_action: Some(
+                    "Pass the full registered company name (for example, \"Acme Ltd\")."
+                        .to_string(),
+                ),
+                ..Default::default()
+            },
+        }
+        .into()),
+        [first, middle @ .., last] => Ok(requests::WorldpayxmlFullName {
+            first: Secret::new((*first).to_string()),
+            middle: (!middle.is_empty()).then(|| Secret::new(middle.join(" "))),
+            last: Secret::new((*last).to_string()),
+        }),
+    }
+}
+
+/// Worldpay needs a state only for US and CA addresses, as its 2-letter code; elsewhere it is
+/// sent when given.
+fn get_worldpayxml_funding_state(
+    state: Option<Secret<String>>,
+    country: common_enums::CountryAlpha2,
+    field_name: &'static str,
+) -> Result<Option<Secret<String>>, Report<IntegrationError>> {
+    let convert_to_code: fn(&str) -> String = match country {
+        common_enums::CountryAlpha2::US => domain_types::utils::convert_us_state_to_code,
+        common_enums::CountryAlpha2::CA => domain_types::utils::convert_canada_state_to_code,
+        _ => return Ok(state),
+    };
+    state
+        .map(|state| Some(Secret::new(convert_to_code(state.peek()))))
+        .ok_or_else(utils::missing_field_err(field_name))
+}
+
+fn build_worldpayxml_sender_funding_address(
+    address: &SenderAddress,
+) -> Result<requests::WorldpayxmlFundingAddress, Report<IntegrationError>> {
+    let country_code = address
+        .country
+        .ok_or_else(utils::missing_field_err("sender_details.address.country"))?;
+    Ok(requests::WorldpayxmlFundingAddress {
+        address1: address
+            .line1
+            .clone()
+            .ok_or_else(utils::missing_field_err("sender_details.address.line1"))?,
+        address2: address.line2.clone(),
+        address3: address.line3.clone(),
+        postal_code: address.zip.clone(),
+        city: address
+            .city
+            .clone()
+            .ok_or_else(utils::missing_field_err("sender_details.address.city"))?
+            .expose(),
+        state: get_worldpayxml_funding_state(
+            address.state.clone(),
+            country_code,
+            "sender_details.address.state",
+        )?,
+        country_code,
+    })
+}
+
+/// Pre-`sender_details` behaviour, kept verbatim for backward compatibility: the sender is the
+/// individual on the billing address, with the date of birth taken from the customer.
+fn build_worldpayxml_sender_party_from_billing(
+    resource_common_data: &PaymentFlowData,
+    customer_date_of_birth: Option<Secret<time::Date>>,
     card_number: Secret<String>,
 ) -> Result<requests::WorldpayxmlFundingParty, Report<IntegrationError>> {
-    let resource_common_data = &router_data.resource_common_data;
     Ok(requests::WorldpayxmlFundingParty {
         party_type: requests::WorldpayxmlFundingPartyType::Sender,
         account_reference: requests::WorldpayxmlAccountReference {
@@ -978,25 +1308,119 @@ fn build_worldpayxml_sender_party<
         },
         full_name: requests::WorldpayxmlFullName {
             first: resource_common_data.get_billing_first_name()?,
+            middle: None,
             last: resource_common_data.get_billing_last_name()?,
         },
         funding_address: requests::WorldpayxmlFundingAddress {
             address1: resource_common_data.get_billing_line1()?,
             address2: resource_common_data.get_optional_billing_line2(),
-            postal_code: resource_common_data.get_billing_zip()?,
+            address3: resource_common_data.get_optional_billing_line3(),
+            postal_code: resource_common_data.get_optional_billing_zip(),
             city: resource_common_data.get_billing_city()?.expose(),
-            state: resource_common_data.get_billing_state()?,
+            state: Some(resource_common_data.get_billing_state()?),
             country_code: resource_common_data.get_billing_country()?,
         },
         funding_data: Some(requests::WorldpayxmlFundingData {
-            birth_date: router_data
-                .request
-                .customer
-                .as_ref()
-                .and_then(|customer| customer.date_of_birth.clone())
-                .map(requests::WorldpayxmlBirthDate::from),
+            birth_date: customer_date_of_birth.map(requests::WorldpayxmlBirthDate::from),
             telephone_number: resource_common_data.get_optional_billing_phone_number(),
         }),
+        tax_id: None,
+    })
+}
+
+/// Builds the sender `fundingParty` from `sender_details` when present. Without
+/// `sender_details`, falls back to the pre-existing billing-address path, unchanged.
+pub(super) fn build_worldpayxml_sender_party(
+    resource_common_data: &PaymentFlowData,
+    sender_details: Option<&SenderDetails>,
+    customer: Option<&CustomerInfo>,
+    card_number: Secret<String>,
+) -> Result<requests::WorldpayxmlFundingParty, Report<IntegrationError>> {
+    let customer_date_of_birth = customer.and_then(|customer| customer.date_of_birth.clone());
+
+    match sender_details {
+        // for backwards compatibility, if sender_details is not provided, we will use the billing address to build the sender party
+        None => build_worldpayxml_sender_party_from_billing(
+            resource_common_data,
+            customer_date_of_birth,
+            card_number,
+        ),
+        Some(sender_details) => build_worldpayxml_sender_party_from_sender_details(
+            resource_common_data,
+            sender_details,
+            customer_date_of_birth,
+            card_number,
+        ),
+    }
+}
+
+fn build_worldpayxml_sender_party_from_sender_details(
+    resource_common_data: &PaymentFlowData,
+    sender_details: &SenderDetails,
+    customer_date_of_birth: Option<Secret<time::Date>>,
+    card_number: Secret<String>,
+) -> Result<requests::WorldpayxmlFundingParty, Report<IntegrationError>> {
+    let (full_name, funding_address, funding_data) = match sender_details {
+        SenderDetails::Individual(individual) => (
+            requests::WorldpayxmlFullName {
+                first: individual
+                    .first_name
+                    .clone()
+                    .ok_or_else(utils::missing_field_err(
+                        "sender_details.individual.first_name",
+                    ))?,
+                middle: None,
+                last: individual
+                    .last_name
+                    .clone()
+                    .ok_or_else(utils::missing_field_err("sender_details.last_name"))?,
+            },
+            individual
+                .address
+                .as_ref()
+                .ok_or_else(utils::missing_field_err("sender_details.address"))
+                .and_then(build_worldpayxml_sender_funding_address)?,
+            Some(requests::WorldpayxmlFundingData {
+                // For backward compatibility, fall back to the customer's date of birth, which was
+                // the only source of the sender's date of birth before sender details were added.
+                birth_date: individual
+                    .date_of_birth
+                    .clone()
+                    .or(customer_date_of_birth)
+                    .map(requests::WorldpayxmlBirthDate::from),
+                telephone_number: individual
+                    .phone_number
+                    .clone()
+                    .or_else(|| resource_common_data.get_optional_billing_phone_number()),
+            }),
+        ),
+        SenderDetails::Corporate(corporate) => (
+            get_worldpayxml_company_full_name(corporate.company_name.as_ref().ok_or_else(
+                utils::missing_field_err("sender_details.corporate.company_name"),
+            )?)?,
+            corporate
+                .address
+                .as_ref()
+                .ok_or_else(utils::missing_field_err("sender_details.address"))
+                .and_then(build_worldpayxml_sender_funding_address)?,
+            corporate.phone_number.clone().map(|telephone_number| {
+                requests::WorldpayxmlFundingData {
+                    birth_date: None,
+                    telephone_number: Some(telephone_number),
+                }
+            }),
+        ),
+    };
+
+    Ok(requests::WorldpayxmlFundingParty {
+        party_type: requests::WorldpayxmlFundingPartyType::Sender,
+        account_reference: requests::WorldpayxmlAccountReference {
+            account_type: WORLDPAYXML_ACCOUNT_TYPE_CARD.to_string(),
+            value: card_number,
+        },
+        full_name,
+        funding_address,
+        funding_data,
         tax_id: None,
     })
 }
@@ -1036,33 +1460,35 @@ fn build_worldpayxml_funding_transfer<
                 })),
             }?;
 
-            let worldpayxml_details = router_data
+            let additional_details = router_data
                 .request
                 .additional_connector_details
                 .as_ref()
-                .and_then(|details| details.worldpayxml.as_ref())
-                .ok_or_else(utils::missing_field_err(
-                    "additional_connector_details.worldpayxml",
-                ))?;
+                .ok_or_else(utils::missing_field_err("additional_connector_details"))?;
 
-            let transfer_type = worldpayxml_details
+            let transfer_type = additional_details
                 .funding_transaction_type
                 .as_deref()
                 .map(parse_worldpayxml_funding_transaction_type)
                 .transpose()?
                 .ok_or_else(utils::missing_field_err(
-                    "additional_connector_details.worldpayxml.funding_transaction_type",
+                    "additional_connector_details.funding_transaction_type",
                 ))?
                 .code();
 
-            let payment_purpose = worldpayxml_details
-                .payment_purpose
+            let payment_purpose = router_data
+                .request
+                .purpose_of_payment
                 .as_deref()
+                .or_else(|| {
+                    additional_details
+                        .worldpayxml
+                        .as_ref()
+                        .and_then(|worldpayxml| worldpayxml.payment_purpose.as_deref())
+                })
                 .map(parse_worldpayxml_payment_purpose)
                 .transpose()?
-                .ok_or_else(utils::missing_field_err(
-                    "additional_connector_details.worldpayxml.payment_purpose",
-                ))?
+                .ok_or_else(utils::missing_field_err("purpose_of_payment"))?
                 .code();
 
             Ok(requests::WorldpayxmlFundingTransfer {
@@ -1070,7 +1496,12 @@ fn build_worldpayxml_funding_transfer<
                 category: WORLDPAYXML_FUNDING_CATEGORY.to_string(),
                 payment_purpose: payment_purpose.to_string(),
                 funding_party: vec![
-                    build_worldpayxml_sender_party(router_data, card_number)?,
+                    build_worldpayxml_sender_party(
+                        &router_data.resource_common_data,
+                        router_data.request.sender_details.as_ref(),
+                        router_data.request.customer.as_ref(),
+                        card_number,
+                    )?,
                     build_worldpayxml_recipient_party(
                         router_data.request.recipient_details.as_ref(),
                         router_data.request.business_country,
@@ -1249,10 +1680,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         )?;
 
         // Convert amount using the connector's amount converter
-        let converted_amount = super::WorldpayxmlAmountConvertor::convert(
-            router_data.request.amount.amount,
-            router_data.request.currency,
-        )?;
+        let converted_amount =
+            super::WorldpayxmlAmountConvertor::convert(&router_data.request.money)?;
 
         Ok(Self {
             version: API_VERSION.to_string(),
@@ -1295,7 +1724,15 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         info_3d_secure,
                     }),
                     shopper: Some(requests::WorldpayxmlShopper {
-                        shopper_email_address: router_data.request.email.clone(),
+                        // The sender's email only fills in for a missing shopper email.
+                        shopper_email_address: router_data.request.email.clone().or_else(|| {
+                            router_data
+                                .request
+                                .sender_details
+                                .as_ref()
+                                .and_then(SenderDetails::get_email)
+                                .cloned()
+                        }),
                         authenticated_shopper_id,
                         browser: router_data
                             .request
@@ -1361,9 +1798,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // would authorise funds that nothing subsequently captures.
         if router_data
             .request
-            .amount
+            .money
             .as_ref()
-            .map(|money| money.amount)
+            .map(|money| money.amount())
             .is_some_and(|amount| amount.get_amount_as_i64() > 0)
         {
             return Err(IntegrationError::FlowNotSupported {
@@ -1425,13 +1862,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             get_worldpayxml_info_3d_secure(router_data.request.authentication_data.as_ref())?;
 
         let converted_amount = super::WorldpayxmlAmountConvertor::convert(
-            router_data
+            &router_data
                 .request
-                .amount
-                .as_ref()
-                .map(|money| money.amount)
-                .unwrap_or_else(common_utils::types::MinorUnit::zero),
-            router_data.request.currency,
+                .money
+                .clone()
+                .unwrap_or_else(|| Money::zero(router_data.request.currency)),
         )?;
 
         Ok(Self {
@@ -1599,10 +2034,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let authenticated_shopper_id =
             get_worldpayxml_authenticated_shopper_id(&router_data.resource_common_data, true)?;
 
-        let converted_amount = super::WorldpayxmlAmountConvertor::convert(
-            router_data.request.amount.amount,
-            router_data.request.currency,
-        )?;
+        let converted_amount =
+            super::WorldpayxmlAmountConvertor::convert(&router_data.request.money)?;
 
         Ok(Self {
             version: API_VERSION.to_string(),
@@ -1703,10 +2136,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             })?;
 
         // Convert amount using the connector's amount converter
-        let converted_amount = super::WorldpayxmlAmountConvertor::convert(
-            router_data.request.amount_to_capture.amount,
-            router_data.request.currency,
-        )?;
+        let converted_amount =
+            super::WorldpayxmlAmountConvertor::convert(&router_data.request.capture_money)?;
 
         Ok(Self {
             version: API_VERSION.to_string(),
@@ -1785,10 +2216,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let connector_transaction_id = router_data.request.connector_transaction_id.clone();
 
         // Convert refund amount using the connector's amount converter
-        let converted_amount = super::WorldpayxmlAmountConvertor::convert(
-            router_data.request.refund_amount.amount,
-            router_data.request.currency,
-        )?;
+        let converted_amount =
+            super::WorldpayxmlAmountConvertor::convert(&router_data.request.refund_money)?;
 
         Ok(Self {
             version: API_VERSION.to_string(),
@@ -1829,21 +2258,23 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let router_data = &item.router_data;
         let auth = WorldpayxmlAuthType::try_from(&router_data.connector_config)?;
 
-        let connector_transaction_id = router_data
+        // Order inquiries can use the original order code when no transaction ID is stored.
+        let order_code = router_data
             .request
             .connector_transaction_id
             .get_connector_transaction_id()
-            .change_context(IntegrationError::MissingConnectorTransactionID {
-                context: Default::default(),
-            })?;
+            .unwrap_or_else(|_| {
+                router_data
+                    .resource_common_data
+                    .connector_request_reference_id
+                    .clone()
+            });
 
         Ok(Self {
             version: API_VERSION.to_string(),
             merchant_code: auth.merchant_code,
             inquiry: requests::WorldpayxmlInquiry {
-                order_inquiry: requests::WorldpayxmlOrderInquiry {
-                    order_code: connector_transaction_id,
-                },
+                order_inquiry: requests::WorldpayxmlOrderInquiry { order_code },
             },
         })
     }
@@ -2042,6 +2473,288 @@ fn map_worldpayxml_refund_status(
             http_code,
             "worldpayxml: lastEvent is not part of a refund lifecycle.",
         )),
+    }
+}
+
+impl responses::WorldpayxmlWebhookBody {
+    pub fn event_type(&self) -> EventType {
+        match self.notify.order_status_event.payment.last_event {
+            WorldpayxmlLastEvent::Authorised | WorldpayxmlLastEvent::SentForAuthorisation => {
+                EventType::PaymentIntentProcessing
+            }
+            WorldpayxmlLastEvent::Captured | WorldpayxmlLastEvent::Settled => {
+                EventType::PaymentIntentSuccess
+            }
+            WorldpayxmlLastEvent::Cancelled => EventType::PaymentIntentCancelled,
+            WorldpayxmlLastEvent::Refused => EventType::PaymentIntentFailure,
+            WorldpayxmlLastEvent::Refunded | WorldpayxmlLastEvent::RefundedByMerchant => {
+                EventType::RefundSuccess
+            }
+            WorldpayxmlLastEvent::RefundFailed => EventType::RefundFailure,
+            WorldpayxmlLastEvent::RefundRequested
+            | WorldpayxmlLastEvent::SentForRefund
+            | WorldpayxmlLastEvent::SentForFastRefund => EventType::RefundProcessing,
+            WorldpayxmlLastEvent::ChargedBack => EventType::DisputeOpened,
+            WorldpayxmlLastEvent::ChargebackReversed => EventType::DisputeWon,
+            WorldpayxmlLastEvent::PushRequested | WorldpayxmlLastEvent::PushPending => {
+                EventType::PayoutProcessing
+            }
+            WorldpayxmlLastEvent::PushApproved | WorldpayxmlLastEvent::SettledByMerchant => {
+                EventType::PayoutSuccess
+            }
+            WorldpayxmlLastEvent::PushRefused => EventType::PayoutFailure,
+            WorldpayxmlLastEvent::Expired
+            | WorldpayxmlLastEvent::Error
+            | WorldpayxmlLastEvent::QueryRequired
+            | WorldpayxmlLastEvent::CancelReceived
+            | WorldpayxmlLastEvent::RefundReceived
+            | WorldpayxmlLastEvent::Unknown => EventType::IncomingWebhookEventUnspecified,
+        }
+    }
+
+    pub fn event_reference(&self) -> CustomResult<Option<WebhookResourceReference>, WebhookError> {
+        let event = &self.notify.order_status_event;
+        let order_code = Some(event.order_code.clone());
+        let reference = match event.payment.last_event {
+            WorldpayxmlLastEvent::Authorised
+            | WorldpayxmlLastEvent::Settled
+            | WorldpayxmlLastEvent::Captured
+            | WorldpayxmlLastEvent::SentForAuthorisation
+            | WorldpayxmlLastEvent::Cancelled
+            | WorldpayxmlLastEvent::Refused => {
+                WebhookResourceReference::Payment(PaymentWebhookReference {
+                    connector_transaction_id: order_code,
+                    merchant_transaction_id: None,
+                    connector_preprocessing_id: None,
+                })
+            }
+            WorldpayxmlLastEvent::SentForRefund
+            | WorldpayxmlLastEvent::SentForFastRefund
+            | WorldpayxmlLastEvent::RefundedByMerchant
+            | WorldpayxmlLastEvent::RefundRequested
+            | WorldpayxmlLastEvent::Refunded
+            | WorldpayxmlLastEvent::RefundFailed => {
+                WebhookResourceReference::Refund(RefundWebhookReference {
+                    connector_refund_id: order_code,
+                    merchant_refund_id: None,
+                    connector_transaction_id: None,
+                    merchant_transaction_id: None,
+                })
+            }
+            WorldpayxmlLastEvent::ChargedBack | WorldpayxmlLastEvent::ChargebackReversed => {
+                WebhookResourceReference::Dispute(DisputeWebhookReference {
+                    connector_dispute_id: None,
+                    connector_transaction_id: order_code,
+                })
+            }
+            WorldpayxmlLastEvent::PushApproved
+            | WorldpayxmlLastEvent::PushPending
+            | WorldpayxmlLastEvent::PushRequested
+            | WorldpayxmlLastEvent::SettledByMerchant
+            | WorldpayxmlLastEvent::PushRefused => {
+                WebhookResourceReference::Payout(PayoutWebhookReference {
+                    connector_payout_id: order_code,
+                    merchant_payout_id: None,
+                })
+            }
+            WorldpayxmlLastEvent::Expired
+            | WorldpayxmlLastEvent::Error
+            | WorldpayxmlLastEvent::QueryRequired
+            | WorldpayxmlLastEvent::CancelReceived
+            | WorldpayxmlLastEvent::RefundReceived
+            | WorldpayxmlLastEvent::Unknown => {
+                return Err(WebhookError::WebhookReferenceIdNotFound.into());
+            }
+        };
+        Ok(Some(reference))
+    }
+
+    pub fn payment_details(
+        self,
+        event_context: Option<EventContext>,
+    ) -> CustomResult<WebhookDetailsResponse, WebhookError> {
+        let event = self.notify.order_status_event;
+        let payment = event.payment;
+        let capture_method = if payment.last_event == WorldpayxmlLastEvent::Authorised {
+            event_context
+                .ok_or(WebhookError::WebhookMissingRequiredContext {
+                    field: "capture_method",
+                    origin: "payment authorize",
+                })?
+                .capture_method
+        } else {
+            event_context.and_then(|context| context.capture_method)
+        };
+        let status = map_worldpayxml_authorize_status(
+            &payment.last_event,
+            !matches!(
+                capture_method,
+                Some(CaptureMethod::Manual | CaptureMethod::ManualMultiple)
+            ),
+            None,
+            200,
+        )
+        .change_context(WebhookError::WebhookProcessingFailed)?;
+        let amount = payment.amount.as_ref().map(Money::try_from).transpose()?;
+        let (error_code, error_message) =
+            payment.webhook_error_details(domain_types::utils::is_payment_failure(status));
+
+        Ok(WebhookDetailsResponse {
+            raw_connector_status: Some(RawConnectorStatus {
+                code: Some(payment.last_event.as_ref().to_string()),
+                ..Default::default()
+            }),
+            amount: amount.clone(),
+            resource_id: Some(ResponseId::ConnectorTransactionId(event.order_code.clone())),
+            status,
+            connector_response_reference_id: Some(event.order_code),
+            connector_request_reference_id: None,
+            mandate_reference: None,
+            error_reason: error_message.clone(),
+            error_code,
+            error_message,
+            raw_connector_response: None,
+            status_code: 200,
+            response_headers: None,
+            captured_money: if status == AttemptStatus::Charged {
+                amount
+            } else {
+                None
+            },
+            network_txn_id: payment
+                .scheme_response
+                .map(|scheme| scheme.transaction_identifier),
+            payment_method_update: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+        })
+    }
+}
+
+impl responses::WorldpayxmlPayment {
+    fn webhook_error_details(&self, failed: bool) -> (Option<String>, Option<String>) {
+        if !failed {
+            return (None, None);
+        }
+        let return_code = self.iso8583_return_code.as_ref();
+        (
+            Some(
+                return_code
+                    .and_then(|code| code.code.clone())
+                    .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string()),
+            ),
+            Some(
+                return_code
+                    .and_then(|code| code.description.clone())
+                    .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
+            ),
+        )
+    }
+}
+
+impl TryFrom<&responses::WorldpayxmlAmountResponse> for Money {
+    type Error = Report<WebhookError>;
+
+    fn try_from(amount: &responses::WorldpayxmlAmountResponse) -> Result<Self, Self::Error> {
+        let minor_amount = MinorUnit::new(amount.value.parse::<i64>().change_context(
+            WebhookError::WebhookAmountConversionFailed {
+                reason: "Invalid Worldpay XML minor-unit amount".to_string(),
+            },
+        )?);
+        let currency = amount
+            .currency_code
+            .parse::<common_enums::Currency>()
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+        domain_types::utils::convert_back_amount_to_money_for_webhook(
+            &MinorUnitForConnector,
+            minor_amount,
+            currency,
+        )
+    }
+}
+
+impl TryFrom<responses::WorldpayxmlWebhookBody> for RefundWebhookDetailsResponse {
+    type Error = Report<WebhookError>;
+
+    fn try_from(body: responses::WorldpayxmlWebhookBody) -> Result<Self, Self::Error> {
+        let event = body.notify.order_status_event;
+        let status =
+            map_worldpayxml_refund_status(&event.payment.last_event, RefundStatus::Pending, 200)
+                .change_context(WebhookError::WebhookProcessingFailed)?;
+        let (error_code, error_message) = event
+            .payment
+            .webhook_error_details(status == RefundStatus::Failure);
+        Ok(Self {
+            raw_connector_status: Some(RawConnectorStatus {
+                code: Some(event.payment.last_event.as_ref().to_string()),
+                ..Default::default()
+            }),
+            connector_refund_id: Some(event.order_code.clone()),
+            merchant_transaction_id: None,
+            status,
+            connector_response_reference_id: Some(event.order_code),
+            error_code,
+            error_message,
+            raw_connector_response: None,
+            status_code: 200,
+            response_headers: None,
+        })
+    }
+}
+
+impl TryFrom<responses::WorldpayxmlWebhookBody> for DisputeWebhookDetailsResponse {
+    type Error = Report<WebhookError>;
+
+    fn try_from(body: responses::WorldpayxmlWebhookBody) -> Result<Self, Self::Error> {
+        let event = body.notify.order_status_event;
+        let status = match event.payment.last_event {
+            WorldpayxmlLastEvent::ChargedBack => common_enums::DisputeStatus::DisputeOpened,
+            WorldpayxmlLastEvent::ChargebackReversed => common_enums::DisputeStatus::DisputeWon,
+            _ => return Err(WebhookError::WebhookEventTypeNotFound.into()),
+        };
+        let money = Money::try_from(event.payment.amount.as_ref().ok_or(
+            WebhookError::WebhookMissingRequiredField {
+                field: "notify.orderStatusEvent.payment.amount",
+            },
+        )?)?;
+        Ok(Self {
+            amount: domain_types::utils::convert_amount_for_webhook(
+                &StringMinorUnitForConnector,
+                &money,
+            )?,
+            currency: money.currency(),
+            dispute_id: event.order_code,
+            status,
+            stage: common_enums::DisputeStage::Dispute,
+            connector_response_reference_id: None,
+            dispute_message: None,
+            raw_connector_response: None,
+            status_code: 200,
+            response_headers: None,
+            connector_reason_code: None,
+            additional_details: None,
+        })
+    }
+}
+
+impl TryFrom<responses::WorldpayxmlWebhookBody> for PayoutWebhookDetailsResponse {
+    type Error = Report<WebhookError>;
+
+    fn try_from(body: responses::WorldpayxmlWebhookBody) -> Result<Self, Self::Error> {
+        let event = body.notify.order_status_event;
+        let status = common_enums::PayoutStatus::try_from(&event.payment.last_event)
+            .change_context(WebhookError::WebhookProcessingFailed)?;
+        let (error_code, error_message) = event
+            .payment
+            .webhook_error_details(status == common_enums::PayoutStatus::Failure);
+        Ok(Self {
+            connector_payout_id: Some(event.order_code),
+            merchant_payout_id: None,
+            status,
+            error_code,
+            error_message,
+            status_code: 200,
+        })
     }
 }
 
@@ -2271,21 +2984,25 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     ..router_data.resource_common_data.clone()
                 },
                 response: Err(ErrorResponse {
-                    code: return_code.map_or_else(
-                        || common_utils::consts::NO_ERROR_CODE.to_string(),
-                        |code| code.code.clone(),
-                    ),
-                    message: return_code.map_or_else(
-                        || common_utils::consts::NO_ERROR_MESSAGE.to_string(),
-                        |code| code.description.clone(),
-                    ),
-                    reason: return_code.map(|code| code.description.clone()),
+                    code: return_code
+                        .and_then(|code| code.code.clone())
+                        .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string()),
+                    message: return_code
+                        .and_then(|code| code.description.clone())
+                        .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
+                    reason: return_code.and_then(|code| code.description.clone()),
                     status_code: item.http_code,
                     attempt_status: Some(FlowStatus::Payment(status)),
                     connector_transaction_id: Some(order_status.order_code.clone()),
-                    network_decline_code: return_code.map(|code| code.code.clone()),
+                    network_decline_code: payment
+                        .issuer_response_code
+                        .as_ref()
+                        .and_then(|code| code.code.clone()),
                     network_advice_code: None,
-                    network_error_message: return_code.map(|code| code.description.clone()),
+                    network_error_message: payment
+                        .issuer_response_code
+                        .as_ref()
+                        .and_then(|code| code.description.clone()),
                     typed_connector_response: None,
                     raw_connector_response: None,
                     raw_connector_request: None,
@@ -2313,8 +3030,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
-                connector_response: get_worldpayxml_auth_code(
+                connector_response: get_worldpayxml_connector_response(
                     payment,
+                    order_status.token.as_ref(),
                     router_data.resource_common_data.payment_method_type,
                 ),
                 ..router_data.resource_common_data.clone()
@@ -2415,21 +3133,25 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     ..router_data.resource_common_data.clone()
                 },
                 response: Err(ErrorResponse {
-                    code: return_code.map_or_else(
-                        || common_utils::consts::NO_ERROR_CODE.to_string(),
-                        |code| code.code.clone(),
-                    ),
-                    message: return_code.map_or_else(
-                        || common_utils::consts::NO_ERROR_MESSAGE.to_string(),
-                        |code| code.description.clone(),
-                    ),
-                    reason: return_code.map(|code| code.description.clone()),
+                    code: return_code
+                        .and_then(|code| code.code.clone())
+                        .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string()),
+                    message: return_code
+                        .and_then(|code| code.description.clone())
+                        .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
+                    reason: return_code.and_then(|code| code.description.clone()),
                     status_code: item.http_code,
                     attempt_status: Some(FlowStatus::Payment(status)),
                     connector_transaction_id: Some(order_status.order_code.clone()),
-                    network_decline_code: return_code.map(|code| code.code.clone()),
+                    network_decline_code: payment
+                        .issuer_response_code
+                        .as_ref()
+                        .and_then(|code| code.code.clone()),
                     network_advice_code: None,
-                    network_error_message: return_code.map(|code| code.description.clone()),
+                    network_error_message: payment
+                        .issuer_response_code
+                        .as_ref()
+                        .and_then(|code| code.description.clone()),
                     typed_connector_response: None,
                     raw_connector_response: None,
                     raw_connector_request: None,
@@ -2460,8 +3182,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
-                connector_response: get_worldpayxml_auth_code(
+                connector_response: get_worldpayxml_connector_response(
                     payment,
+                    order_status.token.as_ref(),
                     router_data.resource_common_data.payment_method_type,
                 ),
                 ..router_data.resource_common_data.clone()
@@ -2562,21 +3285,25 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     ..router_data.resource_common_data.clone()
                 },
                 response: Err(ErrorResponse {
-                    code: return_code.map_or_else(
-                        || common_utils::consts::NO_ERROR_CODE.to_string(),
-                        |code| code.code.clone(),
-                    ),
-                    message: return_code.map_or_else(
-                        || common_utils::consts::NO_ERROR_MESSAGE.to_string(),
-                        |code| code.description.clone(),
-                    ),
-                    reason: return_code.map(|code| code.description.clone()),
+                    code: return_code
+                        .and_then(|code| code.code.clone())
+                        .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string()),
+                    message: return_code
+                        .and_then(|code| code.description.clone())
+                        .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
+                    reason: return_code.and_then(|code| code.description.clone()),
                     status_code: item.http_code,
                     attempt_status: Some(FlowStatus::Payment(status)),
                     connector_transaction_id: Some(order_status.order_code.clone()),
-                    network_decline_code: return_code.map(|code| code.code.clone()),
+                    network_decline_code: payment
+                        .issuer_response_code
+                        .as_ref()
+                        .and_then(|code| code.code.clone()),
                     network_advice_code: None,
-                    network_error_message: return_code.map(|code| code.description.clone()),
+                    network_error_message: payment
+                        .issuer_response_code
+                        .as_ref()
+                        .and_then(|code| code.description.clone()),
                     typed_connector_response: None,
                     raw_connector_response: None,
                     raw_connector_request: None,
@@ -2603,8 +3330,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
-                connector_response: get_worldpayxml_auth_code(
+                connector_response: get_worldpayxml_connector_response(
                     payment,
+                    order_status.token.as_ref(),
                     router_data.resource_common_data.payment_method_type,
                 ),
                 ..router_data.resource_common_data.clone()
@@ -2904,21 +3632,27 @@ impl TryFrom<ResponseRouterData<responses::WorldpayxmlTransactionResponse, Self>
                             ..router_data.resource_common_data.clone()
                         },
                         response: Err(ErrorResponse {
-                            code: return_code.map_or_else(
-                                || common_utils::consts::NO_ERROR_CODE.to_string(),
-                                |code| code.code.clone(),
-                            ),
-                            message: return_code.map_or_else(
-                                || common_utils::consts::NO_ERROR_MESSAGE.to_string(),
-                                |code| code.description.clone(),
-                            ),
-                            reason: return_code.map(|code| code.description.clone()),
+                            code: return_code
+                                .and_then(|code| code.code.clone())
+                                .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string()),
+                            message: return_code
+                                .and_then(|code| code.description.clone())
+                                .unwrap_or_else(|| {
+                                    common_utils::consts::NO_ERROR_MESSAGE.to_string()
+                                }),
+                            reason: return_code.and_then(|code| code.description.clone()),
                             status_code: item.http_code,
                             attempt_status: Some(FlowStatus::Payment(status)),
                             connector_transaction_id: Some(order_status.order_code.clone()),
-                            network_decline_code: return_code.map(|code| code.code.clone()),
+                            network_decline_code: payment
+                                .issuer_response_code
+                                .as_ref()
+                                .and_then(|code| code.code.clone()),
                             network_advice_code: None,
-                            network_error_message: return_code.map(|code| code.description.clone()),
+                            network_error_message: payment
+                                .issuer_response_code
+                                .as_ref()
+                                .and_then(|code| code.description.clone()),
                             typed_connector_response: None,
                             raw_connector_response: None,
                             raw_connector_request: None,
@@ -2948,8 +3682,9 @@ impl TryFrom<ResponseRouterData<responses::WorldpayxmlTransactionResponse, Self>
                 Ok(Self {
                     resource_common_data: PaymentFlowData {
                         status,
-                        connector_response: get_worldpayxml_auth_code(
+                        connector_response: get_worldpayxml_connector_response(
                             payment,
+                            order_status.token.as_ref(),
                             router_data.resource_common_data.payment_method_type,
                         ),
                         ..router_data.resource_common_data.clone()
@@ -3128,28 +3863,39 @@ impl TryFrom<ResponseRouterData<responses::WorldpayxmlRsyncResponse, Self>>
                     item.http_code,
                 )?;
 
-                // Check if refund failed and extract error details from ISO8583ReturnCode
+                // Surface connector and issuer error details for failed refunds.
                 if refund_status == RefundStatus::Failure {
-                    if let Some(return_code) = &payment.iso8583_return_code {
-                        return Ok(Self {
-                            response: Err(ErrorResponse {
-                                code: return_code.code.clone(),
-                                message: return_code.description.clone(),
-                                reason: Some(return_code.description.clone()),
-                                status_code: item.http_code,
-                                attempt_status: None,
-                                connector_transaction_id: Some(order_status.order_code.clone()),
-                                network_decline_code: Some(return_code.code.clone()),
-                                network_advice_code: None,
-                                network_error_message: Some(return_code.description.clone()),
-                                typed_connector_response: None,
-                                raw_connector_response: None,
-                                raw_connector_request: None,
-                                typed_connector_request: None,
-                            }),
-                            ..router_data.clone()
-                        });
-                    }
+                    let return_code = payment.iso8583_return_code.as_ref();
+                    return Ok(Self {
+                        response: Err(ErrorResponse {
+                            code: return_code
+                                .and_then(|code| code.code.clone())
+                                .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string()),
+                            message: return_code
+                                .and_then(|code| code.description.clone())
+                                .unwrap_or_else(|| {
+                                    common_utils::consts::NO_ERROR_MESSAGE.to_string()
+                                }),
+                            reason: return_code.and_then(|code| code.description.clone()),
+                            status_code: item.http_code,
+                            attempt_status: None,
+                            connector_transaction_id: Some(order_status.order_code.clone()),
+                            network_decline_code: payment
+                                .issuer_response_code
+                                .as_ref()
+                                .and_then(|code| code.code.clone()),
+                            network_advice_code: None,
+                            network_error_message: payment
+                                .issuer_response_code
+                                .as_ref()
+                                .and_then(|code| code.description.clone()),
+                            typed_connector_response: None,
+                            raw_connector_response: None,
+                            raw_connector_request: None,
+                            typed_connector_request: None,
+                        }),
+                        ..router_data.clone()
+                    });
                 }
 
                 // Build success response
@@ -3226,6 +3972,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         // connector_transaction_id is a String directly in PaymentsCancelPostCaptureData
         let order_code = router_data.request.connector_transaction_id.clone();
+        let amount = router_data
+            .request
+            .money
+            .as_ref()
+            .map(|amount| {
+                Ok::<_, Self::Error>(requests::WorldpayxmlAmount {
+                    value: super::WorldpayxmlAmountConvertor::convert(amount)?,
+                    currency_code: amount.currency(),
+                    exponent: get_worldpayxml_exponent(amount.currency())?,
+                })
+            })
+            .transpose()?;
 
         Ok(Self {
             version: API_VERSION.to_string(),
@@ -3233,7 +3991,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             modify: requests::WorldpayxmlVoidPCModify {
                 order_modification: requests::WorldpayxmlVoidPCOrderModification {
                     order_code,
-                    cancel_or_refund: requests::WorldpayxmlCancelOrRefund {},
+                    cancel_or_refund: requests::WorldpayxmlCancelOrRefund { amount },
                 },
             },
         })
@@ -3252,18 +4010,25 @@ impl TryFrom<ResponseRouterData<responses::WorldpayxmlVoidPCResponse, Self>>
         let response = &item.response;
         let router_data = &item.router_data;
 
-        // Map a top-level <error> reply to PostCaptureVoidResponse with Failed status,
-        // surfacing the connector's error message via `description` (per WorldpayVantiv /
-        // Payload convention for VoidPC).
+        // A top-level <error> reply is a declined void; return it as an ErrorResponse.
         if let Some(error) = &response.reply.error {
-            let payments_response_data = PaymentsResponseData::PostCaptureVoidResponse {
-                post_capture_void_status: common_enums::PostCaptureVoidStatus::Failed,
-                connector_reference_id: Some(router_data.request.connector_transaction_id.clone()),
-                description: Some(error.message.clone()),
+            let error_response = ErrorResponse {
+                code: error.code.clone(),
+                message: error.message.clone(),
+                reason: Some(error.message.clone()),
                 status_code: item.http_code,
+                attempt_status: None,
+                connector_transaction_id: None,
+                network_decline_code: None,
+                network_advice_code: None,
+                network_error_message: None,
+                typed_connector_response: None,
+                raw_connector_response: None,
+                raw_connector_request: None,
+                typed_connector_request: None,
             };
             return Ok(Self {
-                response: Ok(payments_response_data),
+                response: Err(error_response),
                 ..router_data.clone()
             });
         }
@@ -3301,7 +4066,6 @@ impl TryFrom<ResponseRouterData<responses::WorldpayxmlVoidPCResponse, Self>>
         let payments_response_data = PaymentsResponseData::PostCaptureVoidResponse {
             post_capture_void_status: common_enums::PostCaptureVoidStatus::Succeeded,
             connector_reference_id: Some(order_code.clone()),
-            description: None,
             status_code: item.http_code,
         };
 

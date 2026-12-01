@@ -435,8 +435,11 @@ fn build_request(&self, req: &RouterDataV2<RSync, ...>) -> CustomResult<...> {
 ```rust
 fn build_request(&self, req: &RouterDataV2<RSync, ...>) -> CustomResult<...> {
     let auth = {ConnectorName}AuthType::try_from(&req.connector_config)?;
-    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs().to_string();
-    let request_id = Uuid::new_v4().to_string();
+    // Raw clock / UUID calls are disallowed in connector code (clippy.toml).
+    // Use the shared clock; do not mint an id (Prism creates no new IDs) — send
+    // the caller-supplied `merchant_request_id` when the connector requires one.
+    let timestamp = common_utils::date_time::now_unix_timestamp().to_string();
+    let request_id = req.resource_common_data.get_merchant_request_id()?;
     
     let payload = self.get_request_body(req)?;
     let signature = self.generate_signature(&auth.secret, &timestamp, &payload)?;
@@ -657,144 +660,7 @@ impl {ConnectorName}<T> {
 
 ## Testing Patterns
 
-### Unit Test Structure
-```rust
-#[cfg(test)]
-mod rsync_tests {
-    use super::*;
-    use domain_types::router_data::ConnectorSpecificConfig;
-
-    #[test]
-    fn test_rsync_request_transformation() {
-        let connector_refund_id = "ref_12345".to_string();
-        let router_data = RouterDataV2 {
-            request: RefundSyncData {
-                connector_refund_id: connector_refund_id.clone(),
-            },
-            // `RouterDataV2` has no `connector_auth_type` field (removed 2026-03-14, a7a696c3a).
-            // Auth travels in `connector_config`, typed per connector.
-            connector_config: ConnectorSpecificConfig::{ConnectorName} {
-                api_key: Secret::new("test_key".to_string()),
-                base_url: None,
-            },
-            ..Default::default()
-        };
-
-        let request = {ConnectorName}RefundSyncRequest::try_from(&router_data).unwrap();
-        assert_eq!(request.refund_id, connector_refund_id);
-    }
-
-    #[test]
-    fn test_rsync_response_transformation() {
-        let response = {ConnectorName}RefundSyncResponse {
-            id: "ref_12345".to_string(),
-            status: {ConnectorName}RefundStatus::Success,
-            amount: Some(100.0),
-            currency: Some("USD".to_string()),
-        };
-
-        let router_data = RouterDataV2::default();
-        let response_router_data = ResponseRouterData {
-            response,
-            router_data: router_data,
-            http_code: 200,
-        };
-
-        let result = RouterDataV2::try_from(response_router_data).unwrap();
-        assert!(result.response.is_ok());
-        
-        if let Ok(refunds_response) = result.response {
-            assert_eq!(refunds_response.connector_refund_id, "ref_12345");
-            assert_eq!(refunds_response.refund_status, common_enums::RefundStatus::Success);
-        }
-    }
-
-    #[test]
-    fn test_status_mapping() {
-        assert_eq!(
-            common_enums::RefundStatus::from({ConnectorName}RefundStatus::Success),
-            common_enums::RefundStatus::Success
-        );
-        assert_eq!(
-            common_enums::RefundStatus::from({ConnectorName}RefundStatus::Pending),
-            common_enums::RefundStatus::Pending
-        );
-        assert_eq!(
-            common_enums::RefundStatus::from({ConnectorName}RefundStatus::Failed),
-            common_enums::RefundStatus::Failure
-        );
-    }
-
-    #[test]
-    fn test_url_construction() {
-        let connector = {ConnectorName}::new();
-        let router_data = RouterDataV2 {
-            request: RefundSyncData {
-                connector_refund_id: "ref_12345".to_string(),
-            },
-            ..Default::default()
-        };
-
-        let url = connector.get_url(&router_data).unwrap();
-        assert!(url.contains("ref_12345"));
-        assert!(url.starts_with("https://"));
-    }
-
-    #[test]
-    fn test_empty_refund_id_error() {
-        let connector = {ConnectorName}::new();
-        let router_data = RouterDataV2 {
-            request: RefundSyncData {
-                connector_refund_id: String::new(),
-            },
-            ..Default::default()
-        };
-
-        let result = connector.get_url(&router_data);
-        assert!(result.is_err());
-    }
-}
-```
-
-### Integration Test Pattern
-```rust
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_rsync_flow_integration() {
-        let connector = {ConnectorName}::new();
-        let auth = ConnectorSpecificConfig::{ConnectorName} {
-            api_key: Secret::new("test_key".to_string()),
-            base_url: None,
-        };
-        
-        // Mock successful response
-        let mock_response = types::Response {
-            response: r#"{
-                "id": "ref_12345",
-                "status": "success",
-                "amount": 100.0,
-                "currency": "USD"
-            }"#.to_string(),
-            status_code: 200,
-            headers: None,
-        };
-
-        let router_data = RouterDataV2 {
-            request: RefundSyncData {
-                connector_refund_id: "ref_12345".to_string(),
-            },
-            connector_config: auth,
-            ..Default::default()
-        };
-
-        let result = connector.handle_response_v2(&router_data, None, mock_response).unwrap();
-        assert!(result.response.is_ok());
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -827,7 +693,7 @@ mod integration_tests {
 
 ### ✅ Testing Coverage
 
-- [ ] **Unit Tests**: Request/response transformations, status mapping, URL construction
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] **Integration Tests**: End-to-end flow testing with mock responses
 - [ ] **Error Tests**: Error response handling and edge cases
 - [ ] **Validation Tests**: Invalid input handling
@@ -1079,8 +945,10 @@ For high-frequency RSync operations, consider implementing request caching:
 fn should_skip_sync(&self, req: &RouterDataV2<RSync, ...>) -> bool {
     // Skip sync if recently queried (within last 30 seconds)
     let cache_key = format!("rsync_{}", req.request.connector_refund_id);
+    // `timestamp`: i64 unix seconds. Read the clock via common_utils::date_time
+    // (std::time::SystemTime::now is disallowed in connector code).
     self.cache.get(&cache_key).map(|timestamp| {
-        SystemTime::now().duration_since(timestamp).unwrap().as_secs() < 30
+        common_utils::date_time::now_unix_timestamp() - timestamp < 30
     }).unwrap_or(false)
 }
 ```

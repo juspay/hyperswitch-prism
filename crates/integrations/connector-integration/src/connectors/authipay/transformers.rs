@@ -198,11 +198,11 @@ impl<T: PaymentMethodDataTypes>
     ) -> Result<Self, Self::Error> {
         // Use FloatMajorUnitForConnector to properly convert minor to major unit
         let converter = FloatMajorUnitForConnector;
-        let amount_major = converter
-            .convert(item.request.amount.amount, item.request.currency)
-            .change_context(IntegrationError::RequestEncodingFailed {
+        let amount_major = converter.convert(&item.request.money).change_context(
+            IntegrationError::RequestEncodingFailed {
                 context: Default::default(),
-            })?;
+            },
+        )?;
 
         let transaction_amount = TransactionAmount {
             total: amount_major,
@@ -295,13 +295,10 @@ impl TryFrom<&RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, Paymen
         // The get_connector_transaction_id() method will validate this in get_url()
         // No validation needed here
 
-        // Get capture amount from minor_amount_to_capture
-        let capture_amount = item.request.amount_to_capture.amount;
-
         // Convert amount to FloatMajorUnit format
         let converter = FloatMajorUnitForConnector;
         let amount_major = converter
-            .convert(capture_amount, item.request.currency)
+            .convert(&item.request.capture_money)
             .change_context(IntegrationError::RequestEncodingFailed {
                 context: Default::default(),
             })?;
@@ -499,7 +496,7 @@ fn extract_network_fields(
 // ===== STATUS MAPPING FUNCTION =====
 // CRITICAL: This checks BOTH transactionResult AND transactionStatus, AND considers transactionType
 
-fn map_status(
+pub(super) fn map_status(
     authipay_status: Option<AuthipayPaymentStatus>,
     authipay_result: Option<AuthipayPaymentResult>,
     authipay_state: Option<AuthipayTransactionState>,
@@ -517,10 +514,13 @@ fn map_status(
                 }
             }
             AuthipayTransactionState::Captured | AuthipayTransactionState::Settled => {
-                // Only trust CAPTURED/SETTLED if transaction type matches
+                // Only trust CAPTURED/SETTLED if transaction type matches. A PSync on the
+                // original PREAUTH id reports PREAUTH + CAPTURED once it has been captured.
                 if matches!(
                     transaction_type,
-                    AuthipayTransactionType::Sale | AuthipayTransactionType::Postauth
+                    AuthipayTransactionType::Sale
+                        | AuthipayTransactionType::Postauth
+                        | AuthipayTransactionType::Preauth
                 ) {
                     return AttemptStatus::Charged;
                 }
@@ -805,7 +805,7 @@ impl TryFrom<&RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseD
         // Convert refund amount to major unit format
         let converter = FloatMajorUnitForConnector;
         let amount_major = converter
-            .convert(item.request.refund_amount.amount, item.request.currency)
+            .convert(&item.request.refund_money)
             .change_context(IntegrationError::RequestEncodingFailed {
                 context: Default::default(),
             })?;
@@ -1112,12 +1112,13 @@ impl TryFrom<ResponseRouterData<AuthipayPaymentsResponse, Self>>
 // ===== VOIDPC REQUEST STRUCTURE =====
 // VoidPostCapture (Reverse) — cancels a captured (PostAuth) transaction before settlement
 // Uses requestType: VoidTransaction (distinct from Void which uses VoidPreAuthTransactions)
-// AUTHIPAY always voids the full original amount; partial void is not supported
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthipayVoidPCRequest {
     pub request_type: AuthipayRequestType,
+    /// Amount to void; optional on VoidTransaction.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transaction_amount: Option<TransactionAmount>,
 }
 
 // ===== VOIDPC REQUEST TRANSFORMATION =====
@@ -1130,16 +1131,33 @@ impl
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(
-        _item: &RouterDataV2<
+        item: &RouterDataV2<
             VoidPC,
             PaymentFlowData,
             PaymentsCancelPostCaptureData,
             PaymentsResponseData,
         >,
     ) -> Result<Self, Self::Error> {
-        // VoidTransaction requires no amount — AUTHIPAY always voids the full original amount
+        // VoidTransaction voids the full original amount unless transactionAmount is sent.
+        let transaction_amount = item
+            .request
+            .money
+            .as_ref()
+            .map(|amount| {
+                FloatMajorUnitForConnector
+                    .convert(amount)
+                    .change_context(IntegrationError::RequestEncodingFailed {
+                        context: Default::default(),
+                    })
+                    .map(|total| TransactionAmount {
+                        total,
+                        currency: amount.currency(),
+                    })
+            })
+            .transpose()?;
         Ok(Self {
             request_type: AuthipayRequestType::VoidTransaction,
+            transaction_amount,
         })
     }
 }
@@ -1213,25 +1231,42 @@ impl TryFrom<ResponseRouterData<AuthipayPaymentsResponse, Self>>
             item.response.transaction_state.clone(),
         );
 
-        let description = post_capture_void_status
-            .is_post_capture_void_failure()
-            .then(|| {
-                item.response.error_message.clone().or_else(|| {
-                    item.response
-                        .processor
-                        .as_ref()
-                        .and_then(|p| p.response_message.clone())
-                })
-            })
-            .flatten();
+        let response = if post_capture_void_status.is_post_capture_void_failure() {
+            let message = item.response.error_message.clone();
+            let code = item
+                .response
+                .processor
+                .as_ref()
+                .and_then(|p| p.response_message.clone())
+                .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string());
 
-        Ok(Self {
-            response: Ok(PaymentsResponseData::PostCaptureVoidResponse {
+            Err(ErrorResponse {
+                code,
+                message: message
+                    .clone()
+                    .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
+                reason: message,
+                status_code: item.http_code,
+                attempt_status: None,
+                connector_transaction_id: Some(item.response.ipg_transaction_id.clone()),
+                network_advice_code: None,
+                network_decline_code: None,
+                network_error_message: None,
+                typed_connector_response: None,
+                raw_connector_response: None,
+                raw_connector_request: None,
+                typed_connector_request: None,
+            })
+        } else {
+            Ok(PaymentsResponseData::PostCaptureVoidResponse {
                 post_capture_void_status,
                 connector_reference_id: Some(item.response.ipg_transaction_id.clone()),
-                description,
                 status_code: item.http_code,
-            }),
+            })
+        };
+
+        Ok(Self {
+            response,
             ..item.router_data
         })
     }

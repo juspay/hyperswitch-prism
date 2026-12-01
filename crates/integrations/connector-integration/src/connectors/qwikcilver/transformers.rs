@@ -1,5 +1,5 @@
 use common_enums::{AttemptStatus, RechargeStatus, RefundStatus};
-use common_utils::types::FloatMajorUnit;
+use common_utils::types::{AmountConvertor, FloatMajorUnit};
 use domain_types::{
     connector_flow::{
         Authorize, CreatePaymentMethod, GetPaymentMethod, PaymentMethodEligibility, Recharge,
@@ -281,16 +281,13 @@ where
         let amount = item
             .connector
             .amount_converter
-            .convert(
-                item.router_data.request.amount.amount,
-                item.router_data.request.currency,
-            )
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: qc_err_ctx(
                     format!(
                         "Failed to convert Redeem amount {} {} to FloatMajorUnit. \
                          Qwikcilver expects major-unit decimals (e.g. 0.20 AED).",
-                        item.router_data.request.amount.amount.get_amount_as_i64(),
+                        item.router_data.request.money.amount().get_amount_as_i64(),
                         item.router_data.request.currency,
                     ),
                     "Verify `amount.amount.amount` is a non-negative integer and \
@@ -469,6 +466,17 @@ where
         >,
     ) -> Result<Self, Self::Error> {
         let req = &item.router_data.request;
+        if req.refund_money.amount() != req.payment_money.amount() {
+            return Err(error_stack::report!(IntegrationError::NotSupported {
+                message: "Partial refunds".to_string(),
+                connector: "qwikcilver",
+                context: qc_err_ctx(
+                    "Qwikcilver Cancel Redeem reverses the complete original redemption and does not accept a refund amount.",
+                    "Request a full refund for the original redemption.",
+                ),
+            }));
+        }
+
         let txn = req.connector_transaction_id.parse::<i64>().map_err(|_| {
             error_stack::report!(IntegrationError::InvalidDataFormat {
                 field_name: "connector_transaction_id",
@@ -597,12 +605,12 @@ where
         let amount = item
             .connector
             .amount_converter
-            .convert(req.amount.amount, req.currency)
+            .convert(&req.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: qc_err_ctx(
                     format!(
                         "Failed to convert Recharge amount {} {} to FloatMajorUnit.",
-                        req.amount.amount.get_amount_as_i64(),
+                        req.money.amount().get_amount_as_i64(),
                         req.currency,
                     ),
                     "Verify `amount.amount.amount` is a non-negative integer and \
@@ -668,15 +676,17 @@ pub struct QwikcilverRechargeResponse {
     pub error_description: Option<String>,
 }
 
-impl TryFrom<ResponseRouterData<QwikcilverRechargeResponse, Self>>
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<QwikcilverRechargeResponse, QwikcilverRouterData<Self, T>>>
     for RouterDataV2<Recharge, PaymentFlowData, RechargeRequestData, RechargeResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<QwikcilverRechargeResponse, Self>,
+        item: ResponseRouterData<QwikcilverRechargeResponse, QwikcilverRouterData<Self, T>>,
     ) -> Result<Self, Self::Error> {
-        let mut data = item.router_data;
+        let connector = item.router_data.connector;
+        let mut data = item.router_data.router_data;
         let body = item.response;
         data.resource_common_data.raw_connector_response =
             serde_json::to_string(&body).ok().map(Secret::new);
@@ -691,16 +701,14 @@ impl TryFrom<ResponseRouterData<QwikcilverRechargeResponse, Self>>
                     .or_else(|| data.request.connector_payment_method_id.clone());
                 let recharge_currency = data.request.currency;
                 let payment_method_details = body.wallet.as_ref().map(|w| {
-                    let balance =
-                        crate::connectors::qwikcilver::QwikcilverAmountConvertor::convert_back(
-                            w.balance,
-                            recharge_currency,
-                        )
-                        .ok();
+                    let balance = connector
+                        .convert_back(w.balance, recharge_currency)
+                        .ok()
+                        .map(|money| money.amount());
                     let items = w
                         .card
                         .as_ref()
-                        .and_then(|c| card_to_wallet_item(c, Some(recharge_currency)))
+                        .and_then(|c| card_to_wallet_item(&connector, c, Some(recharge_currency)))
                         .map(|item| vec![item])
                         .unwrap_or_default();
                     PaymentMethodDetails::Wallet(WalletDetails {
@@ -1003,6 +1011,7 @@ fn map_wallet_item_status(s: Option<&String>) -> common_enums::WalletItemStatus 
 const LAST_FOUR_DIGITS_LEN: usize = 4;
 
 fn card_to_wallet_item(
+    amount_converter: &impl AmountConvertor<Output = FloatMajorUnit>,
     card: &QwikcilverCard,
     currency: Option<common_enums::Currency>,
 ) -> Option<payment_method_data::WalletItem> {
@@ -1014,34 +1023,31 @@ fn card_to_wallet_item(
     }
     last_four.reverse();
     let wallet_item_id: String = last_four.into_iter().collect();
-    let available_balance = currency.and_then(|c| {
-        crate::connectors::qwikcilver::QwikcilverAmountConvertor::convert_back(card.amount, c)
-            .ok()
-            .map(|minor| common_utils::types::Money {
-                amount: minor,
-                currency: c,
-            })
-    });
+    let available_balance =
+        currency.and_then(|c| amount_converter.convert_back(card.amount, c).ok());
     Some(payment_method_data::WalletItem {
         wallet_item_id,
         product_id: card.card_program_name.clone().unwrap_or_default(),
         status: map_wallet_item_status(card.card_status.as_ref()),
-        available_balance,
+        available_balance_money: available_balance,
         expiry_date: card.expiry.as_ref().map(|e| e.peek().to_string()),
     })
 }
 
 fn wallet_details_to_payment_method_details(
+    amount_converter: &impl AmountConvertor<Output = FloatMajorUnit>,
     wallet: &QwikcilverWalletDetails,
     currency: Option<common_enums::Currency>,
 ) -> PaymentMethodDetails {
-    let balance = wallet.balance.zip(currency).and_then(|(b, c)| {
-        crate::connectors::qwikcilver::QwikcilverAmountConvertor::convert_back(b, c).ok()
-    });
+    let balance = wallet
+        .balance
+        .zip(currency)
+        .and_then(|(b, c)| amount_converter.convert_back(b, c).ok())
+        .map(|money| money.amount());
     let items = wallet
         .card
         .as_ref()
-        .and_then(|c| card_to_wallet_item(c, currency))
+        .and_then(|c| card_to_wallet_item(amount_converter, c, currency))
         .map(|item| vec![item])
         .unwrap_or_default();
     PaymentMethodDetails::Wallet(WalletDetails {
@@ -1094,7 +1100,8 @@ fn customer_details_to_customer_info(
     }
 }
 
-impl TryFrom<ResponseRouterData<QwikcilverWalletEnvelope, Self>>
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<QwikcilverWalletEnvelope, QwikcilverRouterData<Self, T>>>
     for RouterDataV2<
         CreatePaymentMethod,
         PaymentFlowData,
@@ -1105,9 +1112,10 @@ impl TryFrom<ResponseRouterData<QwikcilverWalletEnvelope, Self>>
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<QwikcilverWalletEnvelope, Self>,
+        item: ResponseRouterData<QwikcilverWalletEnvelope, QwikcilverRouterData<Self, T>>,
     ) -> Result<Self, Self::Error> {
-        let mut data = item.router_data;
+        let connector = item.router_data.connector;
+        let mut data = item.router_data.router_data;
         let body = item.response;
         data.resource_common_data.raw_connector_response =
             serde_json::to_string(&body).ok().map(Secret::new);
@@ -1120,7 +1128,7 @@ impl TryFrom<ResponseRouterData<QwikcilverWalletEnvelope, Self>>
                     merchant_payment_method_id: merchant_pm_id,
                     connector_payment_method_id: Some(wallet.wallet_number.clone().expose()),
                     payment_method_details: Some(wallet_details_to_payment_method_details(
-                        wallet, currency,
+                        &connector, wallet, currency,
                     )),
                     customer: wallet.customer.as_ref().map(|c| {
                         customer_details_to_customer_info(c, wallet.external_wallet_id.as_ref())
@@ -1160,7 +1168,8 @@ impl TryFrom<ResponseRouterData<QwikcilverWalletEnvelope, Self>>
     }
 }
 
-impl TryFrom<ResponseRouterData<QwikcilverGetWalletResponse, Self>>
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<QwikcilverGetWalletResponse, QwikcilverRouterData<Self, T>>>
     for RouterDataV2<
         GetPaymentMethod,
         PaymentFlowData,
@@ -1171,9 +1180,10 @@ impl TryFrom<ResponseRouterData<QwikcilverGetWalletResponse, Self>>
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<QwikcilverGetWalletResponse, Self>,
+        item: ResponseRouterData<QwikcilverGetWalletResponse, QwikcilverRouterData<Self, T>>,
     ) -> Result<Self, Self::Error> {
-        let mut data = item.router_data;
+        let connector = item.router_data.connector;
+        let mut data = item.router_data.router_data;
         let body = item.response.0;
         data.resource_common_data.raw_connector_response =
             serde_json::to_string(&body).ok().map(Secret::new);
@@ -1187,7 +1197,9 @@ impl TryFrom<ResponseRouterData<QwikcilverGetWalletResponse, Self>>
                 {
                     (
                         Some(wallet.wallet_number.clone().expose()),
-                        Some(wallet_details_to_payment_method_details(wallet, currency)),
+                        Some(wallet_details_to_payment_method_details(
+                            &connector, wallet, currency,
+                        )),
                         wallet.customer.as_ref().map(|c| {
                             customer_details_to_customer_info(c, wallet.external_wallet_id.as_ref())
                         }),
@@ -1221,7 +1233,8 @@ impl TryFrom<ResponseRouterData<QwikcilverGetWalletResponse, Self>>
 /// the wallet's status: ACTIVE → Eligible, INACTIVE → Ineligible. The resolved wallet's
 /// payment method details (balance, items, etc.) are returned alongside the eligibility
 /// verdict in the same response.
-impl TryFrom<ResponseRouterData<QwikcilverEligibilityResponse, Self>>
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<QwikcilverEligibilityResponse, QwikcilverRouterData<Self, T>>>
     for RouterDataV2<
         PaymentMethodEligibility,
         PaymentFlowData,
@@ -1232,15 +1245,16 @@ impl TryFrom<ResponseRouterData<QwikcilverEligibilityResponse, Self>>
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<QwikcilverEligibilityResponse, Self>,
+        item: ResponseRouterData<QwikcilverEligibilityResponse, QwikcilverRouterData<Self, T>>,
     ) -> Result<Self, Self::Error> {
-        let mut data = item.router_data;
+        let connector = item.router_data.connector;
+        let mut data = item.router_data.router_data;
         let body = item.response.0;
         data.resource_common_data.raw_connector_response =
             serde_json::to_string(&body).ok().map(Secret::new);
         data.response = match body.response_code {
             QWIKCILVER_SUCCESS_CODE => {
-                let currency = data.request.amount.currency;
+                let currency = data.request.money.currency();
                 let (eligibility, payment_method_details) =
                     if let Some(wallet) = body.wallet.as_ref() {
                         let eligibility = match map_wallet_status(wallet.status.as_ref()) {
@@ -1257,6 +1271,7 @@ impl TryFrom<ResponseRouterData<QwikcilverEligibilityResponse, Self>>
                         (
                             eligibility,
                             Some(wallet_details_to_payment_method_details(
+                                &connector,
                                 wallet,
                                 Some(currency),
                             )),

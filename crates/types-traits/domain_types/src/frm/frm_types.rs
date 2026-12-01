@@ -1,11 +1,11 @@
 use crate::{
     connector_types::{
-        ConnectorResponseHeaders, CustomerInfo, RawConnectorRequestResponse,
+        ConnectorResponseHeaders, CustomerInfo, DomainData, RawConnectorRequestResponse,
         ServerAuthenticationTokenResponseData,
     },
     mandates::MandateAmountData,
     payment_address::{OrderDetailsWithAmount, PaymentAddress},
-    payment_method_data::{DefaultPCIHolder, PaymentMethodData},
+    payment_method_data::{CustomerDocumentDetails, DefaultPCIHolder, PaymentMethodData},
     router_request_types::BrowserInformation,
     types::Connectors,
 };
@@ -70,21 +70,30 @@ impl ConnectorResponseHeaders for FrmFlowData {
     }
 }
 
-/// Merchant details used for FRM risk scoring.
+/// Merchant account details supplied with payment or risk requests.
 #[derive(Debug, Clone, Default)]
 pub struct MerchantDetails {
     pub merchant_id: Option<String>,
     pub merchant_category_code: Option<u32>,
+    pub merchant_country_code: Option<common_enums::CountryAlpha2>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct InstallmentDetails {
+    pub installment_count: u32,
 }
 
 /// Request data for pre-risk check
 #[derive(Debug, Clone)]
 pub struct PreRiskCheckRequest {
-    pub amount: Money,
+    pub money: Money,
     pub customer_info: Option<CustomerInfo>,
     pub payment_method: Option<PaymentMethodData<DefaultPCIHolder>>,
     pub browser_info: Option<BrowserInformation>,
     pub merchant_transaction_id: Option<String>,
+    pub merchant_order_id: Option<String>,
+    pub installment_details: Option<InstallmentDetails>,
+    pub order_description: Option<String>,
     pub order_details: Option<Vec<OrderDetailsWithAmount>>,
     pub address: Option<PaymentAddress>,
     pub metadata: Option<Secret<String>>,
@@ -97,6 +106,14 @@ pub struct PreRiskCheckRequest {
     pub merchant_details: Option<MerchantDetails>,
     /// Payment method sub-type (e.g. `Card`, `GooglePay`, `UpiCollect`) for risk scoring.
     pub payment_method_type: Option<PaymentMethodType>,
+    /// Billing-side identity document (CPF/CNPJ).
+    pub billing_document_data: Option<CustomerDocumentDetails>,
+    /// Shipping/buyer identity document.
+    /// Falls back to the billing document when absent.
+    pub shipping_document_data: Option<CustomerDocumentDetails>,
+    /// Domain-specific order context (travel, hotel, airline…) as a typed
+    /// object.
+    pub domain_data: Option<DomainData>,
 }
 
 /// Response data for pre-risk check
@@ -112,10 +129,14 @@ pub struct PreRiskCheckResponse {
 /// Request data for post-risk check
 #[derive(Debug, Clone)]
 pub struct PostRiskCheckRequest {
-    pub amount: Money,
+    pub money: Money,
     pub customer_info: Option<CustomerInfo>,
     pub payment_method: Option<PaymentMethodData<DefaultPCIHolder>>,
+    pub browser_info: Option<BrowserInformation>,
     pub merchant_transaction_id: Option<String>,
+    pub merchant_order_id: Option<String>,
+    pub installment_details: Option<InstallmentDetails>,
+    pub order_description: Option<String>,
     pub order_details: Option<Vec<OrderDetailsWithAmount>>,
     pub metadata: Option<Secret<String>>,
     pub connector_feature_data: Option<Secret<String>>,
@@ -124,6 +145,11 @@ pub struct PostRiskCheckRequest {
     pub connector_transaction_id: Option<String>,
     pub payment_connector: Option<grpc_api_types::payments::Connector>,
     pub address: Option<PaymentAddress>,
+    /// Billing-side identity document (CPF/CNPJ).
+    pub billing_document_data: Option<CustomerDocumentDetails>,
+    /// Shipping/buyer identity document.
+    pub shipping_document_data: Option<CustomerDocumentDetails>,
+    pub domain_data: Option<DomainData>,
 }
 
 /// Response data for post-risk check
@@ -141,7 +167,7 @@ pub struct PostRiskCheckResponse {
 #[derive(Debug, Clone)]
 pub struct FrmPaymentOutcomeRequest {
     pub connector_transaction_id: Option<String>,
-    pub amount: Money,
+    pub money: Money,
     pub frm_transaction_id: Option<String>,
     pub payment_status: Option<AttemptStatus>,
     pub merchant_transaction_id: Option<String>,
@@ -155,7 +181,7 @@ pub struct FrmPaymentOutcomeRequest {
 #[derive(Debug, Clone)]
 pub struct FrmRefundProcessedRequest {
     pub connector_transaction_id: Option<String>,
-    pub amount: Money,
+    pub money: Money,
     pub frm_transaction_id: Option<String>,
     pub connector_refund_id: Option<String>,
     pub merchant_refund_id: Option<String>,
@@ -170,7 +196,7 @@ pub struct FrmRefundProcessedRequest {
 #[derive(Debug, Clone)]
 pub struct FrmChargebackReceivedRequest {
     pub connector_transaction_id: Option<String>,
-    pub amount: Money,
+    pub money: Money,
     pub frm_transaction_id: Option<String>,
     pub connector_dispute_id: Option<String>,
     pub merchant_dispute_id: Option<String>,

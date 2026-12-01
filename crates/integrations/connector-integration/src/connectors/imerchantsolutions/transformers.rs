@@ -397,7 +397,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     holder: card_data.get_optional_cardholder_name(),
                 });
                 Ok(Self {
-                    amount: item.router_data.request.amount.amount,
+                    amount: item.router_data.request.money.amount(),
                     currency: item.router_data.request.currency,
                     reference: item
                         .router_data
@@ -481,7 +481,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         }
                     }?;
                     Ok(Self {
-                        amount: item.router_data.request.amount.amount,
+                        amount: item.router_data.request.money.amount(),
                         currency: item.router_data.request.currency,
                         reference: item
                             .router_data
@@ -535,7 +535,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         }
                     }?;
                     Ok(Self {
-                        amount: item.router_data.request.amount.amount,
+                        amount: item.router_data.request.money.amount(),
                         currency: item.router_data.request.currency,
                         reference: item
                             .router_data
@@ -593,6 +593,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::BluecodeRedirect {}
                 | WalletData::MbWay(_)
                 | WalletData::Satispay(_)
+                | WalletData::SatispayIntent(_)
+                | WalletData::SatispayQr(_)
                 | WalletData::Wero(_)
                 | WalletData::LazyPayRedirect(_)
                 | WalletData::PhonePeRedirect(_)
@@ -604,6 +606,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::Skrill(_)
                 | WalletData::Neteller(_)
                 | WalletData::PaymayaRedirect(_)
+                | WalletData::AliPayPlusRedirect {}
+                | WalletData::BoostRedirect {}
                 | WalletData::PayhereRedirect {} => {
                     Err(errors::IntegrationError::NotImplemented(
                         utils::get_unimplemented_payment_method_error_message("Imerchantsolutions"),
@@ -723,13 +727,26 @@ pub enum CaptureMode {
 }
 
 impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<ResponseRouterData<ImerchantsolutionsPaymentsResponseData, Self>>
-    for RouterDataV2<F, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
+    TryFrom<
+        ResponseRouterData<
+            ImerchantsolutionsPaymentsResponseData,
+            ImerchantsolutionsRouterData<Self, T>,
+        >,
+    > for RouterDataV2<F, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(
-        item: ResponseRouterData<ImerchantsolutionsPaymentsResponseData, Self>,
+        item: ResponseRouterData<
+            ImerchantsolutionsPaymentsResponseData,
+            ImerchantsolutionsRouterData<Self, T>,
+        >,
     ) -> Result<Self, Self::Error> {
+        let connector = item.router_data.connector;
+        let item = ResponseRouterData {
+            response: item.response,
+            router_data: item.router_data.router_data,
+            http_code: item.http_code,
+        };
         let status = item.response.status.clone().into();
 
         if is_payment_failure(status) {
@@ -786,10 +803,13 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
             Ok(Self {
                 resource_common_data: PaymentFlowData {
                     status,
-                    amount_capturable: Some(common_utils::types::Money {
-                        amount: item.response.amount.value,
-                        currency: item.router_data.request.currency,
-                    }),
+                    capturable_money: Some(utils::response_amount_to_money(
+                        &connector,
+                        item.response.amount.value,
+                        item.router_data.request.currency,
+                        item.http_code,
+                        domain_types::connector_types::ConnectorEnum::Imerchantsolutions,
+                    )?),
                     ..item.router_data.resource_common_data
                 },
                 response: Ok(PaymentsResponseData::TransactionResponse {
@@ -838,7 +858,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             T,
         >,
     ) -> Result<Self, Self::Error> {
-        let amount = item.router_data.request.amount.amount;
+        let amount = item.router_data.request.money.amount();
         let currency = item.router_data.request.currency;
         let reference = item
             .router_data
@@ -964,13 +984,26 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 }
 
 impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<ResponseRouterData<ImerchantsolutionsPaymentsResponseData, Self>>
-    for RouterDataV2<F, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>
+    TryFrom<
+        ResponseRouterData<
+            ImerchantsolutionsPaymentsResponseData,
+            ImerchantsolutionsRouterData<Self, T>,
+        >,
+    > for RouterDataV2<F, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(
-        item: ResponseRouterData<ImerchantsolutionsPaymentsResponseData, Self>,
+        item: ResponseRouterData<
+            ImerchantsolutionsPaymentsResponseData,
+            ImerchantsolutionsRouterData<Self, T>,
+        >,
     ) -> Result<Self, Self::Error> {
+        let connector = item.router_data.connector;
+        let item = ResponseRouterData {
+            response: item.response,
+            router_data: item.router_data.router_data,
+            http_code: item.http_code,
+        };
         let status = item.response.status.clone().into();
 
         if is_payment_failure(status) {
@@ -1002,10 +1035,13 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
             Ok(Self {
                 resource_common_data: PaymentFlowData {
                     status,
-                    amount_capturable: Some(common_utils::types::Money {
-                        amount: item.response.amount.value,
-                        currency: item.router_data.request.currency,
-                    }),
+                    capturable_money: Some(utils::response_amount_to_money(
+                        &connector,
+                        item.response.amount.value,
+                        item.router_data.request.currency,
+                        item.http_code,
+                        domain_types::connector_types::ConnectorEnum::Imerchantsolutions,
+                    )?),
                     ..item.router_data.resource_common_data
                 },
                 response: Ok(PaymentsResponseData::TransactionResponse {
@@ -1156,18 +1192,28 @@ pub enum ImerchantsolutionsWebhookStatus {
     Refused,
 }
 
-impl<F> TryFrom<ResponseRouterData<ImerchantsolutionsPaymentSyncResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
+impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        ResponseRouterData<
+            ImerchantsolutionsPaymentSyncResponse,
+            ImerchantsolutionsRouterData<Self, T>,
+        >,
+    > for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(
-        item: ResponseRouterData<ImerchantsolutionsPaymentSyncResponse, Self>,
+        item: ResponseRouterData<
+            ImerchantsolutionsPaymentSyncResponse,
+            ImerchantsolutionsRouterData<Self, T>,
+        >,
     ) -> Result<Self, Self::Error> {
         let ResponseRouterData {
             response,
             router_data,
             http_code,
         } = item;
+        let connector = router_data.connector;
+        let router_data = router_data.router_data;
 
         let is_multiple_capture_psync_flow = match router_data.request.sync_type {
             SyncRequestType::MultipleCaptureSync => true,
@@ -1224,18 +1270,30 @@ impl<F> TryFrom<ResponseRouterData<ImerchantsolutionsPaymentSyncResponse, Self>>
                     Ok(Self {
                         resource_common_data: PaymentFlowData {
                             status: response.status.clone().into(),
-                            amount_captured: response.total_captured.map(|amount| {
-                                common_utils::types::Money {
-                                    amount,
-                                    currency: router_data.request.currency,
-                                }
-                            }),
-                            amount_capturable: response.remaining_amount.map(|amount| {
-                                common_utils::types::Money {
-                                    amount,
-                                    currency: router_data.request.currency,
-                                }
-                            }),
+                            captured_money: response
+                                .total_captured
+                                .map(|amount| {
+                                    utils::response_amount_to_money(
+                                        &connector,
+                                        amount,
+                                        router_data.request.money.currency(),
+                                        http_code,
+                                        domain_types::connector_types::ConnectorEnum::Imerchantsolutions,
+                                    )
+                                })
+                                .transpose()?,
+                            capturable_money: response
+                                .remaining_amount
+                                .map(|amount| {
+                                    utils::response_amount_to_money(
+                                        &connector,
+                                        amount,
+                                        router_data.request.money.currency(),
+                                        http_code,
+                                        domain_types::connector_types::ConnectorEnum::Imerchantsolutions,
+                                    )
+                                })
+                                .transpose()?,
                             ..router_data.resource_common_data
                         },
                         response: Ok(PaymentsResponseData::MultipleCaptureResponse {
@@ -1248,18 +1306,30 @@ impl<F> TryFrom<ResponseRouterData<ImerchantsolutionsPaymentSyncResponse, Self>>
                     Ok(Self {
                         resource_common_data: PaymentFlowData {
                             status,
-                            amount_captured: response.total_captured.map(|amount| {
-                                common_utils::types::Money {
-                                    amount,
-                                    currency: router_data.request.currency,
-                                }
-                            }),
-                            amount_capturable: response.remaining_amount.map(|amount| {
-                                common_utils::types::Money {
-                                    amount,
-                                    currency: router_data.request.currency,
-                                }
-                            }),
+                            captured_money: response
+                                .total_captured
+                                .map(|amount| {
+                                    utils::response_amount_to_money(
+                                        &connector,
+                                        amount,
+                                        router_data.request.money.currency(),
+                                        http_code,
+                                        domain_types::connector_types::ConnectorEnum::Imerchantsolutions,
+                                    )
+                                })
+                                .transpose()?,
+                            capturable_money: response
+                                .remaining_amount
+                                .map(|amount| {
+                                    utils::response_amount_to_money(
+                                        &connector,
+                                        amount,
+                                        router_data.request.money.currency(),
+                                        http_code,
+                                        domain_types::connector_types::ConnectorEnum::Imerchantsolutions,
+                                    )
+                                })
+                                .transpose()?,
                             ..router_data.resource_common_data
                         },
                         response: Ok(PaymentsResponseData::TransactionResponse {
@@ -1327,22 +1397,34 @@ impl<F> TryFrom<ResponseRouterData<ImerchantsolutionsPaymentSyncResponse, Self>>
                         }
                         _ => (None, None),
                     };
-                    let amount_captured =
-                        amount_captured.map(|amount| common_utils::types::Money {
-                            amount,
-                            currency: router_data.request.currency,
-                        });
-                    let amount_capturable =
-                        amount_capturable.map(|amount| common_utils::types::Money {
-                            amount,
-                            currency: router_data.request.currency,
-                        });
+                    let amount_captured = amount_captured
+                        .map(|amount| {
+                            utils::response_amount_to_money(
+                                &connector,
+                                amount,
+                                router_data.request.money.currency(),
+                                http_code,
+                                domain_types::connector_types::ConnectorEnum::Imerchantsolutions,
+                            )
+                        })
+                        .transpose()?;
+                    let amount_capturable = amount_capturable
+                        .map(|amount| {
+                            utils::response_amount_to_money(
+                                &connector,
+                                amount,
+                                router_data.request.money.currency(),
+                                http_code,
+                                domain_types::connector_types::ConnectorEnum::Imerchantsolutions,
+                            )
+                        })
+                        .transpose()?;
 
                     Ok(Self {
                         resource_common_data: PaymentFlowData {
                             status,
-                            amount_captured,
-                            amount_capturable,
+                            captured_money: amount_captured,
+                            capturable_money: amount_capturable,
                             ..router_data.resource_common_data
                         },
                         response: Ok(PaymentsResponseData::TransactionResponse {
@@ -1504,7 +1586,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         Ok(Self {
             psp_reference,
-            amount: item.router_data.request.amount_to_capture.amount,
+            amount: item.router_data.request.capture_money.amount(),
             currency: item.router_data.request.currency,
             final_capture,
         })
@@ -1606,7 +1688,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             psp_reference: item.router_data.request.connector_transaction_id.clone(),
-            amount: item.router_data.request.refund_amount.amount,
+            amount: item.router_data.request.refund_money.amount(),
             currency: item.router_data.request.currency,
             reference: Some(item.router_data.request.refund_id.clone()),
             reason: item.router_data.request.reason,

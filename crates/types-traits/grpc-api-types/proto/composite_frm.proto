@@ -18,6 +18,8 @@ syntax = "proto3";
 
 package types;
 
+import "common_types.proto";
+import "domain.proto";
 import "frm.proto";
 import "payment.proto";
 import "payment_methods.proto";
@@ -76,6 +78,25 @@ message CompositeFrmPreRiskCheckRequest {
 
   // Merchant details (id + MCC) for risk scoring.
   optional MerchantDetails merchant_details = 15;
+
+  // Billing-side identity document (CPF/CNPJ).
+  optional CustomerDocumentDetails billing_document_data = 16;
+
+  // Shipping/buyer identity document.
+  optional CustomerDocumentDetails shipping_document_data = 17;
+
+  // Domain-specific order context (travel, hotel, airline…) as a typed
+  // object. 
+  optional DomainData domain_data = 18;
+
+  // Merchant/business order identifier, distinct from the payment-attempt ID.
+  optional string merchant_order_id = 19;
+
+  // Installment details supplied by the application creating the FRM request,
+  optional InstallmentDetails installment_details = 20;
+
+  // Merchant-provided description.
+  optional string order_description = 21;
 }
 
 // Composite request for PostRiskCheck that includes all fields from
@@ -125,6 +146,28 @@ message CompositeFrmPostRiskCheckRequest {
 
   // Billing / shipping address information
   optional PaymentAddress address = 15;
+
+  // Billing-side identity document (CPF/CNPJ)
+  optional CustomerDocumentDetails billing_document_data = 16;
+
+  // Shipping/buyer identity document
+  optional CustomerDocumentDetails shipping_document_data = 17;
+
+  // Browser/device information for risk scoring (same as CompositeFrmPreRiskCheckRequest).
+  optional BrowserInformation browser_info = 18;
+
+  // Domain-specific order context (travel, hotel, airline…) as a typed object
+  // (same as CompositeFrmPreRiskCheckRequest).
+  optional DomainData domain_data = 19;
+
+  // Reanalysis must address the same merchant/business order as creation.
+  optional string merchant_order_id = 20;
+
+  // Installment details supplied by the application creating the FRM request;
+  optional InstallmentDetails installment_details = 21;
+
+  // The same order description must be replayed during reanalysis.
+  optional string order_description = 22;
 }
 
 // ============================================================================

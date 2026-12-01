@@ -95,6 +95,12 @@ impl CardWithNoCvc {
         expand_expiry_year_to_four_digits(&self.card_exp_year)
     }
 
+    pub fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, IntegrationError> {
+        let year = self.get_card_expiry_year_2_digit()?;
+        let month = self.get_card_expiry_month_2_digit()?;
+        Ok(Secret::new(format!("{}{}", year.peek(), month.peek())))
+    }
+
     pub fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, IntegrationError> {
         let year = self.get_card_expiry_year_2_digit()?;
         let month = self.get_card_expiry_month_2_digit()?;
@@ -539,7 +545,7 @@ pub enum OpenBankingData {
 pub enum MobilePaymentData {
     DirectCarrierBilling {
         /// The phone number of the user
-        msisdn: String,
+        msisdn: Secret<String>,
         /// Unique user identifier
         client_uid: Option<String>,
     },
@@ -630,6 +636,25 @@ pub struct PaymentMethodToken {
 pub enum TokenPaymentMethod {
     ApplePay,
     GooglePay,
+    Klarna,
+}
+
+impl TokenPaymentMethod {
+    pub fn payment_method_type(self) -> Option<common_enums::PaymentMethodType> {
+        match self {
+            Self::Klarna => Some(common_enums::PaymentMethodType::Klarna),
+            // Kept `None`: to ensure backward compatibility. As it was sent none and   reporting ApplePay / GooglePay here changes how connectors that branch on it
+            Self::ApplePay | Self::GooglePay => None,
+        }
+    }
+
+    /// The payment method category a token of this kind belongs to.
+    pub fn payment_method(self) -> common_enums::PaymentMethod {
+        match self {
+            Self::Klarna => common_enums::PaymentMethod::PayLater,
+            Self::ApplePay | Self::GooglePay => common_enums::PaymentMethod::Wallet,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -863,9 +888,12 @@ pub enum BankRedirectData {
         card_exp_year: Option<Secret<String>>,
         card_holder_name: Option<Secret<String>>,
     },
+    BancontactIntent {},
+    BancontactQr {},
     Bizum {},
     Blik {
-        blik_code: Option<String>,
+        /// One-time payment code (sensitive)
+        blik_code: Option<Secret<String>>,
     },
     Eps {
         bank_name: Option<common_enums::BankNames>,
@@ -940,7 +968,7 @@ pub enum BankRedirectData {
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub enum PayLaterData {
     KlarnaRedirect {},
-    KlarnaSdk { token: String },
+    KlarnaSdk { token: Secret<String> },
     AffirmRedirect {},
     AfterpayClearpayRedirect {},
     PayBrightRedirect {},
@@ -986,6 +1014,8 @@ pub enum WalletData {
     RevolutPay(RevolutPayData),
     MbWay(MbWayData),
     Satispay(SatispayData),
+    SatispayIntent(SatispayIntentData),
+    SatispayQr(SatispayQrData),
     Wero(WeroData),
     LazyPayRedirect(LazyPayRedirection),
     PhonePeRedirect(PhonePeRedirection),
@@ -995,6 +1025,8 @@ pub enum WalletData {
     EaseBuzzRedirect(EaseBuzzRedirection),
     PaymayaRedirect(PaymayaRedirection),
     PayhereRedirect {},
+    BoostRedirect {},
+    AliPayPlusRedirect {},
     /// Qwikcilver / Pine Labs stored-value wallet — caller supplies the wallet number directly.
     QwikcilverWalletDirect(Box<QwikcilverWalletDirectData>),
     /// Skrill redirect wallet — consumer email is sourced from billing details.
@@ -1004,11 +1036,30 @@ pub enum WalletData {
 }
 
 impl WalletData {
+    /// Reports authentication evidence present in supported decrypted wallet payloads.
+    /// Connectors decide whether that evidence permits skipping additional authentication.
+    pub fn is_authenticated(&self) -> bool {
+        match self {
+            Self::GooglePay(data) => {
+                matches!(&data.tokenization_data, GpayTokenizationData::Decrypted(token) if token.cryptogram.as_ref().is_some_and(|value| !value.peek().is_empty()))
+                    && data
+                        .info
+                        .assurance_details
+                        .as_ref()
+                        .is_some_and(|details| details.card_holder_authenticated)
+            }
+            Self::ApplePay(data) => {
+                matches!(&data.payment_data, ApplePayPaymentData::Decrypted(token) if !token.payment_data.online_payment_cryptogram.peek().is_empty())
+            }
+            _ => false,
+        }
+    }
+
     pub fn get_wallet_token(&self) -> Result<Secret<String>, Error> {
         match self {
             Self::GooglePay(data) => Ok(data.get_googlepay_encrypted_payment_data()?),
             Self::ApplePay(data) => Ok(data.get_applepay_decoded_payment_data()?),
-            Self::PaypalSdk(data) => Ok(Secret::new(data.token.clone())),
+            Self::PaypalSdk(data) => Ok(data.token.clone()),
             _ => Err(IntegrationError::InvalidWallet {
                 context: Default::default(),
             }
@@ -1064,6 +1115,12 @@ pub struct MbWayData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct SatispayData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct SatispayIntentData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct SatispayQrData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct WeroData {}
@@ -1149,8 +1206,8 @@ pub enum PazeWalletData {
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct PayPalWalletData {
-    /// Token generated for the Apple pay
-    pub token: String,
+    /// PayPal SDK token generated for the wallet
+    pub token: Secret<String>,
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
@@ -2025,13 +2082,17 @@ pub struct ReceiverDetails {
 #[serde(rename_all = "snake_case")]
 pub enum DocumentKind {
     /// Cadastro de Pessoas Físicas - the Brazilian individual taxpayer identifier.
+    #[serde(alias = "CPF", alias = "Cpf")]
     Cpf,
     /// Cadastro Nacional da Pessoa Jurídica - the Brazilian business identifier.
+    #[serde(alias = "CNPJ", alias = "Cnpj")]
     Cnpj,
     /// Philippine PhilSys Number (PSN) — a 12-digit national ID required by dLocal for GCash.
+    #[serde(alias = "PSN", alias = "Psn")]
     Psn,
     /// Generic / other non-Brazilian national document. Carried through as-is; the
     /// connector validates it per country. Kept last as the catch-all.
+    #[serde(alias = "OTHER", alias = "Other")]
     Other,
 }
 
@@ -2162,8 +2223,10 @@ pub struct BankAccount {
     pub account_id: Secret<String>,
     pub bank_type: Option<common_enums::BankType>,
     pub bank_holder_type: Option<common_enums::BankHolderType>,
-    pub balance: Option<common_utils::types::Money>,
-    pub available_balance: Option<common_utils::types::Money>,
+    #[serde(rename = "balance")]
+    pub balance_money: Option<common_utils::types::Money>,
+    #[serde(rename = "available_balance")]
+    pub available_balance_money: Option<common_utils::types::Money>,
     pub account_details: Option<BankAccountRoutingDetails>,
     pub bank_name: Option<String>,
 }
@@ -2183,8 +2246,9 @@ pub struct WalletItem {
     pub product_id: String,
     /// Current status of this wallet item
     pub status: common_enums::WalletItemStatus,
+    #[serde(rename = "available_balance")]
     /// Available balance for this item (if applicable)
-    pub available_balance: Option<common_utils::types::Money>,
+    pub available_balance_money: Option<common_utils::types::Money>,
     /// Expiry date of this item (ISO 8601 format)
     pub expiry_date: Option<String>,
 }

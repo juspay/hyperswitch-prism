@@ -60,7 +60,7 @@ or `BodyDecoding`. Do not write those impls for a payout-only connector.
 
 **No `config/superposition.toml` entry and no `connector_specs/<connector>/specs.json` entry are
 required.** Three independent reasons, all in
-`crates/internal/integration-tests/src/bin/check_connector_specs.rs`:
+`tests/regression/src/bin/check_connector_specs.rs`:
 
 1. `main()` enumerates connectors by reading
    `crates/integrations/connector-integration/src/connectors/` only — a connector under
@@ -670,14 +670,14 @@ request designed to carry it.
 6. Ignore `amount` and `source_currency` when the connector does not require them for recipient
    creation. They exist on `PayoutCreateRecipientRequest` for envelope consistency and are not
    semantically meaningful to every connector.
-7. Write unit tests covering each supported `recipient_type × payout_method_data` combination.
+7. Do not add Rust tests or a `payout_flows_test.rs` case (`grace/workflow/1_orchestrator.md` Rule 3); record a manual sandbox run in the PR covering each supported `recipient_type × payout_method_data` combination.
 8. Document the downstream mapping: whatever this flow returns must be threaded into the
    `PayoutTransferRequest` — `payout_connector_metadata` for a Trustly-style opaque handle, or
    `connector_payout_method_id` for a connector that returns a plain id
    (`crates/types-traits/domain_types/src/payouts/payouts_types.rs`).
 9. **No `config/superposition.toml` entry and no `connector_specs/<connector>/specs.json` entry.**
    `PayoutService` is in `IGNORE_SERVICES` in both
-   `crates/internal/integration-tests/src/bin/check_connector_specs.rs` and `check_coverage.rs`, and
+   `tests/regression/src/bin/check_connector_specs.rs` and `check_coverage.rs`, and
    `flow_to_suites()` maps every payout flow to `None`, so payouts sit outside the merge-blocking
    certification gate.
 
@@ -739,14 +739,7 @@ request designed to carry it.
 
 ## Testing Notes
 
-### Unit Tests
-
-Each connector implementing PayoutCreateRecipient should cover:
-
-- `TryFrom<&RouterDataV2<PayoutCreateRecipient, ...>>` for each supported `recipient_type` variant — assert the KYC body is shaped correctly.
-- `TryFrom<&RouterDataV2<PayoutCreateRecipient, ...>>` for each supported `payout_method_data` variant.
-- Response parsing: KYC-pending → `PayoutStatus::RequiresVendorAccountCreation`; KYC-complete → `PayoutStatus::Success`; KYC-failed → `PayoutStatus::Failure`.
-- `payout_method_data = None` → request-time error.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Payouts have no `connector_specs` suite, so prove the cases below with a manual sandbox run recorded in the PR.
 
 ### Integration Scenarios
 
@@ -763,7 +756,7 @@ return `connector_flow_not_implemented`. Trustly's own happy path returns
 `PayoutStatus::RequiresCreation` with the account handle in `payout_connector_metadata`. The in-repo
 gRPC-level harness is `crates/grpc-server/grpc-server/tests/payout_flows_test.rs`; there is no
 `connector_specs` suite for payouts, since `PayoutService` is in `IGNORE_SERVICES` in
-`crates/internal/integration-tests/src/bin/check_connector_specs.rs`.
+`tests/regression/src/bin/check_connector_specs.rs`.
 
 ## Cross-References
 

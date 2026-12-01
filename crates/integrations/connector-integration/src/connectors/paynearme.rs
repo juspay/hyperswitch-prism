@@ -61,7 +61,12 @@ pub mod transformers;
 use std::{fmt::Debug, sync::LazyLock};
 
 use common_enums::{CaptureMethod, CurrencyUnit, PaymentMethod, PaymentMethodType};
-use common_utils::{errors::CustomResult, events, ext_traits::ByteSliceExt};
+use common_utils::{
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
+    types::{FloatMajorUnit, StringMajorUnit},
+};
 use domain_types::{
     connector_flow::{
         Authorize, CreateOrder, PSync, RSync, Refund, RepeatPayment, SetupMandate, Void,
@@ -113,10 +118,6 @@ const FIND_PAYMENT_PATH: &str = "/find_payment";
 const CANCEL_PAYMENT_PATH: &str = "/cancel_payment";
 const REFUND_PAYMENT_PATH: &str = "/refund_payment";
 const MAKE_PAYMENT_PATH: &str = "/make_payment";
-
-// Amounts are sent as decimal strings in base units ("500", "504.99"); the HMAC
-// signature is computed over the string values, so nothing may be numeric.
-macros::create_amount_converter_wrapper!(connector_name: Paynearme, amount_type: StringMajorUnit);
 
 // ===== MACRO PREREQUISITES =====
 macros::create_all_prerequisites!(
@@ -172,7 +173,12 @@ macros::create_all_prerequisites!(
             router_data: RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
         )
     ],
-    amount_converters: [],
+    // Order and payment amounts use major-unit strings. Partial refunds use a numeric
+    // major-unit amount and select that converter in the refund transformer.
+    amount_converters: [
+        amount_converter: StringMajorUnit,
+        refund_amount_converter: FloatMajorUnit
+    ],
     member_functions: {
         pub fn build_headers<F, FCD, Req, Res>(
             &self,
@@ -561,6 +567,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for Paynearme<T>
 {
+    fn validate_psync_reference_id(
+        &self,
+        data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), IntegrationError> {
+        connector_types::validate_psync_connector_transaction_id(data)
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -593,7 +606,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for Paynearme<T>
+    interfaces::webhooks::IncomingWebhook for Paynearme<T>
 {
 }
 

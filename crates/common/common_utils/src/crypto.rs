@@ -137,6 +137,11 @@ pub trait VerifySignature {
     ) -> CustomResult<bool, errors::CryptoError>;
 }
 
+/// Compares two byte slices without short-circuiting on the first mismatch.
+pub fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
+    constant_time_eq::constant_time_eq(left, right)
+}
+
 /// Trait for cryptographically encoding a message
 pub trait EncodeMessage {
     /// Takes in a secret and the message and encodes it, returning bytes
@@ -158,7 +163,7 @@ pub trait DecodeMessage {
 }
 
 /// Represents no cryptographic algorithm.
-/// Implements all crypto traits and acts like a Nop
+/// Passes messages through during encoding and decoding, but never verifies signatures.
 #[derive(Debug)]
 pub struct NoAlgorithm;
 
@@ -179,7 +184,7 @@ impl VerifySignature for NoAlgorithm {
         _signature: &[u8],
         _msg: &[u8],
     ) -> CustomResult<bool, errors::CryptoError> {
-        Ok(true)
+        Ok(false)
     }
 }
 
@@ -319,7 +324,10 @@ impl VerifySignature for Blake3 {
     ) -> CustomResult<bool, errors::CryptoError> {
         let key = blake3::derive_key(&self.0, secret);
         let output = blake3::keyed_hash(&key, msg);
-        Ok(output.as_bytes() == signature)
+        Ok(constant_time_eq::constant_time_eq(
+            output.as_bytes(),
+            signature,
+        ))
     }
 }
 
@@ -492,7 +500,10 @@ impl VerifySignature for Sha512 {
                 .change_context(errors::CryptoError::SignatureVerificationFailed)?,
         );
         let hashed_digest_into_bytes = hashed_digest.into_bytes();
-        Ok(hashed_digest_into_bytes == signature)
+        Ok(constant_time_eq::constant_time_eq(
+            &hashed_digest_into_bytes,
+            signature,
+        ))
     }
 }
 /// MD5 hash function
@@ -516,7 +527,10 @@ impl VerifySignature for Md5 {
         let hashed_digest = Self
             .generate_digest(msg)
             .change_context(errors::CryptoError::SignatureVerificationFailed)?;
-        Ok(hashed_digest == signature)
+        Ok(constant_time_eq::constant_time_eq(
+            &hashed_digest,
+            signature,
+        ))
     }
 }
 
@@ -538,7 +552,10 @@ impl VerifySignature for Sha256 {
             .generate_digest(msg)
             .change_context(errors::CryptoError::SignatureVerificationFailed)?;
         let hashed_digest_into_bytes = hashed_digest.as_slice();
-        Ok(hashed_digest_into_bytes == signature)
+        Ok(constant_time_eq::constant_time_eq(
+            hashed_digest_into_bytes,
+            signature,
+        ))
     }
 }
 
@@ -797,7 +814,24 @@ impl RsaOaepSha256 {
             .change_context(errors::CryptoError::EncodingFailed)
             .attach_printable("Failed to set MGF1 hash to SHA-256")?;
 
+        // Check the input only after OpenSSL has validated that this key supports
+        // RSA-OAEP-SHA256, so invalid key/configuration failures remain internal errors.
+        // RFC 8017: mLen <= k - 2hLen - 2. SHA-256 has a 32-byte digest.
         let key_size = pkey.size();
+        let max_plaintext_length = key_size
+            .checked_sub(2 * 32 + 2)
+            .ok_or(errors::CryptoError::InvalidKeyLength)
+            .attach_printable("RSA key is too small for OAEP-SHA256")?;
+
+        if plaintext.len() > max_plaintext_length {
+            return Err(error_stack::report!(
+                errors::CryptoError::PlaintextTooLong {
+                    max_length: max_plaintext_length,
+                    actual_length: plaintext.len(),
+                }
+            ));
+        }
+
         let mut encrypted = vec![0u8; key_size];
 
         let encrypted_len = ctx
@@ -810,11 +844,87 @@ impl RsaOaepSha256 {
     }
 }
 
+/// Supplies exact wire bytes to a signature without exposing a raw-value getter.
+pub trait SignatureValue {
+    fn update_signature(&self, update: &mut dyn FnMut(&[u8]));
+}
+
+impl<T: AsRef<str>> SignatureValue for T {
+    fn update_signature(&self, update: &mut dyn FnMut(&[u8])) {
+        update(self.as_ref().as_bytes());
+    }
+}
+
+/// Feeds ordered fields into a caller-selected signature algorithm, without separators.
+pub fn update_signature(fields: &[&dyn SignatureValue], mut update: impl FnMut(&[u8])) {
+    for field in fields {
+        field.update_signature(&mut update);
+    }
+}
+
+/// Compares two signature byte strings without leaking the first differing position.
+pub fn signatures_match(expected: &[u8], received: &[u8]) -> bool {
+    constant_time_eq::constant_time_eq(expected, received)
+}
+
 #[cfg(test)]
 mod crypto_tests {
     #![allow(clippy::expect_used)]
     use super::{DecodeMessage, EncodeMessage, SignMessage, VerifySignature};
-    use crate::crypto::GenerateDigest;
+    use crate::{crypto::GenerateDigest, errors::CryptoError};
+    use openssl::{ec::EcGroup, nid::Nid, pkey::PKey, rsa::Rsa};
+
+    #[test]
+    fn no_algorithm_never_verifies_signatures() {
+        let algorithm: Box<dyn VerifySignature> = Box::new(super::NoAlgorithm);
+        for (secret, signature, message) in [
+            (&b""[..], &b""[..], &b""[..]),
+            (&b"secret"[..], &b"signature"[..], &b"message"[..]),
+        ] {
+            assert!(!algorithm
+                .verify_signature(secret, signature, message)
+                .expect("unsupported verification should return false"));
+        }
+    }
+
+    #[test]
+    fn rsa_oaep_sha256_reports_plaintext_length_overflow() {
+        let rsa = Rsa::generate(2048).expect("2048-bit RSA key generation");
+        let public_key_der = rsa.public_key_to_der().expect("public key DER encoding");
+
+        // RFC 8017: 256-byte modulus - 2 * 32-byte SHA-256 digest - 2 = 190 bytes.
+        super::RsaOaepSha256::encrypt(&public_key_der, &[0; 190])
+            .expect("190-byte plaintext must fit");
+
+        let error = super::RsaOaepSha256::encrypt(&public_key_der, &[0; 191])
+            .expect_err("191-byte plaintext must exceed OAEP-SHA256 capacity");
+
+        assert!(matches!(
+            error.current_context(),
+            CryptoError::PlaintextTooLong {
+                max_length: 190,
+                actual_length: 191,
+            }
+        ));
+    }
+
+    #[test]
+    fn rsa_oaep_sha256_does_not_report_invalid_key_as_plaintext_overflow() {
+        let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).expect("P-256 curve");
+        let ec_key = openssl::ec::EcKey::generate(&group).expect("EC key generation");
+        let public_key_der = PKey::from_ec_key(ec_key)
+            .expect("EC PKey")
+            .public_key_to_der()
+            .expect("public key DER encoding");
+
+        let error = super::RsaOaepSha256::encrypt(&public_key_der, &[0; 191])
+            .expect_err("an EC key must not be accepted for RSA encryption");
+
+        assert!(matches!(
+            error.current_context(),
+            CryptoError::EncodingFailed
+        ));
+    }
 
     #[test]
     fn test_hmac_sha256_sign_message() {

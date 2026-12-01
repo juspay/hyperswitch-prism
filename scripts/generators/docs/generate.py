@@ -15,7 +15,7 @@ How it works:
   3. Outputs docs-generated/connectors/{name}.md
 
 To add docs for a new connector:
-  - Run field-probe to generate probe data: cd crates/internal/field-probe && cargo r
+  - Run field-probe to generate probe data: cd tools/field-probe && cargo r
   - Run: python3 scripts/generators/docs/generate.py {name}
 """
 
@@ -350,7 +350,7 @@ def _build_proto_metadata(proto_dir: Path) -> tuple[list[dict], dict]:
     from google.protobuf.descriptor_pb2 import FileDescriptorSet, FieldDescriptorProto
 
     grpc_include = os.path.join(os.path.dirname(protoc.__file__), "_proto")
-    protos = ["services.proto", "payment.proto", "payment_methods.proto",
+    protos = ["services.proto", "dispute.proto", "payment.proto", "payment_methods.proto",
               "sdk_config.proto", "payouts.proto", "composite_payment.proto",
               "composite_services.proto"]
 

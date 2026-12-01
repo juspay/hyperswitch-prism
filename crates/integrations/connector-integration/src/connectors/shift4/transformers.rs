@@ -1,6 +1,10 @@
 use crate::types::ResponseRouterData;
 use common_enums::{AttemptStatus, AuthorizationStatus, Currency, RefundStatus};
-use common_utils::{pii, request::Method, types::MinorUnit};
+use common_utils::{
+    pii,
+    request::Method,
+    types::{AmountConvertor, MinorUnit},
+};
 use domain_types::{
     connector_flow::{
         Authorize, Capture, ClientAuthenticationToken, CreateConnectorCustomer,
@@ -638,7 +642,7 @@ impl<T: PaymentMethodDataTypes> Shift4CardData<T> {
             address_line1: billing_address.and_then(|addr| addr.line1.clone()),
             address_line2: billing_address.and_then(|addr| addr.line2.clone()),
             address_city: billing_address.and_then(|addr| addr.city.clone()),
-            address_state: billing_address.and_then(|addr| addr.state.clone()),
+            address_state: billing_address.and_then(|addr| addr.get_optional_state()),
             address_zip: billing_address.and_then(|addr| addr.zip.clone()),
             address_country: billing_address
                 .and_then(|addr| addr.country)
@@ -725,7 +729,7 @@ impl Shift4Address {
             line1: address.line1.clone(),
             line2: address.line2.clone(),
             city: address.city.clone(),
-            state: address.state.clone(),
+            state: address.get_optional_state(),
             zip: address.zip.clone(),
             country: address.country,
         };
@@ -934,7 +938,7 @@ impl<T: PaymentMethodDataTypes>
             PaymentsResponseData,
         >,
     ) -> Result<Self, Self::Error> {
-        let is_zero_amount = item.request.amount.amount == MinorUnit::new(0);
+        let is_zero_amount = item.request.money.amount() == MinorUnit::new(0);
         // Shift4 rejects a zero-amount charge that asks to be captured with
         // HTTP 400 `{"type":"invalid_request","message":"Zero amount charge cannot
         // be captured"}` (verified against api.shift4.com). A zero-amount charge is
@@ -1095,7 +1099,7 @@ impl<T: PaymentMethodDataTypes>
         //   cardholder's statement, so aliasing the descriptor onto it would
         //   silently change its meaning.
         Ok(Self {
-            amount: item.request.amount.amount,
+            amount: item.request.money.amount(),
             currency: item.request.currency,
             captured,
             description: item.resource_common_data.description.clone(),
@@ -1234,6 +1238,25 @@ fn get_shift4_captured_amount(response: &Shift4PaymentsResponse) -> Option<Minor
         .then_some(response.amount)
 }
 
+fn get_shift4_captured_money(
+    amount_converter: &impl AmountConvertor<Output = MinorUnit>,
+    response: &Shift4PaymentsResponse,
+    currency: Currency,
+    http_code: u16,
+) -> Result<Option<common_utils::types::Money>, error_stack::Report<ConnectorError>> {
+    get_shift4_captured_amount(response)
+        .map(|amount| {
+            crate::utils::response_amount_to_money(
+                amount_converter,
+                amount,
+                currency,
+                http_code,
+                domain_types::connector_types::ConnectorEnum::Shift4,
+            )
+        })
+        .transpose()
+}
+
 /// Redirect target Shift4 hands back for APM / redirect flows, if any.
 fn get_shift4_redirection_data(response: &Shift4PaymentsResponse) -> Option<Box<RedirectForm>> {
     response
@@ -1307,6 +1330,13 @@ fn build_shift4_connector_response(
             card_network: None,
             domestic_network: None,
             auth_code: response.auth_code.clone(),
+            processor_card_network: None,
+            card_subtype: None,
+            card_segment_type: None,
+            funding_source: None,
+            card_type: None,
+            issuer_name: None,
+            issuer_country: None,
         },
     ))
 }
@@ -1439,14 +1469,21 @@ pub enum Shift4PaymentStatus {
     Unknown,
 }
 
-impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<Shift4PaymentsResponse, Self>>
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<Shift4PaymentsResponse, Shift4RouterData<Self, T>>>
     for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<Shift4PaymentsResponse, Self>,
+        item: ResponseRouterData<Shift4PaymentsResponse, Shift4RouterData<Self, T>>,
     ) -> Result<Self, Self::Error> {
+        let connector = item.router_data.connector;
+        let item = ResponseRouterData {
+            response: item.response,
+            router_data: item.router_data.router_data,
+            http_code: item.http_code,
+        };
         let status = get_shift4_attempt_status(&item.response);
         let connector_response = build_shift4_connector_response(&item.response);
 
@@ -1493,17 +1530,18 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<Shift4PaymentsRespons
             })
         };
 
-        let amount_captured =
-            get_shift4_captured_amount(&item.response).map(|amount| common_utils::types::Money {
-                amount,
-                currency: item.router_data.request.currency,
-            });
+        let amount_captured = get_shift4_captured_money(
+            &connector,
+            &item.response,
+            item.router_data.request.currency,
+            item.http_code,
+        )?;
 
         Ok(Self {
             response,
             resource_common_data: PaymentFlowData {
                 status,
-                amount_captured,
+                captured_money: amount_captured,
                 // AVS / CVV / ANI results are reported on both the success and the
                 // decline path — a declined charge is precisely when the merchant
                 // needs to know the AVS or CVV verdict.
@@ -1516,14 +1554,21 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<Shift4PaymentsRespons
 }
 
 // PSync response transformation - reuses Shift4PaymentsResponse and status mapping logic
-impl TryFrom<ResponseRouterData<Shift4PaymentsResponse, Self>>
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<Shift4PaymentsResponse, Shift4RouterData<Self, T>>>
     for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<Shift4PaymentsResponse, Self>,
+        item: ResponseRouterData<Shift4PaymentsResponse, Shift4RouterData<Self, T>>,
     ) -> Result<Self, Self::Error> {
+        let connector = item.router_data.connector;
+        let item = ResponseRouterData {
+            response: item.response,
+            router_data: item.router_data.router_data,
+            http_code: item.http_code,
+        };
         let status = get_shift4_attempt_status(&item.response);
         let connector_response = build_shift4_connector_response(&item.response);
 
@@ -1553,17 +1598,18 @@ impl TryFrom<ResponseRouterData<Shift4PaymentsResponse, Self>>
             })
         };
 
-        let amount_captured =
-            get_shift4_captured_amount(&item.response).map(|amount| common_utils::types::Money {
-                amount,
-                currency: item.router_data.request.currency,
-            });
+        let amount_captured = get_shift4_captured_money(
+            &connector,
+            &item.response,
+            item.router_data.request.money.currency(),
+            item.http_code,
+        )?;
 
         Ok(Self {
             response,
             resource_common_data: PaymentFlowData {
                 status,
-                amount_captured,
+                captured_money: amount_captured,
                 connector_response,
                 ..item.router_data.resource_common_data
             },
@@ -1573,14 +1619,21 @@ impl TryFrom<ResponseRouterData<Shift4PaymentsResponse, Self>>
 }
 
 // Capture response transformation - reuses Shift4PaymentsResponse
-impl TryFrom<ResponseRouterData<Shift4PaymentsResponse, Self>>
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<Shift4PaymentsResponse, Shift4RouterData<Self, T>>>
     for RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<Shift4PaymentsResponse, Self>,
+        item: ResponseRouterData<Shift4PaymentsResponse, Shift4RouterData<Self, T>>,
     ) -> Result<Self, Self::Error> {
+        let connector = item.router_data.connector;
+        let item = ResponseRouterData {
+            response: item.response,
+            router_data: item.router_data.router_data,
+            http_code: item.http_code,
+        };
         let status = get_shift4_attempt_status(&item.response);
         let connector_response = build_shift4_connector_response(&item.response);
 
@@ -1631,17 +1684,18 @@ impl TryFrom<ResponseRouterData<Shift4PaymentsResponse, Self>>
 
         // The charge `amount` is the captured amount after a capture, so a
         // partial capture of 400 reports 400 captured.
-        let amount_captured =
-            get_shift4_captured_amount(&item.response).map(|amount| common_utils::types::Money {
-                amount,
-                currency: item.router_data.request.currency,
-            });
+        let amount_captured = get_shift4_captured_money(
+            &connector,
+            &item.response,
+            item.router_data.request.currency,
+            item.http_code,
+        )?;
 
         Ok(Self {
             response,
             resource_common_data: PaymentFlowData {
                 status,
-                amount_captured,
+                captured_money: amount_captured,
                 connector_response,
                 ..item.router_data.resource_common_data
             },
@@ -1669,7 +1723,7 @@ impl TryFrom<&RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseD
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             charge_id: item.request.connector_transaction_id.clone(),
-            amount: item.request.refund_amount.amount,
+            amount: item.request.refund_money.amount(),
         })
     }
 }
@@ -2050,7 +2104,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         }
 
         Ok(Self {
-            amount: request.amount_to_capture.amount,
+            amount: request.capture_money.amount(),
         })
     }
 }
@@ -2392,7 +2446,7 @@ impl<T: PaymentMethodDataTypes>
         // Same rule as Authorize: Shift4 rejects a captured zero-amount charge
         // ("Zero amount charge cannot be captured"), and no funds move on one.
         let captured =
-            item.request.amount.amount != MinorUnit::new(0) && item.request.is_auto_capture();
+            item.request.money.amount() != MinorUnit::new(0) && item.request.is_auto_capture();
 
         let is_payment_method_charge =
             matches!(source, Shift4RepeatPaymentSource::PaymentMethod { .. });
@@ -2401,7 +2455,7 @@ impl<T: PaymentMethodDataTypes>
         // (same reasoning as the Authorize builder): `billing_descriptor` and
         // Level 2 / Level 3 data have no field on `POST /charges`.
         Ok(Self {
-            amount: item.request.amount.amount,
+            amount: item.request.money.amount(),
             currency: item.request.currency,
             captured,
             description: item.resource_common_data.description.clone(),
@@ -2462,14 +2516,21 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
 // RepeatPayment Response transformation — the charge object shared with
 // Authorize, mapped through the same status table and decline builder.
-impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<Shift4RepeatPaymentResponse, Self>>
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<Shift4RepeatPaymentResponse, Shift4RouterData<Self, T>>>
     for RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<Shift4RepeatPaymentResponse, Self>,
+        item: ResponseRouterData<Shift4RepeatPaymentResponse, Shift4RouterData<Self, T>>,
     ) -> Result<Self, Self::Error> {
+        let connector = item.router_data.connector;
+        let item = ResponseRouterData {
+            response: item.response,
+            router_data: item.router_data.router_data,
+            http_code: item.http_code,
+        };
         let status = get_shift4_attempt_status(&item.response);
         let connector_response = build_shift4_connector_response(&item.response);
 
@@ -2505,17 +2566,18 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<Shift4RepeatPaymentRe
             })
         };
 
-        let amount_captured =
-            get_shift4_captured_amount(&item.response).map(|amount| common_utils::types::Money {
-                amount,
-                currency: item.router_data.request.currency,
-            });
+        let amount_captured = get_shift4_captured_money(
+            &connector,
+            &item.response,
+            item.router_data.request.currency,
+            item.http_code,
+        )?;
 
         Ok(Self {
             response,
             resource_common_data: PaymentFlowData {
                 status,
-                amount_captured,
+                captured_money: amount_captured,
                 connector_response,
                 ..item.router_data.resource_common_data
             },
@@ -2583,7 +2645,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             line_items: vec![Shift4LineItem {
                 product: Shift4InlineProduct {
                     name: "Payment".to_string(),
-                    amount: router_data.request.amount.amount,
+                    amount: router_data.request.money.amount(),
                     currency: router_data.request.currency,
                 },
                 quantity: 1,
@@ -2642,7 +2704,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         Ok(Self {
-            amount: item.router_data.request.amount.amount,
+            amount: item.router_data.request.money.amount(),
         })
     }
 }
@@ -2861,9 +2923,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // zero-dollar auth.
         let amount = item
             .request
-            .amount
+            .money
             .as_ref()
-            .map(|amount| amount.amount)
+            .map(|amount| amount.amount())
             .ok_or_else(|| {
                 error_stack::report!(IntegrationError::MissingRequiredField {
                     field_name: "amount",
@@ -3013,7 +3075,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 // SetupMandate Response transformation - reuses Shift4PaymentsResponse and the
 // shared status table, and extracts the stored credential (`card.id` or
 // `paymentMethod.id`) as the mandate plus its owning customer.
-impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<Shift4SetupMandateResponse, Self>>
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<Shift4SetupMandateResponse, Shift4RouterData<Self, T>>>
     for RouterDataV2<
         SetupMandate,
         PaymentFlowData,
@@ -3024,8 +3087,14 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<Shift4SetupMandateRes
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<Shift4SetupMandateResponse, Self>,
+        item: ResponseRouterData<Shift4SetupMandateResponse, Shift4RouterData<Self, T>>,
     ) -> Result<Self, Self::Error> {
+        let connector = item.router_data.connector;
+        let item = ResponseRouterData {
+            response: item.response,
+            router_data: item.router_data.router_data,
+            http_code: item.http_code,
+        };
         let mut status = get_shift4_attempt_status(&item.response);
 
         // A zero-amount setup is a verification that holds no funds and can never
@@ -3037,9 +3106,9 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<Shift4SetupMandateRes
             && item
                 .router_data
                 .request
-                .amount
+                .money
                 .as_ref()
-                .is_some_and(|amount| amount.amount == MinorUnit::new(0))
+                .is_some_and(|amount| amount.amount() == MinorUnit::new(0))
         {
             status = AttemptStatus::Charged;
         }
@@ -3114,17 +3183,18 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<Shift4SetupMandateRes
         // A non-zero setup is sent captured, so its settled amount is reported
         // like any other captured charge's. A zero-amount verification is sent
         // uncaptured and reports none, although its status is `Charged`.
-        let amount_captured =
-            get_shift4_captured_amount(&item.response).map(|amount| common_utils::types::Money {
-                amount,
-                currency: item.router_data.request.currency,
-            });
+        let amount_captured = get_shift4_captured_money(
+            &connector,
+            &item.response,
+            item.router_data.request.currency,
+            item.http_code,
+        )?;
 
         Ok(Self {
             response,
             resource_common_data: PaymentFlowData {
                 status,
-                amount_captured,
+                captured_money: amount_captured,
                 connector_customer,
                 connector_response,
                 ..item.router_data.resource_common_data

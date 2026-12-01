@@ -1,4 +1,4 @@
-use crate::types::ResponseRouterData;
+use crate::{types::ResponseRouterData, utils::response_amount_to_money};
 use base64::{engine::general_purpose, Engine};
 use cards::CardNumber;
 use common_enums::{AttemptStatus, RefundStatus};
@@ -6,28 +6,31 @@ use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     crypto::{self, RsaOaepSha256, SignMessage},
     pii::SecretSerdeValue,
+    types::FloatMajorUnitForConnector,
     FloatMajorUnit,
 };
 use domain_types::{
     connector_flow::{
-        Authorize, Capture, PSync, RSync, Refund, RepeatPayment, ServerAuthenticationToken,
-        SetupMandate, Void,
+        Authorize, Capture, IncrementalAuthorization, PSync, RSync, Refund, RepeatPayment,
+        ServerAuthenticationToken, SetupMandate, Void, VoidPC,
     },
     connector_types::{
-        MandateReference, MandateReferenceId, PaymentFlowData, PaymentVoidData,
-        PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData,
-        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
-        ResponseId, ServerAuthenticationTokenRequestData, ServerAuthenticationTokenResponseData,
-        SetupMandateRequestData,
+        EventType, MandateIds, MandateReference, MandateReferenceId, PaymentFlowData,
+        PaymentVoidData, PaymentWebhookReference, PaymentsAuthorizeData,
+        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsIncrementalAuthorizationData,
+        PaymentsResponseData, PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData,
+        RefundsResponseData, RepeatPaymentData, ResponseId, ServerAuthenticationTokenRequestData,
+        ServerAuthenticationTokenResponseData, SetupMandateRequestData, WebhookResourceReference,
     },
     errors,
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::{
         ApplePayPaymentData, CardWithNoCvc, GpayTokenizationData, PaymentMethodData,
-        PaymentMethodDataTypes, WalletData,
+        PaymentMethodDataTypes, RawCardNumber, WalletData,
     },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
+    router_request_types::CaptureIntegrityObject,
     utils,
 };
 use error_stack::ResultExt;
@@ -36,16 +39,24 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) const ACCESS_TOKEN_SEPARATOR: &str = "|||";
 pub(crate) const TOKEN_SOURCE_TRANSARMOR: &str = "TRANSARMOR";
+pub(crate) const TOKEN_SOURCE_NETWORK_TOKEN: &str = "NETWORK_TOKEN";
 const MERCHANT_INVOICE_NUMBER_MAX_LEN: usize = 12;
 const FISERV_PAYMENT_METHOD_ENCRYPTION_URL: &str =
     "https://developer.fiserv.com/product/CommerceHub/docs/Payment-Methods/Payment-Methods.mdx";
-const FISERV_PAYMENT_AUTHENTICATION_URL: &str =
+pub(crate) const FISERV_PAYMENT_AUTHENTICATION_URL: &str =
     "https://developer.fiserv.com/product/CommerceHub/docs/Developer-Resources/Authentication/Authentication.mdx";
-const FISERV_CHARGES_API_VERSION_URL: &str = "https://developer.fiserv.com/product/CommerceHub/api/post/payments/v1/charges?branch=active&version=1.26.0602";
+pub(crate) const FISERV_CHARGES_API_VERSION_URL: &str = "https://developer.fiserv.com/product/CommerceHub/api/post/payments/v1/charges?branch=active&version=1.26.0602";
+pub(crate) const FISERV_CANCEL_API_URL: &str =
+    "https://developer.fiserv.com/product/CommerceHub/api/post/payments/v1/cancels?branch=active";
+pub(crate) const FISERV_INCREMENTAL_AUTH_DOC_URL: &str =
+    "https://developer.fiserv.com/product/CommerceHub/docs/Payment-Operations/Accept-Payments/Incremental-Auth.mdx?branch=active";
 const FISERV_TOKEN_API_VERSION_URL: &str = "https://developer.fiserv.com/product/CommerceHub/api/post/payments-vas/v1/tokens?branch=active&version=1.26.0602";
 const FISERV_TRANSACTION_DETAILS_DOC_URL: &str =
     "https://developer.fiserv.com/product/CommerceHub/docs/Reference/Master-Data/Transaction-Details.mdx";
+const FISERV_TRANSACTION_INTERACTION_DOC_URL: &str =
+    "https://developer.fiserv.com/product/CommerceHub/docs/Reference/Master-Data/Transaction-Interaction.mdx?branch=active#electronic-commerce-indicator-eci";
 const FISERV_DECRYPTED_WALLET_DOC_URL: &str = "https://developer.fiserv.com/product/CommerceHub/docs/Payment-Methods/Digital-Wallets/Decrypted-Wallet/Decrypted-Wallet.mdx";
+const FISERV_STORED_CREDENTIALS_DOC_URL: &str = "https://developer.fiserv.com/product/CommerceHub/docs/Payment-Methods/Stored-Credentials/Stored-Credentials.mdx?branch=active";
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum FiservcommercehubEncryptionType {
@@ -63,6 +74,50 @@ pub struct EncryptedCardData {
     pub key_id: String,
     pub encryption_block: Secret<String>,
     pub encryption_block_fields: String,
+}
+
+fn encrypt_fiserv_block(
+    public_key_der: &[u8],
+    plaintext: &[u8],
+    field_name: &'static str,
+    doc_url: &'static str,
+    additional_context: &'static str,
+) -> Result<Vec<u8>, error_stack::Report<errors::IntegrationError>> {
+    RsaOaepSha256::encrypt(public_key_der, plaintext).map_err(|error| {
+        let integration_error = match error.current_context() {
+            common_utils::errors::CryptoError::PlaintextTooLong {
+                max_length,
+                actual_length,
+            } => errors::IntegrationError::MaxFieldLengthViolated {
+                connector: "fiservcommercehub".to_string(),
+                field_name: field_name.to_string(),
+                max_length: *max_length,
+                received_length: *actual_length,
+                context: errors::IntegrationErrorContext {
+                    doc_url: Some(doc_url.to_string()),
+                    suggested_action: Some(
+                        "Reduce the UTF-8 byte length of the payment data included in the Fiserv encryption block"
+                            .to_string(),
+                    ),
+                    additional_context: Some(
+                        "The combined payment data exceeds the RSA-OAEP-SHA256 capacity of the active Fiserv public key"
+                            .to_string(),
+                    ),
+                },
+            },
+            _ => errors::IntegrationError::RequestEncodingFailed {
+                context: errors::IntegrationErrorContext {
+                    doc_url: Some(doc_url.to_string()),
+                    suggested_action: Some(
+                        "Ensure the RSA public key is correctly configured and valid".to_string(),
+                    ),
+                    additional_context: Some(additional_context.to_string()),
+                },
+            },
+        };
+
+        error.change_context(integration_error)
+    })
 }
 
 fn encrypt_card_data<T: PaymentMethodDataTypes>(
@@ -100,19 +155,14 @@ fn encrypt_card_data<T: PaymentMethodDataTypes>(
         "card.cardData:{card_data_len},card.nameOnCard:{name_on_card_len},card.expirationMonth:{expiration_month_len},card.expirationYear:{expiration_year_len},card.securityCode:{security_code_len}"
     );
 
-    let encrypted_bytes = RsaOaepSha256::encrypt(public_key_der, plain_block.as_bytes())
-        .change_context(errors::IntegrationError::RequestEncodingFailed {
-            context: errors::IntegrationErrorContext {
-                doc_url: Some(FISERV_PAYMENT_METHOD_ENCRYPTION_URL.to_string()),
-                suggested_action: Some(
-                    "Ensure the RSA public key is correctly configured and valid".to_string(),
-                ),
-                additional_context: Some(
-                    "RSA OAEP-SHA256 encryption for card data failed".to_string(),
-                ),
-            },
-        })
-        .attach_printable("RSA OAEP-SHA256 encryption of card data failed")?;
+    let encrypted_bytes = encrypt_fiserv_block(
+        public_key_der,
+        plain_block.as_bytes(),
+        "payment_method_data.card",
+        FISERV_PAYMENT_METHOD_ENCRYPTION_URL,
+        "RSA OAEP-SHA256 encryption for card data failed",
+    )
+    .attach_printable("RSA OAEP-SHA256 encryption of card data failed")?;
 
     let encryption_block = Secret::new(general_purpose::STANDARD.encode(&encrypted_bytes));
 
@@ -233,21 +283,14 @@ fn encrypt_decrypted_wallet_data(
 
     let encryption_block_fields = field_descriptors.join(",");
 
-    let encrypted_bytes = RsaOaepSha256::encrypt(public_key_der, plain_block.as_bytes())
-        .change_context(errors::IntegrationError::RequestEncodingFailed {
-            context: errors::IntegrationErrorContext {
-                doc_url: Some(FISERV_DECRYPTED_WALLET_DOC_URL.to_string()),
-                suggested_action: Some(
-                    "Ensure the MUPK RSA public key is correctly configured for wallet encryption"
-                        .to_string(),
-                ),
-                additional_context: Some(
-                    "RSA OAEP-SHA256 encryption of decrypted wallet payment data failed"
-                        .to_string(),
-                ),
-            },
-        })
-        .attach_printable("RSA OAEP-SHA256 encryption of decrypted wallet data failed")?;
+    let encrypted_bytes = encrypt_fiserv_block(
+        public_key_der,
+        plain_block.as_bytes(),
+        "payment_method_data.decrypted_wallet",
+        FISERV_DECRYPTED_WALLET_DOC_URL,
+        "RSA OAEP-SHA256 encryption of decrypted wallet payment data failed",
+    )
+    .attach_printable("RSA OAEP-SHA256 encryption of decrypted wallet data failed")?;
 
     let encrypted_block = Secret::new(general_purpose::STANDARD.encode(&encrypted_bytes));
 
@@ -299,19 +342,14 @@ fn encrypt_card_data_no_cvc(
         "card.cardData:{card_data_len},card.nameOnCard:{name_on_card_len},card.expirationMonth:{expiration_month_len},card.expirationYear:{expiration_year_len}"
     );
 
-    let encrypted_bytes = RsaOaepSha256::encrypt(public_key_der, plain_block.as_bytes())
-        .change_context(errors::IntegrationError::RequestEncodingFailed {
-            context: errors::IntegrationErrorContext {
-                doc_url: Some(FISERV_PAYMENT_METHOD_ENCRYPTION_URL.to_string()),
-                suggested_action: Some(
-                    "Ensure the RSA public key is correctly configured and valid".to_string(),
-                ),
-                additional_context: Some(
-                    "RSA OAEP-SHA256 encryption for card data failed".to_string(),
-                ),
-            },
-        })
-        .attach_printable("RSA OAEP-SHA256 encryption of card data failed")?;
+    let encrypted_bytes = encrypt_fiserv_block(
+        public_key_der,
+        plain_block.as_bytes(),
+        "payment_method_data.card",
+        FISERV_PAYMENT_METHOD_ENCRYPTION_URL,
+        "RSA OAEP-SHA256 encryption for card data failed",
+    )
+    .attach_printable("RSA OAEP-SHA256 encryption of card data failed")?;
 
     let encryption_block = Secret::new(general_purpose::STANDARD.encode(&encrypted_bytes));
 
@@ -320,6 +358,27 @@ fn encrypt_card_data_no_cvc(
         encryption_block,
         encryption_block_fields,
     })
+}
+
+fn encrypt_network_mit_card<T: PaymentMethodDataTypes>(
+    card_number: &RawCardNumber<T>,
+    card_exp_month: &Secret<String>,
+    card_exp_year: &Secret<String>,
+    card_holder_name: Option<&Secret<String>>,
+    key_id: String,
+    public_key_der: &[u8],
+) -> Result<EncryptedCardData, error_stack::Report<errors::IntegrationError>> {
+    // A network-MIT card has no CVC. Reuse the existing PaymentCard encryption
+    // format, while rejecting vault aliases that cannot be substituted inside
+    // the encrypted block.
+    let card_without_cvc = CardWithNoCvc {
+        card_number: card_number.try_card_number("fiservcommercehub")?,
+        card_exp_month: card_exp_month.clone(),
+        card_exp_year: card_exp_year.clone(),
+        card_holder_name: card_holder_name.cloned(),
+        ..Default::default()
+    };
+    encrypt_card_data_no_cvc(&card_without_cvc, key_id, public_key_der)
 }
 
 /// Builds a `DecryptedWallet` source payload from hyperswitch's in-memory wallet data.
@@ -519,6 +578,22 @@ fn build_decrypted_wallet_source(
     }
 }
 
+fn get_decrypted_wallet_eci_indicator(wallet_data: &WalletData) -> Option<String> {
+    match wallet_data {
+        WalletData::ApplePay(apple_pay_data) => match &apple_pay_data.payment_data {
+            ApplePayPaymentData::Decrypted(decrypted_apple_pay) => {
+                decrypted_apple_pay.payment_data.eci_indicator.clone()
+            }
+            ApplePayPaymentData::Encrypted(_) => None,
+        },
+        WalletData::GooglePay(gpay_data) => match &gpay_data.tokenization_data {
+            GpayTokenizationData::Decrypted(decrypted_gpay) => decrypted_gpay.eci_indicator.clone(),
+            GpayTokenizationData::Encrypted(_) => None,
+        },
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct FiservcommercehubAuthType {
     pub api_key: Secret<String>,
@@ -683,6 +758,14 @@ pub struct FiservcommercehubAuthorizeRequest {
     pub additional_data_3ds: Option<FiservcommercehubAdditionalData3DS>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stored_credentials: Option<FiservcommercehubStoredCredentials>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub network_details: Option<FiservcommercehubNetworkDetails>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiservcommercehubNetworkDetails {
+    pub transaction_link_identifier: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -706,6 +789,8 @@ pub struct FiservcommercehubPaymentTokenSource {
     pub decline_duplicates: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card: Option<FiservcommercehubTokenCardInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cryptogram: Option<Secret<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -829,7 +914,50 @@ impl From<Option<&common_enums::PaymentChannel>> for FiservcommercehubOrigin {
 pub struct FiservcommercehubTransactionInteractionReq {
     pub origin: FiservcommercehubOrigin,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub eci_indicator: Option<String>,
+    pub eci_indicator: Option<FiservcommercehubEciIndicator>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FiservcommercehubEciIndicator {
+    SecureEcom,
+    NonAuthEcom,
+    ChannelEncrypted,
+    NonSecureEcom,
+    AmexPaymentToken,
+}
+
+impl TryFrom<&str> for FiservcommercehubEciIndicator {
+    type Error = error_stack::Report<errors::IntegrationError>;
+
+    fn try_from(eci: &str) -> Result<Self, Self::Error> {
+        let eci = eci.trim();
+        let normalized_eci = eci.to_ascii_uppercase();
+        let indicator = match normalized_eci.as_str() {
+            // CommerceHub's 3DS table maps Visa/Amex/Discover 5/6/7 and Mastercard 2/1/0.
+            "05" | "5" | "02" | "2" | "SECURE_ECOM" => Some(Self::SecureEcom),
+            "06" | "6" | "01" | "1" | "NON_AUTH_ECOM" => Some(Self::NonAuthEcom),
+            "07" | "7" | "00" | "0" | "CHANNEL_ENCRYPTED" => Some(Self::ChannelEncrypted),
+            "NON_SECURE_ECOM" => Some(Self::NonSecureEcom),
+            "AMEX_PAYMENT_TOKEN" => Some(Self::AmexPaymentToken),
+            _ => None,
+        };
+
+        indicator.ok_or_else(|| {
+            error_stack::report!(errors::IntegrationError::InvalidDataFormat {
+                field_name: "authentication_data.eci",
+                context: errors::IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Use network ECI 5/6/7 (Visa, Amex, Discover) or 2/1/0 (Mastercard), or a documented CommerceHub eciIndicator enum".to_string(),
+                    ),
+                    doc_url: Some(FISERV_TRANSACTION_INTERACTION_DOC_URL.to_string()),
+                    additional_context: Some(format!(
+                        "CommerceHub does not accept the provided ECI value: {eci}"
+                    )),
+                },
+            })
+        })
+    }
 }
 
 // =============================================================================
@@ -850,7 +978,7 @@ pub enum FiservcommercehubStoredCredentialSequence {
     Subsequent,
 }
 
-/// Reference: https://developer.fiserv.com/product/CommerceHub/docs/Payment-Methods/Tokenization/Stored-Credentials.mdx
+/// Reference: https://developer.fiserv.com/product/CommerceHub/docs/Payment-Methods/Stored-Credentials/Stored-Credentials.mdx?branch=active
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FiservcommercehubStoredCredentials {
@@ -886,6 +1014,109 @@ impl FiservcommercehubStoredCredentials {
             scheme_original_amount,
         }
     }
+}
+
+fn card_stored_credentials(
+    mandate_id: Option<&MandateIds>,
+    is_customer_initiated_mandate: bool,
+    requires_network_reference: bool,
+) -> Result<
+    (
+        Option<FiservcommercehubStoredCredentials>,
+        Option<FiservcommercehubNetworkDetails>,
+    ),
+    error_stack::Report<errors::IntegrationError>,
+> {
+    let network_reference = mandate_id.and_then(|ids| match ids.mandate_reference_id.as_ref() {
+        Some(MandateReferenceId::NetworkMandateId(reference)) => Some((
+            reference.network_transaction_id.as_str(),
+            reference.transaction_link_id.as_deref(),
+        )),
+        // Raised by the NetworkToken Authorize arm when the payment is a MIT replaying a
+        // network token under `recurring_details: network_transaction_id_and_network_token`.
+        Some(MandateReferenceId::NetworkTokenWithNTI(reference)) => Some((
+            reference.network_transaction_id.as_str(),
+            reference.transaction_link_id.as_deref(),
+        )),
+        _ => None,
+    });
+
+    stored_credentials_for_network_reference(
+        network_reference,
+        is_customer_initiated_mandate,
+        requires_network_reference,
+    )
+}
+
+/// Shared by both the Authorize flow (via [`card_stored_credentials`], which extracts the
+/// reference out of a `MandateIds`) and the RepeatPayment flow's `NetworkMandateId` /
+/// `NetworkTokenWithNTI` arms (whose reference types carry the same
+/// `network_transaction_id` + `transaction_link_id` shape but aren't the same Rust type).
+fn stored_credentials_for_network_reference(
+    network_reference: Option<(&str, Option<&str>)>,
+    is_customer_initiated_mandate: bool,
+    requires_network_reference: bool,
+) -> Result<
+    (
+        Option<FiservcommercehubStoredCredentials>,
+        Option<FiservcommercehubNetworkDetails>,
+    ),
+    error_stack::Report<errors::IntegrationError>,
+> {
+    match network_reference {
+        Some((network_transaction_id, transaction_link_id)) => {
+            let network_transaction_id = network_transaction_id.trim();
+            if network_transaction_id.is_empty() {
+                return Err(error_stack::report!(
+                    errors::IntegrationError::MissingRequiredField {
+                        field_name: "mandate_id.network_transaction_id",
+                        context: errors::IntegrationErrorContext {
+                            doc_url: Some(FISERV_STORED_CREDENTIALS_DOC_URL.to_string()),
+                            ..Default::default()
+                        },
+                    }
+                ));
+            }
+
+            let network_details = transaction_link_id.map(|id| FiservcommercehubNetworkDetails {
+                transaction_link_identifier: id.to_string(),
+            });
+            Ok((
+                Some(FiservcommercehubStoredCredentials::new_mit(
+                    Some(network_transaction_id.to_string()),
+                    None,
+                )),
+                network_details,
+            ))
+        }
+        None if requires_network_reference => Err(error_stack::report!(
+            errors::IntegrationError::MissingRequiredField {
+                field_name: "mandate_id.network_transaction_id",
+                context: errors::IntegrationErrorContext {
+                    doc_url: Some(FISERV_STORED_CREDENTIALS_DOC_URL.to_string()),
+                    ..Default::default()
+                },
+            }
+        )),
+        None if is_customer_initiated_mandate => {
+            Ok((Some(FiservcommercehubStoredCredentials::new_cit()), None))
+        }
+        None => Ok((None, None)),
+    }
+}
+
+/// Wraps an RSA-encrypted card/token block into the `PaymentCard` source shape Fiserv expects.
+/// Shared by the `Card`, `CardWithNoCvc`, and `CardDetailsForNetworkTransactionId` Authorize arms
+/// and the `NetworkMandateId` RepeatPayment arm, which otherwise each repeat this struct literal.
+fn payment_card_source(encrypted: EncryptedCardData) -> FiservcommercehubSourceData {
+    FiservcommercehubSourceData::PaymentCard(FiservcommercehubPaymentCardSource {
+        encryption_data: FiservcommercehubEncryptionData {
+            key_id: encrypted.key_id,
+            encryption_type: FiservcommercehubEncryptionType::Rsa,
+            encryption_block: encrypted.encryption_block,
+            encryption_block_fields: encrypted.encryption_block_fields,
+        },
+    })
 }
 
 // =============================================================================
@@ -947,7 +1178,8 @@ impl FiservcommercehubPaymentTokens {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FiservcommercehubMpiData {
-    pub cavv: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cavv: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub xid: Option<String>,
 }
@@ -955,32 +1187,72 @@ pub struct FiservcommercehubMpiData {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FiservcommercehubAdditionalData3DS {
-    pub ds_transaction_id: String,
-    pub mpi_data: FiservcommercehubMpiData,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ds_transaction_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authentication_status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub acs_transaction_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mpi_data: Option<FiservcommercehubMpiData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version_data: Option<FiservcommercehubVersionData>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiservcommercehubVersionData {
+    pub recommended_version: String,
 }
 
 pub fn build_additional_data_3ds(
     authentication_data: Option<&domain_types::router_request_types::AuthenticationData>,
 ) -> Option<FiservcommercehubAdditionalData3DS> {
-    authentication_data.and_then(
-        |auth_data| match (&auth_data.ds_trans_id, &auth_data.cavv) {
-            (Some(ds_trans_id), Some(cavv)) => {
-                let xid = auth_data
-                    .threeds_server_transaction_id
-                    .clone()
-                    .or_else(|| auth_data.ds_trans_id.clone());
+    authentication_data.and_then(|auth_data| {
+        let xid = auth_data.threeds_server_transaction_id.clone();
+        let mpi_data =
+            (auth_data.cavv.is_some() || xid.is_some()).then(|| FiservcommercehubMpiData {
+                cavv: auth_data.cavv.clone(),
+                xid,
+            });
+        let additional_data_3ds = FiservcommercehubAdditionalData3DS {
+            ds_transaction_id: auth_data.ds_trans_id.clone(),
+            authentication_status: auth_data
+                .trans_status
+                .as_ref()
+                .map(fiserv_authentication_status),
+            acs_transaction_id: auth_data.acs_transaction_id.clone(),
+            mpi_data,
+            version_data: auth_data.message_version.as_ref().map(|version| {
+                FiservcommercehubVersionData {
+                    recommended_version: version.to_string(),
+                }
+            }),
+        };
 
-                Some(FiservcommercehubAdditionalData3DS {
-                    ds_transaction_id: ds_trans_id.clone(),
-                    mpi_data: FiservcommercehubMpiData {
-                        cavv: cavv.clone(),
-                        xid,
-                    },
-                })
-            }
-            _ => None,
-        },
-    )
+        (additional_data_3ds.ds_transaction_id.is_some()
+            || additional_data_3ds.authentication_status.is_some()
+            || additional_data_3ds.acs_transaction_id.is_some()
+            || additional_data_3ds.mpi_data.is_some()
+            || additional_data_3ds.version_data.is_some())
+        .then_some(additional_data_3ds)
+    })
+}
+
+// These are the standard EMV 3DS transStatus codes mapped to CommerceHub's authenticationStatus field.
+fn fiserv_authentication_status(status: &common_enums::TransactionStatus) -> String {
+    match status {
+        common_enums::TransactionStatus::Success => "Y",
+        common_enums::TransactionStatus::Failure => "N",
+        common_enums::TransactionStatus::VerificationNotPerformed => "U",
+        common_enums::TransactionStatus::NotVerified => "A",
+        common_enums::TransactionStatus::Rejected => "R",
+        common_enums::TransactionStatus::ChallengeRequired => "C",
+        common_enums::TransactionStatus::ChallengeRequiredDecoupledAuthentication => "D",
+        common_enums::TransactionStatus::InformationOnly => "I",
+        common_enums::TransactionStatus::SecurePaymentConfirmationRequired => "S",
+    }
+    .to_string()
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
@@ -1012,11 +1284,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let router_data = item.router_data;
 
         let currency = router_data.request.currency;
-        let total = utils::convert_amount(
-            item.connector.amount_converter,
-            router_data.request.amount.amount,
-            currency,
-        )?;
+        let total =
+            utils::convert_amount(item.connector.amount_converter, &router_data.request.money)?;
 
         let access_token = router_data.resource_common_data.get_access_token()?;
         let parts: Vec<&str> = access_token.split(ACCESS_TOKEN_SEPARATOR).collect();
@@ -1050,70 +1319,77 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let auth_type = &router_data.connector_config;
         let auth = FiservcommercehubAuthType::try_from(auth_type)?;
 
-        let (source, stored_credentials, wallet_eci) = match &router_data
+        let (source, stored_credentials, network_details, wallet_eci) = match &router_data
             .request
             .payment_method_data
         {
             PaymentMethodData::Card(card) => {
-                let encrypted_card = encrypt_card_data(card, key_id, &public_key_der)?;
-
-                let stored_credentials =
-                    if router_data.request.is_customer_initiated_mandate_payment() {
-                        Some(FiservcommercehubStoredCredentials::new_cit())
-                    } else {
-                        None
-                    };
+                let (stored_credentials, network_details) = card_stored_credentials(
+                    router_data.request.mandate_id.as_ref(),
+                    router_data.request.is_customer_initiated_mandate_payment(),
+                    false,
+                )?;
+                let encrypted_card = if stored_credentials.as_ref().is_some_and(|credentials| {
+                    credentials.initiator == FiservcommercehubStoredCredentialInitiator::Merchant
+                }) {
+                    // A stored-card MIT must not transmit a saved security code.
+                    encrypt_network_mit_card(
+                        &card.card_number,
+                        &card.card_exp_month,
+                        &card.card_exp_year,
+                        card.card_holder_name.as_ref(),
+                        key_id,
+                        &public_key_der,
+                    )?
+                } else {
+                    encrypt_card_data(card, key_id, &public_key_der)?
+                };
 
                 (
-                    FiservcommercehubSourceData::PaymentCard(FiservcommercehubPaymentCardSource {
-                        encryption_data: FiservcommercehubEncryptionData {
-                            key_id: encrypted_card.key_id,
-                            encryption_type: FiservcommercehubEncryptionType::Rsa,
-                            encryption_block: encrypted_card.encryption_block,
-                            encryption_block_fields: encrypted_card.encryption_block_fields,
-                        },
-                    }),
+                    payment_card_source(encrypted_card),
                     stored_credentials,
+                    network_details,
                     None,
                 )
             }
             PaymentMethodData::CardWithNoCvc(card) => {
                 let encrypted_card = encrypt_card_data_no_cvc(card, key_id, &public_key_der)?;
-
-                let stored_credentials =
-                    if router_data.request.is_customer_initiated_mandate_payment() {
-                        Some(FiservcommercehubStoredCredentials::new_cit())
-                    } else {
-                        None
-                    };
+                let (stored_credentials, network_details) = card_stored_credentials(
+                    router_data.request.mandate_id.as_ref(),
+                    router_data.request.is_customer_initiated_mandate_payment(),
+                    false,
+                )?;
 
                 (
-                    FiservcommercehubSourceData::PaymentCard(FiservcommercehubPaymentCardSource {
-                        encryption_data: FiservcommercehubEncryptionData {
-                            key_id: encrypted_card.key_id,
-                            encryption_type: FiservcommercehubEncryptionType::Rsa,
-                            encryption_block: encrypted_card.encryption_block,
-                            encryption_block_fields: encrypted_card.encryption_block_fields,
-                        },
-                    }),
+                    payment_card_source(encrypted_card),
                     stored_credentials,
+                    network_details,
+                    None,
+                )
+            }
+            PaymentMethodData::CardDetailsForNetworkTransactionId(card) => {
+                let (stored_credentials, network_details) =
+                    card_stored_credentials(router_data.request.mandate_id.as_ref(), false, true)?;
+                let encrypted_card = encrypt_network_mit_card(
+                    &card.card_number,
+                    &card.card_exp_month,
+                    &card.card_exp_year,
+                    card.card_holder_name.as_ref(),
+                    key_id,
+                    &public_key_der,
+                )?;
+
+                (
+                    payment_card_source(encrypted_card),
+                    stored_credentials,
+                    network_details,
                     None,
                 )
             }
             PaymentMethodData::Wallet(wallet_data) => {
                 let source = build_decrypted_wallet_source(wallet_data, key_id, &public_key_der)?;
 
-                let wallet_eci = match wallet_data {
-                    WalletData::ApplePay(apple_pay_data) => match &apple_pay_data.payment_data {
-                        ApplePayPaymentData::Decrypted(d) => d.payment_data.eci_indicator.clone(),
-                        _ => None,
-                    },
-                    WalletData::GooglePay(gpay_data) => match &gpay_data.tokenization_data {
-                        GpayTokenizationData::Decrypted(d) => d.eci_indicator.clone(),
-                        _ => None,
-                    },
-                    _ => None,
-                };
+                let wallet_eci = get_decrypted_wallet_eci_indicator(wallet_data);
 
                 let stored_credentials =
                     if router_data.request.is_customer_initiated_mandate_payment() {
@@ -1122,12 +1398,59 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         None
                     };
 
-                (source, stored_credentials, wallet_eci)
+                (source, stored_credentials, None, wallet_eci)
+            }
+            PaymentMethodData::NetworkToken(token_data) => {
+                // A merchant-supplied third-party network token is passed through as a
+                // PaymentToken source (tokenSource=NETWORK_TOKEN), not RSA-encrypted like a
+                // raw PAN -- the token itself is already network-scoped and opaque.
+                let (stored_credentials, network_details) = card_stored_credentials(
+                    router_data.request.mandate_id.as_ref(),
+                    router_data.request.is_customer_initiated_mandate_payment(),
+                    false,
+                )?;
+
+                // Fiserv requires a cryptogram for customer-initiated token payments; a MIT
+                // replaying the token via a network transaction ID uses the scheme reference
+                // (stored_credentials) instead, so the cryptogram must be omitted there.
+                let is_network_mit = stored_credentials.as_ref().is_some_and(|credentials| {
+                    credentials.initiator == FiservcommercehubStoredCredentialInitiator::Merchant
+                });
+                let source = FiservcommercehubSourceData::PaymentToken(
+                    FiservcommercehubPaymentTokenSource {
+                        token_data: Secret::new(token_data.get_network_token().peek().clone()),
+                        token_source: TOKEN_SOURCE_NETWORK_TOKEN.to_string(),
+                        decline_duplicates: None,
+                        card: Some(FiservcommercehubTokenCardInfo {
+                            expiration_month: Secret::new(format!(
+                                "{:02}",
+                                crate::utils::parse_expiry_month(
+                                    token_data.get_network_token_expiry_month().peek(),
+                                    "network_token.token_exp_month",
+                                )?
+                            )),
+                            expiration_year: token_data.get_expiry_year_4_digit(),
+                        }),
+                        cryptogram: if is_network_mit {
+                            None
+                        } else {
+                            token_data.get_cryptogram()
+                        },
+                    },
+                );
+
+                (
+                    source,
+                    stored_credentials,
+                    network_details,
+                    token_data.eci.clone(),
+                )
             }
             _ => {
                 return Err(error_stack::report!(
                     errors::IntegrationError::NotImplemented(
                         "Fiserv CommerceHub supports only Card, CardWithNoCvc, \
+                         CardDetailsForNetworkTransactionId, NetworkToken, \
                          ApplePay (pre-decrypted), and GooglePay (pre-decrypted)"
                             .to_string(),
                         errors::IntegrationErrorContext {
@@ -1149,8 +1472,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .request
             .authentication_data
             .as_ref()
-            .and_then(|auth_data| auth_data.eci.clone())
-            .or(wallet_eci);
+            .and_then(|auth_data| auth_data.eci.as_deref())
+            .or(wallet_eci.as_deref())
+            .map(FiservcommercehubEciIndicator::try_from)
+            .transpose()?;
 
         let additional_data_3ds =
             build_additional_data_3ds(router_data.request.authentication_data.as_ref());
@@ -1184,6 +1509,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 create_token,
             },
             stored_credentials,
+            network_details,
             transaction_interaction: FiservcommercehubTransactionInteractionReq {
                 origin,
                 eci_indicator,
@@ -1201,10 +1527,12 @@ pub enum FiservcommercehubTransactionState {
     Captured,
     Authorized,
     Pending,
+    Timeout,
     Declined,
     Rejected,
     Failed,
     Cancelled,
+    Voided,
 }
 
 impl From<&FiservcommercehubTransactionState> for AttemptStatus {
@@ -1213,11 +1541,30 @@ impl From<&FiservcommercehubTransactionState> for AttemptStatus {
             FiservcommercehubTransactionState::Approved
             | FiservcommercehubTransactionState::Captured => Self::Charged,
             FiservcommercehubTransactionState::Authorized => Self::Authorized,
-            FiservcommercehubTransactionState::Pending => Self::Pending,
+            FiservcommercehubTransactionState::Pending
+            | FiservcommercehubTransactionState::Timeout => Self::Pending,
             FiservcommercehubTransactionState::Declined
             | FiservcommercehubTransactionState::Rejected
             | FiservcommercehubTransactionState::Failed => Self::Failure,
-            FiservcommercehubTransactionState::Cancelled => Self::Voided,
+            FiservcommercehubTransactionState::Cancelled
+            | FiservcommercehubTransactionState::Voided => Self::Voided,
+        }
+    }
+}
+
+impl From<&FiservcommercehubTransactionState> for common_enums::AuthorizationStatus {
+    fn from(state: &FiservcommercehubTransactionState) -> Self {
+        match state {
+            FiservcommercehubTransactionState::Approved
+            | FiservcommercehubTransactionState::Authorized => Self::Success,
+            FiservcommercehubTransactionState::Pending => Self::Processing,
+            FiservcommercehubTransactionState::Timeout => Self::Unresolved,
+            FiservcommercehubTransactionState::Captured
+            | FiservcommercehubTransactionState::Declined
+            | FiservcommercehubTransactionState::Rejected
+            | FiservcommercehubTransactionState::Failed
+            | FiservcommercehubTransactionState::Cancelled
+            | FiservcommercehubTransactionState::Voided => Self::Failure,
         }
     }
 }
@@ -1258,9 +1605,17 @@ pub struct FiservcommercehubAuthorizeResponse {
     pub gateway_response: FiservcommercehubGatewayResponseBody,
     pub payment_receipt: Option<FiservcommercehubPaymentReceipt>,
     pub payment_tokens: Option<FiservcommercehubPaymentTokens>,
+    pub network_details: Option<FiservcommercehubResponseNetworkDetails>,
     /// Additional 3DS data returned in the response as a generic JSON Value
     #[serde(skip_serializing_if = "Option::is_none")]
     pub additional_data_3ds: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiservcommercehubResponseNetworkDetails {
+    pub transaction_identifier: Option<String>,
+    pub transaction_link_identifier: Option<String>,
 }
 
 impl FiservcommercehubAuthorizeResponse {
@@ -1275,6 +1630,14 @@ impl FiservcommercehubAuthorizeResponse {
 #[serde(rename_all = "camelCase")]
 pub struct FiservcommercehubPaymentReceipt {
     pub processor_response_details: Option<FiservcommercehubProcessorResponseDetails>,
+    pub approved_amount: Option<FiservcommercehubApprovedAmount>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiservcommercehubApprovedAmount {
+    pub currency: common_enums::Currency,
+    pub total: FloatMajorUnit,
 }
 
 impl FiservcommercehubPaymentReceipt {
@@ -1283,6 +1646,24 @@ impl FiservcommercehubPaymentReceipt {
             .as_ref()
             .and_then(|details| details.approval_code.clone())
     }
+}
+
+fn approved_amount_to_money(
+    payment_receipt: Option<&FiservcommercehubPaymentReceipt>,
+    http_status: u16,
+) -> Result<Option<common_utils::types::Money>, error_stack::Report<errors::ConnectorError>> {
+    payment_receipt
+        .and_then(|receipt| receipt.approved_amount.as_ref())
+        .map(|approved_amount| {
+            response_amount_to_money(
+                &FloatMajorUnitForConnector,
+                approved_amount.total,
+                approved_amount.currency,
+                http_status,
+                domain_types::connector_types::ConnectorEnum::Fiservcommercehub,
+            )
+        })
+        .transpose()
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1321,6 +1702,13 @@ fn build_connector_response(
                 card_network: None,
                 domestic_network: None,
                 auth_code,
+                processor_card_network: None,
+                card_subtype: None,
+                card_segment_type: None,
+                funding_source: None,
+                card_type: None,
+                issuer_name: None,
+                issuer_country: None,
             };
         Some(
             domain_types::router_data::ConnectorResponseData::with_additional_payment_method_data(
@@ -1332,15 +1720,28 @@ fn build_connector_response(
     }
 }
 
+/// Bundles the optional response-side extras consulted by [`build_payment_response`] and
+/// [`build_transaction_payment_response`] so adding one more doesn't push either function's
+/// argument count past clippy's `too_many_arguments` threshold.
+struct FiservcommercehubResponseExtras<'a> {
+    payment_tokens: Option<&'a FiservcommercehubPaymentTokens>,
+    payment_receipt: Option<&'a FiservcommercehubPaymentReceipt>,
+    network_details: Option<&'a FiservcommercehubResponseNetworkDetails>,
+}
+
 fn build_payment_response(
     status: AttemptStatus,
     status_code: u16,
     resource_id: ResponseId,
     connector_transaction_id: Option<String>,
     connector_response_reference_id: Option<String>,
-    payment_tokens: Option<&FiservcommercehubPaymentTokens>,
-    payment_receipt: Option<&FiservcommercehubPaymentReceipt>,
+    extras: FiservcommercehubResponseExtras<'_>,
 ) -> Result<PaymentsResponseData, ErrorResponse> {
+    let FiservcommercehubResponseExtras {
+        payment_tokens,
+        payment_receipt,
+        network_details,
+    } = extras;
     match status {
         AttemptStatus::Failure => {
             let processor_response_details =
@@ -1384,8 +1785,16 @@ fn build_payment_response(
             mandate_reference: payment_tokens
                 .and_then(|token| token.get_mandate_reference(connector_transaction_id)),
             connector_metadata: None,
-            network_txn_id: None,
-            network_txn_link_id: None,
+            network_txn_id: network_details
+                .and_then(|details| details.transaction_identifier.as_deref())
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned),
+            network_txn_link_id: network_details
+                .and_then(|details| details.transaction_link_identifier.as_deref())
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned),
             connector_response_reference_id,
             incremental_authorization_allowed: None,
             status_code,
@@ -1399,8 +1808,7 @@ fn build_transaction_payment_response(
     status: AttemptStatus,
     status_code: u16,
     txn: &FiservcommercehubTxnDetails,
-    payment_tokens: Option<&FiservcommercehubPaymentTokens>,
-    payment_receipt: Option<&FiservcommercehubPaymentReceipt>,
+    extras: FiservcommercehubResponseExtras<'_>,
 ) -> Result<PaymentsResponseData, ErrorResponse> {
     let connector_transaction_id = txn.transaction_id.clone();
 
@@ -1410,8 +1818,7 @@ fn build_transaction_payment_response(
         ResponseId::ConnectorTransactionId(connector_transaction_id.clone()),
         Some(connector_transaction_id),
         txn.order_id.clone(),
-        payment_tokens,
-        payment_receipt,
+        extras,
     )
 }
 
@@ -1434,13 +1841,25 @@ impl<T: PaymentMethodDataTypes>
             item.response.additional_data_3ds.as_ref(),
             item.response.approval_code(),
         );
-        let response = build_transaction_payment_response(
+        let request_incremental_authorization =
+            item.router_data.request.request_incremental_authorization;
+        let mut response = build_transaction_payment_response(
             status,
             item.http_code,
             txn,
-            item.response.payment_tokens.as_ref(),
-            item.response.payment_receipt.as_ref(),
+            FiservcommercehubResponseExtras {
+                payment_tokens: item.response.payment_tokens.as_ref(),
+                payment_receipt: item.response.payment_receipt.as_ref(),
+                network_details: item.response.network_details.as_ref(),
+            },
         );
+        if let Ok(PaymentsResponseData::TransactionResponse {
+            incremental_authorization_allowed,
+            ..
+        }) = &mut response
+        {
+            *incremental_authorization_allowed = request_incremental_authorization;
+        }
 
         Ok(Self {
             response,
@@ -1549,6 +1968,7 @@ pub struct FiservcommercehubPSyncGatewayResponse {
 pub struct FiservcommercehubPSyncItem {
     pub gateway_response: FiservcommercehubPSyncGatewayResponse,
     pub payment_receipt: Option<FiservcommercehubPaymentReceipt>,
+    pub network_details: Option<FiservcommercehubResponseNetworkDetails>,
 }
 
 impl FiservcommercehubPSyncItem {
@@ -1570,13 +1990,20 @@ impl TryFrom<ResponseRouterData<FiservcommercehubPSyncResponse, Self>>
     fn try_from(
         item: ResponseRouterData<FiservcommercehubPSyncResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        let psync_item = item.response.0.into_iter().next().ok_or_else(|| {
-            error_stack::report!(
-                crate::utils::response_deserialization_fail(
-                    item.http_code
-                , "fiservcommercehub: response body did not match the expected format; confirm API version and connector documentation.")
-            )
-        })?;
+        let Some(psync_item) = item.response.0.into_iter().next() else {
+            return Ok(Self {
+                response: Err(ErrorResponse {
+                    code: "TRANSACTION_NOT_FOUND".to_string(),
+                    message: "No matching transaction found".to_string(),
+                    reason: Some(
+                        "Transaction not found in transaction inquiry results".to_string(),
+                    ),
+                    status_code: item.http_code,
+                    ..Default::default()
+                }),
+                ..item.router_data
+            });
+        };
         let status = AttemptStatus::from(&psync_item.gateway_response.transaction_state);
         let connector_response = build_connector_response(None, psync_item.approval_code());
         let connector_transaction_id = psync_item
@@ -1600,8 +2027,11 @@ impl TryFrom<ResponseRouterData<FiservcommercehubPSyncResponse, Self>>
             resource_id,
             connector_transaction_id,
             None,
-            None,
-            psync_item.payment_receipt.as_ref(),
+            FiservcommercehubResponseExtras {
+                payment_tokens: None,
+                payment_receipt: psync_item.payment_receipt.as_ref(),
+                network_details: psync_item.network_details.as_ref(),
+            },
         );
 
         Ok(Self {
@@ -1654,8 +2084,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let router_data = item.router_data;
         let total = utils::convert_amount(
             item.connector.amount_converter,
-            router_data.request.refund_amount.amount,
-            router_data.request.currency,
+            &router_data.request.refund_money,
         )?;
         let auth = FiservcommercehubAuthType::try_from(&router_data.connector_config)?;
         Ok(Self {
@@ -1861,16 +2290,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let auth = FiservcommercehubAuthType::try_from(&router_data.connector_config)?;
 
         let amount = match (
-            router_data
-                .request
-                .amount
-                .as_ref()
-                .map(|money| money.amount),
+            router_data.request.money.as_ref(),
             router_data.request.currency,
         ) {
-            (Some(minor_amount), Some(currency)) => {
-                let total =
-                    utils::convert_amount(item.connector.amount_converter, minor_amount, currency)?;
+            (Some(money), Some(currency)) => {
+                let total = utils::convert_amount(item.connector.amount_converter, money)?;
                 Some(FiservcommercehubAuthorizeAmount { currency, total })
             }
             _ => None,
@@ -1902,6 +2326,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 #[serde(rename_all = "camelCase")]
 pub struct FiservcommercehubVoidResponse {
     pub gateway_response: FiservcommercehubGatewayResponseBody,
+    pub payment_receipt: Option<FiservcommercehubPaymentReceipt>,
 }
 
 impl TryFrom<ResponseRouterData<FiservcommercehubVoidResponse, Self>>
@@ -1935,6 +2360,308 @@ impl TryFrom<ResponseRouterData<FiservcommercehubVoidResponse, Self>>
                 status,
                 ..item.router_data.resource_common_data
             },
+            ..item.router_data
+        })
+    }
+}
+
+// =============================================================================
+// POST-CAPTURE VOID (CANCEL BEFORE SETTLEMENT) FLOW
+// =============================================================================
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiservcommercehubVoidPCRequest {
+    pub transaction_details: FiservcommercehubRefundTransactionDetails,
+    pub merchant_details: FiservcommercehubMerchantDetails,
+    pub reference_transaction_details: FiservcommercehubReferenceTransactionDetails,
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        super::FiservcommercehubRouterData<
+            RouterDataV2<
+                VoidPC,
+                PaymentFlowData,
+                PaymentsCancelPostCaptureData,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for FiservcommercehubVoidPCRequest
+{
+    type Error = error_stack::Report<errors::IntegrationError>;
+
+    fn try_from(
+        item: super::FiservcommercehubRouterData<
+            RouterDataV2<
+                VoidPC,
+                PaymentFlowData,
+                PaymentsCancelPostCaptureData,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let router_data = item.router_data;
+        let auth = FiservcommercehubAuthType::try_from(&router_data.connector_config)?;
+
+        Ok(Self {
+            transaction_details: FiservcommercehubRefundTransactionDetails {
+                merchant_transaction_id: router_data
+                    .resource_common_data
+                    .connector_request_reference_id
+                    .clone(),
+            },
+            merchant_details: FiservcommercehubMerchantDetails {
+                merchant_id: auth.merchant_id.clone(),
+                terminal_id: auth.terminal_id.clone(),
+            },
+            reference_transaction_details: FiservcommercehubReferenceTransactionDetails {
+                reference_transaction_id: Some(
+                    router_data.request.connector_transaction_id.clone(),
+                ),
+                reference_merchant_transaction_id: None,
+            },
+        })
+    }
+}
+
+impl TryFrom<ResponseRouterData<FiservcommercehubVoidResponse, Self>>
+    for RouterDataV2<VoidPC, PaymentFlowData, PaymentsCancelPostCaptureData, PaymentsResponseData>
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<FiservcommercehubVoidResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let gateway_response = item.response.gateway_response;
+        let transaction_id = gateway_response
+            .transaction_processing_details
+            .transaction_id
+            .clone();
+        let post_capture_void_status = match &gateway_response.transaction_state {
+            FiservcommercehubTransactionState::Cancelled
+            | FiservcommercehubTransactionState::Voided => {
+                common_enums::PostCaptureVoidStatus::Succeeded
+            }
+            FiservcommercehubTransactionState::Pending
+            | FiservcommercehubTransactionState::Timeout => {
+                common_enums::PostCaptureVoidStatus::Pending
+            }
+            FiservcommercehubTransactionState::Approved
+            | FiservcommercehubTransactionState::Captured
+            | FiservcommercehubTransactionState::Authorized
+            | FiservcommercehubTransactionState::Declined
+            | FiservcommercehubTransactionState::Rejected
+            | FiservcommercehubTransactionState::Failed => {
+                common_enums::PostCaptureVoidStatus::Failed
+            }
+        };
+
+        let response = if post_capture_void_status.is_post_capture_void_failure() {
+            build_payment_response(
+                AttemptStatus::Failure,
+                item.http_code,
+                ResponseId::ConnectorTransactionId(transaction_id.clone()),
+                Some(transaction_id),
+                None,
+                FiservcommercehubResponseExtras {
+                    payment_tokens: None,
+                    payment_receipt: item.response.payment_receipt.as_ref(),
+                    network_details: None,
+                },
+            )
+        } else {
+            Ok(PaymentsResponseData::PostCaptureVoidResponse {
+                post_capture_void_status,
+                connector_reference_id: Some(transaction_id),
+                status_code: item.http_code,
+            })
+        };
+
+        Ok(Self {
+            response,
+            ..item.router_data
+        })
+    }
+}
+
+// =============================================================================
+// INCREMENTAL AUTHORIZATION FLOW
+// =============================================================================
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FiservcommercehubAuthorizationTypeIndicator {
+    #[serde(rename = "INCREMENTAL")]
+    Incremental,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiservcommercehubIncrementalAuthorizationTransactionDetails {
+    pub authorization_type_indicator: FiservcommercehubAuthorizationTypeIndicator,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiservcommercehubIncrementalAuthorizationRequest {
+    pub amount: FiservcommercehubAuthorizeAmount,
+    pub transaction_details: FiservcommercehubIncrementalAuthorizationTransactionDetails,
+    pub merchant_details: FiservcommercehubMerchantDetails,
+    pub reference_transaction_details: FiservcommercehubReferenceTransactionDetails,
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        super::FiservcommercehubRouterData<
+            RouterDataV2<
+                IncrementalAuthorization,
+                PaymentFlowData,
+                PaymentsIncrementalAuthorizationData,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for FiservcommercehubIncrementalAuthorizationRequest
+{
+    type Error = error_stack::Report<errors::IntegrationError>;
+
+    fn try_from(
+        item: super::FiservcommercehubRouterData<
+            RouterDataV2<
+                IncrementalAuthorization,
+                PaymentFlowData,
+                PaymentsIncrementalAuthorizationData,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let router_data = &item.router_data;
+        let request = &router_data.request;
+        let auth = FiservcommercehubAuthType::try_from(&router_data.connector_config)?;
+        let additional_amount = request.additional_money.as_ref().ok_or(
+            errors::IntegrationError::MissingRequiredField {
+                field_name: "additional_amount",
+                context: errors::IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Provide the positive amount to add to the current authorization"
+                            .to_string(),
+                    ),
+                    doc_url: Some(FISERV_INCREMENTAL_AUTH_DOC_URL.to_string()),
+                    additional_context: Some(
+                        "Fiserv CommerceHub charges the supplied additional_amount as the increment, not the cumulative authorized total".to_string(),
+                    ),
+                },
+            },
+        )?;
+
+        if additional_amount.currency() != request.currency
+            || request.money.currency() != request.currency
+            || additional_amount.amount() <= common_utils::types::MinorUnit::zero()
+            || additional_amount.amount() > request.money.amount()
+        {
+            return Err(errors::IntegrationError::InvalidDataFormat {
+                field_name: "additional_amount",
+                context: errors::IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Use a positive additional amount in the same currency as the new authorization total".to_string(),
+                    ),
+                    doc_url: Some(FISERV_INCREMENTAL_AUTH_DOC_URL.to_string()),
+                    additional_context: Some(
+                        "additional_amount must be positive, in the request currency, and no greater than the new total authorization amount".to_string(),
+                    ),
+                },
+            }
+            .into());
+        }
+
+        let total = utils::convert_amount(item.connector.amount_converter, additional_amount)?;
+        let reference_transaction_id = request
+            .connector_transaction_id
+            .get_connector_transaction_id()
+            .change_context(errors::IntegrationError::MissingConnectorTransactionID {
+                context: errors::IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Pass the connector transaction ID returned by the original Fiserv authorization".to_string(),
+                    ),
+                    doc_url: Some(FISERV_INCREMENTAL_AUTH_DOC_URL.to_string()),
+                    additional_context: Some(
+                        "Fiserv CommerceHub incremental authorization requires the original authorization transaction ID".to_string(),
+                    ),
+                },
+            })?;
+
+        Ok(Self {
+            amount: FiservcommercehubAuthorizeAmount {
+                currency: request.currency,
+                total,
+            },
+            transaction_details: FiservcommercehubIncrementalAuthorizationTransactionDetails {
+                authorization_type_indicator:
+                    FiservcommercehubAuthorizationTypeIndicator::Incremental,
+            },
+            merchant_details: FiservcommercehubMerchantDetails {
+                merchant_id: auth.merchant_id.clone(),
+                terminal_id: auth.terminal_id.clone(),
+            },
+            reference_transaction_details: FiservcommercehubReferenceTransactionDetails {
+                reference_transaction_id: Some(reference_transaction_id),
+                reference_merchant_transaction_id: None,
+            },
+        })
+    }
+}
+
+impl TryFrom<ResponseRouterData<FiservcommercehubAuthorizeResponse, Self>>
+    for RouterDataV2<
+        IncrementalAuthorization,
+        PaymentFlowData,
+        PaymentsIncrementalAuthorizationData,
+        PaymentsResponseData,
+    >
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<FiservcommercehubAuthorizeResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let txn = &item
+            .response
+            .gateway_response
+            .transaction_processing_details;
+        let authorization_status = common_enums::AuthorizationStatus::from(
+            &item.response.gateway_response.transaction_state,
+        );
+
+        let response = match authorization_status {
+            common_enums::AuthorizationStatus::Success
+            | common_enums::AuthorizationStatus::Processing
+            | common_enums::AuthorizationStatus::Unresolved => {
+                Ok(PaymentsResponseData::IncrementalAuthorizationResponse {
+                    status: authorization_status,
+                    connector_authorization_id: Some(txn.transaction_id.clone()),
+                    status_code: item.http_code,
+                })
+            }
+            common_enums::AuthorizationStatus::Failure => build_payment_response(
+                AttemptStatus::Failure,
+                item.http_code,
+                ResponseId::ConnectorTransactionId(txn.transaction_id.clone()),
+                Some(txn.transaction_id.clone()),
+                txn.order_id.clone(),
+                FiservcommercehubResponseExtras {
+                    payment_tokens: item.response.payment_tokens.as_ref(),
+                    payment_receipt: item.response.payment_receipt.as_ref(),
+                    network_details: item.response.network_details.as_ref(),
+                },
+            ),
+        };
+
+        Ok(Self {
+            response,
             ..item.router_data
         })
     }
@@ -2086,8 +2813,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let router_data = item.router_data;
         let total = utils::convert_amount(
             item.connector.amount_converter,
-            router_data.request.amount_to_capture.amount,
-            router_data.request.currency,
+            &router_data.request.capture_money,
         )?;
         let auth = FiservcommercehubAuthType::try_from(&router_data.connector_config)?;
         let connector_transaction_id = router_data
@@ -2157,20 +2883,37 @@ impl TryFrom<ResponseRouterData<FiservcommercehubCaptureResponse, Self>>
             item.response.0.additional_data_3ds.as_ref(),
             item.response.0.approval_code(),
         );
+        let amount_captured =
+            approved_amount_to_money(item.response.0.payment_receipt.as_ref(), item.http_code)?;
+        let integrity_object = amount_captured
+            .as_ref()
+            .map(|amount| CaptureIntegrityObject {
+                amount_to_capture: amount.amount(),
+                currency: amount.currency(),
+            });
         let response = build_transaction_payment_response(
             status,
             item.http_code,
             txn,
-            item.response.0.payment_tokens.as_ref(),
-            item.response.0.payment_receipt.as_ref(),
+            FiservcommercehubResponseExtras {
+                payment_tokens: item.response.0.payment_tokens.as_ref(),
+                payment_receipt: item.response.0.payment_receipt.as_ref(),
+                network_details: item.response.0.network_details.as_ref(),
+            },
         );
 
         Ok(Self {
             response,
             resource_common_data: PaymentFlowData {
                 status,
+                captured_money: amount_captured
+                    .or_else(|| item.router_data.resource_common_data.captured_money.clone()),
                 connector_response,
                 ..item.router_data.resource_common_data
+            },
+            request: PaymentsCaptureData {
+                integrity_object,
+                ..item.router_data.request
             },
             ..item.router_data
         })
@@ -2190,6 +2933,8 @@ pub struct FiservcommercehubRepeatPaymentRequest {
     pub transaction_details: FiservcommercehubTransactionDetailsReq,
     pub transaction_interaction: FiservcommercehubTransactionInteractionReq,
     pub stored_credentials: FiservcommercehubStoredCredentials,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub network_details: Option<FiservcommercehubNetworkDetails>,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(transparent)]
@@ -2223,58 +2968,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         let router_data = item.router_data;
 
-        let total = utils::convert_amount(
-            item.connector.amount_converter,
-            router_data.request.amount.amount,
-            router_data.request.currency,
-        )?;
+        let total =
+            utils::convert_amount(item.connector.amount_converter, &router_data.request.money)?;
 
         let auth = FiservcommercehubAuthType::try_from(&router_data.connector_config)?;
-
-        // Extract mandate reference for repeat payment
-        let (connector_mandate_id, token_source, scheme_referenced_transaction_id) =
-            match &router_data.request.mandate_reference {
-                MandateReferenceId::ConnectorMandateId(id) => {
-                    let connector_mandate_id = id.get_connector_mandate_id().ok_or(
-                        errors::IntegrationError::MissingRequiredField {
-                            field_name: "connector_mandate_id",
-                            context: errors::IntegrationErrorContext {
-                                additional_context: Some(
-                                    "connector_mandate_id is required for repeat payments"
-                                        .to_string(),
-                                ),
-                                doc_url: Some(FISERV_CHARGES_API_VERSION_URL.to_string()),
-                                ..Default::default()
-                            },
-                        },
-                    )?;
-                    let token_source = TOKEN_SOURCE_TRANSARMOR.to_string();
-                    let scheme_ref_id = id.get_connector_mandate_request_reference_id();
-                    (connector_mandate_id, token_source, scheme_ref_id)
-                }
-                _ => {
-                    return Err(error_stack::report!(
-                        errors::IntegrationError::MissingRequiredField {
-                            field_name: "mandate_reference_id.connector_mandate_id",
-                            context: errors::IntegrationErrorContext {
-                                additional_context: Some(
-                                    "expected MandateReferenceId::ConnectorMandateId for repeat payments"
-                                        .to_string(),
-                                ),
-                                doc_url: Some(FISERV_CHARGES_API_VERSION_URL.to_string()),
-                                ..Default::default()
-                            },
-                        }
-                    ))
-                }
-            };
-
-        // Build stored credentials for MIT (Merchant Initiated Transaction)
-        let stored_credentials =
-            FiservcommercehubStoredCredentials::new_mit(scheme_referenced_transaction_id, None);
-
-        // For repeat payments, use Ecom origin as default
-        let origin = FiservcommercehubOrigin::Ecom;
 
         // Extract card expiration details from additional_payment_data if available
         let card_info = router_data
@@ -2324,6 +3021,161 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 }
             });
 
+        let (source, stored_credentials, network_details) = match &router_data
+            .request
+            .mandate_reference
+        {
+            MandateReferenceId::ConnectorMandateId(id) => {
+                let connector_mandate_id = id.get_connector_mandate_id().ok_or(
+                    errors::IntegrationError::MissingRequiredField {
+                        field_name: "connector_mandate_id",
+                        context: errors::IntegrationErrorContext {
+                            additional_context: Some(
+                                "connector_mandate_id is required for repeat payments".to_string(),
+                            ),
+                            doc_url: Some(FISERV_CHARGES_API_VERSION_URL.to_string()),
+                            ..Default::default()
+                        },
+                    },
+                )?;
+                (
+                    FiservcommercehubSourceData::PaymentToken(
+                        FiservcommercehubPaymentTokenSource {
+                            token_data: Secret::new(connector_mandate_id),
+                            token_source: TOKEN_SOURCE_TRANSARMOR.to_string(),
+                            decline_duplicates: Some(false),
+                            card: card_info,
+                            cryptogram: None,
+                        },
+                    ),
+                    FiservcommercehubStoredCredentials::new_mit(
+                        id.get_connector_mandate_request_reference_id(),
+                        None,
+                    ),
+                    None,
+                )
+            }
+            MandateReferenceId::NetworkMandateId(reference) => {
+                let card = match &router_data.request.payment_method_data {
+                    PaymentMethodData::CardDetailsForNetworkTransactionId(card) => card,
+                    _ => {
+                        return Err(error_stack::report!(
+                            errors::IntegrationError::MissingRequiredField {
+                                field_name:
+                                    "payment_method_data.card_details_for_network_transaction_id",
+                                context: errors::IntegrationErrorContext {
+                                    doc_url: Some(FISERV_STORED_CREDENTIALS_DOC_URL.to_string()),
+                                    ..Default::default()
+                                },
+                            }
+                        ))
+                    }
+                };
+                let (stored_credentials, network_details) =
+                    stored_credentials_for_network_reference(
+                        Some((
+                            reference.network_transaction_id.as_str(),
+                            reference.transaction_link_id.as_deref(),
+                        )),
+                        false,
+                        true,
+                    )?;
+                let stored_credentials = stored_credentials.ok_or_else(|| {
+                    error_stack::report!(errors::IntegrationError::MissingRequiredField {
+                        field_name: "mandate_id.network_transaction_id",
+                        context: Default::default(),
+                    })
+                })?;
+
+                let access_token = router_data.resource_common_data.get_access_token()?;
+                let (key_id, encoded_public_key) = access_token
+                    .split_once(ACCESS_TOKEN_SEPARATOR)
+                    .filter(|(key_id, public_key)| !key_id.is_empty() && !public_key.is_empty())
+                    .ok_or_else(|| {
+                        error_stack::report!(errors::IntegrationError::MissingRequiredField {
+                            field_name: "fiserv_public_key",
+                            context: Default::default(),
+                        })
+                    })?;
+                let public_key_der = general_purpose::STANDARD
+                    .decode(encoded_public_key)
+                    .map_err(|_| {
+                        error_stack::report!(errors::IntegrationError::RequestEncodingFailed {
+                            context: Default::default(),
+                        })
+                    })?;
+                let encrypted_card = encrypt_network_mit_card(
+                    &card.card_number,
+                    &card.card_exp_month,
+                    &card.card_exp_year,
+                    card.card_holder_name.as_ref(),
+                    key_id.to_string(),
+                    &public_key_der,
+                )?;
+                (
+                    payment_card_source(encrypted_card),
+                    stored_credentials,
+                    network_details,
+                )
+            }
+            MandateReferenceId::NetworkTokenWithNTI(reference) => {
+                let token = match &router_data.request.payment_method_data {
+                    PaymentMethodData::NetworkToken(token) => token,
+                    _ => {
+                        return Err(error_stack::report!(
+                            errors::IntegrationError::MissingRequiredField {
+                                field_name: "payment_method_data.network_token",
+                                context: errors::IntegrationErrorContext {
+                                    doc_url: Some(FISERV_STORED_CREDENTIALS_DOC_URL.to_string()),
+                                    ..Default::default()
+                                },
+                            }
+                        ))
+                    }
+                };
+                let (stored_credentials, network_details) =
+                    stored_credentials_for_network_reference(
+                        Some((
+                            reference.network_transaction_id.as_str(),
+                            reference.transaction_link_id.as_deref(),
+                        )),
+                        false,
+                        true,
+                    )?;
+                let stored_credentials = stored_credentials.ok_or_else(|| {
+                    error_stack::report!(errors::IntegrationError::MissingRequiredField {
+                        field_name: "mandate_id.network_transaction_id",
+                        context: Default::default(),
+                    })
+                })?;
+
+                (
+                    FiservcommercehubSourceData::PaymentToken(
+                        FiservcommercehubPaymentTokenSource {
+                            token_data: Secret::new(token.get_network_token().peek().clone()),
+                            token_source: TOKEN_SOURCE_NETWORK_TOKEN.to_string(),
+                            decline_duplicates: None,
+                            card: Some(FiservcommercehubTokenCardInfo {
+                                expiration_month: Secret::new(format!(
+                                    "{:02}",
+                                    crate::utils::parse_expiry_month(
+                                        token.get_network_token_expiry_month().peek(),
+                                        "network_token.token_exp_month",
+                                    )?
+                                )),
+                                expiration_year: token.get_expiry_year_4_digit(),
+                            }),
+                            // Fiserv requires a cryptogram for customer initiated token payments;
+                            // subsequent merchant initiated payments use the scheme reference.
+                            cryptogram: None,
+                        },
+                    ),
+                    stored_credentials,
+                    network_details,
+                )
+            }
+        };
+
         let connector_metadata = parse_connector_metadata(router_data.request.metadata.as_ref())?;
 
         let request = Self {
@@ -2331,14 +3183,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 currency: router_data.request.currency,
                 total,
             },
-            source: FiservcommercehubSourceData::PaymentToken(
-                FiservcommercehubPaymentTokenSource {
-                    token_data: Secret::new(connector_mandate_id),
-                    token_source,
-                    decline_duplicates: Some(false),
-                    card: card_info,
-                },
-            ),
+            source,
             merchant_details: FiservcommercehubMerchantDetails {
                 merchant_id: auth.merchant_id.clone(),
                 terminal_id: auth.terminal_id.clone(),
@@ -2354,10 +3199,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 create_token: None,
             },
             transaction_interaction: FiservcommercehubTransactionInteractionReq {
-                origin,
+                origin: FiservcommercehubOrigin::Ecom,
                 eci_indicator: None,
             },
             stored_credentials,
+            network_details,
         };
         Ok(request)
     }
@@ -2388,8 +3234,11 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<FiservcommercehubRepe
             status,
             item.http_code,
             txn,
-            item.response.0.payment_tokens.as_ref(),
-            item.response.0.payment_receipt.as_ref(),
+            FiservcommercehubResponseExtras {
+                payment_tokens: item.response.0.payment_tokens.as_ref(),
+                payment_receipt: item.response.0.payment_receipt.as_ref(),
+                network_details: item.response.0.network_details.as_ref(),
+            },
         );
 
         Ok(Self {
@@ -2405,7 +3254,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<FiservcommercehubRepe
 }
 
 // =============================================================================
-// SETUP MANDATE FLOW (Tokenize Card)
+// SETUP MANDATE FLOW (Tokenize Payment Source)
 // =============================================================================
 
 #[derive(Debug, Serialize)]
@@ -2425,6 +3274,8 @@ pub struct FiservcommercehubSetupMandateRequest {
 #[serde(rename_all = "camelCase")]
 pub struct FiservcommercehubSetupMandateTransactionDetails {
     pub merchant_transaction_id: String,
+    /// Required with stored credentials when creating a customer-authorized reusable token.
+    pub account_verification: bool,
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
@@ -2458,9 +3309,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // SetupMandate (tokenization) should not have an amount - it's for storing cards without charging
         if router_data
             .request
-            .amount
+            .money
             .as_ref()
-            .map(|money| money.amount)
+            .map(|money| money.amount())
             .is_some_and(|amount| amount > common_utils::types::MinorUnit::zero())
         {
             return Err(error_stack::report!(
@@ -2484,26 +3335,58 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let key_id = parts
             .first()
+            .filter(|key_id| !key_id.is_empty())
             .ok_or_else(|| {
                 error_stack::report!(errors::IntegrationError::MissingRequiredField {
                     field_name: "key_id",
-                    context: Default::default()
+                    context: errors::IntegrationErrorContext {
+                        doc_url: Some(FISERV_DECRYPTED_WALLET_DOC_URL.to_string()),
+                        suggested_action: Some(
+                            "Refresh the Fiserv access token and ensure its response contains the MUPK key id"
+                                .to_string(),
+                        ),
+                        additional_context: Some(
+                            "The access token did not include a key id required to encrypt the payment source"
+                                .to_string(),
+                        ),
+                    },
                 })
             })?
             .to_string();
 
-        let encoded_public_key = parts.get(1).ok_or_else(|| {
+        let encoded_public_key = parts.get(1).filter(|key| !key.is_empty()).ok_or_else(|| {
             error_stack::report!(errors::IntegrationError::MissingRequiredField {
                 field_name: "encoded_public_key",
-                context: Default::default()
+                context: errors::IntegrationErrorContext {
+                    doc_url: Some(FISERV_DECRYPTED_WALLET_DOC_URL.to_string()),
+                    suggested_action: Some(
+                        "Refresh the Fiserv access token and ensure its response contains the MUPK public key"
+                            .to_string(),
+                    ),
+                    additional_context: Some(
+                        "The access token did not include the public key required to encrypt the payment source"
+                            .to_string(),
+                    ),
+                },
             })
         })?;
 
         let public_key_der = general_purpose::STANDARD
             .decode(encoded_public_key)
             .map_err(|_| {
-                error_stack::report!(errors::IntegrationError::RequestEncodingFailed {
-                    context: Default::default()
+                error_stack::report!(errors::IntegrationError::InvalidDataFormat {
+                    field_name: "access_token.encoded_public_key",
+                    context: errors::IntegrationErrorContext {
+                        doc_url: Some(FISERV_DECRYPTED_WALLET_DOC_URL.to_string()),
+                        suggested_action: Some(
+                            "Refresh the Fiserv access token and verify its MUPK public key is base64 encoded"
+                                .to_string(),
+                        ),
+                        additional_context: Some(
+                            "The MUPK public key from the access token could not be base64 decoded"
+                                .to_string(),
+                        ),
+                    },
                 })
             })
             .attach_printable("Failed to decode Base64 RSA public key")?;
@@ -2511,33 +3394,47 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let auth_type = &router_data.connector_config;
         let auth = FiservcommercehubAuthType::try_from(auth_type)?;
 
-        let source = match &router_data.request.payment_method_data {
+        let (source, wallet_eci) = match &router_data.request.payment_method_data {
             PaymentMethodData::Card(card) => {
                 let encrypted_card = encrypt_card_data(card, key_id, &public_key_der)?;
 
-                FiservcommercehubSourceData::PaymentCard(FiservcommercehubPaymentCardSource {
-                    encryption_data: FiservcommercehubEncryptionData {
-                        key_id: encrypted_card.key_id,
-                        encryption_type: FiservcommercehubEncryptionType::Rsa,
-                        encryption_block: encrypted_card.encryption_block,
-                        encryption_block_fields: encrypted_card.encryption_block_fields,
-                    },
-                })
+                (
+                    FiservcommercehubSourceData::PaymentCard(FiservcommercehubPaymentCardSource {
+                        encryption_data: FiservcommercehubEncryptionData {
+                            key_id: encrypted_card.key_id,
+                            encryption_type: FiservcommercehubEncryptionType::Rsa,
+                            encryption_block: encrypted_card.encryption_block,
+                            encryption_block_fields: encrypted_card.encryption_block_fields,
+                        },
+                    }),
+                    None,
+                )
+            }
+            PaymentMethodData::Wallet(wallet_data) => {
+                let wallet_eci = get_decrypted_wallet_eci_indicator(wallet_data);
+
+                let source = build_decrypted_wallet_source(wallet_data, key_id, &public_key_der)?;
+                (source, wallet_eci)
             }
             _ => {
                 return Err(error_stack::report!(
-                errors::IntegrationError::NotImplemented(
-                    "Fiserv CommerceHub SetupMandate supports only Card".to_string(),
-                    errors::IntegrationErrorContext {
-                        doc_url: Some(FISERV_TOKEN_API_VERSION_URL.to_string()),
-                        additional_context: Some(
-                            "Received an unsupported payment method type for the SetupMandate flow"
-                                .to_string(),
-                        ),
-                        ..Default::default()
-                    },
-                )
-            ))
+                    errors::IntegrationError::NotImplemented(
+                        "Fiserv Commerce Hub SetupMandate supports only Card, decrypted Apple Pay, or \
+                         decrypted Google Pay"
+                            .to_string(),
+                        errors::IntegrationErrorContext {
+                            doc_url: Some(FISERV_TOKEN_API_VERSION_URL.to_string()),
+                            suggested_action: Some(
+                                "Provide card data or a supported decrypted Apple Pay or Google Pay wallet"
+                                    .to_string(),
+                            ),
+                            additional_context: Some(
+                                "Received an unsupported payment method type for the SetupMandate flow"
+                                    .to_string(),
+                            ),
+                        },
+                    )
+                ));
             }
         };
 
@@ -2558,12 +3455,22 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     .resource_common_data
                     .connector_request_reference_id
                     .clone(),
+                account_verification: true,
             },
             transaction_interaction: FiservcommercehubTransactionInteractionReq {
                 origin,
-                eci_indicator: None,
+                eci_indicator: router_data
+                    .request
+                    .authentication_data
+                    .as_ref()
+                    .and_then(|auth_data| auth_data.eci.as_deref())
+                    .or(wallet_eci.as_deref())
+                    .map(FiservcommercehubEciIndicator::try_from)
+                    .transpose()?,
             },
-            additional_data_3ds: None,
+            additional_data_3ds: build_additional_data_3ds(
+                router_data.request.authentication_data.as_ref(),
+            ),
             stored_credentials,
         };
         Ok(request)
@@ -2576,6 +3483,7 @@ pub struct FiservcommercehubSetupMandateResponse {
     pub gateway_response: FiservcommercehubGatewayResponseBody,
     pub payment_receipt: Option<FiservcommercehubPaymentReceipt>,
     pub payment_tokens: Option<FiservcommercehubPaymentTokens>,
+    pub network_details: Option<FiservcommercehubResponseNetworkDetails>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub additional_data_3ds: Option<serde_json::Value>,
 }
@@ -2616,8 +3524,11 @@ where
             status,
             item.http_code,
             txn,
-            item.response.payment_tokens.as_ref(),
-            item.response.payment_receipt.as_ref(),
+            FiservcommercehubResponseExtras {
+                payment_tokens: item.response.payment_tokens.as_ref(),
+                payment_receipt: item.response.payment_receipt.as_ref(),
+                network_details: item.response.network_details.as_ref(),
+            },
         );
 
         Ok(Self {
@@ -2628,6 +3539,59 @@ where
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
+        })
+    }
+}
+
+// =============================================================================
+// WEBHOOK (Notification Hub) PARSING
+// =============================================================================
+// Fiserv's webhook `event` object reuses the same gatewayResponse / paymentReceipt
+// shape as the synchronous Payments API responses above, so the existing
+// `FiservcommercehubGatewayResponseBody` / `FiservcommercehubPaymentReceipt` types
+// are reused here rather than duplicated.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiservcommercehubWebhookBody {
+    #[serde(rename = "type")]
+    pub event_type: String,
+    pub event_timestamp: Option<String>,
+    pub event: FiservcommercehubWebhookEvent,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiservcommercehubWebhookEvent {
+    pub gateway_response: FiservcommercehubGatewayResponseBody,
+    pub payment_receipt: Option<FiservcommercehubPaymentReceipt>,
+}
+
+impl FiservcommercehubWebhookBody {
+    /// Mirrors the `FiservcommercehubTransactionState` -> `AttemptStatus` mapping
+    /// above one-for-one, so a new wire state added there needs a matching arm here.
+    pub fn get_event_type(&self) -> EventType {
+        match self.event.gateway_response.transaction_state {
+            FiservcommercehubTransactionState::Approved
+            | FiservcommercehubTransactionState::Captured => EventType::PaymentIntentSuccess,
+            FiservcommercehubTransactionState::Authorized => {
+                EventType::PaymentIntentAuthorizationSuccess
+            }
+            FiservcommercehubTransactionState::Pending
+            | FiservcommercehubTransactionState::Timeout => EventType::PaymentIntentProcessing,
+            FiservcommercehubTransactionState::Declined
+            | FiservcommercehubTransactionState::Rejected
+            | FiservcommercehubTransactionState::Failed => EventType::PaymentIntentFailure,
+            FiservcommercehubTransactionState::Cancelled
+            | FiservcommercehubTransactionState::Voided => EventType::PaymentIntentCancelled,
+        }
+    }
+
+    pub fn into_webhook_event_reference(&self) -> WebhookResourceReference {
+        let details = &self.event.gateway_response.transaction_processing_details;
+        WebhookResourceReference::Payment(PaymentWebhookReference {
+            connector_transaction_id: Some(details.transaction_id.clone()),
+            merchant_transaction_id: details.order_id.clone(),
+            connector_preprocessing_id: None,
         })
     }
 }
