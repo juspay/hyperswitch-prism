@@ -402,6 +402,14 @@ jobs:
       - name: Check money boundary enforcement
         run: bash scripts/validation/check-money-boundary.sh
 
+      - name: Check gRPC client dependency boundary
+        run: |
+          packages="$(cargo +stable tree --locked -p rust-grpc-client -p ucs_cards --target all --edges normal,build --prefix none --format '{p}')"
+          if grep -E '^(ucs_common_utils|connector-integration|external-services|grpc-server|ucs_env) v' <<< "$packages"; then
+            echo "The gRPC client and card types must not depend on service runtime crates."
+            exit 1
+          fi
+
       - name: Run Clippy
         env:
           RUSTFLAGS: "-D warnings"
