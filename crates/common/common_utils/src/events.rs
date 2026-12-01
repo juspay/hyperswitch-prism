@@ -365,6 +365,8 @@ pub enum FlowName {
     DefendDispute,
     Dsync,
     IncomingWebhook,
+    IncomingWebhookParse,
+    IncomingWebhookHandle,
     VerifyRedirectResponse,
     SetupMandate,
     RepeatPayment,
@@ -419,6 +421,8 @@ impl FlowName {
             Self::DefendDispute => "DefendDispute",
             Self::Dsync => "Dsync",
             Self::IncomingWebhook => "IncomingWebhook",
+            Self::IncomingWebhookParse => "IncomingWebhookParse",
+            Self::IncomingWebhookHandle => "IncomingWebhookHandle",
             Self::VerifyRedirectResponse => "VerifyRedirectResponse",
             Self::SetupMandate => "SetupMandate",
             Self::RepeatPayment => "RepeatPayment",
@@ -1199,6 +1203,30 @@ mod runtime_metadata_tests {
 
     use super::{Event, EventStage, ExecutionMode, FlowName, RuntimeMetadata};
     use crate::lineage;
+
+    #[test]
+    fn webhook_stage_flow_names_are_distinct() {
+        assert_eq!(
+            FlowName::IncomingWebhookParse.as_str(),
+            "IncomingWebhookParse"
+        );
+        assert_eq!(
+            FlowName::IncomingWebhookHandle.as_str(),
+            "IncomingWebhookHandle"
+        );
+        assert_ne!(
+            FlowName::IncomingWebhookParse,
+            FlowName::IncomingWebhookHandle
+        );
+        assert_eq!(
+            FlowName::IncomingWebhookParse.to_string(),
+            "incoming_webhook_parse"
+        );
+        assert_eq!(
+            FlowName::IncomingWebhookHandle.to_string(),
+            "incoming_webhook_handle"
+        );
+    }
 
     /// Build a minimal event carrying the given runtime metadata (no connector I/O fields set).
     fn sample_event(runtime_metadata: RuntimeMetadata) -> Event {
