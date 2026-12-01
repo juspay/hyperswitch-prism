@@ -569,7 +569,6 @@ const _MSG_FIELD_TYPES: Record<string, Record<string, string>> = {
   PaymentMethodServiceCreateRequest: { "customer": "Customer", "state": "ConnectorState" },
   PaymentMethodServiceCreateResponse: { "paymentMethodDetails": "PaymentMethodDetails", "customer": "Customer", "address": "Address", "error": "ErrorInfo", "responseHeaders": "ResponseHeadersEntry" },
   PaymentMethodServiceGetRequest: { "customer": "Customer", "state": "ConnectorState" },
-  PaymentMethodServiceGetIdentityRequest: { "customer": "Customer", "state": "ConnectorState" },
   PaymentMethodServiceGetResponse: { "paymentMethodDetails": "PaymentMethodDetails", "customer": "Customer", "address": "Address", "error": "ErrorInfo", "responseHeaders": "ResponseHeadersEntry" },
   PaymentMethodServiceGetIdentityResponse: { "paymentMethodDetails": "PaymentMethodDetails", "customer": "Customer", "address": "Address", "error": "ErrorInfo", "responseHeaders": "ResponseHeadersEntry" },
   PaymentMethodServiceRefreshRequest: { "paymentMethod": "PaymentMethod" },
