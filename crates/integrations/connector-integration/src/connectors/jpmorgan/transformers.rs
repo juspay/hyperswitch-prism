@@ -2200,12 +2200,24 @@ impl responses::PaymentMethodType {
         let network = self.network_response()?;
         let mut payment_checks = serde_json::Map::new();
         if let Some(code) = &network.address_verification_result_code {
-            payment_checks.insert("avs_result".to_string(), serde_json::json!(code.peek()));
+            payment_checks.insert("avs_result".to_string(), serde_json::json!(code));
+        }
+        if let Some(description) = &network.address_verification_result {
+            payment_checks.insert(
+                "avs_description".to_string(),
+                serde_json::json!(description),
+            );
         }
         if let Some(code) = &network.card_verification_result_code {
             payment_checks.insert(
                 "card_validation_result".to_string(),
-                serde_json::json!(code.peek()),
+                serde_json::json!(code),
+            );
+        }
+        if let Some(description) = &network.card_verification_result {
+            payment_checks.insert(
+                "card_validation_description".to_string(),
+                serde_json::json!(description),
             );
         }
         if payment_checks.is_empty() {
