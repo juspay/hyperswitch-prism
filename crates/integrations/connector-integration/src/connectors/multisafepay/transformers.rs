@@ -3,17 +3,20 @@ use common_enums::{AttemptStatus, RefundStatus};
 use common_utils::{pii::Email, types::MinorUnit};
 use domain_types::errors::{ConnectorError, IntegrationError};
 use domain_types::{
-    connector_flow::{Authorize, ClientAuthenticationToken, PSync, RSync},
+    connector_flow::{
+        Authorize, Capture as CaptureFlow, ClientAuthenticationToken, PSync, RSync, Void,
+    },
     connector_types::{
         ClientAuthenticationTokenData, ClientAuthenticationTokenRequestData,
         ConnectorSpecificClientAuthenticationResponse,
         MultisafepayClientAuthenticationResponse as MultisafepayClientAuthenticationResponseDomain,
-        PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
-        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, ResponseId,
+        PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCaptureData,
+        PaymentsResponseData, PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData,
+        RefundsResponseData, ResponseId,
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::{PaymentMethodDataTypes, RawCardNumber},
-    router_data::ConnectorSpecificConfig,
+    router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
 };
 use hyperswitch_masking::{ExposeInterface, Secret};
@@ -27,6 +30,12 @@ use serde::{Deserialize, Serialize};
 pub enum Type {
     Direct,
     Redirect,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Capture {
+    Manual,
 }
 
 /// MultiSafepay gateway identifiers
@@ -80,7 +89,6 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
 
     let payment_type = match payment_method_data {
         PaymentMethodData::Card(_) => Type::Direct,
-        PaymentMethodData::CardRedirect(_) => Type::Redirect,
         PaymentMethodData::MandatePayment => Type::Direct,
         PaymentMethodData::Wallet(ref wallet_data) => match wallet_data {
             WalletData::GooglePay(_) => Type::Direct,
@@ -170,6 +178,7 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
         PaymentMethodData::PayLater(_) => Type::Redirect,
         PaymentMethodData::BankDebit(_) => Type::Direct,
         PaymentMethodData::BankTransfer(_)
+        | PaymentMethodData::CardRedirect(_)
         | PaymentMethodData::Crypto(_)
         | PaymentMethodData::Reward
         | PaymentMethodData::RealTimePayment(_)
@@ -271,10 +280,6 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
             }
 
             // Tier 3: Final fallback for unsupported or undetectable card types
-            Gateway::CreditCard
-        }
-        PaymentMethodData::CardRedirect(_) => {
-            // Card redirect payments use generic credit card gateway
             Gateway::CreditCard
         }
         PaymentMethodData::BankRedirect(ref bank_data) => match bank_data {
@@ -382,6 +387,7 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
             }
         }
         PaymentMethodData::MandatePayment
+        | PaymentMethodData::CardRedirect(_)
         | PaymentMethodData::PayLater(_)
         | PaymentMethodData::BankTransfer(_)
         | PaymentMethodData::Crypto(_)
@@ -439,12 +445,29 @@ fn get_card_number_string<T: PaymentMethodDataTypes>(
 fn build_gateway_info<T: PaymentMethodDataTypes>(
     order_type: &Type,
     payment_method_data: &domain_types::payment_method_data::PaymentMethodData<T>,
+    moto: bool,
+    is_three_ds: bool,
+    return_url: Option<&str>,
 ) -> Result<Option<MultisafepayGatewayInfo<T>>, error_stack::Report<IntegrationError>> {
     use common_utils::fp_utils::when;
-    use domain_types::payment_method_data::{BankDebitData, PaymentMethodData};
+    use domain_types::payment_method_data::{BankDebitData, PaymentMethodData, WalletData};
     use error_stack::ResultExt;
 
     match (order_type, payment_method_data) {
+        (Type::Direct, PaymentMethodData::Wallet(WalletData::GooglePay(wallet))) => {
+            let token = wallet
+                .tokenization_data
+                .get_encrypted_google_pay_payment_data_mandatory()
+                .change_context(IntegrationError::InvalidWalletToken {
+                    wallet_name: "Google Pay".into(),
+                    context: Default::default(),
+                })?;
+            Ok(Some(MultisafepayGatewayInfo::GooglePay(
+                GooglePayGatewayInfo {
+                    payment_token: Secret::new(token.token.clone()),
+                },
+            )))
+        }
         (Type::Direct, PaymentMethodData::Card(card_data)) => {
             // Build gateway_info with card details
             // Format card expiry as YYMM (2-digit year + 2-digit month)
@@ -475,10 +498,14 @@ fn build_gateway_info<T: PaymentMethodDataTypes>(
                 card_number: card_data.card_number.clone(),
                 card_expiry_date,
                 card_cvc: card_data.card_cvc.clone(),
-                card_holder_name: None,
-                flexible_3d: None,
-                moto: None,
-                term_url: None,
+                card_holder_name: card_data.card_holder_name.clone(),
+                flexible_3d: Some(is_three_ds),
+                moto,
+                term_url: if is_three_ds {
+                    return_url.map(str::to_owned)
+                } else {
+                    None
+                },
             })))
         }
         (Type::Direct, PaymentMethodData::BankDebit(bank_debit_data)) => match bank_debit_data {
@@ -524,7 +551,9 @@ pub enum MultisafepayPaymentStatus {
     #[default]
     Initialized,
     Void,
+    Cancelled,
     Uncleared,
+    Expired,
 }
 
 impl From<MultisafepayPaymentStatus> for AttemptStatus {
@@ -534,7 +563,8 @@ impl From<MultisafepayPaymentStatus> for AttemptStatus {
             MultisafepayPaymentStatus::Declined => Self::Failure,
             MultisafepayPaymentStatus::Initialized => Self::AuthenticationPending,
             MultisafepayPaymentStatus::Uncleared => Self::Pending,
-            MultisafepayPaymentStatus::Void => Self::Voided,
+            MultisafepayPaymentStatus::Void | MultisafepayPaymentStatus::Cancelled => Self::Voided,
+            MultisafepayPaymentStatus::Expired => Self::Expired,
         }
     }
 }
@@ -582,11 +612,67 @@ impl TryFrom<&ConnectorSpecificConfig> for MultisafepayAuthType {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MultisafepayErrorResponse {
+    #[serde(deserialize_with = "deserialize_unsuccessful")]
     pub success: bool,
+    #[serde(default, deserialize_with = "deserialize_error_data")]
     pub data: Option<MultisafepayErrorData>,
+    pub error_code: Option<i32>,
+    pub error_info: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+fn deserialize_unsuccessful<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    if bool::deserialize(deserializer)? {
+        Err(serde::de::Error::custom(
+            "expected success: false in an error response",
+        ))
+    } else {
+        Ok(false)
+    }
+}
+
+fn deserialize_error_data<'de, D>(
+    deserializer: D,
+) -> Result<Option<MultisafepayErrorData>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.is_object() {
+        serde_json::from_value(value)
+            .map(Some)
+            .map_err(serde::de::Error::custom)
+    } else {
+        Ok(None)
+    }
+}
+
+impl MultisafepayErrorResponse {
+    pub fn into_error_response(self, status_code: u16) -> ErrorResponse {
+        let nested = self.data.unwrap_or_default();
+        let message = self.error_info.or(nested.error_info);
+        ErrorResponse {
+            status_code,
+            code: self
+                .error_code
+                .or(nested.error_code)
+                .map(|code| code.to_string())
+                .unwrap_or_else(|| "UNKNOWN".to_string()),
+            message: message
+                .clone()
+                .unwrap_or_else(|| "Unknown error occurred".to_string()),
+            reason: message,
+            attempt_status: Some(domain_types::router_data::FlowStatus::Payment(
+                AttemptStatus::Failure,
+            )),
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MultisafepayErrorData {
     pub error_code: Option<i32>,
     pub error_info: Option<String>,
@@ -598,9 +684,11 @@ pub struct MultisafepayErrorData {
 pub struct PaymentOptions {
     pub redirect_url: String,
     pub cancel_url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notification_url: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct CustomerInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
@@ -608,7 +696,89 @@ pub struct CustomerInfo {
     pub ip_address: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
-    pub email: Email,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<Email>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<CustomerBrowserInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address1: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address2: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zip_code: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub city: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country: Option<common_enums::CountryAlpha2>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub referrer: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CustomerBrowserInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip_address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub javascript_enabled: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_enabled: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_color_depth: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_height: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_width: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accept_header: Option<String>,
+}
+
+impl From<&domain_types::router_request_types::BrowserInformation> for CustomerBrowserInfo {
+    fn from(browser: &domain_types::router_request_types::BrowserInformation) -> Self {
+        Self {
+            ip_address: browser.ip_address.map(|ip| ip.to_string()),
+            javascript_enabled: browser.java_script_enabled.map(u8::from),
+            java_enabled: browser.java_enabled.map(u8::from),
+            language: browser.language.clone(),
+            screen_color_depth: browser.color_depth.map(|value| value.to_string()),
+            screen_height: browser.screen_height.map(|value| value.to_string()),
+            screen_width: browser.screen_width.map(|value| value.to_string()),
+            time_zone: browser.time_zone.map(|value| value.to_string()),
+            user_agent: browser.user_agent.clone(),
+            accept_header: browser.accept_header.clone(),
+        }
+    }
+}
+
+impl CustomerBrowserInfo {
+    fn for_authentication(
+        browser: &domain_types::router_request_types::BrowserInformation,
+    ) -> Result<Self, error_stack::Report<IntegrationError>> {
+        browser.get_java_script_enabled()?;
+        browser.get_java_enabled()?;
+        browser.get_language()?;
+        browser.get_color_depth()?;
+        browser.get_screen_height()?;
+        browser.get_screen_width()?;
+        browser.get_time_zone()?;
+        browser.get_user_agent()?;
+        Ok(Self::from(browser))
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -616,9 +786,12 @@ pub struct GatewayInfo<T: PaymentMethodDataTypes> {
     pub card_number: RawCardNumber<T>,
     pub card_expiry_date: i64, // Format: YYMM as integer
     pub card_cvc: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub card_holder_name: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub flexible_3d: Option<bool>,
-    pub moto: Option<bool>,
+    pub moto: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub term_url: Option<String>,
 }
 
@@ -646,19 +819,38 @@ pub struct DeliveryObject {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zip_code: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub city: Option<String>,
+    pub city: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub country: Option<common_enums::CountryAlpha2>,
 }
 
+impl From<&domain_types::payment_address::AddressDetails> for DeliveryObject {
+    fn from(address: &domain_types::payment_address::AddressDetails) -> Self {
+        Self {
+            first_name: address.get_optional_first_name(),
+            last_name: address.get_optional_last_name(),
+            address1: address.line1.clone(),
+            house_number: address.get_optional_line2(),
+            zip_code: address.zip.clone(),
+            city: address.city.clone(),
+            country: address.get_optional_country(),
+        }
+    }
+}
+
 // ===== PAYMENT REQUEST STRUCTURES =====
 
-/// Unified gateway info enum that can hold either card or direct debit data
+#[derive(Debug, Serialize)]
+pub struct GooglePayGatewayInfo {
+    pub payment_token: Secret<String>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum MultisafepayGatewayInfo<T: PaymentMethodDataTypes> {
     Card(GatewayInfo<T>),
     DirectDebit(DirectDebitGatewayInfo),
+    GooglePay(GooglePayGatewayInfo),
 }
 
 #[derive(Debug, Serialize)]
@@ -670,9 +862,12 @@ pub struct MultisafepayPaymentsRequest<T: PaymentMethodDataTypes> {
     pub currency: common_enums::Currency,
     pub amount: MinorUnit,
     pub description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture: Option<Capture>,
     // Required fields for direct transactions
     pub payment_options: PaymentOptions,
-    pub customer: CustomerInfo,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub customer: Option<CustomerInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gateway_info: Option<MultisafepayGatewayInfo<T>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -710,90 +905,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             T,
         >,
     ) -> Result<Self, Self::Error> {
-        use error_stack::ResultExt;
-
-        let item = &wrapper.router_data;
-        let order_type = get_order_type_from_payment_method(&item.request.payment_method_data)?;
-        let gateway = get_gateway_from_payment_method(&item.request.payment_method_data)?;
-
-        // Build gateway_info based on payment method type
-        let gateway_info = build_gateway_info(&order_type, &item.request.payment_method_data)?;
-
-        // Build customer info
-        let customer = CustomerInfo {
-            locale: None,
-            ip_address: None,
-            reference: Some(
-                item.resource_common_data
-                    .connector_request_reference_id
-                    .clone(),
-            ),
-            email: item
-                .request
-                .email
-                .clone()
-                .ok_or(IntegrationError::MissingRequiredField {
-                    field_name: "email",
-                    context: Default::default(),
-                })
-                .attach_printable("Missing email for transaction")?,
-        };
-
-        // Build payment_options
-        let payment_options = PaymentOptions {
-            redirect_url: item
-                .request
-                .router_return_url
-                .clone()
-                .ok_or(IntegrationError::MissingRequiredField {
-                    field_name: "router_return_url",
-                    context: Default::default(),
-                })
-                .attach_printable("Missing return URL for transaction")?,
-            cancel_url: item
-                .request
-                .router_return_url
-                .clone()
-                .ok_or(IntegrationError::MissingRequiredField {
-                    field_name: "router_return_url",
-                    context: Default::default(),
-                })
-                .attach_printable("Missing cancel URL for transaction")?,
-        };
-
-        // Build delivery object from billing address if available
-        let delivery = item
-            .resource_common_data
-            .get_billing()
-            .ok()
-            .and_then(|billing| billing.address.as_ref())
-            .map(|address| DeliveryObject {
-                first_name: address.get_optional_first_name(),
-                last_name: address.get_optional_last_name(),
-                address1: address.line1.clone(),
-                house_number: address.get_optional_line2(),
-                zip_code: address.zip.clone(),
-                city: address.city.clone().map(|c| c.expose()),
-                country: address.get_optional_country(),
-            });
-
-        Ok(Self {
-            order_type,
-            order_id: item
-                .resource_common_data
-                .connector_request_reference_id
-                .clone(),
-            gateway,
-            currency: item.request.currency,
-            amount: item.request.money.amount(),
-            description: item.resource_common_data.get_description()?,
-            payment_options,
-            customer,
-            gateway_info,
-            delivery,
-            days_active: Some(30),
-            seconds_active: Some(259200),
-        })
+        Self::try_from(&wrapper.router_data)
     }
 }
 
@@ -818,31 +930,119 @@ impl<T: PaymentMethodDataTypes>
         let order_type = get_order_type_from_payment_method(&item.request.payment_method_data)?;
         let gateway = get_gateway_from_payment_method(&item.request.payment_method_data)?;
 
-        // Build gateway_info based on payment method type
-        let gateway_info = build_gateway_info(&order_type, &item.request.payment_method_data)?;
+        let moto = matches!(
+            item.request.payment_channel,
+            Some(
+                common_enums::PaymentChannel::MailOrder
+                    | common_enums::PaymentChannel::TelephoneOrder
+            )
+        );
 
-        // Build customer info
-        let customer = CustomerInfo {
-            locale: None,
-            ip_address: None,
-            reference: Some(
-                item.resource_common_data
-                    .connector_request_reference_id
-                    .clone(),
-            ),
-            email: item
-                .request
-                .email
-                .clone()
-                .ok_or(IntegrationError::MissingRequiredField {
-                    field_name: "email",
+        // Build gateway_info based on payment method type
+        let gateway_info = build_gateway_info(
+            &order_type,
+            &item.request.payment_method_data,
+            moto,
+            item.resource_common_data.is_three_ds(),
+            item.request.router_return_url.as_deref(),
+        )?;
+
+        let capture = match item.request.capture_method {
+            Some(common_enums::CaptureMethod::Manual) => Some(Capture::Manual),
+            None
+            | Some(
+                common_enums::CaptureMethod::Automatic
+                | common_enums::CaptureMethod::SequentialAutomatic,
+            ) => None,
+            Some(
+                common_enums::CaptureMethod::ManualMultiple
+                | common_enums::CaptureMethod::Scheduled,
+            ) => {
+                return Err(IntegrationError::CaptureMethodNotSupported {
                     context: Default::default(),
-                })
-                .attach_printable("Missing email for transaction")?,
+                }
+                .into());
+            }
+        };
+
+        let is_google_pay_direct = matches!(
+            item.request.payment_method_data,
+            domain_types::payment_method_data::PaymentMethodData::Wallet(
+                domain_types::payment_method_data::WalletData::GooglePay(_)
+            )
+        );
+        let requires_browser = (matches!(
+            item.request.payment_method_data,
+            domain_types::payment_method_data::PaymentMethodData::Card(_)
+        ) && !moto)
+            || (is_google_pay_direct && item.resource_common_data.is_three_ds());
+        let browser = if requires_browser {
+            Some(CustomerBrowserInfo::for_authentication(
+                item.request.browser_info.as_ref().ok_or(
+                    IntegrationError::MissingRequiredField {
+                        field_name: "browser_info",
+                        context: Default::default(),
+                    },
+                )?,
+            )?)
+        } else if is_google_pay_direct {
+            item.request
+                .browser_info
+                .as_ref()
+                .map(CustomerBrowserInfo::from)
+        } else {
+            None
+        };
+
+        let customer_data = item.request.customer.as_ref();
+        let billing = item.resource_common_data.get_optional_billing();
+        let billing_address = billing.and_then(|billing| billing.address.as_ref());
+        let browser_info = item.request.browser_info.as_ref();
+        let email = item
+            .request
+            .email
+            .clone()
+            .or_else(|| customer_data.and_then(|customer| customer.customer_email.clone()))
+            .or_else(|| billing.and_then(|billing| billing.email.clone()));
+        let customer = CustomerInfo {
+            locale: item.request.locale.clone(),
+            ip_address: browser_info
+                .and_then(|browser| browser.ip_address)
+                .map(|ip| ip.to_string()),
+            browser,
+            first_name: customer_data
+                .and_then(|customer| customer.first_name.clone())
+                .or_else(|| billing_address.and_then(|address| address.first_name.clone())),
+            last_name: customer_data
+                .and_then(|customer| customer.last_name.clone())
+                .or_else(|| billing_address.and_then(|address| address.last_name.clone())),
+            address1: billing_address.and_then(|address| address.line1.clone()),
+            address2: billing_address.and_then(|address| address.line2.clone()),
+            zip_code: billing_address.and_then(|address| address.zip.clone()),
+            city: billing_address.and_then(|address| address.city.clone()),
+            state: billing_address
+                .map(|address| address.to_state_code_as_optional())
+                .transpose()?
+                .flatten(),
+            country: billing_address.and_then(|address| address.country),
+            phone: customer_data
+                .and_then(|customer| customer.get_e123_phone_number())
+                .or_else(|| billing.and_then(|billing| billing.get_e123_phone_number())),
+            user_agent: browser_info.and_then(|browser| browser.user_agent.clone()),
+            referrer: browser_info.and_then(|browser| browser.referer.clone()),
+            reference: item
+                .request
+                .customer_id
+                .as_ref()
+                .or_else(|| customer_data.and_then(|customer| customer.customer_id.as_ref()))
+                .or(item.resource_common_data.customer_id.as_ref())
+                .map(|id| id.get_string_repr().to_string()),
+            email,
         };
 
         // Build payment_options
         let payment_options = PaymentOptions {
+            notification_url: item.request.webhook_url.clone(),
             redirect_url: item
                 .request
                 .router_return_url
@@ -863,21 +1063,11 @@ impl<T: PaymentMethodDataTypes>
                 .attach_printable("Missing cancel URL for transaction")?,
         };
 
-        // Build delivery object from billing address if available
         let delivery = item
             .resource_common_data
-            .get_billing()
-            .ok()
-            .and_then(|billing| billing.address.as_ref())
-            .map(|address| DeliveryObject {
-                first_name: address.get_optional_first_name(),
-                last_name: address.get_optional_last_name(),
-                address1: address.line1.clone(),
-                house_number: address.get_optional_line2(),
-                zip_code: address.zip.clone(),
-                city: address.city.clone().map(|c| c.expose()),
-                country: address.get_optional_country(),
-            });
+            .get_optional_shipping()
+            .and_then(|shipping| shipping.address.as_ref())
+            .map(DeliveryObject::from);
 
         Ok(Self {
             order_type,
@@ -888,25 +1078,58 @@ impl<T: PaymentMethodDataTypes>
             gateway,
             currency: item.request.currency,
             amount: item.request.money.amount(),
+            capture,
             description: item.resource_common_data.get_description()?,
             payment_options,
-            customer,
+            customer: Some(customer),
             gateway_info,
             delivery,
-            days_active: Some(30),
-            seconds_active: Some(259200),
+            days_active: None,
+            seconds_active: None,
         })
     }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-pub struct MultisafepayPaymentsResponse {
-    pub success: bool,
-    pub data: MultisafepayResponseData,
+#[serde(untagged)]
+pub enum MultisafepayPaymentsResponse {
+    Payment {
+        success: bool,
+        data: MultisafepayResponseData,
+        error_code: Option<i32>,
+        error_info: Option<String>,
+    },
+    Error(MultisafepayErrorResponse),
+}
+
+impl MultisafepayPaymentsResponse {
+    fn into_result(self, status_code: u16) -> Result<MultisafepayResponseData, ErrorResponse> {
+        match self {
+            Self::Payment {
+                success: true,
+                data,
+                ..
+            } => Ok(data),
+            Self::Payment {
+                data,
+                error_code,
+                error_info,
+                ..
+            } => Err(MultisafepayErrorResponse {
+                success: false,
+                data: serde_json::from_value(serde_json::json!(data.extra)).ok(),
+                error_code,
+                error_info,
+            }
+            .into_error_response(status_code)),
+            Self::Error(error) => Err(error.into_error_response(status_code)),
+        }
+    }
 }
 
 // Type aliases for different flows to avoid duplicate templating structs in macros
 pub type MultisafepayPaymentsSyncResponse = MultisafepayPaymentsResponse;
+pub type MultisafepayCaptureResponse = MultisafepayPaymentsResponse;
 pub type MultisafepayRefundSyncResponse = MultisafepayRefundResponse;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -919,11 +1142,61 @@ pub struct MultisafepayResponseData {
     pub transaction_id: Option<String>,
     #[serde(default)]
     pub status: MultisafepayPaymentStatus,
+    pub financial_status: Option<String>,
     pub amount: Option<MinorUnit>,
     pub currency: Option<common_enums::Currency>,
     // Additional fields that may appear in GET response - using flatten to ignore unknown fields
     #[serde(flatten)]
     pub extra: std::collections::HashMap<String, serde_json::Value>,
+}
+
+impl MultisafepayResponseData {
+    fn connector_id(&self) -> Option<String> {
+        self.transaction_id
+            .clone()
+            .filter(|id| !id.trim().is_empty())
+            .or_else(|| self.order_id.clone().filter(|id| !id.trim().is_empty()))
+    }
+
+    fn attempt_status(&self, capture_method: Option<common_enums::CaptureMethod>) -> AttemptStatus {
+        if matches!(self.status, MultisafepayPaymentStatus::Completed)
+            && matches!(capture_method, Some(common_enums::CaptureMethod::Manual))
+            && self.financial_status.as_deref() != Some("completed")
+        {
+            AttemptStatus::Authorized
+        } else {
+            self.status.clone().into()
+        }
+    }
+
+    fn redirection_data(
+        &self,
+        http_code: u16,
+    ) -> Result<
+        Option<Box<domain_types::router_response_types::RedirectForm>>,
+        error_stack::Report<ConnectorError>,
+    > {
+        use error_stack::ResultExt;
+
+        if matches!(self.status, MultisafepayPaymentStatus::Initialized) {
+            self.payment_url
+                .as_ref()
+                .filter(|url| !url.is_empty())
+                .map(|url| {
+                    let url = url::Url::parse(url)
+                        .change_context(ConnectorError::response_handling_failed(http_code))?;
+                    Ok(Box::new(
+                        domain_types::router_response_types::RedirectForm::from((
+                            url,
+                            common_utils::Method::Get,
+                        )),
+                    ))
+                })
+                .transpose()
+        } else {
+            Ok(None)
+        }
+    }
 }
 
 // Custom deserializer to handle transaction_id as either string or integer
@@ -948,19 +1221,30 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<MultisafepayPaymentsR
     fn try_from(
         item: ResponseRouterData<MultisafepayPaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        let response_data = &item.response.data;
+        let response_data = match item.response.into_result(item.http_code) {
+            Ok(data) => data,
+            Err(error) => {
+                return Ok(Self {
+                    response: Err(error),
+                    resource_common_data: PaymentFlowData {
+                        status: AttemptStatus::Failure,
+                        ..item.router_data.resource_common_data
+                    },
+                    ..item.router_data
+                })
+            }
+        };
 
-        let status = response_data.status.clone().into();
+        let status = response_data.attempt_status(item.router_data.request.capture_method);
 
-        let redirection_data = response_data.payment_url.as_ref().map(|url| {
-            Box::new(domain_types::router_response_types::RedirectForm::Uri { uri: url.clone() })
+        let redirection_data = response_data.redirection_data(item.http_code)?;
+
+        let transaction_id = response_data.connector_id().unwrap_or_else(|| {
+            item.router_data
+                .resource_common_data
+                .connector_request_reference_id
+                .clone()
         });
-
-        let transaction_id = response_data
-            .transaction_id
-            .clone()
-            .or_else(|| response_data.order_id.clone())
-            .unwrap_or_else(|| "unknown".to_string());
 
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
@@ -994,20 +1278,38 @@ impl TryFrom<ResponseRouterData<MultisafepayPaymentsResponse, Self>>
     fn try_from(
         item: ResponseRouterData<MultisafepayPaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        let response_data = &item.response.data;
+        let response_data = match item.response.into_result(item.http_code) {
+            Ok(data) => data,
+            Err(error) => {
+                return Ok(Self {
+                    response: Err(error),
+                    resource_common_data: PaymentFlowData {
+                        status: AttemptStatus::Failure,
+                        ..item.router_data.resource_common_data
+                    },
+                    ..item.router_data
+                })
+            }
+        };
 
-        let status = response_data.status.clone().into();
+        let status = response_data.attempt_status(item.router_data.request.capture_method);
+        let redirection_data = response_data.redirection_data(item.http_code)?;
 
         let transaction_id = response_data
-            .transaction_id
-            .clone()
-            .or_else(|| response_data.order_id.clone())
-            .unwrap_or_else(|| "unknown".to_string());
+            .connector_id()
+            .or_else(|| {
+                item.router_data
+                    .request
+                    .connector_transaction_id
+                    .get_connector_transaction_id()
+                    .ok()
+            })
+            .ok_or_else(|| ConnectorError::response_handling_failed(item.http_code))?;
 
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(transaction_id),
-                redirection_data: None,
+                redirection_data,
                 mandate_reference: None,
                 connector_metadata: None,
                 network_txn_id: None,
@@ -1027,9 +1329,260 @@ impl TryFrom<ResponseRouterData<MultisafepayPaymentsResponse, Self>>
     }
 }
 
-// ===== CAPTURE FLOW STRUCTURES =====
-// Capture flow not implemented - MultiSafepay doesn't support capture
-// (requires manual capture support which MultiSafepay doesn't provide)
+// ===== CAPTURE FLOW =====
+
+#[derive(Debug, Serialize)]
+pub struct MultisafepayCaptureRequest {
+    pub amount: MinorUnit,
+    pub new_order_status: MultisafepayPaymentStatus,
+}
+
+impl TryFrom<&RouterDataV2<CaptureFlow, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>>
+    for MultisafepayCaptureRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        item: &RouterDataV2<
+            CaptureFlow,
+            PaymentFlowData,
+            PaymentsCaptureData,
+            PaymentsResponseData,
+        >,
+    ) -> Result<Self, Self::Error> {
+        if item.request.capture_money.amount().get_amount_as_i64() < 0 {
+            return Err(IntegrationError::InvalidDataFormat {
+                field_name: "amount_to_capture",
+                context: Default::default(),
+            }
+            .into());
+        }
+
+        Ok(Self {
+            amount: item.request.capture_money.amount(),
+            new_order_status: MultisafepayPaymentStatus::Completed,
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        crate::connectors::multisafepay::MultisafepayRouterData<
+            RouterDataV2<CaptureFlow, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+            T,
+        >,
+    > for MultisafepayCaptureRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        wrapper: crate::connectors::multisafepay::MultisafepayRouterData<
+            RouterDataV2<CaptureFlow, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        Self::try_from(&wrapper.router_data)
+    }
+}
+
+impl TryFrom<ResponseRouterData<MultisafepayCaptureResponse, Self>>
+    for RouterDataV2<CaptureFlow, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<MultisafepayCaptureResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let data = match item.response.into_result(item.http_code) {
+            Ok(data) => data,
+            Err(mut error) => {
+                error.attempt_status = Some(domain_types::router_data::FlowStatus::Payment(
+                    AttemptStatus::CaptureFailed,
+                ));
+                return Ok(Self {
+                    response: Err(error),
+                    resource_common_data: PaymentFlowData {
+                        status: AttemptStatus::CaptureFailed,
+                        ..item.router_data.resource_common_data
+                    },
+                    ..item.router_data
+                });
+            }
+        };
+        let capture_id = data
+            .connector_id()
+            .ok_or_else(|| ConnectorError::response_handling_failed(item.http_code))?;
+        Ok(Self {
+            response: Ok(PaymentsResponseData::TransactionResponse {
+                resource_id: ResponseId::ConnectorTransactionId(capture_id),
+                connector_response_reference_id: data.order_id,
+                redirection_data: None,
+                mandate_reference: None,
+                connector_metadata: None,
+                network_txn_id: None,
+                network_txn_link_id: None,
+                incremental_authorization_allowed: None,
+                status_code: item.http_code,
+                splits: None,
+                payment_account_reference: None,
+            }),
+            resource_common_data: PaymentFlowData {
+                status: AttemptStatus::Charged,
+                captured_money: Some(item.router_data.request.capture_money.clone()),
+                ..item.router_data.resource_common_data
+            },
+            ..item.router_data
+        })
+    }
+}
+
+// ===== CANCEL AUTHORIZED ORDER =====
+
+#[derive(Debug, Serialize)]
+pub struct MultisafepayVoidRequest {
+    pub status: MultisafepayPaymentStatus,
+    pub reason: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+impl TryFrom<&RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>>
+    for MultisafepayVoidRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        item: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+    ) -> Result<Self, Self::Error> {
+        let reason = item
+            .request
+            .cancellation_reason
+            .as_ref()
+            .filter(|reason| !reason.trim().is_empty())
+            .ok_or(IntegrationError::MissingRequiredField {
+                field_name: "cancellation_reason",
+                context: Default::default(),
+            })?;
+        Ok(Self {
+            status: MultisafepayPaymentStatus::Cancelled,
+            reason: reason.clone(),
+            description: item.resource_common_data.description.clone(),
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        crate::connectors::multisafepay::MultisafepayRouterData<
+            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+            T,
+        >,
+    > for MultisafepayVoidRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        wrapper: crate::connectors::multisafepay::MultisafepayRouterData<
+            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        Self::try_from(&wrapper.router_data)
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum MultisafepayVoidResponse {
+    Cancellation {
+        success: bool,
+        data: MultisafepayVoidResponseData,
+        error_code: Option<i32>,
+        error_info: Option<String>,
+    },
+    Error(MultisafepayErrorResponse),
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct MultisafepayVoidResponseData {
+    pub success: bool,
+    pub order_id: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_transaction_id")]
+    pub transaction_id: Option<String>,
+}
+
+impl TryFrom<ResponseRouterData<MultisafepayVoidResponse, Self>>
+    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<MultisafepayVoidResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let result = match item.response {
+            MultisafepayVoidResponse::Cancellation {
+                success: true,
+                data,
+                ..
+            } if data.success => Ok(data),
+            MultisafepayVoidResponse::Cancellation {
+                error_code,
+                error_info,
+                ..
+            } => Err(MultisafepayErrorResponse {
+                success: false,
+                data: None,
+                error_code,
+                error_info: error_info.or_else(|| Some("Cancellation was not successful".into())),
+            }
+            .into_error_response(item.http_code)),
+            MultisafepayVoidResponse::Error(error) => {
+                Err(error.into_error_response(item.http_code))
+            }
+        };
+        let data = match result {
+            Ok(data) => data,
+            Err(mut error) => {
+                error.attempt_status = Some(domain_types::router_data::FlowStatus::Payment(
+                    AttemptStatus::VoidFailed,
+                ));
+                return Ok(Self {
+                    response: Err(error),
+                    resource_common_data: PaymentFlowData {
+                        status: AttemptStatus::VoidFailed,
+                        ..item.router_data.resource_common_data
+                    },
+                    ..item.router_data
+                });
+            }
+        };
+        let transaction_id = data
+            .transaction_id
+            .filter(|id| !id.trim().is_empty())
+            .or_else(|| data.order_id.clone().filter(|id| !id.trim().is_empty()))
+            .ok_or_else(|| ConnectorError::response_handling_failed(item.http_code))?;
+        Ok(Self {
+            response: Ok(PaymentsResponseData::TransactionResponse {
+                resource_id: ResponseId::ConnectorTransactionId(transaction_id),
+                connector_response_reference_id: data.order_id,
+                redirection_data: None,
+                mandate_reference: None,
+                connector_metadata: None,
+                network_txn_id: None,
+                network_txn_link_id: None,
+                incremental_authorization_allowed: None,
+                status_code: item.http_code,
+                splits: None,
+                payment_account_reference: None,
+            }),
+            resource_common_data: PaymentFlowData {
+                status: AttemptStatus::Voided,
+                ..item.router_data.resource_common_data
+            },
+            ..item.router_data
+        })
+    }
+}
 
 // ===== REFUND FLOW STRUCTURES =====
 

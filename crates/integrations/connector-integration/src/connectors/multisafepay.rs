@@ -1,5 +1,8 @@
 pub mod transformers;
 
+#[cfg(test)]
+mod tests;
+
 use domain_types::router_data::ConnectorSpecificConfig;
 use std::fmt::Debug;
 
@@ -7,11 +10,11 @@ use common_enums::CurrencyUnit;
 use common_utils::events;
 use common_utils::{errors::CustomResult, ext_traits::ByteSliceExt};
 use domain_types::{
-    connector_flow::{Authorize, ClientAuthenticationToken, PSync, RSync, Refund},
+    connector_flow::{Authorize, Capture, ClientAuthenticationToken, PSync, RSync, Refund, Void},
     connector_types::{
-        ClientAuthenticationTokenRequestData, PaymentFlowData, PaymentsAuthorizeData,
-        PaymentsResponseData, PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData,
-        RefundsResponseData,
+        ClientAuthenticationTokenRequestData, PaymentFlowData, PaymentVoidData,
+        PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData,
+        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::PaymentMethodDataTypes,
@@ -28,9 +31,10 @@ use interfaces::{
 };
 use serde::Serialize;
 use transformers::{
-    self as multisafepay, MultisafepayClientAuthResponse, MultisafepayPaymentsRequest,
-    MultisafepayPaymentsResponse, MultisafepayPaymentsSyncResponse, MultisafepayRefundRequest,
-    MultisafepayRefundResponse, MultisafepayRefundSyncResponse,
+    self as multisafepay, MultisafepayCaptureRequest, MultisafepayCaptureResponse,
+    MultisafepayClientAuthResponse, MultisafepayPaymentsRequest, MultisafepayPaymentsResponse,
+    MultisafepayPaymentsSyncResponse, MultisafepayRefundRequest, MultisafepayRefundResponse,
+    MultisafepayRefundSyncResponse, MultisafepayVoidRequest, MultisafepayVoidResponse,
 };
 
 use super::macros;
@@ -51,6 +55,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 // ===== PAYMENT FLOW TRAIT IMPLEMENTATIONS =====
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentVoidV2 for Multisafepay<T>
+{
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentCapture for Multisafepay<T>
+{
+}
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentAuthorizeV2<T> for Multisafepay<T>
 {
@@ -128,6 +142,18 @@ macros::create_all_prerequisites!(
             request_body: MultisafepayPaymentsRequest<T>,
             response_body: MultisafepayPaymentsResponse,
             router_data: RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ),
+        (
+            flow: Capture,
+            request_body: MultisafepayCaptureRequest,
+            response_body: MultisafepayCaptureResponse,
+            router_data: RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ),
+        (
+            flow: Void,
+            request_body: MultisafepayVoidRequest,
+            response_body: MultisafepayVoidResponse,
+            router_data: RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
         ),
         (
             flow: PSync,
@@ -257,15 +283,109 @@ macros::macro_connector_implementation!(
     }
 );
 
-// Payment Void - Empty implementation (MultiSafepay doesn't support void)
-// Void requires manual capture support, which MultiSafepay doesn't provide
-// All payments complete immediately, so there's no authorization to void
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Multisafepay,
+    curl_request: Json(MultisafepayCaptureRequest),
+    curl_response: MultisafepayCaptureResponse,
+    flow_name: Capture,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsCaptureData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            self.build_headers(req)
+        }
 
-// Payment Void Post Capture
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            let order_id = &req.resource_common_data.connector_request_reference_id;
+            if order_id.trim().is_empty() {
+                return Err(IntegrationError::MissingRequiredField { field_name: "merchant_capture_id", context: Default::default() }.into());
+            }
+            if order_id.chars().count() > 50 {
+                return Err(IntegrationError::InvalidDataFormat { field_name: "merchant_capture_id", context: Default::default() }.into());
+            }
+            let auth = multisafepay::MultisafepayAuthType::try_from(&req.connector_config)?;
+            Ok(format!("{}/orders/{}/capture?api_key={}",
+                self.connector_base_url_payments(req).trim_end_matches('/'),
+                urlencoding::encode(order_id),
+                urlencoding::encode(&auth.api_key.expose())
+            ))
+        }
 
-// Payment Capture - Empty implementation (MultiSafepay doesn't support capture)
-// Capture requires manual capture support, which MultiSafepay doesn't provide
-// All payments auto-complete immediately, nothing to capture
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            let mut error = self.build_error_response(res, event_builder, connector_config)?;
+            error.attempt_status = Some(domain_types::router_data::FlowStatus::Payment(common_enums::AttemptStatus::CaptureFailed));
+            Ok(error)
+        }
+    }
+);
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Multisafepay,
+    curl_request: Json(MultisafepayVoidRequest),
+    curl_response: MultisafepayVoidResponse,
+    flow_name: Void,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentVoidData,
+    flow_response: PaymentsResponseData,
+    http_method: Patch,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            let order_id = &req.resource_common_data.connector_request_reference_id;
+            if order_id.trim().is_empty() {
+                return Err(IntegrationError::MissingRequiredField { field_name: "merchant_void_id", context: Default::default() }.into());
+            }
+            if order_id.chars().count() > 50 {
+                return Err(IntegrationError::InvalidDataFormat { field_name: "merchant_void_id", context: Default::default() }.into());
+            }
+            let auth = multisafepay::MultisafepayAuthType::try_from(&req.connector_config)?;
+            Ok(format!("{}/capture/{}?api_key={}",
+                self.connector_base_url_payments(req).trim_end_matches('/'),
+                urlencoding::encode(order_id),
+                urlencoding::encode(&auth.api_key.expose())
+            ))
+        }
+
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            let mut error = self.build_error_response(res, event_builder, connector_config)?;
+            error.attempt_status = Some(domain_types::router_data::FlowStatus::Payment(common_enums::AttemptStatus::VoidFailed));
+            Ok(error)
+        }
+    }
+);
 
 // Refund implementation
 macros::macro_connector_implementation!(
@@ -414,34 +534,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
 
         let typed =
             macros::serialize_typed_connector_payload(&response, "typed_connector_response");
-        let error_data = response
-            .data
-            .unwrap_or(multisafepay::MultisafepayErrorData {
-                error_code: None,
-                error_info: Some("Unknown error".to_string()),
-            });
-
-        Ok(ErrorResponse {
-            status_code: res.status_code,
-            code: error_data
-                .error_code
-                .map(|c| c.to_string())
-                .unwrap_or_else(|| "UNKNOWN".to_string()),
-            message: error_data
-                .error_info
-                .clone()
-                .unwrap_or_else(|| "Unknown error occurred".to_string()),
-            reason: error_data.error_info,
-            attempt_status: None,
-            connector_transaction_id: None,
-            network_decline_code: None,
-            network_advice_code: None,
-            network_error_message: None,
-            typed_connector_response: typed,
-            raw_connector_response: None,
-            raw_connector_request: None,
-            typed_connector_request: None,
-        })
+        let mut error = response.into_error_response(res.status_code);
+        error.typed_connector_response = typed;
+        Ok(error)
     }
 }
 
@@ -450,9 +545,7 @@ macros::macro_connector_flow_status_impls!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     not_implemented: [
-        Void,
         VoidPC,
-        Capture,
         SetupMandate,
         RepeatPayment,
         CreateOrder,
