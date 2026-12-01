@@ -257,6 +257,10 @@ fn authorize_reference_requires_ready_to_authorize_stage() {
         challenge_code_reason: None,
         message_extension: None,
         authentication_type: None,
+        acs_signed_content: None,
+        acs_reference_number: None,
+        directory_server_id: None,
+        scheme_id: None,
     };
     let result = FiservcommercehubAuthenticationReference::try_from((
         Some(&authentication_data),
