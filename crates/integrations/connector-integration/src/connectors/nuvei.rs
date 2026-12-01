@@ -328,16 +328,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     Some(NuveiTransactionType::Credit) => {
                         let (merchant_transaction_id, merchant_refund_id) =
                             notification.refund_merchant_references();
-                        Ok(Some(WebhookResourceReference::Refund(RefundWebhookReference {
-                            merchant_refund_id,
-                            connector_refund_id: Some(
-                                notification
-                                    .transaction_id
-                                    .ok_or(WebhookError::WebhookReferenceIdNotFound)?,
-                            ),
-                            connector_transaction_id: notification.related_transaction_id,
-                            merchant_transaction_id,
-                        })))
+                        Ok(Some(WebhookResourceReference::Refund(
+                            RefundWebhookReference {
+                                merchant_refund_id,
+                                connector_refund_id: Some(
+                                    notification
+                                        .transaction_id
+                                        .ok_or(WebhookError::WebhookReferenceIdNotFound)?,
+                                ),
+                                connector_transaction_id: notification.related_transaction_id,
+                                merchant_transaction_id,
+                            },
+                        )))
                     }
                     Some(NuveiTransactionType::Auth3D)
                     | Some(NuveiTransactionType::InitAuth3D)
