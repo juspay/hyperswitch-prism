@@ -751,9 +751,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
 
         Ok(ErrorResponse {
             status_code: res.status_code,
-            code: response.code,
-            message: response.message,
-            reason: Some(response.error_type),
+            code: response.error.code,
+            message: response.error.message,
+            reason: Some(response.error.error_type),
             typed_connector_response,
             ..Default::default()
         })
@@ -1267,41 +1267,42 @@ mod browser_return_tests {
         Response {
             headers: None,
             response: body.as_bytes().to_vec().into(),
-            status_code: 422,
+            status_code: 400,
         }
     }
 
     #[test]
-    fn non2xx_error_response_propagates_all_required_source_fields_exactly() {
+    fn non2xx_error_response_propagates_nested_gateway_fields_exactly() {
         let connector = PeachpaymentsS2s::<DefaultPCIHolder>::new();
+        let message = "This Payment could not be refund because it has a status of requires_customer_action. The expected state is succeeded, partially_captured";
         let error = connector
             .build_error_response(
-                non2xx_response(
-                    r#"{"error_type":"invalid_request","message":"amount is invalid","code":"PEACH_AMOUNT_001"}"#,
-                ),
+                non2xx_response(&format!(
+                    r#"{{"error":{{"type":"invalid_request","message":"{message}","code":"IR_14"}}}}"#
+                )),
                 None,
                 &config(),
             )
             .expect("documented non-2xx error body must deserialize");
 
-        assert_eq!(error.status_code, 422);
-        assert_eq!(error.code, "PEACH_AMOUNT_001");
-        assert_eq!(error.message, "amount is invalid");
+        assert_eq!(error.status_code, 400);
+        assert_eq!(error.code, "IR_14");
+        assert_eq!(error.message, message);
         assert_eq!(error.reason.as_deref(), Some("invalid_request"));
         assert!(error
             .typed_connector_response
             .as_deref()
-            .is_some_and(|body| body.contains("PEACH_AMOUNT_001")));
+            .is_some_and(|body| body.contains("IR_14")));
     }
 
     #[test]
     fn non2xx_error_response_rejects_missing_required_fields_without_fallbacks() {
         let connector = PeachpaymentsS2s::<DefaultPCIHolder>::new();
         for body in [
-            r#"{"message":"amount is invalid","code":"PEACH_AMOUNT_001"}"#,
-            r#"{"error_type":"invalid_request","code":"PEACH_AMOUNT_001"}"#,
-            r#"{"error_type":"invalid_request","message":"amount is invalid"}"#,
-            r#"{"error_type":"invalid_request","message":"amount is invalid","code":null}"#,
+            r#"{"error":{"message":"amount is invalid","code":"PEACH_AMOUNT_001"}}"#,
+            r#"{"error":{"type":"invalid_request","code":"PEACH_AMOUNT_001"}}"#,
+            r#"{"error":{"type":"invalid_request","message":"amount is invalid"}}"#,
+            r#"{"error":{"type":"invalid_request","message":"amount is invalid","code":null}}"#,
         ] {
             assert!(
                 connector

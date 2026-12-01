@@ -77,6 +77,12 @@ impl TryFrom<&ConnectorSpecificConfig> for PeachpaymentsS2sAuthType {
 /// Peach Payments `GenericErrorResponseOpenApi` error envelope.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PeachpaymentsS2sErrorResponse {
+    pub error: PeachpaymentsS2sErrorDetails,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PeachpaymentsS2sErrorDetails {
+    #[serde(rename = "type")]
     pub error_type: String,
     pub message: String,
     pub code: String,
