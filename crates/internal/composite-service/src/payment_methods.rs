@@ -23,7 +23,7 @@ use crate::utils::{
     connector_from_composite_authorize_metadata, connector_variant_from_composite_metadata,
 };
 
-fn is_wallet_payload_decrypted_network_token(
+pub(crate) fn is_wallet_payload_decrypted_network_token(
     payment_method: Option<&grpc_api_types::payments::PaymentMethod>,
 ) -> bool {
     match payment_method.and_then(|pm| pm.payment_method.as_ref()) {
@@ -240,11 +240,11 @@ where
                 >::get_connector_by_name(c)
                 .connector
                 .should_do_access_token(payment_method),
-                ConnectorVariant::Authenticator(c) => {
-                    AuthenticatorConnectorData::get_connector_by_name(c)
-                        .connector
-                        .should_do_access_token(payment_method)
-                }
+                ConnectorVariant::Authenticator(c) => AuthenticatorConnectorData::<
+                    domain_types::payment_method_data::DefaultPCIHolder,
+                >::get_connector_by_name(c)
+                .connector
+                .should_do_access_token(payment_method),
                 _ => false,
             }
         };
@@ -314,13 +314,15 @@ where
                         is_wallet_decrypted_network_token,
                     ),
                     ConnectorVariant::Authenticator(c) => {
-                        AuthenticatorConnectorData::get_connector_by_name(c)
-                            .connector
-                            .should_do_payment_method_token(
-                                payment_method,
-                                payment_method_type,
-                                is_wallet_decrypted_network_token,
-                            )
+                        AuthenticatorConnectorData::<
+                            domain_types::payment_method_data::DefaultPCIHolder,
+                        >::get_connector_by_name(c)
+                        .connector
+                        .should_do_payment_method_token(
+                            payment_method,
+                            payment_method_type,
+                            is_wallet_decrypted_network_token,
+                        )
                     }
                     _ => false,
                 }

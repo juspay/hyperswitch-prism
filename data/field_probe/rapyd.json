@@ -933,51 +933,8 @@
     },
     "proxy_setup_recurring": {
       "default": {
-        "status": "supported",
-        "proto_request": {
-          "merchant_recurring_payment_id": "probe_proxy_mandate_001",
-          "amount": {
-            "minor_amount": 0,
-            "currency": "EUR"
-          },
-          "card_proxy": {
-            "card_number": "4111111111111111",
-            "card_exp_month": "03",
-            "card_exp_year": "2030",
-            "card_cvc": "123",
-            "card_holder_name": "John Doe",
-            "card_network": "VISA"
-          },
-          "customer": {
-            "name": "John Doe",
-            "email": "test@example.com"
-          },
-          "address": {
-            "billing_address": {
-              "country_alpha2_code": "IS"
-            }
-          },
-          "return_url": "https://example.com/return",
-          "customer_acceptance": {
-            "acceptance_type": "OFFLINE",
-            "accepted_at": 0
-          },
-          "auth_type": "NO_THREE_DS",
-          "setup_future_usage": "OFF_SESSION"
-        },
-        "sample": {
-          "url": "https://sandboxapi.rapyd.net/v1/payments",
-          "method": "Post",
-          "headers": {
-            "access_key": "probe_key",
-            "content-type": "application/json",
-            "salt": "probeSaltVal0001",
-            "signature": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
-            "timestamp": "0000000000",
-            "via": "HyperSwitch"
-          },
-          "body": "{\"amount\":\"0\",\"currency\":\"EUR\",\"payment_method\":{\"type\":\"is_visa_card\",\"fields\":{\"number\":\"{{$card_number}}\",\"expiration_month\":\"03\",\"expiration_year\":\"2030\",\"name\":\"John Doe\",\"cvv\":\"{{$card_cvc}}\",\"recurrence_type\":\"unscheduled\"}},\"payment_method_options\":{\"3d_required\":false},\"merchant_reference_id\":\"probe_proxy_mandate_001\",\"capture\":false,\"complete_payment_url\":\"https://example.com/return\",\"error_payment_url\":\"https://example.com/return\",\"address\":{\"country\":\"IS\"},\"receipt_email\":\"test@example.com\",\"customer\":{\"name\":\"John Doe\",\"email\":\"test@example.com\"},\"save_payment_method\":true,\"initiation_type\":\"customer_present\"}"
-        }
+        "status": "not_supported",
+        "error": "SetupMandate without 3DS is not supported by rapyd. Rapyd requires 3DS during card registration"
       }
     },
     "recurring_charge": {
@@ -1016,7 +973,7 @@
             "timestamp": "0000000000",
             "via": "HyperSwitch"
           },
-          "body": "{\"amount\":\"10.00\",\"currency\":\"EUR\",\"payment_method\":\"probe-mandate-123\",\"payment_method_options\":{\"3d_required\":false},\"merchant_reference_id\":\"\",\"capture\":true,\"complete_payment_url\":\"https://example.com/recurring-return\",\"error_payment_url\":\"https://example.com/recurring-return\",\"initiation_type\":\"recurring\"}"
+          "body": "{\"amount\":\"10.00\",\"currency\":\"EUR\",\"payment_method\":\"probe-mandate-123\",\"payment_method_options\":{\"3d_required\":false},\"merchant_reference_id\":\"\",\"capture\":true,\"initiation_type\":\"recurring\"}"
         }
       }
     },
@@ -1090,54 +1047,8 @@
     },
     "setup_recurring": {
       "default": {
-        "status": "supported",
-        "proto_request": {
-          "merchant_recurring_payment_id": "probe_mandate_001",
-          "amount": {
-            "minor_amount": 0,
-            "currency": "EUR"
-          },
-          "payment_method": {
-            "card": {
-              "card_number": "4111111111111111",
-              "card_exp_month": "03",
-              "card_exp_year": "2030",
-              "card_cvc": "737",
-              "card_holder_name": "John Doe"
-            }
-          },
-          "customer": {
-            "name": "John Doe",
-            "email": "test@example.com"
-          },
-          "address": {
-            "billing_address": {
-              "country_alpha2_code": "IS"
-            }
-          },
-          "auth_type": "NO_THREE_DS",
-          "enrolled_for_3ds": false,
-          "return_url": "https://example.com/mandate-return",
-          "setup_future_usage": "OFF_SESSION",
-          "request_incremental_authorization": false,
-          "customer_acceptance": {
-            "acceptance_type": "OFFLINE",
-            "accepted_at": 0
-          }
-        },
-        "sample": {
-          "url": "https://sandboxapi.rapyd.net/v1/payments",
-          "method": "Post",
-          "headers": {
-            "access_key": "probe_key",
-            "content-type": "application/json",
-            "salt": "probeSaltVal0001",
-            "signature": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
-            "timestamp": "0000000000",
-            "via": "HyperSwitch"
-          },
-          "body": "{\"amount\":\"0\",\"currency\":\"EUR\",\"payment_method\":{\"type\":\"is_visa_card\",\"fields\":{\"number\":\"4111111111111111\",\"expiration_month\":\"03\",\"expiration_year\":\"2030\",\"name\":\"John Doe\",\"cvv\":\"737\",\"recurrence_type\":\"unscheduled\"}},\"payment_method_options\":{\"3d_required\":false},\"merchant_reference_id\":\"probe_mandate_001\",\"capture\":false,\"complete_payment_url\":\"https://example.com/mandate-return\",\"error_payment_url\":\"https://example.com/mandate-return\",\"address\":{\"country\":\"IS\"},\"receipt_email\":\"test@example.com\",\"customer\":{\"name\":\"John Doe\",\"email\":\"test@example.com\"},\"save_payment_method\":true,\"initiation_type\":\"customer_present\"}"
-        }
+        "status": "not_supported",
+        "error": "SetupMandate without 3DS is not supported by rapyd. Rapyd requires 3DS during card registration"
       }
     },
     "token_authorize": {
@@ -1173,8 +1084,8 @@
     },
     "token_setup_recurring": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method for rapyd SetupMandate. The setup mandate payment method is not supported"
+        "status": "not_supported",
+        "error": "SetupMandate without 3DS is not supported by rapyd. Rapyd requires 3DS during card registration"
       }
     },
     "tokenize": {

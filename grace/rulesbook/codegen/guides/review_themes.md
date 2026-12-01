@@ -138,9 +138,19 @@ converter constant while request paths route through a differently named one.
 ```bash
 git diff {BASE} -- <files> | grep -nE '^\+\s*(pub\s+)?[a-z_]*amount[a-z_]*\s*:\s*(Option<)?(String|f64)\b'   # gate: blocking
 git diff {BASE} -- <files> | grep -nE '^\+.*(parse::<f64>|as f64).*amount'   # gate: blocking
+# request/flow amount fields removed by the Money refactor, and the disallowed Money constructor
+git diff {BASE} -- <files> | grep -nE '^\+.*(\.minor_refund_amount\b|\.minor_amount_to_capture\b|\.amount_to_capture\b|\.minor_amount\b|Money::from_minor_unit)'   # gate: blocking
 ```
 
 Then confirm the connector names exactly one amount converter and both directions use it.
+
+Request amounts are domain `Money` (`request.money`, `capture_money`, `refund_money`, `payment_money`, ...;
+`PaymentFlowData.captured_money` / `capturable_money` / `authorized_money`). Converters take `&Money`;
+response amounts come back through `convert_back` / `crate::utils::response_amount_to_money`, which return
+`Money`. `Money::from_minor_unit` is a disallowed method in connector-integration `clippy.toml`
+(`scripts/validation/check-money-boundary.sh` exercises the rule); `Money::zero` / `Money::one_minor_unit`
+cover constants. The third grep matches field access only (`.minor_refund_amount`, `.amount_to_capture`, ...),
+so locals, strings and the still-current `CaptureIntegrityObject { amount_to_capture: .. }` literal pass.
 
 **PRs.** #2187, #2212, #2221 — representative:
 <https://github.com/juspay/hyperswitch-prism/pull/2221#discussion_r3924336341>
@@ -199,7 +209,15 @@ duplicating behaviour already available.
 ```bash
 # every new free function or private helper in the connector module — each one needs a shared-crate search
 git diff {BASE} -- <files> | grep -nE '^\+\s*(pub(\(crate\))? )?(async )?fn [a-z_]+'   # gate: advisory
+# raw clock / entropy calls; clippy.toml disallows them in connector code
+git diff {BASE} -- <files> | grep -nE '^\+.*(SystemTime::now|Uuid::new_v4)'   # gate: blocking
 ```
+
+The second grep is blocking because it is precise: connector-integration `clippy.toml` disallows these calls
+and CI runs clippy with `-D warnings`. Use `common_utils::date_time::now()` / `now_unix_timestamp()` /
+`now_unix_millis()` for the clock and `common_utils::fp_utils::generate_uuid_v4()` (or
+`domain_types::utils::generate_random_bytes`) for entropy — and only after confirming the value is not an id
+Prism should be receiving from the caller instead of minting.
 
 Advisory, not blocking, and deliberately so: the grep fires on a legitimate new helper exactly as readily as
 on a duplicate, and a check that cannot separate the two buys nothing but a stack of justifications. It names
@@ -460,7 +478,9 @@ input: it may not classify the event, set a status or select the record. Source 
 it never returns a success-shaped or "unsupported" default, and never substitutes the outbound request
 credential for the webhook secret when no webhook secret is configured. Signature comparison uses the
 platform's `crypto::HmacSha256` / `HmacSha1` / `HmacSha512` `verify_signature`, which compares in constant
-time, rather than a hand-rolled byte equality.
+time, rather than a hand-rolled byte equality. Where the expected value has to be computed first, compare
+with `common_utils::crypto::constant_time_equal(&expected, &received)`; the second grep below deliberately
+does not match that approved helper, only the raw `constant_time_eq::` crate and `subtle::ConstantTimeEq`.
 
 **Seen as.** A reviewer showing that the status field sat *outside* the signed preimage, so a genuine
 declined notification replayed with the status flipped to approved still verified and marked the payment
@@ -477,8 +497,8 @@ configured secret is a key-set document. A hand-rolled non-constant-time HMAC co
 ```bash
 # a source-verification impl that returns a default or success-shaped value
 git diff {BASE} -- <files> | grep -nE '^\+.*(fn verify_webhook_source|SourceVerified::(Unsupported|default)|Ok\(true\))'   # gate: blocking
-# a hand-rolled comparison instead of crypto::*::verify_signature
-git diff {BASE} -- <files> | grep -nE '^\+.*(eq_ignore_ascii_case|constant_time|ConstantTimeEq|\.as_bytes\(\) *==)'   # gate: blocking
+# a hand-rolled comparison instead of crypto::*::verify_signature / crypto::constant_time_equal
+git diff {BASE} -- <files> | grep -nE '^\+.*(eq_ignore_ascii_case|constant_time_eq::|ConstantTimeEq|\.as_bytes\(\) *==)'   # gate: blocking
 # the preimage itself, to enumerate the fields the signature actually covers
 git diff {BASE} -- <files> | grep -nE '^\+.*(preimage|to_sign|string_to_sign|signing_string)'   # gate: advisory
 ```

@@ -299,9 +299,9 @@ FRM connector has browser-side DDC:
   file fail Phase 1.
 - The five FRM markers remain in `OUT_OF_SCOPE_FLOWS`, which means "no suite
   exists yet", not "do not implement".
-- Add focused unit tests for transformer logic: auth extraction, decision
-  mapping including `Unknown`, transaction-id fallback, amount conversion, and
-  any script escaping.
+- Add no Rust tests (`grace/workflow/1_orchestrator.md` Rule 3). Cover auth
+  extraction, decision mapping including `Unknown`, transaction-id fallback,
+  amount conversion and script escaping in the manual scenarios below.
 - Manual FRM scenarios to record in the PR: pre-risk `APPROVE` / `REJECT` /
   `REVIEW`, FRM service down or bad credentials expecting `ERROR`, payment
   success/failure notify, refund notify, and chargeback notify when supported.

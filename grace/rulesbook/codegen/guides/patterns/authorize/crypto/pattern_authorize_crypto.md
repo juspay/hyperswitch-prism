@@ -224,10 +224,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 let pay_currency = crypto_data.get_pay_currency()?;
 
                 // Convert amount to StringMajorUnit
-                let amount = CryptoAmountConvertor::convert(
-                    item.router_data.request.amount.amount,
-                    item.router_data.request.currency,
-                )?;
+                // Converters take `&Money` (request.money); see cryptopay/transformers.rs.
+                let amount = CryptoAmountConvertor::convert(&item.router_data.request.money)?;
 
                 Ok(Self {
                     price_amount: amount,
@@ -370,28 +368,28 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         };
 
         // Handle amount captured for successful payments
-        let amount_captured_in_minor_units = match crypto_response.data.price_amount {
-            Some(ref amount) => Some(CryptoAmountConvertor::convert_back(
-                amount.clone(),
-                router_data.request.currency,
-            )?),
+        // `convert_back` returns domain `Money`; PaymentFlowData stores it as
+        // `captured_money: Option<Money>` (no amount_captured / minor_amount_captured).
+        let amount_captured = match crypto_response.data.price_amount {
+            Some(ref amount) => Some(
+                CryptoAmountConvertor::convert_back(amount.clone(), router_data.request.currency)
+                    .change_context(crate::utils::response_handling_fail_for_connector(
+                        http_code, "crypto",
+                    ))?,
+            ),
             None => None,
         };
 
-        match (amount_captured_in_minor_units, status) {
-            (Some(minor_amount), common_enums::AttemptStatus::Charged) => {
-                let amount_captured = Some(minor_amount.get_amount_as_i64());
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        amount_captured,
-                        minor_amount_captured: amount_captured_in_minor_units,
-                        ..router_data.resource_common_data
-                    },
-                    response,
-                    ..router_data
-                })
-            }
+        match (amount_captured.is_some(), status) {
+            (true, common_enums::AttemptStatus::Charged) => Ok(Self {
+                resource_common_data: PaymentFlowData {
+                    status,
+                    captured_money: amount_captured,
+                    ..router_data.resource_common_data
+                },
+                response,
+                ..router_data
+            }),
             _ => Ok(Self {
                 resource_common_data: PaymentFlowData {
                     status,
@@ -745,6 +743,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for Cryptopay<T>
 {
+    fn validate_psync_reference_id(
+        &self,
+        _data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), IntegrationError> {
+        // Defer reference validation to PSync request construction and the connector.
+        Ok(())
+    }
 }
 
 // `SourceVerification` and `BodyDecoding` take NO type parameters
@@ -970,98 +976,7 @@ metadata: item.router_data.request.get_metadata_as_object(),
 
 ## Testing Patterns
 
-### Unit Test Structure
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_crypto_request_transformation() {
-        let crypto_data = CryptoData {
-            pay_currency: Some("BTC".to_string()),
-            network: Some("mainnet".to_string()),
-        };
-
-        let router_data = create_test_router_data(
-            PaymentMethodData::Crypto(crypto_data),
-            MinorUnit::new(10000),
-            common_enums::Currency::USD,
-        );
-
-        let connector_router_data = CryptopayRouterData::try_from((
-            StringMajorUnit::new("100.00".to_string()),
-            router_data,
-        )).unwrap();
-
-        let request = CryptopayPaymentsRequest::try_from(connector_router_data);
-
-        assert!(request.is_ok());
-        let req = request.unwrap();
-        assert_eq!(req.pay_currency, "BTC");
-        assert_eq!(req.network, Some("mainnet".to_string()));
-        assert_eq!(req.price_amount.get_amount_as_string(), "100.00");
-    }
-
-    #[test]
-    fn test_status_mapping() {
-        assert_eq!(
-            common_enums::AttemptStatus::from(CryptopayPaymentStatus::New),
-            common_enums::AttemptStatus::AuthenticationPending
-        );
-        assert_eq!(
-            common_enums::AttemptStatus::from(CryptopayPaymentStatus::Completed),
-            common_enums::AttemptStatus::Charged
-        );
-        assert_eq!(
-            common_enums::AttemptStatus::from(CryptopayPaymentStatus::Cancelled),
-            common_enums::AttemptStatus::Failure
-        );
-    }
-
-    #[test]
-    fn test_missing_pay_currency() {
-        let crypto_data = CryptoData {
-            pay_currency: None,
-            network: None,
-        };
-
-        let result = crypto_data.get_pay_currency();
-        assert!(result.is_err());
-    }
-}
-```
-
-### Integration Test Pattern
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_authorize_flow_with_crypto() {
-        let connector = Cryptopay::new();
-
-        // Create test request with Crypto payment method
-        let request_data = create_test_authorize_request_with_crypto();
-
-        // Test headers include HMAC signature
-        let headers = connector.get_headers(&request_data).await.unwrap();
-        assert!(headers.iter().any(|(k, _)| k == "Authorization"));
-        assert!(headers.iter().any(|(k, _)| k == "Date"));
-
-        // Test URL construction
-        let url = connector.get_url(&request_data).await.unwrap();
-        assert!(url.contains("/api/invoices"));
-
-        // Test request body contains crypto-specific fields
-        let body = connector.get_request_body(&request_data).await.unwrap();
-        // Verify JSON structure
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -1108,7 +1023,7 @@ mod integration_tests {
 
 ### Testing
 
-- [ ] Unit tests for request/response transformation
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] Status mapping tests for all statuses
 - [ ] Webhook signature verification tests
 - [ ] Error handling tests
@@ -1126,10 +1041,10 @@ mod integration_tests {
 
 ### Related Patterns
 
-- [pattern_authorize.md](./pattern_authorize.md) - Generic authorize flow patterns
-- [pattern_authorize_wallet.md](./pattern_authorize_wallet.md) - Wallet payment patterns (similar redirect flow)
-- [pattern_psync.md](./pattern_psync.md) - Payment sync patterns
-- [pattern_IncomingWebhook_flow.md](./pattern_IncomingWebhook_flow.md) - Webhook handling patterns
+- [pattern_authorize.md](../../pattern_authorize.md) - Generic authorize flow patterns
+- [pattern_authorize_wallet.md](../wallet/pattern_authorize_wallet.md) - Wallet payment patterns (similar redirect flow)
+- [pattern_psync.md](../../pattern_psync.md) - Payment sync patterns
+- [pattern_IncomingWebhook_flow.md](../../pattern_IncomingWebhook_flow.md) - Webhook handling patterns
 
 ### Cryptopay Reference Implementation
 
