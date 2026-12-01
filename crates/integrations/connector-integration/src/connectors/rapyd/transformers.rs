@@ -3014,20 +3014,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             avs_required: None,
         });
 
-        // On Charge, return_url arrives on `request.router_return_url`;
-        // `PaymentFlowData.return_url` is hardcoded to None for this flow.
-        let return_url = request
-            .router_return_url
-            .clone()
-            .or_else(|| router_data.resource_common_data.return_url.clone())
-            .ok_or(IntegrationError::MissingRequiredField {
-                field_name: "return_url",
-                context: utils::integration_ctx(
-                    "The return URL is missing",
-                    "Provide router_return_url or return_url for the redirect flow.",
-                ),
-            })?;
-
         Ok(Self {
             amount,
             currency: request.currency,
@@ -3043,8 +3029,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     .clone(),
             ),
             description: None,
-            error_payment_url: Some(return_url.clone()),
-            complete_payment_url: Some(return_url),
+            error_payment_url: None,
+            complete_payment_url: None,
             customer: None,
             save_payment_method: None,
             initiation_type: Some(
@@ -3054,7 +3040,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 ))?
                 .initiation_type,
             ),
-            client_details: request.browser_info.as_ref().map(RapydClientDetails::from),
+            client_details: None,
             address: router_data
                 .resource_common_data
                 .get_optional_billing()
