@@ -52,6 +52,8 @@ pub(crate) const FIRE_WEBHOOK_JWKS_URL: &str = "https://bankpay-api.fire.com/jwk
 const FIRE_ASPSP_AIB_IE_PERSONAL: &str = "FF8AB34B-9646-497C-8932-82E937651460";
 const FIRE_ASPSP_AIB_GB_BUSINESS: &str = "86F6979F-D4CB-4DF8-B609-F7DB3A65A203";
 const FIRE_ASPSP_AIB_GB_PERSONAL: &str = "FF8AB34B-9646-497C-8932-82E93765146D";
+const FIRE_ASPSP_AIB_NI_CORPORATE: &str = "F27D106B-EEFD-4A6A-9DE7-98F10200ABF1";
+const FIRE_ASPSP_AIB_NI_PERSONAL: &str = "822FDBA9-4732-423B-9CB7-9F56A7648C32";
 const FIRE_ASPSP_BOI_IE_BUSINESS: &str = "EA281726-FCD4-46D0-92C1-36817E92E544";
 const FIRE_ASPSP_BOI_IE_PERSONAL: &str = "214E5759-C4B7-4555-A370-796A41A47B07";
 const FIRE_ASPSP_BOI_GB_BUSINESS: &str = "A0F50801-02B7-4551-87F6-6183CAA58100";
@@ -59,6 +61,34 @@ const FIRE_ASPSP_BOI_GB_PERSONAL: &str = "1C02AAC1-4475-4990-AB75-DCF7D06945F7";
 const FIRE_ASPSP_BOS_GB_BUSINESS: &str = "48410F57-28F5-4038-9F3B-CE61B7A59FEE";
 const FIRE_ASPSP_BOS_GB_PERSONAL: &str = "48410F57-28F5-4038-9F3B-CE61B7A59FED";
 const FIRE_ASPSP_BARCLAYS_GB: &str = "105CBAF1-8A49-4C99-8205-928EA4014D9F";
+const FIRE_ASPSP_BARCLAYS_GB_CORPORATE: &str = "105CBAF1-8A49-4C99-8205-928EA4014D9D";
+const FIRE_ASPSP_FIRST_DIRECT_GB: &str = "C6CD209C-A123-47EC-B80D-4F2407375870";
+const FIRE_ASPSP_HSBC_GB_BUSINESS: &str = "7FDF76D0-C1A2-4E6A-9FE1-A1240FEFF317";
+const FIRE_ASPSP_HSBC_GB_PERSONAL: &str = "7FDF76D0-C1A2-4E6A-9FE1-A1240FEFF318";
+const FIRE_ASPSP_HALIFAX_GB: &str = "1C1C2A05-35B1-4CAD-BD68-E0F17346C03A";
+const FIRE_ASPSP_LLOYDS_GB_BUSINESS: &str = "FC18E51A-E517-4B97-A188-B230359C53BE";
+const FIRE_ASPSP_LLOYDS_GB_PERSONAL: &str = "FC18E51A-E517-4B97-A188-B230359C53BF";
+const FIRE_ASPSP_MONZO_GB: &str = "F6FFA766-2903-4867-A4ED-8A863FA59759";
+const FIRE_ASPSP_NATIONWIDE_GB: &str = "7774E08F-A363-42A7-B588-8656FB7B31B2";
+const FIRE_ASPSP_NATWEST_GB_BUSINESS: &str = "1731AF71-1F87-466D-82EA-D974A92D2002";
+const FIRE_ASPSP_NATWEST_GB_PERSONAL: &str = "1731AF71-1F87-466D-82EA-D974A92D2004";
+const FIRE_ASPSP_RBS_GB_BUSINESS: &str = "1340A173-AC14-41ED-935A-E6E4FBB2DAA9";
+const FIRE_ASPSP_RBS_GB_PERSONAL: &str = "1340A173-AC14-41ED-935A-E6E4FBB2DAA0";
+const FIRE_ASPSP_REVOLUT_GB: &str = "36888EFE-9E2B-453E-A46F-97C9A17A6953";
+const FIRE_ASPSP_SANTANDER_GB_BUSINESS: &str = "135BB30B-54E1-4A46-979C-DC279FF1B21C";
+const FIRE_ASPSP_SANTANDER_GB_PERSONAL: &str = "76B8B324-710E-41A9-A649-6EC660209366";
+const FIRE_ASPSP_STARLING_GB: &str = "90F3107E-F966-4158-9FB5-3B38B568BD81";
+const FIRE_ASPSP_TIDE_GB: &str = "A2A869DD-C035-4C18-B0B7-2109E1C142AB";
+const FIRE_ASPSP_ULSTER_GB_BUSINESS: &str = "FF5AD722-360F-4A32-833B-BEA6C3578A94";
+const FIRE_ASPSP_ULSTER_GB_PERSONAL: &str = "FF5AD722-360F-4A32-833B-BEA6C3578A95";
+const FIRE_ASPSP_AIB_IE_BUSINESS: &str = "CC153029-CA1A-4474-86E5-735F68D8ECB1";
+const FIRE_ASPSP_EBS_IE: &str = "50F3BF52-212C-480C-BB48-EEC44465BB5E";
+const FIRE_ASPSP_PTSB_IE: &str = "FF8AB34B-9646-497C-8932-82E937651450";
+const FIRE_ASPSP_REVOLUT_IE: &str = "36888EFE-9E2B-453E-A46F-97C9A17A6954";
+const FIRE_ASPSP_FIRE_GB_BUSINESS: &str = "A550DCA4-3A5D-4980-BCE3-CF2515FBE1E8";
+const FIRE_ASPSP_FIRE_GB_PERSONAL: &str = "D8BCCE28-1C43-4728-9B3F-C18A9D2A12C3";
+const FIRE_ASPSP_FIRE_IE_BUSINESS: &str = "57910A4E-7305-40DB-9F6D-2CFFEF3D207C";
+const FIRE_ASPSP_FIRE_IE_PERSONAL: &str = "FB02740B-0C84-4851-901C-CE77364C297F";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -417,7 +447,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let currency = item.router_data.request.money.currency();
         // Reject unsupported payment methods and banks before FIRE creates a
         // payment request; the response transformer only builds the URL.
-        fire_aspsp_uuid(&item.router_data.request.payment_method_data)?;
+        fire_aspsp_uuid(&item.router_data.request.payment_method_data, currency)?;
         let order_id = item
             .router_data
             .resource_common_data
@@ -890,9 +920,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         let mut router_data = item.router_data;
         let payment_request_code = item.response.code;
-        let aspsp_uuid = fire_aspsp_uuid(&router_data.request.payment_method_data).change_context(
-            crate::utils::response_handling_fail_for_connector(item.http_code, "fire"),
-        )?;
+        let aspsp_uuid = fire_aspsp_uuid(
+            &router_data.request.payment_method_data,
+            router_data.request.money.currency(),
+        )
+        .change_context(crate::utils::response_handling_fail_for_connector(
+            item.http_code,
+            "fire",
+        ))?;
         // Bank Pay hosted page host, resolved per environment from config
         // (`fire.secondary_base_url`): https://preprod.securebankpay.com in
         // preprod, https://securebankpay.com in production.
@@ -970,6 +1005,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
 fn fire_aspsp_uuid<T: PaymentMethodDataTypes>(
     payment_method_data: &PaymentMethodData<T>,
+    currency: Currency,
 ) -> Result<Option<&'static str>, IntegrationError> {
     let issuer = match payment_method_data {
         PaymentMethodData::BankRedirect(BankRedirectData::OpenBankingUk { issuer, .. }) => {
@@ -998,23 +1034,68 @@ fn fire_aspsp_uuid<T: PaymentMethodDataTypes>(
     // BankNames variants are self-disambiguating (the bank_of_ireland_uk
     // pattern): the variant alone identifies the ASPSP, country is ignored.
     let aspsp_uuid = match issuer {
-        BankNames::AlliedIrishBankUk => FIRE_ASPSP_AIB_GB_PERSONAL,
+        // AIB naming follows Truelayer (ob-aib-gb -> AlliedIrishBank, ob-aib -> Aib).
+        BankNames::AlliedIrishBank => FIRE_ASPSP_AIB_GB_PERSONAL,
         BankNames::BankOfIrelandUkBusiness => FIRE_ASPSP_BOI_GB_BUSINESS,
         BankNames::BankOfIrelandUk => FIRE_ASPSP_BOI_GB_PERSONAL,
         BankNames::AlliedIrishBankCorporate => FIRE_ASPSP_AIB_GB_BUSINESS,
         BankNames::BankOfScotlandBusiness => FIRE_ASPSP_BOS_GB_BUSINESS,
         BankNames::BankOfScotland => FIRE_ASPSP_BOS_GB_PERSONAL,
-        BankNames::Barclays | BankNames::BarclaysBusiness => FIRE_ASPSP_BARCLAYS_GB,
-        BankNames::AlliedIrishBank => FIRE_ASPSP_AIB_IE_PERSONAL,
+        BankNames::Barclays => FIRE_ASPSP_BARCLAYS_GB,
+        BankNames::BarclaysBusiness => FIRE_ASPSP_BARCLAYS_GB_CORPORATE,
+        BankNames::Aib => FIRE_ASPSP_AIB_IE_PERSONAL,
         BankNames::BankOfIrelandBusiness => FIRE_ASPSP_BOI_IE_BUSINESS,
         BankNames::BankOfIreland => FIRE_ASPSP_BOI_IE_PERSONAL,
+        BankNames::FirstDirect => FIRE_ASPSP_FIRST_DIRECT_GB,
+        BankNames::HsbcBusiness => FIRE_ASPSP_HSBC_GB_BUSINESS,
+        BankNames::Hsbc => FIRE_ASPSP_HSBC_GB_PERSONAL,
+        BankNames::Halifax => FIRE_ASPSP_HALIFAX_GB,
+        BankNames::LloydsBusiness => FIRE_ASPSP_LLOYDS_GB_BUSINESS,
+        BankNames::Lloyds => FIRE_ASPSP_LLOYDS_GB_PERSONAL,
+        BankNames::Monzo => FIRE_ASPSP_MONZO_GB,
+        BankNames::Nationwide => FIRE_ASPSP_NATIONWIDE_GB,
+        BankNames::NatWestBankline => FIRE_ASPSP_NATWEST_GB_BUSINESS,
+        BankNames::NatWest => FIRE_ASPSP_NATWEST_GB_PERSONAL,
+        BankNames::RoyalBankOfScotlandBankline => FIRE_ASPSP_RBS_GB_BUSINESS,
+        BankNames::RoyalBankOfScotland => FIRE_ASPSP_RBS_GB_PERSONAL,
+        BankNames::SantanderBusiness => FIRE_ASPSP_SANTANDER_GB_BUSINESS,
+        BankNames::SantanderPersonal => FIRE_ASPSP_SANTANDER_GB_PERSONAL,
+        BankNames::Starling => FIRE_ASPSP_STARLING_GB,
+        BankNames::Tide => FIRE_ASPSP_TIDE_GB,
+        BankNames::UlsterBankline => FIRE_ASPSP_ULSTER_GB_BUSINESS,
+        BankNames::UlsterBank => FIRE_ASPSP_ULSTER_GB_PERSONAL,
+        BankNames::AibBusiness => FIRE_ASPSP_AIB_IE_BUSINESS,
+        BankNames::Ebs => FIRE_ASPSP_EBS_IE,
+        BankNames::Ptsb => FIRE_ASPSP_PTSB_IE,
+        BankNames::AlliedIrishBankNi => FIRE_ASPSP_AIB_NI_PERSONAL,
+        BankNames::AlliedIrishBankNiCorporate => FIRE_ASPSP_AIB_NI_CORPORATE,
+        // Banks FIRE lists under both GB and IE: each ASPSP accepts a single
+        // currency, so the payment currency picks the entry.
+        BankNames::Revolut => fire_aspsp_by_currency(
+            issuer,
+            currency,
+            FIRE_ASPSP_REVOLUT_GB,
+            FIRE_ASPSP_REVOLUT_IE,
+        )?,
+        BankNames::FireBusiness => fire_aspsp_by_currency(
+            issuer,
+            currency,
+            FIRE_ASPSP_FIRE_GB_BUSINESS,
+            FIRE_ASPSP_FIRE_IE_BUSINESS,
+        )?,
+        BankNames::FirePersonal => fire_aspsp_by_currency(
+            issuer,
+            currency,
+            FIRE_ASPSP_FIRE_GB_PERSONAL,
+            FIRE_ASPSP_FIRE_IE_PERSONAL,
+        )?,
         _ => {
             return Err(IntegrationError::not_implemented(
                 format!("FIRE does not support {issuer:?} as an ASPSP"),
                 IntegrationErrorContext {
                     suggested_action: Some(
-                        "Use a supported bank (AIB, Bank of Ireland, Bank of Scotland, Barclays) \
-                         or omit the issuer to let the payer pick their bank on Fire's hosted page"
+                        "Use a bank FIRE supports, or omit the issuer to let the payer pick \
+                         their bank on Fire's hosted page"
                             .to_string(),
                     ),
                     ..Default::default()
@@ -1024,6 +1105,26 @@ fn fire_aspsp_uuid<T: PaymentMethodDataTypes>(
     };
 
     Ok(Some(aspsp_uuid))
+}
+
+/// Picks the GB (GBP) or IE (EUR) ASPSP for a bank FIRE lists in both countries.
+fn fire_aspsp_by_currency(
+    issuer: BankNames,
+    currency: Currency,
+    gb_aspsp_uuid: &'static str,
+    ie_aspsp_uuid: &'static str,
+) -> Result<&'static str, IntegrationError> {
+    match currency {
+        Currency::GBP => Ok(gb_aspsp_uuid),
+        Currency::EUR => Ok(ie_aspsp_uuid),
+        _ => Err(IntegrationError::not_implemented(
+            format!("FIRE supports {issuer:?} only for GBP and EUR, got {currency}"),
+            IntegrationErrorContext {
+                suggested_action: Some(format!("Use GBP ({issuer:?} GB) or EUR ({issuer:?} IE)")),
+                ..Default::default()
+            },
+        )),
+    }
 }
 
 // =============================================================================

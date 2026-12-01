@@ -19046,7 +19046,12 @@ impl ForeignTryFrom<grpc_api_types::payments::BankNames> for common_enums::BankN
             grpc_api_types::payments::BankNames::AlliedIrishBankCorporate => {
                 Ok(Self::AlliedIrishBankCorporate)
             }
-            grpc_api_types::payments::BankNames::AlliedIrishBankUk => Ok(Self::AlliedIrishBankUk),
+            grpc_api_types::payments::BankNames::AlliedIrishBankNi => Ok(Self::AlliedIrishBankNi),
+            grpc_api_types::payments::BankNames::AlliedIrishBankNiCorporate => {
+                Ok(Self::AlliedIrishBankNiCorporate)
+            }
+            grpc_api_types::payments::BankNames::FireBusiness => Ok(Self::FireBusiness),
+            grpc_api_types::payments::BankNames::FirePersonal => Ok(Self::FirePersonal),
             grpc_api_types::payments::BankNames::AltoAdige => Ok(Self::AltoAdige),
             grpc_api_types::payments::BankNames::AltoAdigeBancaSuedtirolBank => {
                 Ok(Self::AltoAdigeBancaSuedtirolBank)
@@ -20131,7 +20136,10 @@ impl ForeignFrom<common_enums::BankNames> for grpc_api_types::payments::BankName
             common_enums::BankNames::AllianzBanque => Self::AllianzBanque,
             common_enums::BankNames::AlliedIrishBank => Self::AlliedIrishBank,
             common_enums::BankNames::AlliedIrishBankCorporate => Self::AlliedIrishBankCorporate,
-            common_enums::BankNames::AlliedIrishBankUk => Self::AlliedIrishBankUk,
+            common_enums::BankNames::AlliedIrishBankNi => Self::AlliedIrishBankNi,
+            common_enums::BankNames::AlliedIrishBankNiCorporate => Self::AlliedIrishBankNiCorporate,
+            common_enums::BankNames::FireBusiness => Self::FireBusiness,
+            common_enums::BankNames::FirePersonal => Self::FirePersonal,
             common_enums::BankNames::AltoAdige => Self::AltoAdige,
             common_enums::BankNames::AltoAdigeBancaSuedtirolBank => {
                 Self::AltoAdigeBancaSuedtirolBank
