@@ -5391,11 +5391,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .resource_common_data
             .connector_request_reference_id
             .clone();
-        // clientUniqueId is String(45): refuse longer references before building
+        // Euler supplies the original payment txn ID in connector_order_id.
         let client_unique_id = get_valid_client_unique_id(
-            &router_data
-                .resource_common_data
-                .connector_request_reference_id,
+            router_data
+                .request
+                .connector_order_id
+                .as_deref()
+                .filter(|id| !id.trim().is_empty())
+                .unwrap_or(&client_request_id),
         )?;
 
         // Txns supplies the Sale ID or the capture ID selected by its existing
@@ -7596,6 +7599,22 @@ impl PaymentDmnNotification {
             })
             .cloned()
     }
+    pub(super) fn refund_merchant_references(&self) -> (Option<String>, Option<String>) {
+        let merchant_reference = self.merchant_reference();
+        let request_id = self
+            .client_request_id
+            .as_deref()
+            .filter(|id| !id.trim().is_empty());
+
+        // Older requests sent the refund ID in both fields.
+        match (merchant_reference, request_id) {
+            (Some(payment_id), Some(refund_id)) if payment_id != refund_id => {
+                (Some(payment_id), Some(refund_id.to_owned()))
+            }
+            (refund_id, _) => (None, refund_id),
+        }
+    }
+
     /// DMN -> getTransactionDetails shape (hyperswitch
     /// `From<PaymentDmnNotification> for NuveiTransactionSyncResponse`), so the
     /// shared status and error helpers apply unchanged.
@@ -7784,12 +7803,14 @@ pub fn build_refund_webhook_details(
         .clone()
         .ok_or(WebhookError::WebhookReferenceIdNotFound)?;
 
+    let (merchant_transaction_id, merchant_refund_id) = notification.refund_merchant_references();
+
     Ok(RefundWebhookDetailsResponse {
         raw_connector_status: Some(notification.raw_connector_status()),
         connector_refund_id: Some(connector_refund_id),
-        merchant_transaction_id: None,
+        merchant_transaction_id,
         status,
-        connector_response_reference_id: None,
+        connector_response_reference_id: merchant_refund_id,
         error_code: error.as_ref().map(|error| error.code.clone()),
         error_message: error.map(|error| error.message),
         raw_connector_response: Some(normalized_nuvei_dmn_response(notification, raw_body)?),
