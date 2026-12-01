@@ -60,8 +60,8 @@ pub(crate) fn validate_xml_structure(xml_str: &str) -> Result<(), String> {
     use quick_xml::{events::Event, Reader};
 
     let mut reader = Reader::from_str(xml_str);
-    reader.trim_text(true);
-    reader.check_end_names(true); // Verify open/close tags match
+    reader.config_mut().trim_text(true);
+    reader.config_mut().check_end_names = true; // Verify open/close tags match
 
     let mut buf = Vec::new();
     loop {

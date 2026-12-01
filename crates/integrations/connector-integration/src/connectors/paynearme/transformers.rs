@@ -37,7 +37,10 @@
 //! [`apple_pay_not_supported`] and [`google_pay_not_supported`]).
 
 use common_enums::{AttemptStatus, AuthenticationType, Currency, FutureUsage, RefundStatus};
-use common_utils::{crypto::SignMessage, types::StringMajorUnit};
+use common_utils::{
+    crypto::SignMessage,
+    types::{FloatMajorUnit, StringMajorUnit},
+};
 use domain_types::{
     connector_flow::{
         Authorize, CreateOrder, PSync, RSync, Refund, RepeatPayment, SetupMandate, Void,
@@ -56,10 +59,11 @@ use domain_types::{
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
 };
+use error_stack::ResultExt;
 use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::connectors::paynearme::{PaynearmeAmountConvertor, PaynearmeRouterData};
+use crate::connectors::paynearme::PaynearmeRouterData;
 use crate::types::ResponseRouterData;
 /// Connector id, reused in every `NotSupported` error.
 pub(super) const PAYNEARME: &str = "paynearme";
@@ -224,9 +228,8 @@ pub(super) fn paynearme_string_to_sign(
 ///
 /// The signature is computed over **exactly** the map that will be serialised, so
 /// the request struct is built with an empty `signature` first, signed, and only
-/// then emitted. Every request field is therefore typed `String` (or a
-/// string-serialising newtype such as [`StringMajorUnit`]) so that serialisation
-/// and signing agree byte for byte.
+/// then emitted. Strings retain their contents and numeric fields use their JSON
+/// representation so that serialisation and signing agree.
 pub fn paynearme_signature<R: Serialize>(
     api_secret_key: &Secret<String>,
     request: &R,
@@ -463,7 +466,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let common = &router_data.resource_common_data;
 
         let order_currency = require_usd(router_data.request.currency)?;
-        let order_amount = PaynearmeAmountConvertor::convert(&router_data.request.money)?;
+        let order_amount = item
+            .connector
+            .amount_converter
+            .convert(&router_data.request.money)
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "amount",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "PayNearMe CreateOrder amount conversion failed.".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })?;
 
         // CreateOrder carries its `customer.id` on the request data: `PaymentFlowData`
         // has none on this flow. It is the same value the off-session Authorize and
@@ -791,7 +806,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let auth = PaynearmeAuthType::try_from(&router_data.connector_config)?;
 
         let payment_currency = require_usd(request.currency)?;
-        let payment_amount = PaynearmeAmountConvertor::convert(&request.money)?;
+        let payment_amount = item
+            .connector
+            .amount_converter
+            .convert(&request.money)
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "amount",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "PayNearMe Authorize amount conversion failed.".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })?;
 
         // Written by the CreateOrder flow (or supplied by the caller as
         // `connector_order_id`); `/create_payment_method` cannot run without it.
@@ -1068,7 +1095,7 @@ pub struct PaynearmeRefundRequest {
     pub signature: Secret<String>,
     pub pnm_payment_identifier: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub refund_amount: Option<StringMajorUnit>,
+    pub refund_amount: Option<FloatMajorUnit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refund_currency: Option<Currency>,
 }
@@ -1091,7 +1118,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 (None, None)
             } else {
                 (
-                    Some(PaynearmeAmountConvertor::convert(&request.refund_money)?),
+                    Some(
+                        item.connector
+                            .refund_amount_converter
+                            .convert(&request.refund_money)
+                            .change_context(IntegrationError::AmountConversionFailed {
+                                context: IntegrationErrorContext {
+                                    additional_context: Some(
+                                        "PayNearMe Refund amount conversion failed.".to_string(),
+                                    ),
+                                    ..Default::default()
+                                },
+                            })?,
+                    ),
                     Some(currency),
                 )
             };
@@ -2577,7 +2616,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let auth = PaynearmeAuthType::try_from(&router_data.connector_config)?;
         let payment_currency = require_usd(request.currency)?;
-        let payment_amount = PaynearmeAmountConvertor::convert(&request.money)?;
+        let payment_amount = item
+            .connector
+            .amount_converter
+            .convert(&request.money)
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "amount",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "PayNearMe RepeatPayment amount conversion failed.".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })?;
 
         let mut built = Self {
             site_identifier: auth.site_identifier,

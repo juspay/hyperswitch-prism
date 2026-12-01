@@ -635,6 +635,10 @@ fn get_authentication_data_for_validation_response(
         challenge_code_reason: None,
         message_extension: None,
         authentication_type: None,
+        acs_signed_content: None,
+        acs_reference_number: None,
+        directory_server_id: None,
+        scheme_id: None,
     }
 }
 
@@ -822,6 +826,10 @@ fn get_authentication_data_for_authenticate_response(
         challenge_code_reason: None,
         message_extension: None,
         authentication_type: None,
+        acs_signed_content: None,
+        acs_reference_number: None,
+        directory_server_id: None,
+        scheme_id: None,
     }
 }
 
@@ -4278,11 +4286,19 @@ pub enum CybersourceDeviceChannel {
     Sdk,
 }
 
-impl From<&DeviceChannel> for CybersourceDeviceChannel {
-    fn from(channel: &DeviceChannel) -> Self {
+impl TryFrom<&DeviceChannel> for CybersourceDeviceChannel {
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(channel: &DeviceChannel) -> Result<Self, Self::Error> {
         match channel {
-            DeviceChannel::Browser => Self::Browser,
-            DeviceChannel::App => Self::Sdk,
+            DeviceChannel::Browser => Ok(Self::Browser),
+            DeviceChannel::App => Ok(Self::Sdk),
+            DeviceChannel::ThreeRi => Err(IntegrationError::NotSupported {
+                message: "3DS Requestor Initiated authentication".to_string(),
+                connector: "Cybersource",
+                context: Default::default(),
+            }
+            .into()),
         }
     }
 }
@@ -4820,7 +4836,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .request
             .device_channel
             .as_ref()
-            .map(CybersourceDeviceChannel::from);
+            .map(CybersourceDeviceChannel::try_from)
+            .transpose()?;
 
         Ok(Self {
             payment_information,
@@ -5699,11 +5716,12 @@ impl ForeignTryFrom<&Response> for ErrorResponse {
                 res.status_code,
                 "cybersource: 5xx response body did not match the expected server-error format.",
             ))?;
-        let attempt_status = match response.reason {
-            Some(Reason::SystemError) => {
-                Some(FlowStatus::Payment(common_enums::AttemptStatus::Failure))
-            }
-            Some(Reason::ServerTimeout)
+        // A 5xx is a processing fault: the authorization may or may not exist at Cybersource,
+        // so the outcome is left unknown (like the timeouts) rather than terminally failed,
+        // which would invite a retry and a possible double charge.
+        let attempt_status: Option<FlowStatus> = match response.reason {
+            Some(Reason::SystemError)
+            | Some(Reason::ServerTimeout)
             | Some(Reason::ServiceTimeout)
             | Some(Reason::Unknown)
             | None => None,

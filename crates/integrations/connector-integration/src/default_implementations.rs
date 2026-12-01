@@ -18,7 +18,7 @@ use domain_types::{
 };
 use interfaces::connector_types::GetPaymentMethodIdentityV2;
 
-use crate::connectors::*;
+use crate::{authenticator_connectors::Netcetera, connectors::*};
 use common_utils::{request::Request, CustomResult};
 use domain_types::{
     connector_flow::{
