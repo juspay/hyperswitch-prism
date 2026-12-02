@@ -1861,16 +1861,20 @@ where
             .map(ResponseId::ConnectorTransactionId)
             .unwrap_or(ResponseId::NoResponseId);
         let raw_connector_status = raw_connector_status_from_paco(&api_response, &prior);
+        let connector_response = connector_response_from_approval_code(
+            prior
+                .as_ref()
+                .and_then(|details| details.approval_code.clone())
+                .or(approval_code),
+            router_data.resource_common_data.payment_method_type,
+        );
 
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
                 raw_connector_response: serde_json::to_string(&response).ok().map(Secret::new),
                 raw_connector_status,
-                connector_response: connector_response_from_approval_code(
-                    approval_code,
-                    router_data.resource_common_data.payment_method_type,
-                ),
+                connector_response,
                 ..router_data.resource_common_data
             },
             response: Ok(PaymentsResponseData::TransactionResponse {

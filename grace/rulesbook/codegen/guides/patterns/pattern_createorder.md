@@ -221,8 +221,12 @@ impl<T: PaymentMethodDataTypes> TryFrom<
         let router_data = &item.router_data;
 
         // Access converter from wrapper
+        // Converters take `&Money` and return a ParsingError report.
         let amount = item.connector.amount_converter
-            .convert(router_data.request.amount, router_data.request.currency)?;
+            .convert(&router_data.request.money)
+            .change_context(IntegrationError::AmountConversionFailed {
+                context: Default::default(),
+            })?;
 
         Ok(Self {
             order_id: router_data.resource_common_data.connector_request_reference_id.clone(),
@@ -243,7 +247,12 @@ impl TryFrom<&RouterDataV2<CreateOrder, PaymentFlowData, PaymentCreateOrderData,
         // Transform without converter access
         Ok(Self {
             order_id: item.resource_common_data.connector_request_reference_id.clone(),
-            amount: item.request.amount.get_amount_as_i64() as f64 / 100.0,
+            // No hand-rolled `/ 100.0`: it is wrong for zero/three-decimal currencies.
+            amount: domain_types::utils::convert_amount(
+                &common_utils::types::FloatMajorUnitForConnector,
+                &item.request.money,
+            )?
+            .0,
             currency: item.request.currency.to_string(),
             // ...
         })
@@ -260,10 +269,7 @@ CreateOrder typically uses the same amount conversion pattern as other payment f
 ```rust
 // Using connector's amount converter
 let amount = item.connector.amount_converter
-    .convert(
-        item.router_data.request.amount,  // MinorUnit
-        item.router_data.request.currency,
-    )
+    .convert(&item.router_data.request.money)  // &Money (amount + currency)
     // `RequestEncodingFailedWithReason` does not exist. `IntegrationError` variants
     // are struct-shaped and carry an `IntegrationErrorContext`; the free-text goes
     // in `context.additional_context` (crates/types-traits/domain_types/src/errors.rs).
@@ -274,9 +280,9 @@ let amount = item.connector.amount_converter
         },
     })?;
 
-// Or manual conversion
-let amount_i64 = item.request.amount.get_amount_as_i64();
-let converted_amount = FloatMajorUnit(amount_i64 as f64 / 100.0);
+// Or, without the connector's converter, the shared helper:
+let converted_amount: FloatMajorUnit =
+    domain_types::utils::convert_amount(&FloatMajorUnitForConnector, &item.request.money)?;
 ```
 
 ### Reference ID Handling
@@ -567,7 +573,10 @@ router_data.resource_common_data = PaymentFlowData {
 
 ```rust
 let amount = item.connector.amount_converter
-    .convert(item.router_data.request.amount, item.router_data.request.currency)?;
+    .convert(&item.router_data.request.money)
+    .change_context(IntegrationError::AmountConversionFailed {
+        context: Default::default(),
+    })?;
 ```
 
 #### Issue: Wrong Flow Execution
@@ -591,39 +600,7 @@ let amount = item.connector.amount_converter
 
 ### Testing CreateOrder Flow
 
-```rust
-// Test that CreateOrder returns order_id and sets reference_id
-#[test]
-fn test_create_order_response() {
-    let response = CashfreeOrderCreateResponse {
-        payment_session_id: "session_123".to_string(),
-        // ...
-    };
-
-    let router_data = create_order_router_data(response);
-
-    assert!(router_data.resource_common_data.reference_id.is_some());
-    assert_eq!(
-        router_data.resource_common_data.reference_id,
-        Some("session_123".to_string())
-    );
-}
-
-// Test that Authorize uses reference_id
-#[test]
-fn test_authorize_uses_order_id() {
-    let authorize_data = RouterDataV2 {
-        resource_common_data: PaymentFlowData {
-            reference_id: Some("session_123".to_string()),
-            // ...
-        },
-        // ...
-    };
-
-    let request = CashfreePaymentRequest::try_from(&authorize_data).unwrap();
-    assert_eq!(request.payment_session_id, "session_123");
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Summary
 

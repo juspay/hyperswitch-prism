@@ -90,11 +90,8 @@ let amount_str = format!("{:.2}", item.amount as f64 / 100.0);
 use common_utils::types::StringMajorUnitForConnector;
 use domain_types::utils::convert_amount;
 
-let amount_str = convert_amount(
-    &StringMajorUnitForConnector,
-    item.amount,
-    item.currency
-)?;
+// `request.money` is domain `Money`; converters take `&Money`.
+let amount_str = convert_amount(&StringMajorUnitForConnector, &item.router_data.request.money)?;
 // Handles currency-specific decimal places (JPY, KWD, etc.)
 ```
 
@@ -225,35 +222,42 @@ PaymentMethodData::Wallet(_) => Err(errors::IntegrationError::NotImplemented(
 
 ### `convert_amount`
 **Location:** `domain_types::utils::convert_amount`
-**Signature:** `fn convert_amount<T>(amount_convertor: &dyn AmountConvertor<Output = T>, amount: MinorUnit, currency: Currency) -> Result<T, Error>`
-**Description:** Converts amount from minor units to the connector's required format using the specified amount convertor.
-**Use Case:** Converting amount to connector-specific format (string, float, major/minor units).
+**Signature:** `fn convert_amount<T>(amount_convertor: &dyn AmountConvertor<Output = T>, money: &Money) -> Result<T, Report<IntegrationError>>`
+**Description:** Converts domain `Money` (amount + currency) to the connector's required format using the specified amount convertor (`AmountConvertor::convert(&self, money: &Money)`, crates/common/common_utils/src/money.rs).
+**Use Case:** Converting request amounts (`request.money`, `request.capture_money`, `request.refund_money`, ...) to connector-specific format (string, float, major/minor units).
 **Example:**
 ```rust
-use common_utils::{types::StringMajorUnitForConnector, AmountConvertor};
+use common_utils::types::StringMajorUnitForConnector;
+use domain_types::utils::convert_amount;
 
-let amount_str = convert_amount(
-    &StringMajorUnitForConnector,
-    item.amount,
-    item.currency
-)?;
+let amount_str = convert_amount(&StringMajorUnitForConnector, &item.router_data.request.money)?;
 ```
+`convert_amount_for_webhook(convertor, money: &Money)` is the same with a `WebhookError`.
 
-### `convert_back_amount_to_minor_units`
-**Location:** `domain_types::utils::convert_back_amount_to_minor_units`
-**Signature:** `fn convert_back_amount_to_minor_units<T>(amount_convertor: &dyn AmountConvertor<Output = T>, amount: T, currency: Currency) -> Result<MinorUnit, Error>`
-**Description:** Converts amount from connector format back to minor units.
-**Use Case:** Converting response amounts back to core format.
+### `convert_back_amount_to_money`
+**Location:** `domain_types::utils::convert_back_amount_to_money`
+**Signature:** `fn convert_back_amount_to_money<T>(amount_convertor: &dyn AmountConvertor<Output = T>, amount: T, currency: Currency) -> Result<Money, Report<ParsingError>>`
+**Description:** Converts a connector amount back to domain `Money`. There is no `MinorUnit`-returning variant (`convert_back_amount_to_minor_units` was removed); read `.amount()` off the result if you need the `MinorUnit`.
+**Use Case:** Converting response amounts back to core format. In connector code prefer, in order:
+- `connector.convert_back(amount, currency)` on a connector declared with `macros::create_amount_converter_wrapper!` and flows declared with `response_router_data: connector` (exemplar: connectors/xendit/transformers.rs), or the static `<Connector>AmountConvertor::convert_back(amount, currency)`;
+- `crate::utils::response_amount_to_money(&convertor, amount, currency, http_status, ConnectorEnum::X)` (connector-integration/src/utils.rs), which already maps the error to `ConnectorError`;
+- `convert_back_amount_to_money_for_webhook(..)` -> `Result<Money, Report<WebhookError>>` in webhook handlers.
+
+### Constructing `Money` in connector code
+`Money` fields are private (`.amount()` / `.currency()` only; no struct literal). `Money::from_minor_unit` is a disallowed method in `crates/integrations/connector-integration/clippy.toml` (CI runs clippy with `-D warnings`, tests included) and the rule is exercised by `scripts/validation/check-money-boundary.sh`. Use what is allowed:
+- the `Money` already on the request (`request.money`, `capture_money`, `refund_money`, ...);
+- `convert_back` / `response_amount_to_money` for connector response amounts;
+- `Money::zero(currency)` and `Money::one_minor_unit(currency)` for constants.
 
 ### `get_amount_as_string`
 **Location:** `domain_types::utils::get_amount_as_string`
-**Signature:** `fn get_amount_as_string(currency_unit: &CurrencyUnit, amount: i64, currency: Currency) -> Result<String, Error>`
+**Signature:** `fn get_amount_as_string(currency_unit: &CurrencyUnit, amount: MinorUnit, currency: Currency) -> Result<String, Report<IntegrationError>>`
 **Description:** Converts amount to string based on currency unit (Minor or Base).
 **Use Case:** When you need amount as a string with proper currency formatting.
 
 ### `to_currency_base_unit`
 **Location:** `domain_types::utils::to_currency_base_unit`
-**Signature:** `fn to_currency_base_unit(amount: i64, currency: Currency) -> Result<String, Error>`
+**Signature:** `fn to_currency_base_unit(amount: MinorUnit, currency: Currency) -> Result<String, Report<IntegrationError>>`
 **Description:** Converts minor unit amount to currency base unit as string.
 **Use Case:** Converting cents to dollars (e.g., 1000 cents -> "10.00" dollars).
 
@@ -598,8 +602,9 @@ let parsed: MyStruct = json_value.parse_value("MyStruct")?;
 | **Use Case** | **Function** | **Location** |
 |-------------|-------------|-------------|
 | Missing field error | `missing_field_err("field_name")` | `domain_types::utils` |
-| Convert to major units (string) | `convert_amount(&StringMajorUnitForConnector, amount, currency)` | `domain_types::utils` |
-| Convert to minor units (string) | `convert_amount(&StringMinorUnitForConnector, amount, currency)` | `domain_types::utils` |
+| Convert to major units (string) | `convert_amount(&StringMajorUnitForConnector, &money)` | `domain_types::utils` |
+| Convert to minor units (string) | `convert_amount(&StringMinorUnitForConnector, &money)` | `domain_types::utils` |
+| Connector amount back to `Money` | `convert_back_amount_to_money(&convertor, amount, currency)` / `response_amount_to_money(..)` | `domain_types::utils` / `connector_integration::utils` |
 | Parse XML response | `preprocess_xml_response_bytes(bytes)` | `connector_integration::utils::xml_utils` |
 | Serialize to XML | `serialize_to_xml_string_with_root("root", &data)` | `connector_integration::utils` |
 | Get card network | `get_card_issuer(card_number)` | `domain_types::utils` |

@@ -121,9 +121,10 @@ pub struct PaymentToken {
 #[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkResponse {
-    pub address_verification_result: Option<Secret<String>>,
-    pub address_verification_result_code: Option<Secret<String>>,
-    pub card_verification_result_code: Option<Secret<String>>,
+    pub address_verification_result: Option<String>,
+    pub address_verification_result_code: Option<String>,
+    pub card_verification_result: Option<String>,
+    pub card_verification_result_code: Option<String>,
     pub network_transaction_id: Option<String>,
     pub transaction_link_id: Option<String>,
     pub network_response_code: Option<String>,

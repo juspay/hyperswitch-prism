@@ -1,3 +1,13 @@
+use domain_types::{
+    connector_flow::GetPaymentMethodAccountDetails,
+    connector_types::{
+        GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
+    },
+    types::generate_get_payment_method_account_details_response,
+};
+use grpc_api_types::payments::{
+    PaymentMethodServiceGetAccountDetailsRequest, PaymentMethodServiceGetAccountDetailsResponse,
+};
 use std::{fmt::Debug, sync::Arc};
 
 use crate::{
@@ -2386,6 +2396,49 @@ impl PaymentMethodService for PaymentMethod {
     }
 
     #[tracing::instrument(
+        name = "get_payment_method_account_details",
+        fields(
+            name = common_utils::consts::NAME,
+            service_name = common_utils::consts::PAYMENT_METHOD_SERVICE_NAME,
+            service_method = "GetAccountDetails",
+            request_body = tracing::field::Empty,
+            response_body = tracing::field::Empty,
+            error_message = tracing::field::Empty,
+            merchant_id = tracing::field::Empty,
+            gateway = tracing::field::Empty,
+            request_id = tracing::field::Empty,
+            status_code = tracing::field::Empty,
+            message_ = "Golden Log Line (incoming)",
+            response_time = tracing::field::Empty,
+            tenant_id = tracing::field::Empty,
+            flow = FlowName::GetPaymentMethodAccountDetails.as_str(),
+            flow_specific_fields.status = tracing::field::Empty,
+        ),
+        skip(self, request)
+    )]
+    async fn get_account_details(
+        &self,
+        request: tonic::Request<PaymentMethodServiceGetAccountDetailsRequest>,
+    ) -> Result<tonic::Response<PaymentMethodServiceGetAccountDetailsResponse>, tonic::Status> {
+        info!("GET_PAYMENT_METHOD_ACCOUNT_DETAILS_FLOW: initiated");
+        let service_name = request
+            .extensions()
+            .get::<String>()
+            .cloned()
+            .unwrap_or_else(|| "PaymentMethodService".to_string());
+        let config = get_config_from_request(&request).into_grpc_status()?;
+
+        grpc_logging_wrapper(
+            request,
+            &service_name,
+            config.clone(),
+            FlowName::GetPaymentMethodAccountDetails,
+            |request_data| Box::pin(self.internal_get_payment_method_account_details(request_data)),
+        )
+        .await
+    }
+
+    #[tracing::instrument(
         name = "recharge",
         fields(
             name = common_utils::consts::NAME,
@@ -2525,6 +2578,22 @@ impl PaymentMethod {
         request_data_constructor: GetPaymentMethodData::foreign_try_from,
         common_flow_data_constructor: PaymentFlowData::foreign_try_from,
         generate_response_fn: generate_get_payment_method_response,
+        connector_data_types: [ConnectorData<DefaultPCIHolder>, AuthenticatorConnectorData],
+        all_keys_required: None
+    );
+
+    implement_connector_operation!(
+        fn_name: internal_get_payment_method_account_details,
+        log_prefix: "GET_PAYMENT_METHOD_ACCOUNT_DETAILS",
+        request_type: PaymentMethodServiceGetAccountDetailsRequest,
+        response_type: PaymentMethodServiceGetAccountDetailsResponse,
+        flow_marker: GetPaymentMethodAccountDetails,
+        resource_common_data_type: PaymentFlowData,
+        request_data_type: GetPaymentMethodAccountDetailsData,
+        response_data_type: GetPaymentMethodAccountDetailsResponseData,
+        request_data_constructor: GetPaymentMethodAccountDetailsData::foreign_try_from,
+        common_flow_data_constructor: PaymentFlowData::foreign_try_from,
+        generate_response_fn: generate_get_payment_method_account_details_response,
         connector_data_types: [ConnectorData<DefaultPCIHolder>, AuthenticatorConnectorData],
         all_keys_required: None
     );
@@ -3868,7 +3937,7 @@ impl PaymentMethodAuthOperational for PaymentMethodAuthentication {
         request_data_constructor: PaymentsPreAuthenticateData::foreign_try_from,
         common_flow_data_constructor: PaymentFlowData::foreign_try_from,
         generate_response_fn: generate_payment_pre_authenticate_response,
-        connector_data_types: [ConnectorData, FrmConnectorData],
+        connector_data_types: [ConnectorData + AuthenticatorConnectorData, FrmConnectorData],
         all_keys_required: None,
         has_payment_method_data: option
     );
@@ -3885,7 +3954,7 @@ impl PaymentMethodAuthOperational for PaymentMethodAuthentication {
         request_data_constructor: PaymentsAuthenticateData::foreign_try_from,
         common_flow_data_constructor: PaymentFlowData::foreign_try_from,
         generate_response_fn: generate_payment_authenticate_response,
-        connector_data_types: [ConnectorData],
+        connector_data_types: [ConnectorData + AuthenticatorConnectorData],
         all_keys_required: None,
         has_payment_method_data: option
     );
@@ -3902,7 +3971,7 @@ impl PaymentMethodAuthOperational for PaymentMethodAuthentication {
         request_data_constructor: PaymentsPostAuthenticateData::foreign_try_from,
         common_flow_data_constructor: PaymentFlowData::foreign_try_from,
         generate_response_fn: generate_payment_post_authenticate_response,
-        connector_data_types: [ConnectorData],
+        connector_data_types: [ConnectorData + AuthenticatorConnectorData],
         all_keys_required: None,
         has_payment_method_data: option
     );

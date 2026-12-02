@@ -177,8 +177,11 @@ every *removed* name to `SPEC_MODIFIED_CONNECTORS` — which certification treat
 **no arbitration escape hatch**, because the newly exposed scenarios never ran at the merge
 base. Deleting a name pulls the connector into the full sweep in that same PR.
 
-For the same reason, **`add_connector.sh` deliberately does not touch this file.** Add the
-entry by hand.
+For the same reason, **`add_connector.sh` only ever adds to this file, never removes**: when
+it creates `connector_specs/<name>/` (a new connector by CI's definition) it inserts
+`"<name>": { "reason": "<Name> sandbox credentials are not configured in CI, …" }` in
+alphabetical position, and leaves an existing entry alone. Sharpen that reason by hand when
+more is known; removing the entry is the promotion above.
 
 `live_connectors.json` is the mirror image: connectors that carry real production traffic
 (`adyen`, `cybersource`, `stripe`, `tsys`). Adding a name there also lands in
@@ -207,7 +210,7 @@ The two directions fail differently, and both are blocking:
 
 `--flows` takes **`check_connector_specs` flow names**, not the trait names
 `--list-flows` prints. The accepted vocabulary is the `flow_to_suite` table in the script:
-`Authorize, PSync, Capture, Void, Refund, RSync, SetupMandate, RepeatPayment,
+`Authorize, PSync, Capture, Void, VoidPostRefund, Refund, RSync, SetupMandate, RepeatPayment,
 MandateRevoke, CreateConnectorCustomer, GetConnectorCustomer, PaymentMethodToken,
 PaymentMethodEligibility, ServerAuthenticationToken, ClientAuthenticationToken,
 ServerSessionAuthenticationToken, PreAuthenticate, Authenticate, PostAuthenticate,
@@ -233,7 +236,6 @@ implemented. **That reading is wrong.** The Rust source it mirrors says the oppo
 // into flow_to_suites above.
 "VoidPC",              // 14 connectors
 "VerifyWebhookSource", // 2 connectors
-"VoidPostRefund",
 "Recharge",
 "CreatePaymentMethod",
 "GetPaymentMethod",

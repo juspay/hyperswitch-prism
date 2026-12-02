@@ -78,7 +78,6 @@ pub enum ConnectorEnum {
     Payu,
     Cashtocode,
     Novalnet,
-    Netcetera,
     Nexinets,
     Noon,
     Braintree,
@@ -183,6 +182,7 @@ pub enum ConnectorEnum {
     Ecommpay,
     Payhound,
     Revpay,
+    Kgp,
 }
 
 // snake case for enum variants
@@ -225,7 +225,7 @@ pub enum FrmConnectorEnum {
     ClearsaleBr,
 }
 
-/// Enum representing connectors that support authenticator flows (account linking, identity verification)
+/// Enum representing connectors that support authenticator flows (3DS, account linking, identity verification)
 #[derive(
     Clone,
     Copy,
@@ -241,6 +241,7 @@ pub enum FrmConnectorEnum {
 )]
 #[strum(serialize_all = "snake_case")]
 pub enum AuthenticatorConnectorEnum {
+    Netcetera,
     Plaid,
 }
 
@@ -387,6 +388,7 @@ impl ForeignTryFrom<AuthType> for AuthenticatorConnectorEnum {
     fn foreign_try_from(config: AuthType) -> Result<Self, error_stack::Report<Self::Error>> {
         match config {
             AuthType::Plaid(_) => Ok(Self::Plaid),
+            AuthType::Netcetera(_) => Ok(Self::Netcetera),
             _ => Err(error_stack::Report::new(
                 IntegrationError::InvalidDataFormat {
                     field_name: "connector",
@@ -460,150 +462,6 @@ impl ConnectorVariant {
             ConnectorVariant::Payout(conn) => conn.to_string(),
             ConnectorVariant::Frm(conn) => conn.to_string(),
             ConnectorVariant::Authenticator(conn) => conn.to_string(),
-        }
-    }
-}
-
-impl ForeignTryFrom<grpc_api_types::payments::Connector> for ConnectorEnum {
-    type Error = IntegrationError;
-
-    fn foreign_try_from(
-        connector: grpc_api_types::payments::Connector,
-    ) -> Result<Self, error_stack::Report<Self::Error>> {
-        match connector {
-            grpc_api_types::payments::Connector::Adyen => Ok(Self::Adyen),
-            grpc_api_types::payments::Connector::Forte => Ok(Self::Forte),
-            grpc_api_types::payments::Connector::Razorpay => Ok(Self::Razorpay),
-            grpc_api_types::payments::Connector::Fiserv => Ok(Self::Fiserv),
-            grpc_api_types::payments::Connector::Elavon => Ok(Self::Elavon),
-            grpc_api_types::payments::Connector::Xendit => Ok(Self::Xendit),
-            grpc_api_types::payments::Connector::Checkout => Ok(Self::Checkout),
-            grpc_api_types::payments::Connector::Authorizedotnet => Ok(Self::Authorizedotnet),
-            grpc_api_types::payments::Connector::Bamboraapac => Ok(Self::Bamboraapac),
-            grpc_api_types::payments::Connector::Phonepe => Ok(Self::Phonepe),
-            grpc_api_types::payments::Connector::Cashfree => Ok(Self::Cashfree),
-            grpc_api_types::payments::Connector::Paytm => Ok(Self::Paytm),
-            grpc_api_types::payments::Connector::Fiuu => Ok(Self::Fiuu),
-            grpc_api_types::payments::Connector::Payu => Ok(Self::Payu),
-            grpc_api_types::payments::Connector::Cashtocode => Ok(Self::Cashtocode),
-            grpc_api_types::payments::Connector::Novalnet => Ok(Self::Novalnet),
-            grpc_api_types::payments::Connector::Nexinets => Ok(Self::Nexinets),
-            grpc_api_types::payments::Connector::Noon => Ok(Self::Noon),
-            grpc_api_types::payments::Connector::Mifinity => Ok(Self::Mifinity),
-            grpc_api_types::payments::Connector::Braintree => Ok(Self::Braintree),
-            grpc_api_types::payments::Connector::Volt => Ok(Self::Volt),
-            grpc_api_types::payments::Connector::Calida => Ok(Self::Calida),
-            grpc_api_types::payments::Connector::Cryptopay => Ok(Self::Cryptopay),
-            grpc_api_types::payments::Connector::Helcim => Ok(Self::Helcim),
-            grpc_api_types::payments::Connector::Dlocal => Ok(Self::Dlocal),
-            grpc_api_types::payments::Connector::Placetopay => Ok(Self::Placetopay),
-            grpc_api_types::payments::Connector::Rapyd => Ok(Self::Rapyd),
-            grpc_api_types::payments::Connector::Aci => Ok(Self::Aci),
-            grpc_api_types::payments::Connector::Trustpay => Ok(Self::Trustpay),
-            grpc_api_types::payments::Connector::Stripe => Ok(Self::Stripe),
-            grpc_api_types::payments::Connector::Cybersource => Ok(Self::Cybersource),
-            grpc_api_types::payments::Connector::Worldpay => Ok(Self::Worldpay),
-            grpc_api_types::payments::Connector::Worldpayxml => Ok(Self::Worldpayxml),
-            grpc_api_types::payments::Connector::Multisafepay => Ok(Self::Multisafepay),
-            grpc_api_types::payments::Connector::Payload => Ok(Self::Payload),
-            grpc_api_types::payments::Connector::Fiservemea => Ok(Self::Fiservemea),
-            grpc_api_types::payments::Connector::Paysafe => Ok(Self::Paysafe),
-            grpc_api_types::payments::Connector::Datatrans => Ok(Self::Datatrans),
-            grpc_api_types::payments::Connector::Bluesnap => Ok(Self::Bluesnap),
-            grpc_api_types::payments::Connector::Authipay => Ok(Self::Authipay),
-            grpc_api_types::payments::Connector::Silverflow => Ok(Self::Silverflow),
-            grpc_api_types::payments::Connector::Celero => Ok(Self::Celero),
-            grpc_api_types::payments::Connector::Paypal => Ok(Self::Paypal),
-            grpc_api_types::payments::Connector::Stax => Ok(Self::Stax),
-            grpc_api_types::payments::Connector::Billwerk => Ok(Self::Billwerk),
-            grpc_api_types::payments::Connector::Hipay => Ok(Self::Hipay),
-            grpc_api_types::payments::Connector::Trustpayments => Ok(Self::Trustpayments),
-            grpc_api_types::payments::Connector::Globalpay => Ok(Self::Globalpay),
-            grpc_api_types::payments::Connector::Nuvei => Ok(Self::Nuvei),
-            grpc_api_types::payments::Connector::Iatapay => Ok(Self::Iatapay),
-            grpc_api_types::payments::Connector::Nmi => Ok(Self::Nmi),
-            grpc_api_types::payments::Connector::Shift4 => Ok(Self::Shift4),
-            grpc_api_types::payments::Connector::Barclaycard => Ok(Self::Barclaycard),
-            grpc_api_types::payments::Connector::Redsys => Ok(Self::Redsys),
-            grpc_api_types::payments::Connector::Nexixpay => Ok(Self::Nexixpay),
-            grpc_api_types::payments::Connector::Mollie => Ok(Self::Mollie),
-            grpc_api_types::payments::Connector::Airwallex => Ok(Self::Airwallex),
-            grpc_api_types::payments::Connector::Tsys => Ok(Self::Tsys),
-            grpc_api_types::payments::Connector::Bankofamerica => Ok(Self::Bankofamerica),
-            grpc_api_types::payments::Connector::Powertranz => Ok(Self::Powertranz),
-            grpc_api_types::payments::Connector::Getnet => Ok(Self::Getnet),
-            grpc_api_types::payments::Connector::Jpmorgan => Ok(Self::Jpmorgan),
-            grpc_api_types::payments::Connector::Bambora => Ok(Self::Bambora),
-            grpc_api_types::payments::Connector::Payme => Ok(Self::Payme),
-            grpc_api_types::payments::Connector::Revolut => Ok(Self::Revolut),
-            grpc_api_types::payments::Connector::Gigadat => Ok(Self::Gigadat),
-            grpc_api_types::payments::Connector::Loonio => Ok(Self::Loonio),
-            grpc_api_types::payments::Connector::Wellsfargo => Ok(Self::Wellsfargo),
-            grpc_api_types::payments::Connector::Hyperpg => Ok(Self::Hyperpg),
-            grpc_api_types::payments::Connector::Zift => Ok(Self::Zift),
-            grpc_api_types::payments::Connector::Revolv3 => Ok(Self::Revolv3),
-            grpc_api_types::payments::Connector::Moneris => Ok(Self::Moneris),
-            grpc_api_types::payments::Connector::Etisalat => Ok(Self::Etisalat),
-            grpc_api_types::payments::Connector::Merchante => Ok(Self::Merchante),
-            grpc_api_types::payments::Connector::Ppro => Ok(Self::Ppro),
-            grpc_api_types::payments::Connector::Fiservcommercehub => Ok(Self::Fiservcommercehub),
-            grpc_api_types::payments::Connector::Truelayer => Ok(Self::Truelayer),
-            grpc_api_types::payments::Connector::Peachpayments => Ok(Self::Peachpayments),
-            grpc_api_types::payments::Connector::Finix => Ok(Self::Finix),
-            grpc_api_types::payments::Connector::Trustly => Ok(Self::Trustly),
-            grpc_api_types::payments::Connector::Itaubank => Ok(Self::Itaubank),
-            grpc_api_types::payments::Connector::PinelabsOnline => Ok(Self::PinelabsOnline),
-            grpc_api_types::payments::Connector::Easebuzz => Ok(Self::Easebuzz),
-            grpc_api_types::payments::Connector::Imerchantsolutions => Ok(Self::Imerchantsolutions),
-            grpc_api_types::payments::Connector::Axisbank => Ok(Self::Axisbank),
-            grpc_api_types::payments::Connector::Maya => Ok(Self::Maya),
-            grpc_api_types::payments::Connector::Reddot => Ok(Self::Reddot),
-            grpc_api_types::payments::Connector::TsysTransit => Ok(Self::TsysTransit),
-            grpc_api_types::payments::Connector::GlobalpaymentsRealex => {
-                Ok(Self::GlobalpaymentsRealex)
-            }
-            grpc_api_types::payments::Connector::TwocTwopPaco => Ok(Self::TwocTwopPaco),
-            grpc_api_types::payments::Connector::Juspay => Ok(Self::Juspay),
-            grpc_api_types::payments::Connector::Payconex => Ok(Self::Payconex),
-            grpc_api_types::payments::Connector::Tamara => Ok(Self::Tamara),
-            grpc_api_types::payments::Connector::Hyperswitch => Ok(Self::Hyperswitch),
-            grpc_api_types::payments::Connector::Qwikcilver => Ok(Self::Qwikcilver),
-            grpc_api_types::payments::Connector::Flywire => Ok(Self::Flywire),
-            grpc_api_types::payments::Connector::Tesouro => Ok(Self::Tesouro),
-            grpc_api_types::payments::Connector::Glomopay => Ok(Self::Glomopay),
-            grpc_api_types::payments::Connector::Givepayments => Ok(Self::Givepayments),
-            grpc_api_types::payments::Connector::Boost => Ok(Self::Boost),
-            grpc_api_types::payments::Connector::Ilixium => Ok(Self::Ilixium),
-            grpc_api_types::payments::Connector::GlobalpaymentsHeartland => {
-                Ok(Self::GlobalpaymentsHeartland)
-            }
-            grpc_api_types::payments::Connector::Grabpay => Ok(Self::Grabpay),
-            grpc_api_types::payments::Connector::Citigate => Ok(Self::Citigate),
-            grpc_api_types::payments::Connector::Worldpayraft => Ok(Self::Worldpayraft),
-            grpc_api_types::payments::Connector::JpmorganOrbital => Ok(Self::JpmorganOrbital),
-            grpc_api_types::payments::Connector::Saferpay => Ok(Self::Saferpay),
-            grpc_api_types::payments::Connector::Travelhub => Ok(Self::Travelhub),
-            grpc_api_types::payments::Connector::Paynearme => Ok(Self::Paynearme),
-            grpc_api_types::payments::Connector::D24 => Ok(Self::D24),
-            grpc_api_types::payments::Connector::Paydotcom => Ok(Self::Paydotcom),
-            grpc_api_types::payments::Connector::ElavonPg => Ok(Self::ElavonPg),
-            grpc_api_types::payments::Connector::Payhere => Ok(Self::Payhere),
-            grpc_api_types::payments::Connector::Betterpayment => Ok(Self::Betterpayment),
-            grpc_api_types::payments::Connector::Ecommpay => Ok(Self::Ecommpay),
-            grpc_api_types::payments::Connector::Payhound => Ok(Self::Payhound),
-            grpc_api_types::payments::Connector::Revpay => Ok(Self::Revpay),
-            grpc_api_types::payments::Connector::Unspecified => {
-                Err(IntegrationError::InvalidDataFormat {
-                    field_name: "connector",
-                    context: IntegrationErrorContext::default(),
-                }
-                .into())
-            }
-            _ => Err(IntegrationError::InvalidDataFormat {
-                field_name: "connector",
-                context: IntegrationErrorContext::default(),
-            }
-            .into()),
         }
     }
 }
@@ -1936,12 +1794,15 @@ pub struct PaymentsAuthorizeData<T: PaymentMethodDataTypes> {
     pub recipient_details: Option<RecipientDetails>,
     /// Details about the sender of funds for account-funded transactions.
     pub sender_details: Option<SenderDetails>,
-    /// Connector-specific additional details (e.g. purpose of payment for Checkout.com).
+    /// Purpose of payment for the selected connector.
+    pub purpose_of_payment: Option<String>,
+    /// Connector-specific additional details.
     pub additional_connector_details: Option<AdditionalConnectorDetails>,
     /// Full customer details including date of birth, name, phone, etc.
     pub customer: Option<CustomerInfo>,
     /// Merchant business country, used for country-specific connector rules.
     pub business_country: Option<common_enums::CountryAlpha2>,
+    pub merchant_details: Option<crate::frm::frm_types::MerchantDetails>,
     /// Opt in to address verification when billing details are available.
     /// Only `Some(true)` requests AVS; connectors decide how to send it.
     pub enable_avs_check: Option<bool>,
@@ -2476,10 +2337,27 @@ pub struct GetPaymentMethodData {
 }
 
 #[derive(Debug, Clone)]
+pub struct GetPaymentMethodAccountDetailsData {
+    pub merchant_payment_method_id: Option<String>,
+    pub connector_payment_method_id: Option<String>,
+    pub payment_method_type: PaymentMethodType,
+    pub connector_feature_data: Option<common_utils::pii::SecretSerdeValue>,
+    pub payment_method_token: Option<Secret<String>>,
+}
+
+#[derive(Debug, Clone)]
 pub struct GetPaymentMethodResponseData {
     pub merchant_payment_method_id: Option<String>,
     pub connector_payment_method_id: Option<String>,
     pub customer: Option<CustomerInfo>,
+    pub payment_method_details: Option<payment_method_data::PaymentMethodDetails>,
+    pub status_code: u16,
+}
+
+#[derive(Debug, Clone)]
+pub struct GetPaymentMethodAccountDetailsResponseData {
+    pub merchant_payment_method_id: Option<String>,
+    pub connector_payment_method_id: Option<String>,
     pub payment_method_details: Option<payment_method_data::PaymentMethodDetails>,
     pub status_code: u16,
 }
@@ -2576,12 +2454,13 @@ impl<T: PaymentMethodDataTypes> PaymentsPreAuthenticateData<T> {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SdkInformation {
     pub sdk_app_id: String,
-    pub sdk_enc_data: String,
+    pub sdk_enc_data: Secret<String>,
     pub sdk_ephem_pub_key: std::collections::HashMap<String, String>,
     pub sdk_trans_id: String,
     pub sdk_reference_number: String,
     pub sdk_max_timeout: u8,
     pub sdk_type: Option<SdkType>,
+    pub sdk_server_signed_content: Option<Secret<String>>,
     pub device_details: Option<DeviceDetails>,
 }
 
@@ -2613,6 +2492,68 @@ pub enum DeviceChannel {
     App,
     #[serde(rename = "BRW")]
     Browser,
+    /// 3DS Requestor Initiated (EMVCo deviceChannel "03").
+    #[serde(rename = "3RI")]
+    ThreeRi,
+}
+
+/// EMVCo `threeDSRequestorChallengeInd` (3DS 2.2 codes 01-09).
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
+pub enum ThreeDsRequestorChallengeIndicator {
+    #[serde(rename = "01")]
+    NoPreference,
+    #[serde(rename = "02")]
+    NoChallengeRequested,
+    #[serde(rename = "03")]
+    ChallengeRequested,
+    #[serde(rename = "04")]
+    ChallengeMandated,
+    #[serde(rename = "05")]
+    NoChallengeTransactionalRiskAnalysis,
+    #[serde(rename = "06")]
+    NoChallengeDataShareOnly,
+    #[serde(rename = "07")]
+    NoChallengeScaAlreadyPerformed,
+    #[serde(rename = "08")]
+    NoChallengeWhitelistExemption,
+    #[serde(rename = "09")]
+    ChallengeWhitelistPrompt,
+}
+
+/// EMVCo `threeDSRequestorAuthenticationInd` (codes 01-07).
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
+pub enum ThreeDsRequestorAuthenticationIndicator {
+    #[serde(rename = "01")]
+    Payment,
+    #[serde(rename = "02")]
+    Recurring,
+    #[serde(rename = "03")]
+    Installment,
+    #[serde(rename = "04")]
+    AddCard,
+    #[serde(rename = "05")]
+    MaintainCard,
+    #[serde(rename = "06")]
+    CardholderVerification,
+    #[serde(rename = "07")]
+    BillingAgreement,
+}
+
+/// EMVCo `messageCategory`.
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
+pub enum ThreeDsMessageCategory {
+    #[serde(rename = "01")]
+    PaymentAuthentication,
+    #[serde(rename = "02")]
+    NonPaymentAuthentication,
+}
+
+/// EMVCo AReq `acquirer` object.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct AcquirerDetails {
+    pub acquirer_bin: Option<String>,
+    pub acquirer_merchant_id: Option<String>,
+    pub acquirer_country_code: Option<common_enums::CountryAlpha2>,
 }
 
 #[derive(Debug, Clone)]
@@ -2634,6 +2575,19 @@ pub struct PaymentsAuthenticateData<T: PaymentMethodDataTypes> {
     pub domain_data: Option<DomainData>,
     pub sdk_information: Option<SdkInformation>,
     pub device_channel: Option<DeviceChannel>,
+    /// EMVCo AReq `merchant` object (name, MCC, country).
+    pub merchant_details: Option<crate::frm::frm_types::MerchantDetails>,
+    /// EMVCo AReq `acquirer` object.
+    pub acquirer_details: Option<AcquirerDetails>,
+    /// EMVCo `threeDSRequestorChallengeInd`.
+    pub three_ds_requestor_challenge_indicator: Option<ThreeDsRequestorChallengeIndicator>,
+    /// EMVCo `threeDSRequestorAuthenticationInd`.
+    pub three_ds_requestor_authentication_indicator:
+        Option<ThreeDsRequestorAuthenticationIndicator>,
+    /// EMVCo `messageCategory`.
+    pub message_category: Option<ThreeDsMessageCategory>,
+    /// EMVCo `threeDSCompInd`: outcome of the 3DS Method (DDC) step.
+    pub threeds_completion_indicator: Option<ThreeDsCompletionIndicator>,
     /// Stored-credential intent, for connectors whose Authenticate leg can charge
     pub setup_future_usage: Option<common_enums::FutureUsage>,
     pub customer_acceptance: Option<CustomerAcceptance>,
@@ -2749,6 +2703,7 @@ pub struct PaymentsPostAuthenticateData<T: PaymentMethodDataTypes> {
     pub enrolled_for_3ds: bool,
     pub redirect_response: Option<ContinueRedirectionResponse>,
     pub capture_method: Option<common_enums::CaptureMethod>,
+    pub authentication_data: Option<router_request_types::AuthenticationData>,
     pub connector_order_reference_id: Option<String>,
 }
 
@@ -3773,7 +3728,14 @@ impl ForeignTryFrom<grpc_api_types::payments::RequestDetails> for RequestDetails
         Ok(Self {
             method,
             uri: value.uri,
-            headers: value.headers,
+            // HTTP header names are case-insensitive. Callers forward them in whatever case
+            // they received (`Cko-Signature`, `x-signature`), so normalise once here and
+            // connectors look them up in lowercase.
+            headers: value
+                .headers
+                .into_iter()
+                .map(|(name, value)| (name.to_ascii_lowercase(), value))
+                .collect(),
             body: value.body,
             query_params: value.query_params,
         })
@@ -4098,7 +4060,9 @@ pub struct SetupMandateRequestData<T: PaymentMethodDataTypes> {
     pub recipient_details: Option<RecipientDetails>,
     /// Details about the sender of funds for account-funded transactions.
     pub sender_details: Option<SenderDetails>,
-    /// Connector-specific additional details (e.g. purpose of payment for Checkout.com).
+    /// Purpose of payment for the selected connector.
+    pub purpose_of_payment: Option<String>,
+    /// Connector-specific additional details.
     pub additional_connector_details: Option<AdditionalConnectorDetails>,
     /// Full customer details including date of birth, name, phone, etc.
     pub customer: Option<CustomerInfo>,
@@ -4225,7 +4189,9 @@ pub struct RepeatPaymentData<T: PaymentMethodDataTypes> {
     pub recipient_details: Option<RecipientDetails>,
     /// Details about the sender of funds for account-funded transactions.
     pub sender_details: Option<SenderDetails>,
-    /// Connector-specific additional details (e.g. purpose of payment for Checkout.com).
+    /// Purpose of payment for the selected connector.
+    pub purpose_of_payment: Option<String>,
+    /// Connector-specific additional details.
     pub additional_connector_details: Option<AdditionalConnectorDetails>,
     /// Full customer details including date of birth, name, phone, etc.
     pub customer: Option<CustomerInfo>,
@@ -6792,6 +6758,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Ecommpay(_) => Ok(Self::Payment(ConnectorEnum::Ecommpay)),
             AuthType::Payhound(_) => Ok(Self::Payment(ConnectorEnum::Payhound)),
             AuthType::Revpay(_) => Ok(Self::Payment(ConnectorEnum::Revpay)),
+            AuthType::Kgp(_) => Ok(Self::Payment(ConnectorEnum::Kgp)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),
             AuthType::TsysTransit(_) => Ok(Self::Payment(ConnectorEnum::TsysTransit)),
             AuthType::GlobalpaymentsRealex(_) => {
@@ -6813,6 +6780,9 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::ClearsaleBr(_) => Ok(Self::Frm(FrmConnectorEnum::ClearsaleBr)),
             AuthType::Givepayments(_) => Ok(Self::Payment(ConnectorEnum::Givepayments)),
             AuthType::Santander(_) => Ok(Self::Payout(PayoutConnectorEnum::Santander)),
+            AuthType::Netcetera(_) => {
+                Ok(Self::Authenticator(AuthenticatorConnectorEnum::Netcetera))
+            }
         }
     }
 }
@@ -6928,20 +6898,31 @@ impl SenderDetails {
 /// Connector-specific additional details passed through the payment request.
 #[derive(Debug, Clone)]
 pub struct AdditionalConnectorDetails {
-    /// Checkout.com-specific additional information.
+    /// Checkout.com-specific additional information retained for legacy payloads.
     pub checkout: Option<CheckoutAdditionalInformation>,
-    /// Worldpayxml-specific additional information.
+    /// Worldpayxml-specific additional information retained for legacy payloads.
     pub worldpayxml: Option<WorldpayxmlAdditionalInformation>,
-    /// Stripe-specific additional information.
+    /// Stripe-specific additional information retained for legacy payloads.
     pub stripe: Option<StripeAdditionalInformation>,
+    /// Request an SCA exemption when the initial CIT completed 3D Secure.
+    pub request_sca_exemption: Option<bool>,
+    /// Worldpayxml account funding transaction type.
+    pub funding_transaction_type: Option<String>,
+    /// Stripe MIT: fail instead of requesting additional customer authentication.
+    pub error_on_requires_action: Option<bool>,
+    /// Merchant-supplied connector-specific user-defined data (e.g. Worldpay RAFT UserData1).
+    pub user_data1: Option<String>,
+    /// Merchant-supplied connector-specific user-defined data (e.g. Worldpay RAFT UserData2).
+    pub user_data2: Option<String>,
+    /// Merchant-supplied connector-specific user-defined data (e.g. Worldpay RAFT UserData3).
+    pub user_data3: Option<String>,
+    /// Destination wallet to include in the connector payment request.
+    pub ewallet: Option<Secret<String>>,
 }
 
 /// Stripe-specific additional information.
 #[derive(Debug, Clone)]
 pub struct StripeAdditionalInformation {
-    /// For MIT (merchant-initiated) payments: when true, Stripe fails the payment outright
-    /// instead of returning a `requires_action` status, since there's no customer present to
-    /// complete additional authentication.
     pub error_on_requires_action: Option<bool>,
 }
 
@@ -6955,6 +6936,5 @@ pub struct WorldpayxmlAdditionalInformation {
 /// Checkout.com-specific additional information.
 #[derive(Debug, Clone)]
 pub struct CheckoutAdditionalInformation {
-    /// Free-text description of the reason or intent behind the payment.
     pub purpose_of_payment: Option<String>,
 }
