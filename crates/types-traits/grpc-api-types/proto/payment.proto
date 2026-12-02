@@ -536,6 +536,21 @@ message ThreeDsSdkInformation {
   optional ThreeDsSdkDeviceDetails device_details = 9;
 }
 
+// Server-selected stage of a connector-managed authentication flow. Forward
+// this value from the previous response; browser callbacks must not set it.
+enum AuthenticationStage {
+  // Call PreAuthenticate to begin connector-managed 3DS.
+  AUTHENTICATION_STAGE_UNSPECIFIED = 0;
+  // Complete browser device-data collection, then call Authenticate.
+  AUTHENTICATION_STAGE_DEVICE_DATA_COLLECTION_PENDING = 1;
+  // Complete the issuer challenge, then call PostAuthenticate.
+  AUTHENTICATION_STAGE_CHALLENGE_PENDING = 2;
+  // Call Authorize with the returned authentication data.
+  AUTHENTICATION_STAGE_READY_TO_AUTHORIZE = 3;
+  // Stop the flow and report authentication failure; do not call Authorize.
+  AUTHENTICATION_STAGE_FAILED = 4;
+}
+
 // Transaction status from authentication/verification process
 enum TransactionStatus {
   TRANSACTION_STATUS_UNSPECIFIED = 0; // Default value
@@ -872,6 +887,7 @@ enum Connector {
   REDDOT = 156;
   PAYHOUND = 157;
   REVPAY = 158;
+  KGP = 159;
 }
 
 // Payment method types
@@ -1245,6 +1261,9 @@ message AuthenticationData {
   // Card scheme resolved for this authentication (EMVCo schemeId), sent for
   // cobadged cards.
   optional string scheme_id = 22;
+  // Current stage of connector-managed authentication, separate from the
+  // issuer's trans_status. Omitted for external authentication pass-through.
+  optional AuthenticationStage authentication_stage = 23;
 }
 
 // Details of customer acceptance for mandates or terms
@@ -4788,6 +4807,18 @@ message PaymentMethodServiceGetRequest {
   optional string payment_method_token = 9;  // PaymentMethod Token Information
 }
 
+// Request account details associated with a payment method, such as registered holder names.
+message PaymentMethodServiceGetAccountDetailsRequest {
+  optional string merchant_payment_method_id = 1; // Merchant reference for the payment instrument
+  optional string connector_payment_method_id = 2; // Connector account reference.
+
+  optional SecretString connector_feature_data = 3; // Connector-specific metadata for the transaction
+  optional SecretString metadata = 4; // Additional metadata for the connector
+  optional bool test_mode = 5; // Whether to use the connector test environment
+  PaymentMethodType payment_method_type = 6; // PaymentMethodType enum (CARD, WALLET, UPI, etc.)
+  optional string payment_method_token = 7;  // Connector token used to retrieve associated account details
+}
+
 message PaymentMethodServiceGetResponse {
   optional string merchant_payment_method_id = 1; // Merchant's reference ID for the payment method
   optional string connector_payment_method_id = 2; // Connector-issued payment method ID (incase of wallet_detail it is connector_wallet_id)
@@ -4808,6 +4839,25 @@ message PaymentMethodServiceGetResponse {
   optional SecretString typed_connector_response = 11;
   optional SecretString raw_connector_request = 10;
   optional SecretString typed_connector_request = 12;
+}
+
+// Associated account details reside in the matching payment_method_details branch.
+message PaymentMethodServiceGetAccountDetailsResponse {
+  optional string merchant_payment_method_id = 1; // Merchant's reference ID for the payment method
+  optional string connector_payment_method_id = 2; // Connector reference associated with the returned account details
+
+  PaymentMethodDetails payment_method_details = 3; // details of the Payment method
+
+  // Error Information
+  optional ErrorInfo error = 4;
+  uint32 status_code = 5;
+  map<string, string> response_headers = 6;
+
+  // Raw Response/Request for debugging
+  optional SecretString raw_connector_response = 7;
+  optional SecretString typed_connector_response = 9;
+  optional SecretString raw_connector_request = 8;
+  optional SecretString typed_connector_request = 10;
 }
 
 // Refresh a stored card against the network updater.
@@ -4921,6 +4971,7 @@ message BankAccount {
     BankAccountDetailsSepa sepa = 9;             // EU SEPA
   }
   optional string bank_name = 10;                // Name of the financial institution
+  repeated SecretString account_holder_names = 11; // BankAccount holder names
 }
 
 // ACH bank account details (United States)
@@ -6295,6 +6346,17 @@ message RevpayConfig {
   optional string base_url = 50;
 }
 
+message KgpConfig {
+  // KGP/OMISE secret key (`skey_...`) used for charges, captures, reversals, and refunds.
+  SecretString api_key = 1;
+  // KGP/OMISE public key (`pkey_...`) used only for card tokenization.
+  optional SecretString public_key = 2;
+  // KGP/OMISE API host, normally `https://api.omise.co/`.
+  optional string base_url = 50;
+  // KGP/OMISE vault host used for tokenization, normally `https://vault.omise.co/`.
+  optional string secondary_base_url = 51;
+}
+
 // ConnectorSpecificConfig message with oneof containing all connector
 // configurations. Comment above each field (e.g. "// PAYPAL = 62") is the
 // Connector enum value from this file;
@@ -6661,6 +6723,8 @@ message ConnectorSpecificConfig {
     RevpayConfig revpay = 169;
     // NETCETERA = 50
     NetceteraConfig netcetera = 170;
+    // KGP = 159
+    KgpConfig kgp = 171;
   }
 }
 
