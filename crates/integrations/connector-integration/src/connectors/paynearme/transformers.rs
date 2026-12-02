@@ -35,7 +35,7 @@
 //! authorize with either wallet is rejected with `NotSupported` (see
 //! [`apple_pay_not_supported`] and [`google_pay_not_supported`]).
 
-use common_enums::{AttemptStatus, AuthenticationType, Currency, RefundStatus};
+use common_enums::{AttemptStatus, AuthenticationType, Currency, FutureUsage, RefundStatus};
 use common_utils::{
     crypto::SignMessage,
     types::{FloatMajorUnit, StringMajorUnit},
@@ -425,14 +425,27 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // has none on this flow. It is the same value the off-session Authorize and
         // SetupMandate later send as `customer.id` (their `PaymentFlowData.customer_id`)
         // and compare the order's customer against.
-        let settings = PaynearmeOrderSettings::new(
-            router_data
-                .request
-                .customer_id
-                .as_ref()
-                .map(|customer_id| customer_id.get_string_repr()),
-            &common.connector_request_reference_id,
-        );
+        let customer_id = router_data
+            .request
+            .customer_id
+            .as_ref()
+            .map(|customer_id| customer_id.get_string_repr());
+
+        // An off-session order stores the card for later charges, and PayNearMe
+        // links the card to the order's customer. Without `customer.id` the order
+        // gets a per-order customer, so the stored card cannot be reused and the
+        // Authorize response check against `customer.id` fails after the charge.
+        if customer_id.is_none()
+            && matches!(
+                router_data.request.setup_future_usage,
+                Some(FutureUsage::OffSession)
+            )
+        {
+            return Err(crate::utils::missing_field_err("customer.id")());
+        }
+
+        let settings =
+            PaynearmeOrderSettings::new(customer_id, &common.connector_request_reference_id);
 
         Self::signed(
             auth,
@@ -1334,7 +1347,7 @@ impl PaynearmePayment {
     }
 }
 
-/// `connector_metadata` of a payment written by Authorize or RepeatPayment: the
+/// `connector_metadata` of a payment written by Authorize: the
 /// PayNearMe order it was made against. Nothing in this connector reads it back;
 /// it is informational. The card token is deliberately left out (see
 /// [`PaynearmePayment::payment_method_identifier`]): a merchant-initiated charge
@@ -2504,7 +2517,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // Keep accepting existing mandate references, but use only their card
         // token. Their order ID belongs to the setup or initial payment.
         let mandate = PaynearmeMandateReference::try_from(&request.mandate_reference)?;
-        stored_credential_customer_identifier(common)?;
         if common.connector_request_reference_id.is_empty() {
             return Err(crate::utils::missing_field_err("merchant_charge_id")());
         }
@@ -2652,9 +2664,15 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeRepeatPaymen
                 // anywhere else), so there is none to report.
                 network_txn_id: None,
                 network_txn_link_id: None,
-                // The response has no order ID. Keep the caller's CreateOrder
-                // reference rather than replacing it with the original mandate's order.
-                connector_response_reference_id: None,
+                // Echo the caller's charge reference, which also names the order
+                // created for this payment. Without it the caller loses the order
+                // reference on the success response.
+                connector_response_reference_id: Some(
+                    item.router_data
+                        .resource_common_data
+                        .connector_request_reference_id
+                        .clone(),
+                ),
                 incremental_authorization_allowed: None,
                 splits: None,
                 status_code: item.http_code,
