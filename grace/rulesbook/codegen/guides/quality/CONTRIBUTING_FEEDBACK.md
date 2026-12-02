@@ -791,13 +791,11 @@ use domain_types::utils;
 
 // Reuse the shared convertor rather than hand-rolling the arithmetic.
 // `convert_amount` is defined in crates/types-traits/domain_types/src/utils.rs:
-//   pub fn convert_amount<T>(convertor: &dyn AmountConvertor<Output = T>,
-//                            amount: MinorUnit, currency: Currency)
+//   pub fn convert_amount<T>(convertor: &dyn AmountConvertor<Output = T>, money: &Money)
 //       -> Result<T, Report<IntegrationError>>
 let amount: StringMajorUnit = utils::convert_amount(
     &StringMajorUnitForConnector,
-    router_data.request.amount.amount,
-    router_data.request.currency,
+    &router_data.request.money,
 )?;
 ```
 

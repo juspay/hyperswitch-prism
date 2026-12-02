@@ -64,7 +64,12 @@ impl<T: PaymentMethodDataTypes>
         item: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
         Ok(Self {
-            amount: item.request.amount.amount.get_amount_as_i64(),
+            // `request.money` is domain `Money` (private fields). Read it through
+            // `.amount()` here only because this placeholder sends raw minor units;
+            // a real connector declares `create_amount_converter_wrapper!` and calls
+            // `<Connector>AmountConvertor::convert(&item.router_data.request.money)`
+            // (see connectors/xendit.rs + xendit/transformers.rs).
+            amount: item.request.money.amount().get_amount_as_i64(),
             currency: item.request.currency.to_string(),
             reference: item.resource_common_data.connector_request_reference_id.clone(),
         })
