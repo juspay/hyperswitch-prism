@@ -588,10 +588,12 @@ impl FirePaymentStatus {
             // The PSU's ASPSP explicitly rejected (or the PSU cancelled) the
             // authorization.
             Self::NotAuthorised => AttemptStatus::AuthorizationFailed,
-            // PSU authorization is the terminal charged state for FIRE's
-            // open-banking flow; funds confirmation and settlement are
-            // later stages of the same completed payment.
-            Self::Authorised | Self::FundsConfirmed | Self::Settled => AttemptStatus::Charged,
+            // The PSU authorized the payment at their ASPSP, but FIRE has not
+            // yet confirmed the funds: not final until FUNDS_CONFIRMED.
+            Self::Authorised => AttemptStatus::Pending,
+            // FIRE confirmed the funds (FUNDS_CONFIRMED) or settled them to
+            // the merchant's account (SETTLED): the payment is charged.
+            Self::FundsConfirmed | Self::Settled => AttemptStatus::Charged,
         }
     }
 }
@@ -1697,20 +1699,20 @@ pub(crate) fn get_fire_webhook_event_type(
     let payment_status = FirePaymentStatus::from_str(status)
         .unwrap_or_else(|_| FirePaymentStatus::Unknown(status.to_string()));
     Ok(match payment_status {
-        // PSU authorized the payment: a terminal charged state for FIRE
+        // Funds confirmed or settled to the merchant's Fire account: charged
         // (see the PSync `attempt_status` mapping).
-        FirePaymentStatus::Authorised | FirePaymentStatus::FundsConfirmed => {
-            EventType::PaymentIntentAuthorizationSuccess
+        FirePaymentStatus::FundsConfirmed | FirePaymentStatus::Settled => {
+            EventType::PaymentIntentSuccess
         }
-        // Funds settled to the merchant's Fire account (terminal).
-        FirePaymentStatus::Settled => EventType::PaymentIntentSuccess,
         // The PSU's ASPSP explicitly rejected (or the PSU cancelled) the
         // authorization.
         FirePaymentStatus::NotAuthorised => EventType::PaymentIntentFailure,
-        // Created/awaiting the PSU, and unrecognized statuses: never
-        // terminal — PSync reconciles, and the raw value surfaces through
+        // Created/awaiting the PSU, authorized by the PSU but funds not yet
+        // confirmed, and unrecognized statuses: never terminal — PSync
+        // reconciles, and the raw value surfaces through
         // `raw_connector_status`.
-        FirePaymentStatus::AwaitingAuthorisation
+        FirePaymentStatus::Authorised
+        | FirePaymentStatus::AwaitingAuthorisation
         | FirePaymentStatus::AwaitingMultiAuthorisation
         | FirePaymentStatus::Pending
         | FirePaymentStatus::Unknown(_) => EventType::PaymentIntentProcessing,
@@ -1721,16 +1723,13 @@ pub(crate) fn get_fire_payment_webhook_status(
     event_type: &EventType,
 ) -> Result<AttemptStatus, error_stack::Report<WebhookError>> {
     match event_type {
-        // PSU authorized the payment: a terminal charged state for FIRE
-        // (see the PSync `attempt_status` mapping).
-        EventType::PaymentIntentAuthorizationSuccess => Ok(AttemptStatus::Charged),
-        // Funds settled to the merchant's Fire account (terminal).
+        // Funds confirmed or settled to the merchant's Fire account.
         EventType::PaymentIntentSuccess => Ok(AttemptStatus::Charged),
         // The PSU's authorization was rejected or the payment failed — same
         // mapping as the PSync `attempt_status` for NOT_AUTHORISED.
         EventType::PaymentIntentFailure => Ok(AttemptStatus::AuthorizationFailed),
-        // Payment created, awaiting the PSU's authorization in their
-        // ASPSP's app.
+        // Payment created or awaiting the PSU's authorization in their
+        // ASPSP's app, or authorized but funds not yet confirmed.
         EventType::PaymentIntentProcessing => Ok(AttemptStatus::Pending),
         _ => Err(error_stack::report!(WebhookError::WebhookEventTypeNotFound)),
     }

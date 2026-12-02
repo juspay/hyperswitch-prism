@@ -703,8 +703,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let claims = fire::parse_fire_webhook_claims(&request.body)?;
         let event_type = fire::get_fire_webhook_event_type(&claims)?;
         match event_type {
-            EventType::PaymentIntentAuthorizationSuccess
-            | EventType::PaymentIntentSuccess
+            EventType::PaymentIntentSuccess
             | EventType::PaymentIntentFailure
             | EventType::PaymentIntentProcessing => Ok(Some(WebhookResourceReference::Payment(
                 PaymentWebhookReference {

@@ -291,7 +291,7 @@ fn psync_maps_each_fire_status() {
     let cases = [
         (
             "AUTHORISED",
-            AttemptStatus::Charged,
+            AttemptStatus::Pending,
             SettlementStatus::NotSettled,
         ),
         (
@@ -405,9 +405,10 @@ fn psync_prefers_a_successful_attempt_over_a_newer_failed_one() {
     ]))
     .expect("psync");
 
+    // AUTHORISED is pending until FIRE confirms the funds.
     assert_eq!(
         router_data.resource_common_data.status,
-        AttemptStatus::Charged
+        AttemptStatus::Pending
     );
     assert_eq!(selected_uuid(&router_data), "uuid-success");
 }
@@ -908,11 +909,8 @@ fn refund_webhook_claims(status: &str) -> Value {
 #[test]
 fn payment_webhook_statuses_classify_to_payment_events() {
     let cases = [
-        ("AUTHORISED", EventType::PaymentIntentAuthorizationSuccess),
-        (
-            "FUNDS_CONFIRMED",
-            EventType::PaymentIntentAuthorizationSuccess,
-        ),
+        ("AUTHORISED", EventType::PaymentIntentProcessing),
+        ("FUNDS_CONFIRMED", EventType::PaymentIntentSuccess),
         ("SETTLED", EventType::PaymentIntentSuccess),
         ("NOT_AUTHORISED", EventType::PaymentIntentFailure),
         ("AWAITING_AUTHORISATION", EventType::PaymentIntentProcessing),
@@ -991,7 +989,8 @@ fn sample_webhook_body_parses_as_an_authorised_payment() {
         .get_event_type(webhook_request(connector().sample_webhook_body()))
         .expect("sample body");
 
-    assert_eq!(event, EventType::PaymentIntentAuthorizationSuccess);
+    // AUTHORISED is not final until FIRE confirms the funds.
+    assert_eq!(event, EventType::PaymentIntentProcessing);
 }
 
 #[test]
