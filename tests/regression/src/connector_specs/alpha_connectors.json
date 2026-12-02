@@ -22,7 +22,7 @@
     },
     "dlocal": {},
     "dodopayments": {
-      "reason": "Dodo Payments test-mode credentials are not configured in CI, so certification cannot run. The declared suites were run locally through grpc-server against Dodo test mode (test.dodopayments.com): 41 passed, 0 failed, 4 unsupported (manual capture; Dodo captures every payment automatically). webhook_payload.json holds real signed test-mode deliveries. Remove this entry once CI credentials (api_key, product_id, merchant_config_currency and the webhook secret) are added so CI starts certifying it."
+      "reason": "Dodo Payments test-mode credentials are not configured in CI, so certification cannot run. The declared suites were run locally through grpc-server against Dodo test mode (test.dodopayments.com): 41 passed, 0 failed, 4 unsupported (manual capture; Dodo captures every payment automatically). webhook_payload.json holds real signed test-mode deliveries. UPI Intent is not in supported_payment_methods because it needs an INR product while the card suites use a USD one, and the harness takes one config per connector; it was run end to end through grpc-server against Dodo test mode instead (success, failure, full refund). Remove this entry once CI credentials (api_key, product_id, merchant_config_currency and the webhook secret) are added so CI starts certifying it."
     },
     "easebuzz": {},
     "ecommpay": {
