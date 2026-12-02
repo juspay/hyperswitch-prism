@@ -19,6 +19,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.02.0
+
+### Features
+
+- **connector:**
+  - [Elavon] add Google Pay with Converge decryption ([#2972](https://github.com/juspay/connector-service/pull/2972)) ([`3e70e48`](https://github.com/juspay/connector-service/commit/3e70e48691904f3d17f475a43c0ac9c0eddf3af1))
+  - [PLAID] add PaymentMethodService.GetAccountDetails flow and include it in composite payment method get ([#2946](https://github.com/juspay/connector-service/pull/2946)) ([`4856c82`](https://github.com/juspay/connector-service/commit/4856c8299ef956c11363a47a09d15a217e6c9853))
+
+### Bug Fixes
+
+- **connector:** Match Nuvei refund webhooks to payments and refunds ([#2985](https://github.com/juspay/connector-service/pull/2985)) ([`e7214c7`](https://github.com/juspay/connector-service/commit/e7214c79dc66677eb7a74e366234f4824e6839fd))
+
+**Full Changelog:** [`2026.12.01.2...2026.12.02.0`](https://github.com/juspay/connector-service/compare/2026.12.01.2...2026.12.02.0)
+
+- - -
+
 ## 2026.12.01.2
 
 ### Features
