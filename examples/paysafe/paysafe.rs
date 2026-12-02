@@ -126,7 +126,7 @@ pub fn build_handle_event_request() -> EventServiceHandleRequest {
             method: HttpMethod::Post.into(),  // HTTP method of the request (e.g., GET, POST).
             uri: Some("https://example.com/webhook".to_string()),  // URI of the request.
             headers: [].into_iter().collect::<HashMap<_, _>>(),  // Headers of the HTTP request.
-            body: "{\"payload\":{\"id\":\"sa_credit_probe_001\",\"merchantRefNum\":\"payout_probe_001\",\"status\":\"COMPLETED\"},\"attemptNumber\":\"1\",\"type\":\"STANDALONE_CREDIT\",\"resourceId\":\"sa_credit_probe_001\",\"links\":[{\"rel\":\"standalone_credit\"}],\"eventDate\":\"2026-01-01T00:00:00Z\",\"eventName\":\"SA_CREDIT_COMPLETED\"}".as_bytes().to_vec(),  // Body of the HTTP request.
+            body: "{\"payload\":{\"id\":\"sa_credit_probe_001\",\"merchantRefNum\":\"payout_probe_001\",\"amount\":1234,\"currency\":\"EUR\"},\"attemptNumber\":\"1\",\"eventType\":\"STANDALONE_CREDIT\",\"resourceId\":\"sa_credit_probe_001\",\"links\":[{\"rel\":\"standalone_credit\"}],\"eventDate\":\"2026-01-01T00:00:00Z\"}".as_bytes().to_vec(),  // Body of the HTTP request.
             ..Default::default()
         }),
         ..Default::default()
@@ -139,7 +139,7 @@ pub fn build_parse_event_request() -> EventServiceParseRequest {
             method: HttpMethod::Post.into(),  // HTTP method of the request (e.g., GET, POST).
             uri: Some("https://example.com/webhook".to_string()),  // URI of the request.
             headers: [].into_iter().collect::<HashMap<_, _>>(),  // Headers of the HTTP request.
-            body: "{\"payload\":{\"id\":\"sa_credit_probe_001\",\"merchantRefNum\":\"payout_probe_001\",\"status\":\"COMPLETED\"},\"attemptNumber\":\"1\",\"type\":\"STANDALONE_CREDIT\",\"resourceId\":\"sa_credit_probe_001\",\"links\":[{\"rel\":\"standalone_credit\"}],\"eventDate\":\"2026-01-01T00:00:00Z\",\"eventName\":\"SA_CREDIT_COMPLETED\"}".as_bytes().to_vec(),  // Body of the HTTP request.
+            body: "{\"payload\":{\"id\":\"sa_credit_probe_001\",\"merchantRefNum\":\"payout_probe_001\",\"amount\":1234,\"currency\":\"EUR\"},\"attemptNumber\":\"1\",\"eventType\":\"STANDALONE_CREDIT\",\"resourceId\":\"sa_credit_probe_001\",\"links\":[{\"rel\":\"standalone_credit\"}],\"eventDate\":\"2026-01-01T00:00:00Z\"}".as_bytes().to_vec(),  // Body of the HTTP request.
             ..Default::default()
         }),
     }
