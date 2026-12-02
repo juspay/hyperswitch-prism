@@ -774,22 +774,29 @@ pub struct VenmoContextStruct {
     app_switch_context: VenmoAppSwitchContext,
 }
 
+/// Not in PayPal's public schema, but the only shape for which PayPal returns
+/// Venmo's `payer-action` link (`mobile_web: {..}` is silently ignored).
 #[derive(Debug, Serialize)]
 pub struct VenmoAppSwitchContext {
     source: VenmoAppSwitchSource,
-    /// Mandatory for `MOBILE_WEB`. PayPal derives the return flow from it:
-    /// a mobile user agent yields `return_flow=AUTO`, a desktop one `MANUAL`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    buyer_user_agent: Option<String>,
+    /// The buyer's device user agent, forwarded unmodified as PayPal requires.
+    buyer_user_agent: String,
 }
 
+impl VenmoAppSwitchContext {
+    fn mobile_web(buyer_user_agent: String) -> Self {
+        Self {
+            source: VenmoAppSwitchSource::MobileWeb,
+            buyer_user_agent,
+        }
+    }
+}
+
+/// Only `MOBILE_WEB` is sent: UCS has no native-app details to declare a native app.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum VenmoAppSwitchSource {
-    /// Buyer is in a browser (mobile or desktop); requires `buyer_user_agent`.
     MobileWeb,
-    /// Buyer is in the merchant's native app.
-    NativeApp,
 }
 
 #[derive(Debug, Serialize)]
@@ -1578,19 +1585,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     let buyer_user_agent = item
                         .router_data
                         .request
-                        .browser_info
-                        .as_ref()
-                        .and_then(|browser_info| browser_info.user_agent.clone());
-                    let app_switch_context = match buyer_user_agent {
-                        Some(user_agent) => VenmoAppSwitchContext {
-                            source: VenmoAppSwitchSource::MobileWeb,
-                            buyer_user_agent: Some(user_agent),
-                        },
-                        None => VenmoAppSwitchContext {
-                            source: VenmoAppSwitchSource::NativeApp,
-                            buyer_user_agent: None,
-                        },
-                    };
+                        .get_browser_info()?
+                        .get_user_agent()?;
                     let payment_source = Some(PaymentSourceItem::Venmo(
                         VenmoRequest::VenmoRedirectionStruct(VenmoRedirectionStruct {
                             experience_context: VenmoContextStruct {
@@ -1607,7 +1603,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 } else {
                                     ShippingPreference::GetFromFile
                                 },
-                                app_switch_context,
+                                app_switch_context: VenmoAppSwitchContext::mobile_web(
+                                    buyer_user_agent,
+                                ),
                             },
                             attributes: match item.router_data.request.setup_future_usage {
                                 Some(common_enums::FutureUsage::OffSession) => Some(Attributes {
