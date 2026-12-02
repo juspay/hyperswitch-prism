@@ -1,13 +1,28 @@
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { HyperswitchClient, stringField } from "../api/client.js";
+import type {
+  IncomingWebhooksApi,
+  SignedWebhookRequest,
+} from "../api/webhooks.js";
 import type { PaymentResponse } from "../api/payments.js";
 import type { ConnectorDefinition } from "../connector.js";
-import type { TestMerchant } from "../setup/merchant.js";
+import { stripePaymentIntentFailure } from "./adapters/stripe.js";
+
+type PaymentFailureAdapter = (
+  payment: PaymentResponse,
+  secret: string,
+  signature: "valid" | "invalid",
+) => SignedWebhookRequest;
+
+const paymentFailureAdapters: Record<
+  NonNullable<ConnectorDefinition["webhookReplay"]>,
+  PaymentFailureAdapter
+> = {
+  "stripe-payment-intent": stripePaymentIntentFailure,
+};
 
 export class WebhookReplay {
   constructor(
-    private readonly hs: HyperswitchClient,
-    private readonly merchant: TestMerchant,
+    private readonly incomingWebhooks: IncomingWebhooksApi,
+    private readonly signingSecret: string | undefined,
     private readonly profile: ConnectorDefinition["webhookReplay"],
   ) {}
 
@@ -15,42 +30,15 @@ export class WebhookReplay {
     payment: PaymentResponse,
     signature: "valid" | "invalid",
   ): Promise<number> {
-    const secret = this.merchant.webhookSigningSecret;
-    if (this.profile !== "stripe-payment-intent" || !secret) {
+    if (!this.profile || !this.signingSecret) {
       throw new Error("Signed payment webhook replay is not configured");
     }
-    const timestamp = Math.floor(Date.now() / 1000);
-    const body = JSON.stringify({
-      id: `evt_${randomUUID()}`,
-      object: "event",
-      livemode: false,
-      created: timestamp,
-      type: "payment_intent.payment_failed",
-      data: {
-        object: {
-          id: stringField(payment, "connector_transaction_id"),
-          object: "payment_intent",
-          amount: payment.amount,
-          currency: stringField(payment, "currency").toLowerCase(),
-          created: timestamp,
-          status: "requires_payment_method",
-          last_payment_error: {
-            code: "card_declined",
-            message: "Synthetic sandbox webhook decline",
-          },
-        },
-      },
-    });
-    // Sign the exact bytes sent to HS. The negative case uses an unrelated key.
-    const signingKey = signature === "valid" ? secret : randomBytes(32);
-    const digest = createHmac("sha256", signingKey)
-      .update(`${timestamp}.${body}`)
-      .digest("hex");
-    return this.hs.postIncomingWebhook(
-      this.merchant.merchantId,
-      this.merchant.merchantConnectorId,
-      body,
-      { "Stripe-Signature": `t=${timestamp},v1=${digest}` },
+    return this.incomingWebhooks.submit(
+      paymentFailureAdapters[this.profile](
+        payment,
+        this.signingSecret,
+        signature,
+      ),
     );
   }
 }

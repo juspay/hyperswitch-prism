@@ -7,7 +7,7 @@ import {
   createBrowserInfo,
   createCard,
   testReturnUrl,
-} from "../../../test-data.js";
+} from "../../../test-data/index.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title:
@@ -42,7 +42,7 @@ test(
       async () => {
         const response = await payments.createPayment(
           "payment-awaiting-challenge",
-          request("card-payment.json", {
+          request("payments/card-payment.json", {
             profile_id: merchant.profileId,
             amount: 6000,
             currency: "USD",

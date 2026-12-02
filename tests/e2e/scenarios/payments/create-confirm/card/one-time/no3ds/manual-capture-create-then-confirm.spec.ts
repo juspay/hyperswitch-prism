@@ -9,7 +9,7 @@ import {
   createOrderItem,
   createReference,
   testReturnUrl,
-} from "../../../../../../test-data.js";
+} from "../../../../../../test-data/index.js";
 import { request } from "../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -53,7 +53,7 @@ test(
     const created = await report.step(
       "Create payment without confirmation",
       async () => {
-        const response = await payments.createPayment("initial-payment", request("card-payment.json", {
+        const response = await payments.createPayment("initial-payment", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",
@@ -249,7 +249,7 @@ test(
       const response = await payments.capturePayment(
         "full-capture",
         payment.payment_id,
-        request("capture.json", {
+        request("payments/capture.json", {
           amount_to_capture: 6000,
           statement_descriptor_prefix: "SYNTHETIC",
           statement_descriptor_suffix: "E2E",

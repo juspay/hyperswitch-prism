@@ -5,15 +5,16 @@ These tests exercise payment flows through Hyperswitch and UCS against processor
 ## Quick start
 
 After the one-time setup below, the minimal command starts the tested local HS
-and UCS images and opens Playwright UI for the selected connector:
+and UCS images and opens Playwright UI for every configured connector:
+
+```sh
+npm run e2e
+```
+
+Append a connector name to focus the UI, or add `--headless` to run without UI:
 
 ```sh
 npm run e2e -- adyen
-```
-
-Add `--headless` to run the same selection without UI:
-
-```sh
 npm run e2e -- adyen --headless
 ```
 
@@ -28,10 +29,9 @@ export CONNECTOR_AUTH_FILE_PATH=/absolute/path/to/connector-auth.json
 ```
 
 The command starts or reuses the isolated development stack and opens Playwright
-UI with every synthetic Adyen merchant variant selected. Choose individual
-scenarios or folders in the UI. Use another registered connector name, or
-`npm run e2e -- all` to show every connector project. Stop the stack with
-`npm run stack:down`; database volumes are retained.
+UI with every connector project. Choose individual scenarios or folders in the
+UI. Passing a registered connector name selects all of its synthetic merchant
+variants. Stop the stack with `npm run stack:down`; database volumes are retained.
 
 ### Optional targets and versions
 
@@ -406,27 +406,33 @@ Resource adapters apply request overrides by stable call ID. They omit configure
 
 ## File responsibilities
 
-`test-data.ts` supplies fresh address, contact, customer, browser and sandbox-card data. Specs select factories explicitly and assemble requests themselves. Customer IDs are generated per call. Keep amounts, capture mode, order items, scenario-specific metadata and expected outcomes in each spec; data factories do not submit requests or choose journeys.
+`test-data/index.ts` exports fresh address, contact, customer, browser and sandbox-card builders plus stable test constants. Specs select builders explicitly and assemble requests themselves. Customer IDs are generated per call. Keep amounts, capture mode, order items, scenario-specific metadata and expected outcomes in each spec; builders do not submit requests or choose journeys.
 
 | File | Responsibility |
 | --- | --- |
-| `test-data.ts` | Reusable test-data factories and a default sandbox card; no API calls or shared mutable response state. |
+| `test-data/builders.ts` | Reusable test-data builders and a default sandbox card; no API calls or shared mutable response state. |
+| `test-data/constants.ts` | Stable connector-independent test constants. |
+| `test-data/index.ts` | Supported import surface for test-data builders and constants. |
+| `test-data/requests/<resource>/*.json` | Stable reusable HS request-family fields, grouped by public resource. |
 | `scenarios/catalog.ts` | List canonical IDs for typed overrides/exclusions; metadata and setup requirements live in specs. |
 | `scenarios/**/*.spec.ts` | Own the complete journey, request data, use of responses, and expected results. |
 | `scenarios/**/*.planned.ts` | Reserve an agreed scenario name and location without registering executable coverage. |
 | `connectors/<id>/merchant_XX.ts` | Define one automatically discovered synthetic merchant variant using `connectorFromFile`, with optional overrides and reasoned exclusions. All other implemented scenarios run automatically. |
+| `connectors/<id>/webhooks/*.json` | Fixed connector-shaped webhook event samples; no credentials or runtime identifiers. |
 | `examples/connector.ts` | Compile-checked reference for all supported connector configuration forms; never discovered or executed. |
 | `framework/fixtures.ts` | Compose the supported scenario fixtures and keep raw HTTP, credentials and setup details private. |
 | `framework/connector.ts` | Define connector authoring data and derive connector and synthetic merchant variant IDs from the module path. |
 | `framework/scenario.ts` | Define scenario metadata and derive a catalog-bound scenario ID from the executing spec path. |
 | `framework/request.ts` | Clone a neutral JSON request template and apply explicit scenario values without shared mutation. |
 | `framework/json.ts` | Define shared JSON value and object types. |
-| `framework/api/*.ts` | Make one authenticated HS API call for the named public resource and minimally validate its response. No database reads or journey assertions. |
+| `framework/api/*.ts` | Make one HS API call for the named public resource with endpoint-appropriate authentication and minimally validate its response. No database reads or journey assertions. |
 | `framework/setup/merchant.ts` | Configure UCS and provision the merchant, API key, profile, connector account, and routing rule. |
 | `framework/connectors/*.ts` | Load external sandbox credentials, discover connector modules, and resolve typed connector overrides. |
-| `framework/evidence/*.ts` | Read optional database facts, correlate masked UCS events, and attach selected report evidence. |
-| `framework/browser/three-ds.ts` | Perform the configured processor-hosted browser challenge interaction; the spec owns navigation and outcome assertions. |
-| `framework/webhooks/replay.ts` | Construct, sign and submit a supported synthetic sandbox webhook event. |
+| `framework/evidence/*.ts` | Read optional database facts and correlate masked UCS events. |
+| `framework/reporting/report.ts` | Group Playwright steps and attach caller-selected report-safe comparisons. |
+| `framework/browser/three-ds/challenge.ts` | Perform the configured processor-hosted browser challenge interaction; the spec owns navigation and outcome assertions. |
+| `framework/webhooks/adapters/<id>.ts` | Insert runtime event fields and implement the connector's encoding and signature protocol. |
+| `framework/webhooks/replay.ts` | Select the configured webhook adapter and submit its prepared request. |
 | `framework/runtime/*.ts` | Resolve runtime configuration, CLI options, target selection and Playwright arguments. |
 | `stack/compose.yml` | Configure local services and readiness dependencies. |
 | `stack/ucs.Dockerfile` | Add the gRPC health-check executable to the published UCS image. |

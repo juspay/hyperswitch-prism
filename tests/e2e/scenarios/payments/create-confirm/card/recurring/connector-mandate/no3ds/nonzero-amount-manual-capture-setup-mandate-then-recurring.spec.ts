@@ -10,7 +10,7 @@ import {
   createOrderItem,
   createReference,
   testReturnUrl,
-} from "../../../../../../../test-data.js";
+} from "../../../../../../../test-data/index.js";
 import { request } from "../../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -52,7 +52,7 @@ test(
     const setupPayment = await report.step(
       "Create and authorize the nonzero manual-capture mandate setup",
       async () => {
-        const response = await payments.createPayment("mandate-setup", request("card-mandate-payment.json", {
+        const response = await payments.createPayment("mandate-setup", request("payments/card-mandate-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",
@@ -189,7 +189,7 @@ test(
       const response = await payments.capturePayment(
         "setup-full-capture",
         setupPayment.payment_id,
-        request("capture.json", { amount_to_capture: 6000 }),
+        request("payments/capture.json", { amount_to_capture: 6000 }),
       );
       const expectedCapture = expected("setup-capture-fields", {
         status: "succeeded",
@@ -262,7 +262,7 @@ test(
         const description = "Synthetic recurring charge";
         const metadata = { payment_purpose: "recurring_charge" };
         const orderReference = createReference("order");
-        const response = await payments.createPayment("recurring-payment", request("card-recurring-payment.json", {
+        const response = await payments.createPayment("recurring-payment", request("payments/card-recurring-payment.json", {
           profile_id: merchant.profileId,
           amount: 2500,
           currency: "USD",

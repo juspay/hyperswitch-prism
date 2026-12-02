@@ -10,7 +10,7 @@ import {
   createOrderItem,
   createReference,
   testReturnUrl,
-} from "../../../../../../../test-data.js";
+} from "../../../../../../../test-data/index.js";
 import { request } from "../../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -53,7 +53,7 @@ test(
     const setupPayment = await report.step(
       "Complete the customer-initiated payment and request future off-session use",
       async () => {
-        const response = await payments.createPayment("network-reference-setup", request("card-payment.json", {
+        const response = await payments.createPayment("network-reference-setup", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",
@@ -219,7 +219,7 @@ test(
             ? { transaction_link_id: recordedReference.transactionLinkId }
             : {}),
         };
-        const response = await payments.createPayment("card-with-nti-recurring", request("card-recurring-payment.json", {
+        const response = await payments.createPayment("card-with-nti-recurring", request("payments/card-recurring-payment.json", {
           profile_id: merchant.profileId,
           amount: 2500,
           currency: "USD",

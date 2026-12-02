@@ -9,7 +9,7 @@ import {
   createCustomer,
   createOrderItem,
   createReference,
-} from "../../../test-data.js";
+} from "../../../test-data/index.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Partially capture an authorized No3DS card payment",
@@ -32,7 +32,7 @@ test(scenario.title, async ({ connector, merchant, payments, databaseEvidence, r
   const phone = { number: customer.phone, country_code: customer.phone_country_code };
   const orderDetails = [createOrderItem({ quantity: 2, amount: 3000 })];
   const payment = await report.step("Authorize the payment", async () => {
-    const response = await payments.createPayment("partial-capture-authorization", request("card-payment.json", {
+    const response = await payments.createPayment("partial-capture-authorization", request("payments/card-payment.json", {
       profile_id: merchant.profileId,
       confirm: true,
       authentication_type: "no_three_ds",
@@ -64,7 +64,7 @@ test(scenario.title, async ({ connector, merchant, payments, databaseEvidence, r
   });
 
   await report.step("Capture part of the authorization", async () => {
-    const response = await payments.capturePayment("partial-capture", payment.payment_id, request("capture.json", {
+    const response = await payments.capturePayment("partial-capture", payment.payment_id, request("payments/capture.json", {
       amount_to_capture: 2500,
       statement_descriptor_suffix: "PARTIAL",
     }));

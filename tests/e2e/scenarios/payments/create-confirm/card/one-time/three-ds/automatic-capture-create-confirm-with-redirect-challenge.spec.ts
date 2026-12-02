@@ -9,12 +9,12 @@ import {
   createOrderItem,
   createReference,
   testReturnUrl,
-} from "../../../../../../test-data.js";
+} from "../../../../../../test-data/index.js";
 import type { Json } from "../../../../../../framework/json.js";
 import {
   challengeActionLabel,
   completeThreeDsChallenge,
-} from "../../../../../../framework/browser/three-ds.js";
+} from "../../../../../../framework/browser/three-ds/challenge.js";
 import { request } from "../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -61,7 +61,7 @@ test(
     const payment = await report.step(
       "Create and confirm the 3DS payment",
       async () => {
-        const response = await payments.createPayment("three-ds-payment", request("card-payment.json", {
+        const response = await payments.createPayment("three-ds-payment", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",

@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { CardData } from "./framework/connector.js";
-
-export const testReturnUrl = "https://example.com";
+import type { CardData } from "../framework/connector.js";
 
 /** Fresh synthetic references for isolated resources; never derived from production data. */
 export function createReference(prefix: string): string {

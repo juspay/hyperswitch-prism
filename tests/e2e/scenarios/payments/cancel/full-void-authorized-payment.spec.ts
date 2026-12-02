@@ -9,7 +9,7 @@ import {
   createCustomer,
   createOrderItem,
   createReference,
-} from "../../../test-data.js";
+} from "../../../test-data/index.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Fully void an authorized No3DS card payment",
@@ -51,7 +51,7 @@ test(
       async () => {
         const response = await payments.createPayment(
           "initial-payment",
-          request("card-payment.json", {
+          request("payments/card-payment.json", {
             profile_id: merchant.profileId,
             confirm: true,
             authentication_type: "no_three_ds",
@@ -119,7 +119,7 @@ test(
       const response = await payments.cancelPayment(
         "full-void",
         payment.payment_id,
-        request("cancel.json"),
+        request("payments/cancel.json"),
       );
       const expectedCancellation = expected("cancellation-fields", {
         status: "cancelled",

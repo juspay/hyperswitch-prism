@@ -10,7 +10,7 @@ import {
   createCustomerAcceptance,
   createOrderItem,
   createReference,
-} from "../../../../../../../test-data.js";
+} from "../../../../../../../test-data/index.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "No3DS card mandate — nonzero setup then recurring charge",
@@ -53,7 +53,7 @@ test(
       async () => {
         const response = await payments.createPayment(
           "mandate-setup",
-          request("card-mandate-payment.json", {
+          request("payments/card-mandate-payment.json", {
             profile_id: merchant.profileId,
             confirm: true,
             authentication_type: "no_three_ds",
@@ -212,7 +212,7 @@ test(
       async () => {
         const response = await payments.createPayment(
           "recurring-payment",
-          request("card-recurring-payment.json", {
+          request("payments/card-recurring-payment.json", {
             profile_id: merchant.profileId,
             confirm: true,
             authentication_type: "no_three_ds",

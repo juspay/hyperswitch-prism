@@ -15,12 +15,12 @@ export type E2eCommand = {
 const valueOptions = new Set(["--hs", "--ucs", "--hs-tag", "--ucs-tag"]);
 
 export function parseE2eCommand(args: readonly string[]): E2eCommand {
-  const connectorId = args[0];
-  if (!connectorId?.trim() || connectorId.startsWith("--")) usage();
+  const hasConnector = Boolean(args[0] && !args[0].startsWith("--"));
+  const connectorId = hasConnector ? args[0] : "all";
 
   const values = new Map<string, string>();
   let headless = false;
-  for (let index = 1; index < args.length; index += 1) {
+  for (let index = hasConnector ? 1 : 0; index < args.length; index += 1) {
     const option = args[index];
     if (option === "--headless") {
       if (headless) throw new Error("--headless may be specified only once");
@@ -126,6 +126,6 @@ function validateTag(tag: string, option: string): void {
 
 function usage(): never {
   throw new Error(
-    "Usage: npm run e2e -- <connector|all> [--headless] [--hs <url> | --ucs <url>] [--hs-tag <tag>] [--ucs-tag <tag>]",
+    "Usage: npm run e2e -- [connector] [--headless] [--hs <url> | --ucs <url>] [--hs-tag <tag>] [--ucs-tag <tag>]",
   );
 }

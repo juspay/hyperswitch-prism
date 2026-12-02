@@ -26,12 +26,12 @@ Use a new variable for each response and pass fields directly to the next operat
 
 ## Request data
 
-Reusable endpoint request data lives in `test-data/requests/*.json`. Use one fixture for one materially different request shape, not one fixture for every journey. Automatic capture, manual capture, void and refund journeys can all begin with `card-payment.json`; the spec explicitly supplies `confirm`, `authentication_type`, `capture_method`, customer/card data and any scenario-specific fields.
+Reusable endpoint request data lives under `test-data/requests/<resource>/`. Use one fixture for one materially different request shape, not one fixture for every journey. Automatic capture, manual capture, void and refund journeys can all begin with `payments/card-payment.json`; the spec explicitly supplies `confirm`, `authentication_type`, `capture_method`, customer/card data and any scenario-specific fields.
 
 ```ts
 const payment = await payments.createPayment(
   "payment-for-void",
-  request("card-payment.json", {
+  request("payments/card-payment.json", {
     profile_id: merchant.profileId,
     confirm: true,
     authentication_type: "no_three_ds",
@@ -44,7 +44,7 @@ const payment = await payments.createPayment(
 
 `request` recursively applies the values shown at the call site and returns a fresh object. Arrays and scalar values are replaced. It never mutates imported JSON and rejects unresolved `{{placeholder}}` strings. Pass runtime values such as `payment.payment_id` explicitly; there is no global-state or placeholder interpolation.
 
-The JSON fixture owns neutral reusable fields. The spec owns the business journey and every choice that changes its meaning. Do not move confirmation, capture, 3DS, mandate or customer decisions into a generic helper. Fixed external protocol samples such as webhook payloads may also use JSON. Synthetic cards, addresses, customers and generated references remain fresh values from `test-data.ts`.
+The JSON fixture owns neutral reusable fields. The spec owns the business journey and every choice that changes its meaning. Do not move confirmation, capture, 3DS, mandate or customer decisions into a generic helper. Fixed connector protocol samples such as webhook payloads live under `connectors/<id>/webhooks/`. Cards, addresses, customers and generated references remain fresh values from `test-data/index.ts`.
 
 Judge completeness from the composed request, not JSON line count alone. A request fixture must contain every stable, reusable field for that request family. The spec must visibly add fresh identifiers, payment-method data and choices that define the journey. Do not keep unused speculative templates, bypass an existing request fixture with a duplicate object literal, or copy deprecated and connector-specific fields merely because an older suite sent them.
 
@@ -77,7 +77,7 @@ New endpoints necessarily need a resource-adapter method; adding an ordinary sce
 
 ## Connector differences
 
-Use the factories in `test-data.ts` for reusable address, contact, customer, browser, card and order-item values. Call them inside each test to obtain fresh objects and customer IDs. Use `createReference("order")` for an isolated synthetic order reference and `createOrderItem({ quantity: 2, amount: 3000 })` for an order item whose amount and quantity remain explicit. Keep scenario-specific request values, capture mode, metadata and expected results visible in the spec. `createCard(connector.card)` selects the shared sandbox card plus optional connector-specific field overrides. Do not create a TypeScript factory or helper that silently builds an entire payment request or performs multiple API calls.
+Use the builders exported by `test-data/index.ts` for reusable address, contact, customer, browser, card and order-item values. Call them inside each test to obtain fresh objects and customer IDs. Use `createReference("order")` for an isolated synthetic order reference and `createOrderItem({ quantity: 2, amount: 3000 })` for an order item whose amount and quantity remain explicit. Keep scenario-specific request values, capture mode, metadata and expected results visible in the spec. `createCard(connector.card)` selects the shared sandbox card plus optional connector-specific field overrides. Do not create a builder or helper that silently assembles an entire payment request or performs multiple API calls.
 
 Connector definitions contain data only. Every overridable operation call and exact-value check has a stable ID. Request overrides are applied by the corresponding operation: omit paths first, then recursive object patching, with arrays, scalars and `null` replaced. Specs resolve expectation patches through the `expected` fixture. Unused or ambiguous configuration fails at runtime. Follow [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md); specs do not implement their own merging.
 
@@ -89,7 +89,8 @@ A scenario ID is the spec's relative path below `scenarios/`, without `.spec.ts`
 
 - Specs own call order and expected business outcomes. They use public fixtures and shared resource adapters, not raw HTTP clients, API keys, SQL, or custom reporting.
 - Fixtures own setup and cleanup only. The public fixture type excludes raw HTTP, server keys, override internals, and generic polling callbacks.
-- Only author-facing modules live directly under `framework/`. Internal modules are grouped by responsibility under `api/`, `setup/`, `connectors/`, `evidence/`, `browser/`, `webhooks/`, and `runtime/`; unit tests mirror those boundaries under `framework/__tests__/`. Executable merchant journeys live only under `scenarios/` as `.spec.ts`.
+- Only author-facing modules live directly under `framework/`. Internal modules are grouped by responsibility under `api/`, `setup/`, `connectors/`, `evidence/`, `reporting/`, `browser/`, `webhooks/`, and `runtime/`; unit tests mirror those boundaries under `framework/__tests__/`. Executable merchant journeys live only under `scenarios/` as `.spec.ts`.
+- Connector webhook payload samples live beside their connector under `connectors/<id>/webhooks/`. Connector protocol adapters under `framework/webhooks/adapters/` insert runtime references and sign the exact submitted bytes. `framework/webhooks/replay.ts` only selects the configured adapter and submits its prepared request.
 - Resource adapters under `framework/api/` own individual API calls. They do not read the database, assert business outcomes, poll, or compose journeys. HTTP retries and redirects are disabled. The HTTP client validates that responses are JSON objects; resource adapters validate fields needed for their returned types.
 - Native Playwright assertions in specs own comparisons. `report.check` only groups the assertion and attaches selected expected/actual values. Database helpers return facts; the spec asserts what those facts must be.
 - The audit collector owns masked event correlation and attachments. It receives HTTP response identifiers through the client's response hook and buffers evidence until the report step finishes. The report helper only controls grouping and attachment order; it has no payment journey. Scenarios do not read Docker logs or implement masking. Audit collection is diagnostic; gateway checks remain required, and missing events cannot prove flow execution.
@@ -99,7 +100,7 @@ Contributors can deliberately bypass a TypeScript API by importing unrelated mod
 
 ## Review before and after pushing
 
-Use factories for neutral data, and only create the entities the journey needs: guest specs use `createContact()`, while customer journeys use `createCustomer()`. Refer to `customer.email` and `testReturnUrl` directly instead of introducing identical aliases. Give each API operation its own descriptive `report.step`, with its response checks inside that step, followed by recorded-state verification. TypeScript rejects unused locals and parameters through `npm run check`. Keep scenario-specific values and assertions visible; do not hide the journey in a shared runner.
+Use test-data builders for neutral data, and only create the entities the journey needs: guest specs use `createContact()`, while customer journeys use `createCustomer()`. Refer to `customer.email` and `testReturnUrl` directly instead of introducing identical aliases. Give each API operation its own descriptive `report.step`, with its response checks inside that step, followed by recorded-state verification. TypeScript rejects unused locals and parameters through `npm run check`. Keep scenario-specific values and assertions visible; do not hide the journey in a shared runner.
 
 Read the final diff as a contributor seeing the framework for the first time:
 

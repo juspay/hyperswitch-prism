@@ -9,7 +9,7 @@ import {
   createCustomerAcceptance,
   createReference,
   testReturnUrl,
-} from "../../../test-data.js";
+} from "../../../test-data/index.js";
 import { request } from "../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -42,7 +42,7 @@ test(
       async () => {
         const response = await payments.createPayment(
           "incremental-authorization-payment",
-          request("card-payment.json", {
+          request("payments/card-payment.json", {
             profile_id: merchant.profileId,
             amount: 6000,
             currency: "USD",
@@ -148,7 +148,7 @@ test(
       const response = await payments.capturePayment(
         "capture-increased-authorization",
         payment.payment_id,
-        request("capture.json", { amount_to_capture: 8000 }),
+        request("payments/capture.json", { amount_to_capture: 8000 }),
       );
       await report.check(
         "Incremental authorization capture fields",

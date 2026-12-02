@@ -4,10 +4,11 @@ import { CustomersApi } from "./api/customers.js";
 import { PaymentMethodsApi } from "./api/payment-methods.js";
 import { PaymentsApi } from "./api/payments.js";
 import { RefundsApi } from "./api/refunds.js";
+import { IncomingWebhooksApi } from "./api/webhooks.js";
 import type { ConnectorDefinition } from "./connector.js";
 import { ScenarioOverrideResolver } from "./connectors/overrides.js";
 import { DatabaseEvidence } from "./evidence/database.js";
-import { Report } from "./evidence/report.js";
+import { Report } from "./reporting/report.js";
 import { UcsAudit } from "./evidence/ucs-audit.js";
 import type { JsonObject } from "./json.js";
 import type { Scenario } from "./scenario.js";
@@ -162,7 +163,13 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
     await use(new CustomersApi(_hs, _merchant));
   },
   webhooks: async ({ _hs, _merchant, connector }, use) => {
-    await use(new WebhookReplay(_hs, _merchant, connector.webhookReplay));
+    await use(
+      new WebhookReplay(
+        new IncomingWebhooksApi(_hs, _merchant),
+        _merchant.webhookSigningSecret,
+        connector.webhookReplay,
+      ),
+    );
   },
   refunds: async ({ _hs, _merchant, _overrides }, use) => {
     await use(new RefundsApi(_hs, _merchant, _overrides));

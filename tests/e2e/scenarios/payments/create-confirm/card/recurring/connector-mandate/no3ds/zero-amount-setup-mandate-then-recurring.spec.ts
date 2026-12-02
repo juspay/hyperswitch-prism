@@ -12,7 +12,7 @@ import {
   createCustomerAcceptance,
   createReference,
   testReturnUrl,
-} from "../../../../../../../test-data.js";
+} from "../../../../../../../test-data/index.js";
 import { request } from "../../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -89,7 +89,7 @@ async function runZeroAmountSetupAndRecurring({
   const setupPayment = await report.step(
     `Create and confirm zero-amount setup (${captureMethod} capture setting)`,
     async () => {
-      const response = await payments.createPayment("mandate-setup", request("card-mandate-payment.json", {
+      const response = await payments.createPayment("mandate-setup", request("payments/card-mandate-payment.json", {
         profile_id: merchant.profileId,
         amount: 0,
         currency: "USD",
@@ -260,7 +260,7 @@ async function runZeroAmountSetupAndRecurring({
       const description = "Synthetic recurring charge";
       const metadata = { payment_purpose: "recurring_charge" };
       const orderReference = createReference("order");
-      const response = await payments.createPayment("recurring-payment", request("card-recurring-payment.json", {
+      const response = await payments.createPayment("recurring-payment", request("payments/card-recurring-payment.json", {
         profile_id: merchant.profileId,
         amount: 2500,
         currency: "USD",

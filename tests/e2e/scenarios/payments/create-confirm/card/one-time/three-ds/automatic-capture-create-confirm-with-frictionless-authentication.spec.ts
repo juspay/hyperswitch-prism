@@ -8,7 +8,7 @@ import {
   createBrowserInfo,
   createCard,
   testReturnUrl,
-} from "../../../../../../test-data.js";
+} from "../../../../../../test-data/index.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "One-time card — frictionless 3DS and automatic capture",
@@ -40,7 +40,7 @@ test(scenario.title, async ({ connector, merchant, payments, databaseEvidence, r
     async () => {
       const response = await payments.createPayment(
         "frictionless-three-ds-payment",
-        request("card-payment.json", {
+        request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",

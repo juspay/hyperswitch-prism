@@ -9,7 +9,7 @@ import {
   createCustomerAcceptance,
   createReference,
   testReturnUrl,
-} from "../../../../../../test-data.js";
+} from "../../../../../../test-data/index.js";
 import { request } from "../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -83,7 +83,7 @@ test(
     });
 
     const initial = await report.step("Pay and save the card", async () => {
-      const response = await payments.createPayment("save-card-payment", request("card-payment.json", {
+      const response = await payments.createPayment("save-card-payment", request("payments/card-payment.json", {
         profile_id: merchant.profileId,
         amount: 6000,
         currency: "USD",
@@ -167,7 +167,7 @@ test(
     const repeatIntent = await report.step(
       "Create the repeat payment intent",
       () =>
-        payments.createPayment("repeat-payment-intent", request("card-payment.json", {
+        payments.createPayment("repeat-payment-intent", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           amount: 4000,
           currency: "USD",

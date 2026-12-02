@@ -1,6 +1,6 @@
 import { test, type TestInfo } from "@playwright/test";
-import type { UcsAudit } from "./ucs-audit.js";
-import { isUnavailableEvidence } from "./database.js";
+import type { UcsAudit } from "../evidence/ucs-audit.js";
+import { isUnavailableEvidence } from "../evidence/database.js";
 
 export class Report {
   constructor(
@@ -28,7 +28,7 @@ export class Report {
         await this.info.attach(name, {
           body: JSON.stringify(
             comparison,
-            (_key, value) => value === undefined ? "<missing field>" : value,
+            (_key, value) => (value === undefined ? "<missing field>" : value),
             2,
           ),
           contentType: "application/json",

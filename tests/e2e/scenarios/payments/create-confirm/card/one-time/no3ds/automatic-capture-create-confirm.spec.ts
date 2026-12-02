@@ -11,7 +11,7 @@ import {
   createOrderItem,
   createReference,
   testReturnUrl,
-} from "../../../../../../test-data.js";
+} from "../../../../../../test-data/index.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "One-time No3DS card — automatic capture, inline confirmation",
@@ -56,7 +56,7 @@ test(
       async () => {
         const response = await payments.createPayment(
           "initial-payment",
-          request("card-payment.json", {
+          request("payments/card-payment.json", {
             profile_id: merchant.profileId,
             confirm: true,
             authentication_type: "no_three_ds",

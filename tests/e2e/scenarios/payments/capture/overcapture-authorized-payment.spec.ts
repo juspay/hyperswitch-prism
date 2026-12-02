@@ -7,7 +7,7 @@ import {
   createCustomer,
   createReference,
   testReturnUrl,
-} from "../../../test-data.js";
+} from "../../../test-data/index.js";
 import { request } from "../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -27,7 +27,7 @@ test.use({ scenario });
 test(scenario.title, async ({ connector, merchant, payments, databaseEvidence, report, expected }) => {
   const customer = createCustomer();
   const payment = await report.step("Authorize with overcapture enabled", async () => {
-    const response = await payments.createPayment("overcapture-authorization", request("card-payment.json", {
+    const response = await payments.createPayment("overcapture-authorization", request("payments/card-payment.json", {
       profile_id: merchant.profileId,
       amount: 6000,
       currency: "USD",
@@ -61,7 +61,7 @@ test(scenario.title, async ({ connector, merchant, payments, databaseEvidence, r
   });
 
   await report.step("Capture above the authorized amount", async () => {
-    const response = await payments.capturePayment("overcapture", payment.payment_id, request("capture.json", {
+    const response = await payments.capturePayment("overcapture", payment.payment_id, request("payments/capture.json", {
       amount_to_capture: 7000,
     }));
     await report.check(

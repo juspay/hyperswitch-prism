@@ -14,6 +14,14 @@ const connectors = [
 ];
 
 test("uses the managed stack and UI by default", () => {
+  assert.deepEqual(parseE2eCommand([]), {
+    connectorId: "all",
+    headless: false,
+    hsBaseUrl: undefined,
+    ucsBaseUrl: undefined,
+    hsTag: undefined,
+    ucsTag: undefined,
+  });
   assert.deepEqual(parseE2eCommand(["adyen"]), {
     connectorId: "adyen",
     headless: false,
@@ -61,7 +69,6 @@ test("accepts remote HS, local UCS, tags, and headless mode", () => {
 });
 
 test("rejects ambiguous and malformed command options", () => {
-  assert.throws(() => parseE2eCommand([]), /Usage:/);
   assert.throws(() => parseE2eCommand(["adyen", "stripe"]), /Usage:/);
   assert.throws(
     () =>

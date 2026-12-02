@@ -9,7 +9,7 @@ import {
   createOrderItem,
   createReference,
   testReturnUrl,
-} from "../../../test-data.js";
+} from "../../../test-data/index.js";
 import { request } from "../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -50,7 +50,7 @@ test(
     const payment = await report.step(
       "Create unfinished 3DS payment",
       async () => {
-        const response = await payments.createPayment("payment-for-sync", request("card-payment.json", {
+        const response = await payments.createPayment("payment-for-sync", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",

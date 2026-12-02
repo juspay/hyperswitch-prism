@@ -8,7 +8,7 @@ import {
   createCustomer,
   createReference,
   testReturnUrl,
-} from "../../../test-data.js";
+} from "../../../test-data/index.js";
 import { request } from "../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -35,7 +35,7 @@ test(
   async ({ connector, merchant, payments, refunds, databaseEvidence, report, expected }) => {
     const customer = createCustomer();
     const payment = await report.step("Capture the payment", async () => {
-      const response = await payments.createPayment("partial-refund-payment", request("card-payment.json", {
+      const response = await payments.createPayment("partial-refund-payment", request("payments/card-payment.json", {
         profile_id: merchant.profileId,
         amount: 6000,
         currency: "USD",
@@ -85,7 +85,7 @@ test(
     });
 
     const refund = await report.step("Refund part of the payment", async () => {
-      const response = await refunds.createRefund("partial-refund", request("refund.json", {
+      const response = await refunds.createRefund("partial-refund", request("refunds/create.json", {
         payment_id: payment.payment_id,
         amount: 2500,
         reason: "PARTIAL CUSTOMER REFUND",

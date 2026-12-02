@@ -9,7 +9,7 @@ import {
   createCustomer,
   createOrderItem,
   createReference,
-} from "../../../test-data.js";
+} from "../../../test-data/index.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Submit a full refund for a captured No3DS card payment",
@@ -51,7 +51,7 @@ test(
       async () => {
         const response = await payments.createPayment(
           "initial-payment",
-          request("card-payment.json", {
+          request("payments/card-payment.json", {
             profile_id: merchant.profileId,
             confirm: true,
             authentication_type: "no_three_ds",
@@ -101,7 +101,7 @@ test(
     const refund = await report.step("Create the full refund", async () => {
       const response = await refunds.createRefund(
         "full-refund",
-        request("refund.json", {
+        request("refunds/create.json", {
           payment_id: payment.payment_id,
           reason: "CUSTOMER REQUEST",
         }),

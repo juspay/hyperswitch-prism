@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { createReference } from "../../test-data.js";
+import { createReference } from "../../test-data/index.js";
 import { HyperswitchClient, stringField } from "../api/client.js";
 import type { ConnectorDefinition } from "../connector.js";
 import { loadConnectorCredentials } from "../connectors/credentials.js";

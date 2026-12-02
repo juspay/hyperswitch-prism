@@ -8,7 +8,7 @@ import {
   createCustomer,
   createReference,
   testReturnUrl,
-} from "../../../test-data.js";
+} from "../../../test-data/index.js";
 import { request } from "../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -35,7 +35,7 @@ test(
   async ({ connector, merchant, payments, refunds, databaseEvidence, report, expected }) => {
     const customer = createCustomer();
     const payment = await report.step("Capture the refundable payment", () =>
-      payments.createPayment("refund-reversal-payment", request("card-payment.json", {
+      payments.createPayment("refund-reversal-payment", request("payments/card-payment.json", {
         profile_id: merchant.profileId,
         amount: 6000,
         currency: "USD",
@@ -74,7 +74,7 @@ test(
     );
 
     const refund = await report.step("Create the reversible refund", () =>
-      refunds.createRefund("reversible-refund", request("refund.json", {
+      refunds.createRefund("reversible-refund", request("refunds/create.json", {
         payment_id: payment.payment_id,
         amount: 2000,
         reason: "REVERSIBLE TEST REFUND",

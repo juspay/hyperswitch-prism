@@ -105,27 +105,28 @@ export class HyperswitchClient {
     await this.api.dispose();
   }
 
-  async postIncomingWebhook(
-    merchantId: string,
-    merchantConnectorId: string,
-    body: string,
-    signatureHeaders: Record<string, string>,
+  async callForStatus(
+    method: "POST",
+    path: string,
+    headers: Record<string, string>,
+    data: string,
   ): Promise<number> {
     const since = new Date().toISOString();
-    const path = `/webhooks/${encodeURIComponent(merchantId)}/${encodeURIComponent(merchantConnectorId)}`;
+    const route = path.split("?")[0];
     let response: APIResponse;
     try {
-      response = await this.api.post(path, {
-        headers: { "Content-Type": "application/json", ...signatureHeaders },
-        data: body,
+      response = await this.api.fetch(path, {
+        method,
+        headers,
+        data,
         maxRetries: 0,
         maxRedirects: 0,
       });
     } catch {
-      throw new Error("POST incoming sandbox webhook: HS transport failed");
+      throw new Error(`${method} ${route}: Hyperswitch transport failed`);
     }
     await this.onResponse?.({
-      method: "POST",
+      method,
       path,
       since,
       requestId: response.headers()["x-request-id"],

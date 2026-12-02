@@ -7,7 +7,7 @@ import {
   createCustomer,
   createReference,
   testReturnUrl,
-} from "../../../../../../test-data.js";
+} from "../../../../../../test-data/index.js";
 import { request } from "../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -36,7 +36,7 @@ test(
     const response = await report.step(
       "Create and confirm with external 3DS proof",
       () =>
-        payments.createPayment("external-three-ds-payment", request("card-payment.json", {
+        payments.createPayment("external-three-ds-payment", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",
