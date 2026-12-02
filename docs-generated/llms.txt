@@ -313,10 +313,10 @@ examples_python: examples/fiserv/fiserv.py
 ## Fiservcommercehub
 connector_id: fiservcommercehub
 doc: docs/connectors/fiservcommercehub.md
-scenarios: none
-payment_methods: none
-flows: capture, create_server_authentication_token, get, handle_event, incremental_authorization, parse_event, recurring_charge, refund, refund_get, reverse, void
-examples_python: none
+scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
+payment_methods: ApplePayDecrypted, Card, GooglePayDecrypted
+flows: authenticate, authorize, capture, create_server_authentication_token, get, handle_event, incremental_authorization, parse_event, post_authenticate, pre_authenticate, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, refund_get, reverse, setup_recurring, void
+examples_python: examples/fiservcommercehub/fiservcommercehub.py
 
 ## Fiservemea
 connector_id: fiservemea
@@ -501,6 +501,14 @@ scenarios: checkout_autocapture, refund, void_payment, get_payment
 payment_methods: AliPayRedirect, AmazonPayRedirect, ApplePay, ApplePayDecrypted, ApplePayThirdPartySdk, GCash, GoPay, GooglePay, GooglePayDecrypted, GooglePayThirdPartySdk, KakaoPay, LazyPayRedirect, Momo, Netbanking, PaypalRedirect, PaypalSdk, PhonePeRedirect, SamsungPay, TouchNGo, UpiCollect, UpiIntent, UpiQr, WeChatPayQr
 flows: authorize, capture, create_order, get, proxy_authorize, refund, refund_get, void
 examples_python: examples/juspay/juspay.py
+
+## Kgp
+connector_id: kgp
+doc: docs/connectors/kgp.md
+scenarios: none
+payment_methods: Card
+flows: capture, get, parse_event, refund, refund_get, token_authorize, tokenize, verify_redirect, void
+examples_python: none
 
 ## Kount
 connector_id: kount

@@ -282,6 +282,7 @@ impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     challenge_code_reason: None,
                     message_extension: None,
                     authentication_type: None,
+                    authentication_stage: None,
                     acs_signed_content: None,
                     acs_reference_number: None,
                     directory_server_id: card_range
@@ -789,6 +790,7 @@ impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     challenge_code_reason: None,
                     message_extension: None,
                     authentication_type: None,
+                    authentication_stage: None,
                     acs_signed_content: response.authentication_response.acs_signed_content.clone(),
                     acs_reference_number: response
                         .authentication_response
@@ -924,6 +926,7 @@ impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             challenge_code_reason: None,
             message_extension: None,
             authentication_type: None,
+            authentication_stage: None,
             acs_signed_content: None,
             acs_reference_number: None,
             directory_server_id: None,

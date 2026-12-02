@@ -1218,6 +1218,12 @@ pub enum ConnectorSpecificConfig {
         key_index: Secret<String>,
         base_url: Option<String>,
     },
+    Kgp {
+        api_key: Secret<String>,
+        public_key: Option<Secret<String>>,
+        base_url: Option<String>,
+        secondary_base_url: Option<String>,
+    },
     /// Peach Payments Orchestration API credentials. This is independent of
     /// the classic/BankInt `Peachpayments` connector variant. The no-3DS profile is
     /// required only for no-3DS Authorize requests and may be absent for all other flows.
@@ -1702,6 +1708,7 @@ impl ConnectorSpecificConfig {
                 merchant_key,
                 key_index
             },
+            Kgp { api_key },
             PeachpaymentsS2s {
                 threeds_profile_id,
                 no_threeds_profile_id,
@@ -1781,6 +1788,9 @@ impl ConnectorSpecificConfig {
                 secondary_base_url, ..
             }
             | Self::Mollie {
+                secondary_base_url, ..
+            }
+            | Self::Kgp {
                 secondary_base_url, ..
             }
             | Self::Truelayer {
@@ -2277,6 +2287,7 @@ impl ConnectorSpecificConfig {
                     merchant_key,
                     key_index
                 },
+                Kgp { api_key },
                 PeachpaymentsS2s {
                     threeds_profile_id,
                     no_threeds_profile_id,
@@ -3148,6 +3159,12 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                     .key_index
                     .unwrap_or_else(|| Secret::new("1".to_string())),
                 base_url: revpay.base_url,
+            }),
+            AuthType::Kgp(kgp) => Ok(Self::Kgp {
+                api_key: kgp.api_key.ok_or_else(err)?,
+                public_key: kgp.public_key,
+                base_url: kgp.base_url,
+                secondary_base_url: kgp.secondary_base_url,
             }),
             AuthType::PeachpaymentsS2s(peachpayments_s2s) => Ok(Self::PeachpaymentsS2s {
                 threeds_profile_id: peachpayments_s2s.threeds_profile_id.ok_or_else(err)?,
@@ -4671,6 +4688,23 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         merchant_key: key1.clone(),
                         key_index: api_secret.clone(),
                         base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Kgp => match auth {
+                    // api_key = Omise secret key (api.omise.co)
+                    // key1    = Omise public key (vault.omise.co tokens)
+                    ConnectorAuthType::HeaderKey { api_key } => Ok(Self::Kgp {
+                        api_key: api_key.clone(),
+                        public_key: None,
+                        base_url: None,
+                        secondary_base_url: None,
+                    }),
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Kgp {
+                        api_key: api_key.clone(),
+                        public_key: Some(key1.clone()),
+                        base_url: None,
+                        secondary_base_url: None,
                     }),
                     _ => Err(err().into()),
                 },

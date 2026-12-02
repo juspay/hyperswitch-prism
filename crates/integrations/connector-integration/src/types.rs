@@ -167,6 +167,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Reddot => Box::new(connectors::Reddot::<T>::new()),
             ConnectorEnum::Ecommpay => Box::new(connectors::Ecommpay::<T>::new()),
             ConnectorEnum::Payhound => Box::new(connectors::Payhound::<T>::new()),
+            ConnectorEnum::Kgp => Box::new(connectors::Kgp::<T>::new()),
             ConnectorEnum::PeachpaymentsS2s => Box::new(connectors::PeachpaymentsS2s::<T>::new()),
         }
     }
