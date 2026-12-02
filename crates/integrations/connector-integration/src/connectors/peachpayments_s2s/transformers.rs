@@ -1,7 +1,8 @@
 use std::{fmt::Debug, ops::Deref};
 
 use common_enums::{
-    AttemptStatus, CaptureMethod, Currency, PaymentMethod as PaymentMethodCategory, RefundStatus,
+    AttemptStatus, AuthenticationType, CaptureMethod, Currency,
+    PaymentMethod as PaymentMethodCategory, RefundStatus,
 };
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
@@ -16,18 +17,19 @@ use domain_types::{
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::{
-        BankTransferData, PayLaterData, PaymentMethodData, PaymentMethodDataTypes, WalletData,
+        BankTransferData, PayLaterData, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber,
+        WalletData,
     },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_request_types::{
-        AuthoriseIntegrityObject, PaymentSynIntegrityObject, RefundIntegrityObject,
-        RefundSyncIntegrityObject,
+        AuthoriseIntegrityObject, BrowserInformation, PaymentSynIntegrityObject,
+        RefundIntegrityObject, RefundSyncIntegrityObject,
     },
     router_response_types::RedirectForm,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 use crate::{connectors::peachpayments_s2s::PeachpaymentsS2sRouterData, types::ResponseRouterData};
@@ -39,7 +41,8 @@ use crate::{connectors::peachpayments_s2s::PeachpaymentsS2sRouterData, types::Re
 /// verification uses.
 #[derive(Debug, Clone)]
 pub struct PeachpaymentsS2sAuthType {
-    pub profile_id: Secret<String>,
+    pub threeds_profile_id: Secret<String>,
+    pub no_threeds_profile_id: Option<Secret<String>>,
     pub publishable_key: Secret<String>,
     pub merchant_id: Secret<String>,
     pub payment_response_hash_key: Secret<String>,
@@ -52,14 +55,16 @@ impl TryFrom<&ConnectorSpecificConfig> for PeachpaymentsS2sAuthType {
     fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
         match auth_type {
             ConnectorSpecificConfig::PeachpaymentsS2s {
-                profile_id,
+                threeds_profile_id,
+                no_threeds_profile_id,
                 publishable_key,
                 merchant_id,
                 payment_response_hash_key,
                 api_key,
                 ..
             } => Ok(Self {
-                profile_id: profile_id.clone(),
+                threeds_profile_id: threeds_profile_id.clone(),
+                no_threeds_profile_id: no_threeds_profile_id.clone(),
                 publishable_key: publishable_key.clone(),
                 merchant_id: merchant_id.clone(),
                 payment_response_hash_key: payment_response_hash_key.clone(),
@@ -94,7 +99,15 @@ pub struct PeachpaymentsS2sErrorDetails {
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
+pub enum PeachpaymentsS2sAuthenticationType {
+    ThreeDs,
+    NoThreeDs,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PeachpaymentsS2sPaymentMethod {
+    Card,
     PayLater,
     BankTransfer,
     Wallet,
@@ -103,12 +116,23 @@ pub enum PeachpaymentsS2sPaymentMethod {
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PeachpaymentsS2sPaymentMethodType {
+    Credit,
+    Debit,
     Float,
     Payflex,
     HappyPay,
     Payjustnow,
     PeachEft,
     ScanToPay,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PeachpaymentsS2sCard<T: PaymentMethodDataTypes> {
+    pub card_number: RawCardNumber<T>,
+    pub card_exp_month: Secret<String>,
+    pub card_exp_year: Secret<String>,
+    pub card_cvc: Secret<String>,
+    pub card_holder_name: Secret<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -134,7 +158,8 @@ pub enum PeachpaymentsS2sWalletData {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PeachpaymentsS2sPaymentMethodData {
+pub enum PeachpaymentsS2sPaymentMethodData<T: PaymentMethodDataTypes> {
+    Card(PeachpaymentsS2sCard<T>),
     PayLater(PeachpaymentsS2sPayLaterData),
     BankTransfer(PeachpaymentsS2sBankTransferData),
     Wallet(PeachpaymentsS2sWalletData),
@@ -144,23 +169,111 @@ pub enum PeachpaymentsS2sPaymentMethodData {
 pub struct PeachpaymentsS2sEmptyObject {}
 
 #[derive(Debug, Clone, Serialize)]
-pub struct PeachpaymentsS2sPaymentsRequest {
+pub struct PeachpaymentsS2sBrowserInformation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_depth: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_script_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_height: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip_address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accept_header: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accept_language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub referer: Option<String>,
+}
+
+impl From<&BrowserInformation> for PeachpaymentsS2sBrowserInformation {
+    fn from(browser_info: &BrowserInformation) -> Self {
+        Self {
+            color_depth: browser_info.color_depth,
+            java_enabled: browser_info.java_enabled,
+            java_script_enabled: browser_info.java_script_enabled,
+            language: browser_info.language.clone(),
+            screen_height: browser_info.screen_height,
+            screen_width: browser_info.screen_width,
+            time_zone: browser_info.time_zone,
+            ip_address: browser_info
+                .ip_address
+                .map(|ip_address| ip_address.to_string()),
+            accept_header: browser_info.accept_header.clone(),
+            user_agent: browser_info.user_agent.clone(),
+            os_type: browser_info.os_type.clone(),
+            os_version: browser_info.os_version.clone(),
+            device_model: browser_info.device_model.clone(),
+            accept_language: browser_info.accept_language.clone(),
+            referer: browser_info.referer.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PeachpaymentsS2sPaymentsRequest<T: PaymentMethodDataTypes> {
     pub amount: MinorUnit,
     pub currency: Currency,
     pub confirm: bool,
     pub return_url: String,
     pub profile_id: String,
+    pub authentication_type: PeachpaymentsS2sAuthenticationType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser_info: Option<PeachpaymentsS2sBrowserInformation>,
     pub payment_method: PeachpaymentsS2sPaymentMethod,
     pub payment_method_type: PeachpaymentsS2sPaymentMethodType,
-    pub payment_method_data: PeachpaymentsS2sPaymentMethodData,
-    /// Reserved for future card work. Peach's redirect methods are sale-only,
-    /// so this value is consumed locally and must never reach the wire.
+    pub payment_method_data: PeachpaymentsS2sPaymentMethodData<T>,
+    /// Peach's Authorize methods are sale-only, so this value is consumed
+    /// locally and must never reach the wire.
     #[serde(skip_serializing)]
     pub capture_method: Option<CaptureMethod>,
 }
 
-impl PeachpaymentsS2sPaymentsRequest {
-    fn from_router_data<T: PaymentMethodDataTypes>(
+fn missing_profile_id(field_name: &'static str) -> error_stack::Report<IntegrationError> {
+    error_stack::report!(IntegrationError::MissingRequiredField {
+        field_name,
+        context: IntegrationErrorContext {
+            suggested_action: Some(format!(
+                "Configure a nonblank {field_name} for the requested Peach authentication type"
+            )),
+            additional_context: Some(
+                "PeachpaymentsS2s never falls back to the other configured profile".to_string(),
+            ),
+            ..Default::default()
+        },
+    })
+}
+
+fn required_profile_id(
+    profile_id: &Secret<String>,
+    field_name: &'static str,
+) -> Result<String, error_stack::Report<IntegrationError>> {
+    let profile_id = profile_id.peek();
+    if profile_id.trim().is_empty() {
+        Err(missing_profile_id(field_name))
+    } else {
+        Ok(profile_id.to_string())
+    }
+}
+
+impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
+    fn from_router_data(
         router_data: &RouterDataV2<
             Authorize,
             PaymentFlowData,
@@ -181,6 +294,73 @@ impl PeachpaymentsS2sPaymentsRequest {
         let (payment_method, payment_method_type, payment_method_data) = match &request
             .payment_method_data
         {
+            PaymentMethodData::Card(card) => {
+                card.card_number.try_card_number("peachpayments_s2s")?;
+                let payment_method_type = match card
+                    .card_type
+                    .as_deref()
+                    .map(str::to_ascii_lowercase)
+                {
+                    // This is the documented raw-PAN fallback only. No funding
+                    // type is inferred from PAN, network, token, or metadata.
+                    None => PeachpaymentsS2sPaymentMethodType::Credit,
+                    Some(card_type) if card_type == "credit" => {
+                        PeachpaymentsS2sPaymentMethodType::Credit
+                    }
+                    Some(card_type) if card_type == "debit" => {
+                        PeachpaymentsS2sPaymentMethodType::Debit
+                    }
+                    Some(_) => {
+                        return Err(error_stack::report!(
+                            IntegrationError::InvalidDataFormat {
+                                field_name: "card.card_type",
+                                context: IntegrationErrorContext {
+                                    suggested_action: Some(
+                                        "Supply card_type as credit or debit, or omit it to use the raw-PAN credit fallback"
+                                            .to_string(),
+                                    ),
+                                    additional_context: Some(
+                                        "PeachpaymentsS2s rejects blank and unsupported card funding types instead of relabeling them"
+                                            .to_string(),
+                                    ),
+                                    ..Default::default()
+                                },
+                            }
+                        ))
+                    }
+                };
+                let card_holder_name = card
+                    .card_holder_name
+                    .clone()
+                    .or_else(|| router_data.resource_common_data.get_optional_billing_full_name())
+                    .ok_or_else(|| {
+                        error_stack::report!(IntegrationError::MissingRequiredField {
+                            field_name: "card.card_holder_name",
+                            context: IntegrationErrorContext {
+                                suggested_action: Some(
+                                    "Provide card.card_holder_name or billing first and last name"
+                                        .to_string(),
+                                ),
+                                additional_context: Some(
+                                    "Peach requires a cardholder name; PeachpaymentsS2s does not fabricate one"
+                                        .to_string(),
+                                ),
+                                ..Default::default()
+                            },
+                        })
+                    })?;
+                (
+                    PeachpaymentsS2sPaymentMethod::Card,
+                    payment_method_type,
+                    PeachpaymentsS2sPaymentMethodData::Card(PeachpaymentsS2sCard {
+                        card_number: card.card_number.clone(),
+                        card_exp_month: card.get_card_expiry_month_2_digit()?,
+                        card_exp_year: card.get_card_expiry_year_2_digit()?,
+                        card_cvc: card.card_cvc.clone(),
+                        card_holder_name,
+                    }),
+                )
+            }
             PaymentMethodData::Wallet(WalletData::Masterpass {}) => (
                 PeachpaymentsS2sPaymentMethod::Wallet,
                 PeachpaymentsS2sPaymentMethodType::ScanToPay,
@@ -235,7 +415,7 @@ impl PeachpaymentsS2sPaymentsRequest {
                                 "peachpayments_s2s",
                             ),
                             IntegrationErrorContext::default(),
-                        )))
+                        )));
                     }
                 }
             }
@@ -245,7 +425,7 @@ impl PeachpaymentsS2sPaymentsRequest {
                         "peachpayments_s2s",
                     ),
                     IntegrationErrorContext::default(),
-                )))
+                )));
             }
         };
 
@@ -267,12 +447,59 @@ impl PeachpaymentsS2sPaymentsRequest {
         }
 
         let auth = PeachpaymentsS2sAuthType::try_from(&router_data.connector_config)?;
+        // Select the profile and wire authentication type atomically for every
+        // Authorize method. Browser presence follows the same UCS auth mode;
+        // no-3DS still forwards a supplied object without imposing 3DS rules.
+        let (profile_id, authentication_type, browser_info) = match router_data
+            .resource_common_data
+            .auth_type
+        {
+            AuthenticationType::ThreeDs => {
+                let browser_info = request.browser_info.as_ref().ok_or_else(|| {
+                    error_stack::report!(IntegrationError::MissingRequiredField {
+                        field_name: "browser_info",
+                        context: IntegrationErrorContext {
+                            suggested_action: Some(
+                                "Provide browser_info for a Peach THREE_DS Authorize request"
+                                    .to_string(),
+                            ),
+                            additional_context: Some(
+                                "The browser_info object is required for THREE_DS even when its individual attributes are absent"
+                                    .to_string(),
+                            ),
+                            ..Default::default()
+                        },
+                    })
+                })?;
+                (
+                    required_profile_id(&auth.threeds_profile_id, "threeds_profile_id")?,
+                    PeachpaymentsS2sAuthenticationType::ThreeDs,
+                    Some(PeachpaymentsS2sBrowserInformation::from(browser_info)),
+                )
+            }
+            AuthenticationType::NoThreeDs => {
+                let profile_id = auth
+                    .no_threeds_profile_id
+                    .as_ref()
+                    .ok_or_else(|| missing_profile_id("no_threeds_profile_id"))?;
+                (
+                    required_profile_id(profile_id, "no_threeds_profile_id")?,
+                    PeachpaymentsS2sAuthenticationType::NoThreeDs,
+                    request
+                        .browser_info
+                        .as_ref()
+                        .map(PeachpaymentsS2sBrowserInformation::from),
+                )
+            }
+        };
         Ok(Self {
             amount,
             currency: request.currency,
             confirm: true,
             return_url: request.get_router_return_url()?,
-            profile_id: auth.profile_id.expose(),
+            profile_id,
+            authentication_type,
+            browser_info,
             payment_method,
             payment_method_type,
             payment_method_data,
@@ -292,7 +519,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             >,
             T,
         >,
-    > for PeachpaymentsS2sPaymentsRequest
+    > for PeachpaymentsS2sPaymentsRequest<T>
 {
     type Error = error_stack::Report<IntegrationError>;
 
@@ -339,10 +566,10 @@ fn validate_refund_payment_method(
     let is_partial = request.refund_money.amount() < request.payment_money.amount();
 
     // With no full payload, broad metadata is the only rail information left:
-    // retain the metadata-less PayLater/full-wallet path, but never mistake a
-    // card (or any other out-of-scope category) for an eligible refund.
+    // retain the metadata-less Card/PayLater/full-wallet paths. Explicit payload
+    // variants are checked independently below so unsupported carriers stay rejected.
     match router_data.resource_common_data.payment_method {
-        None | Some(PaymentMethodCategory::PayLater) => {}
+        None | Some(PaymentMethodCategory::PayLater) | Some(PaymentMethodCategory::Card) => {}
         Some(PaymentMethodCategory::Wallet) if !is_partial => {}
         Some(PaymentMethodCategory::Wallet) => {
             return Err(unsupported_refund(
@@ -362,6 +589,7 @@ fn validate_refund_payment_method(
     }
 
     match &request.payment_method_data {
+        Some(PaymentMethodData::Card(_)) => Ok(()),
         Some(PaymentMethodData::BankTransfer(_)) => Err(unsupported_refund(
             "PeachEFT and other bank-transfer refunds are not supported by PeachpaymentsS2s",
         )),
@@ -1095,7 +1323,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         }
 
         let redirection_data = redirection_data(&response, http_code)?;
-        let reference_id = response_integrity_object.reference_id.clone();
+        // Both public reference fields alias this value in the shared converter, so
+        // retain Peach's provider reference separately in integrity/feature metadata.
+        let reference_id = Some(
+            router_data
+                .resource_common_data
+                .connector_request_reference_id
+                .clone(),
+        );
 
         Ok(Self {
             resource_common_data: PaymentFlowData {
@@ -1171,7 +1406,14 @@ impl TryFrom<ResponseRouterData<PeachpaymentsS2sPaymentsResponse, Self>>
         }
 
         let redirection_data = redirection_data(&response, http_code)?;
-        let reference_id = response_integrity_object.reference_id.clone();
+        // Both public reference fields alias this value in the shared converter, so
+        // retain Peach's provider reference separately in integrity/feature metadata.
+        let reference_id = Some(
+            router_data
+                .resource_common_data
+                .connector_request_reference_id
+                .clone(),
+        );
 
         Ok(Self {
             resource_common_data: PaymentFlowData {
@@ -1268,7 +1510,10 @@ mod tests {
 
     fn connector_config() -> ConnectorSpecificConfig {
         ConnectorSpecificConfig::PeachpaymentsS2s {
-            profile_id: Secret::new("configured-profile-id".to_string()),
+            threeds_profile_id: Secret::new("configured-profile-id".to_string()),
+            no_threeds_profile_id: Some(Secret::new(
+                "configured-no-threeds-profile-id".to_string(),
+            )),
             publishable_key: Secret::new("unused-publishable-key".to_string()),
             merchant_id: Secret::new("configured-merchant-id".to_string()),
             payment_response_hash_key: Secret::new("unused-hash-key".to_string()),
@@ -1281,10 +1526,14 @@ mod tests {
         let payment_method: proto::PaymentMethod = serde_json::from_value(json!({
             "payment_method": {(payment_method_variant): {}}
         }))
-        .expect("PayLater proto payment method");
-        let payment_method_data =
-            PaymentMethodData::<DefaultPCIHolder>::foreign_try_from(payment_method.clone())
-                .expect("PayLater domain payment method");
+        .expect("public proto payment method");
+        let payment_method_data = match payment_method.payment_method.as_ref() {
+            Some(proto::payment_method::PaymentMethod::Card(_)) => {
+                PaymentMethodData::Card(Default::default())
+            }
+            _ => PaymentMethodData::<DefaultPCIHolder>::foreign_try_from(payment_method.clone())
+                .expect("domain payment method"),
+        };
         let authorization = AuthorizationRequest::from(proto::PaymentServiceAuthorizeRequest {
             merchant_transaction_id: Some("merchant-reference".to_string()),
             amount: Some(proto::Money {
@@ -1443,12 +1692,14 @@ mod tests {
 
     #[test]
     fn float_request_serializes_exact_payload_without_internal_fields() {
-        let request = PeachpaymentsS2sPaymentsRequest {
+        let request = PeachpaymentsS2sPaymentsRequest::<DefaultPCIHolder> {
             amount: MinorUnit::new(6000),
             currency: Currency::ZAR,
             confirm: true,
             return_url: "https://merchant.example/return".to_string(),
-            profile_id: "configured-profile-id".to_string(),
+            profile_id: "configured-no-threeds-profile-id".to_string(),
+            authentication_type: PeachpaymentsS2sAuthenticationType::NoThreeDs,
+            browser_info: None,
             payment_method: PeachpaymentsS2sPaymentMethod::PayLater,
             payment_method_type: PeachpaymentsS2sPaymentMethodType::Float,
             payment_method_data: PeachpaymentsS2sPaymentMethodData::PayLater(
@@ -1463,7 +1714,8 @@ mod tests {
             "currency": "ZAR",
             "confirm": true,
             "return_url": "https://merchant.example/return",
-            "profile_id": "configured-profile-id",
+            "profile_id": "configured-no-threeds-profile-id",
+            "authentication_type": "no_three_ds",
             "payment_method": "pay_later",
             "payment_method_type": "float",
             "payment_method_data": {"pay_later": {"float_redirect": {}}}
@@ -1496,7 +1748,8 @@ mod tests {
                 "currency": "ZAR",
                 "confirm": true,
                 "return_url": "https://merchant.example/return",
-                "profile_id": "configured-profile-id",
+                "profile_id": "configured-no-threeds-profile-id",
+                "authentication_type": "no_three_ds",
                 "payment_method": "pay_later",
                 "payment_method_type": "float",
                 "payment_method_data": {"pay_later": {"float_redirect": {}}}
@@ -1542,7 +1795,8 @@ mod tests {
                 "currency": "ZAR",
                 "confirm": true,
                 "return_url": "https://merchant.example/return",
-                "profile_id": "configured-profile-id",
+                "profile_id": "configured-no-threeds-profile-id",
+                "authentication_type": "no_three_ds",
                 "payment_method": "bank_transfer",
                 "payment_method_type": "peach_eft",
                 "payment_method_data": {"bank_transfer": {"peach_eft": {}}}
@@ -1623,7 +1877,8 @@ mod tests {
                 "currency": "ZAR",
                 "confirm": true,
                 "return_url": "https://merchant.example/return",
-                "profile_id": "configured-profile-id",
+                "profile_id": "configured-no-threeds-profile-id",
+                "authentication_type": "no_three_ds",
                 "payment_method": "wallet",
                 "payment_method_type": "scan_to_pay",
                 "payment_method_data": {"wallet": {"scan_to_pay_redirect": {}}}
@@ -1678,7 +1933,8 @@ mod tests {
                 "currency": "ZAR",
                 "confirm": true,
                 "return_url": "https://merchant.example/return",
-                "profile_id": "configured-profile-id",
+                "profile_id": "configured-no-threeds-profile-id",
+                "authentication_type": "no_three_ds",
                 "payment_method": "pay_later",
                 "payment_method_type": wire_type,
                 "payment_method_data": {"pay_later": {(wire_data_variant): {}}}
@@ -1753,6 +2009,13 @@ mod tests {
 
         let result = sync_payment_response(response).expect("PSync success response");
         assert_eq!(result.resource_common_data.status, AttemptStatus::Charged);
+        assert_eq!(
+            result
+                .resource_common_data
+                .connector_request_reference_id
+                .as_str(),
+            "merchant-reference"
+        );
         let integrity = result
             .request
             .integrity_object
@@ -1760,6 +2023,16 @@ mod tests {
             .expect("current PSync integrity");
         assert_eq!(integrity.amount, MinorUnit::new(7200));
         assert_eq!(integrity.currency, Currency::ZAR);
+        let psync_response =
+            generate_payment_sync_response(result.clone()).expect("public PSync response");
+        assert_eq!(
+            psync_response.merchant_transaction_id.as_deref(),
+            Some("merchant-reference")
+        );
+        assert_eq!(
+            psync_response.connector_reference_id.as_deref(),
+            Some("merchant-reference")
+        );
 
         match result.response.expect("successful PSync response") {
             PaymentsResponseData::TransactionResponse {
@@ -1772,7 +2045,7 @@ mod tests {
                 assert_eq!(payment_id, "peach_payment_current_999");
                 assert_eq!(
                     connector_response_reference_id.as_deref(),
-                    Some("current_reconciliation_999")
+                    Some("merchant-reference")
                 );
                 assert!(network_txn_id.is_none());
                 assert_eq!(metadata["payment_id"], "peach_payment_current_999");
@@ -1782,6 +2055,7 @@ mod tests {
                 assert_eq!(metadata["net_amount"], 7100);
                 assert_eq!(metadata["amount_capturable"], 321);
                 assert_eq!(metadata["amount_received"], 7000);
+                assert_eq!(metadata["reference_id"], "current_reconciliation_999");
                 assert_eq!(
                     metadata["connector_transaction_id"],
                     "downstream_current_999"
@@ -1844,6 +2118,7 @@ mod tests {
     #[test]
     fn complete_authorize_response_preserves_redirect_id_metadata_and_integrity() {
         let mut response = payment_response("requires_customer_action");
+        response.payment_method_type = Some("payflex".to_string());
         response.next_action = Some(PeachpaymentsS2sNextAction {
             next_action_type: PeachpaymentsS2sNextActionType::RedirectToUrl,
             redirect_to_url: Some(
@@ -1853,7 +2128,7 @@ mod tests {
         });
         let result = AuthorizeRouter::try_from(ResponseRouterData {
             response,
-            router_data: authorize_router(),
+            router_data: authorize_router_for("payflex_redirect"),
             http_code: 200,
         })
         .expect("valid redirect response");
@@ -1869,6 +2144,16 @@ mod tests {
             .expect("response integrity");
         assert_eq!(integrity.amount, MinorUnit::new(6000));
         assert_eq!(integrity.currency, Currency::ZAR);
+        let authorize_response =
+            generate_payment_authorize_response(result.clone()).expect("public Payflex response");
+        assert_eq!(
+            authorize_response.merchant_transaction_id.as_deref(),
+            Some("merchant-reference")
+        );
+        assert_eq!(
+            authorize_response.connector_reference_id.as_deref(),
+            Some("merchant-reference")
+        );
         match result.response.expect("successful response envelope") {
             PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(payment_id),
@@ -1888,13 +2173,51 @@ mod tests {
                     "downstream_processor_123"
                 );
                 assert_eq!(metadata["net_amount"], 5900);
+                assert_eq!(metadata["reference_id"], "reconciliation_123");
                 assert_eq!(
                     connector_response_reference_id.as_deref(),
-                    Some("reconciliation_123")
+                    Some("merchant-reference")
                 );
             }
             other => panic!("expected payment transaction response, got {other:?}"),
         }
+
+        let card_router = authorize_router_for("card");
+        assert!(matches!(
+            &card_router.request.payment_method_data,
+            PaymentMethodData::Card(_)
+        ));
+        let mut card_response = payment_response("succeeded");
+        card_response.payment_method = "card".to_string();
+        card_response.payment_method_type = Some("credit".to_string());
+        let card_result = AuthorizeRouter::try_from(ResponseRouterData {
+            response: card_response,
+            router_data: card_router,
+            http_code: 200,
+        })
+        .expect("valid raw Card response");
+        let authorize_response =
+            generate_payment_authorize_response(card_result).expect("public raw Card response");
+
+        assert_eq!(
+            authorize_response.connector_transaction_id.as_deref(),
+            Some("peach_payment_123")
+        );
+        assert_eq!(
+            authorize_response.merchant_transaction_id.as_deref(),
+            Some("merchant-reference")
+        );
+        assert_eq!(
+            authorize_response.connector_reference_id.as_deref(),
+            Some("merchant-reference")
+        );
+        let metadata = authorize_response
+            .connector_feature_data
+            .expect("raw Card response metadata")
+            .expose();
+        let metadata: serde_json::Value =
+            serde_json::from_str(&metadata).expect("raw Card response integrity metadata");
+        assert_eq!(metadata["reference_id"], "reconciliation_123");
     }
 
     #[test]
@@ -2460,11 +2783,16 @@ mod tests {
     }
 
     #[test]
-    fn broad_card_category_without_payment_payload_is_rejected_before_http() {
-        let mut card = refund_router(6000);
-        card.resource_common_data.payment_method = Some(PaymentMethodCategory::Card);
-        assert!(card.request.payment_method_data.is_none());
-        assert!(build_refund_request(&card).is_err());
+    fn card_category_without_payment_payload_allows_full_and_partial_refunds() {
+        for refund_amount in [6000, 2500] {
+            let mut card = refund_router(refund_amount);
+            card.resource_common_data.payment_method = Some(PaymentMethodCategory::Card);
+            assert!(card.request.payment_method_data.is_none());
+            assert!(
+                build_refund_request(&card).is_ok(),
+                "credit/debit Card metadata without an original payment payload must be accepted"
+            );
+        }
     }
 
     #[test]

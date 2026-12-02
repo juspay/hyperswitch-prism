@@ -921,7 +921,8 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             base_url: None,
         },
         ConnectorEnum::PeachpaymentsS2s => ConnectorSpecificConfig::PeachpaymentsS2s {
-            profile_id: k(),
+            threeds_profile_id: k(),
+            no_threeds_profile_id: Some(k()),
             publishable_key: k(),
             merchant_id: k(),
             payment_response_hash_key: k(),

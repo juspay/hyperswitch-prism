@@ -460,7 +460,7 @@ macros::create_all_prerequisites!(
     api: [
         (
             flow: Authorize,
-            request_body: PeachpaymentsS2sPaymentsRequest,
+            request_body: PeachpaymentsS2sPaymentsRequest<T>,
             response_body: PeachpaymentsS2sPaymentsResponse,
             router_data: RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ),
@@ -985,7 +985,8 @@ mod browser_return_tests {
 
     fn config_with_key(key: &str) -> ConnectorSpecificConfig {
         ConnectorSpecificConfig::PeachpaymentsS2s {
-            profile_id: Secret::new("not-an-hmac-key".to_string()),
+            threeds_profile_id: Secret::new("not-an-hmac-key".to_string()),
+            no_threeds_profile_id: None,
             publishable_key: Secret::new("also-not-an-hmac-key".to_string()),
             merchant_id: Secret::new("merchant-id".to_string()),
             payment_response_hash_key: Secret::new(key.to_string()),

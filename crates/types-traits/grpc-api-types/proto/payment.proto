@@ -6303,11 +6303,12 @@ message RevpayConfig {
 
 // Peach Payments Orchestration API (independent from the BankInt Peachpayments connector).
 message PeachpaymentsS2sConfig {
-  SecretString profile_id = 1;
+  SecretString threeds_profile_id = 1;
   SecretString publishable_key = 2;
   SecretString merchant_id = 3;
   SecretString payment_response_hash_key = 4;
   SecretString api_key = 5;
+  optional SecretString no_threeds_profile_id = 6;
   optional string base_url = 50;
 }
 

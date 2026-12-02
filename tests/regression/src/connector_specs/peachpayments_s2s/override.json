@@ -1,5 +1,122 @@
 {
   "PaymentService/Authorize": {
+    "no3ds_auto_capture_credit_card": {
+      "grpc_req": {
+        "merchant_transaction_id": "auto_generate",
+        "amount": {
+          "minor_amount": 6000,
+          "currency": "ZAR"
+        },
+        "payment_method": {
+          "card": {
+            "card_number": {
+              "value": "4200000000000091"
+            },
+            "card_exp_month": {
+              "value": "01"
+            },
+            "card_exp_year": {
+              "value": "32"
+            },
+            "card_cvc": {
+              "value": "123"
+            },
+            "card_holder_name": {
+              "value": "Test Holder"
+            },
+            "card_type": "credit"
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "auth_type": "NO_THREE_DS",
+        "enrolled_for_3ds": false,
+        "return_url": "https://example.com/peachpayments-s2s/return",
+        "webhook_url": null,
+        "complete_authorize_url": null,
+        "setup_future_usage": null,
+        "description": "No-3DS automatic-capture raw credit-card payment using the public Peach API-only fixture; sandbox outcome requires provisioned-profile verification",
+        "browser_info": null
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED",
+            "PENDING",
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "threeds_manual_capture_credit_card": {
+      "grpc_req": {
+        "merchant_transaction_id": "auto_generate",
+        "amount": {
+          "minor_amount": 6000,
+          "currency": "ZAR"
+        },
+        "payment_method": {
+          "card": {
+            "card_number": {
+              "value": "4200000000000091"
+            },
+            "card_exp_month": {
+              "value": "01"
+            },
+            "card_exp_year": {
+              "value": "32"
+            },
+            "card_cvc": {
+              "value": "123"
+            },
+            "card_holder_name": {
+              "value": "Test Holder"
+            },
+            "card_type": "credit"
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "auth_type": "THREE_DS",
+        "enrolled_for_3ds": true,
+        "return_url": "https://example.com/peachpayments-s2s/return",
+        "webhook_url": null,
+        "complete_authorize_url": null,
+        "setup_future_usage": null,
+        "description": "3DS automatic-capture raw credit-card payment; direct frictionless and challenge outcomes are both valid and require provisioned-profile verification",
+        "browser_info": {
+          "ip_address": "127.0.0.1",
+          "accept_header": "application/json",
+          "user_agent": "Mozilla/5.0 (integration-tests)",
+          "accept_language": "en-US",
+          "color_depth": 24,
+          "screen_height": 1080,
+          "screen_width": 1920,
+          "java_enabled": false,
+          "java_script_enabled": true,
+          "time_zone_offset_minutes": -480
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED",
+            "PENDING",
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
     "no3ds_auto_capture_float_redirect": {
       "extends": "no3ds_auto_capture_klarna",
       "grpc_req": {
@@ -326,6 +443,40 @@
     }
   },
   "PaymentService/Get": {
+    "sync_payment": {
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED",
+            "PENDING",
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "sync_payment_with_handle_response": {
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED",
+            "PENDING",
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
     "sync_payment_float_redirect": {
       "extends": "sync_payment",
       "depends_on": [

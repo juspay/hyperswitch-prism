@@ -372,7 +372,7 @@ const _SECRET_STRING_FIELDS: Record<string, readonly string[]> = {
   ReddotConfig: ["mid", "secret"],
   PayhoundConfig: ["apiKey", "apiSecret"],
   RevpayConfig: ["merchantId", "merchantKey", "keyIndex"],
-  PeachpaymentsS2sConfig: ["profileId", "publishableKey", "merchantId", "paymentResponseHashKey", "apiKey"],
+  PeachpaymentsS2sConfig: ["threedsProfileId", "noThreedsProfileId", "publishableKey", "merchantId", "paymentResponseHashKey", "apiKey"],
   PaymentServiceTokenAuthorizeRequest: ["connectorToken", "metadata", "connectorFeatureData"],
   PaymentServiceTokenSetupRecurringRequest: ["connectorToken", "metadata", "connectorFeatureData"],
   PaymentServiceProxyAuthorizeRequest: ["metadata", "connectorFeatureData"],

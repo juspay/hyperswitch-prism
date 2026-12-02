@@ -1219,9 +1219,11 @@ pub enum ConnectorSpecificConfig {
         base_url: Option<String>,
     },
     /// Peach Payments Orchestration API credentials. This is independent of
-    /// the classic/BankInt `Peachpayments` connector variant.
+    /// the classic/BankInt `Peachpayments` connector variant. The no-3DS profile is
+    /// required only for no-3DS Authorize requests and may be absent for all other flows.
     PeachpaymentsS2s {
-        profile_id: Secret<String>,
+        threeds_profile_id: Secret<String>,
+        no_threeds_profile_id: Option<Secret<String>>,
         publishable_key: Secret<String>,
         merchant_id: Secret<String>,
         payment_response_hash_key: Secret<String>,
@@ -1701,7 +1703,8 @@ impl ConnectorSpecificConfig {
                 key_index
             },
             PeachpaymentsS2s {
-                profile_id,
+                threeds_profile_id,
+                no_threeds_profile_id,
                 publishable_key,
                 merchant_id,
                 payment_response_hash_key,
@@ -2275,7 +2278,8 @@ impl ConnectorSpecificConfig {
                     key_index
                 },
                 PeachpaymentsS2s {
-                    profile_id,
+                    threeds_profile_id,
+                    no_threeds_profile_id,
                     publishable_key,
                     merchant_id,
                     payment_response_hash_key,
@@ -3146,7 +3150,8 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 base_url: revpay.base_url,
             }),
             AuthType::PeachpaymentsS2s(peachpayments_s2s) => Ok(Self::PeachpaymentsS2s {
-                profile_id: peachpayments_s2s.profile_id.ok_or_else(err)?,
+                threeds_profile_id: peachpayments_s2s.threeds_profile_id.ok_or_else(err)?,
+                no_threeds_profile_id: peachpayments_s2s.no_threeds_profile_id,
                 publishable_key: peachpayments_s2s.publishable_key.ok_or_else(err)?,
                 merchant_id: peachpayments_s2s.merchant_id.ok_or_else(err)?,
                 payment_response_hash_key: peachpayments_s2s
@@ -4673,7 +4678,7 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     Err(errors::IntegrationError::FailedToObtainAuthType {
                         context: crate::errors::IntegrationErrorContext {
                             additional_context: Some(
-                                "Legacy connector auth cannot represent all five Peach Payments S2S credentials"
+                                "Legacy connector auth cannot represent Peach Payments S2S credentials and dual-profile configuration"
                                     .to_string(),
                             ),
                             suggested_action: Some(

@@ -7,6 +7,7 @@
     "RefundService/Get"
   ],
   "supported_payment_methods": [
+    "card",
     "float_redirect",
     "payflex_redirect",
     "happy_pay_redirect",
@@ -16,36 +17,39 @@
   ],
   "unsupported_scenarios": {
     "PaymentService/Authorize": {
-      "no3ds_auto_capture_payjustnow_redirect": "Declared but not certified: PayJustNow requires a merchant profile with this rail provisioned in the target environment; enable this scenario only after that profile is verified."
+      "no3ds_auto_capture_debit_card": "Live-verification gate: the declared public Peach fixture is a credit-card example, not evidence of a provisioned debit fixture or outcome. Retain this scenario as excluded until a genuine Peach debit test fixture and no-3DS profile are verified; this is not a claim that debit cards are unsupported.",
+      "no3ds_auto_capture_payjustnow_redirect": "Declared but not certified: PayJustNow requires a merchant profile with this rail provisioned in the target environment; enable this scenario only after that profile is verified.",
+      "no3ds_fail_payment": "Live-verification gate: the shared failure scenario uses another connector's fixture and no sanctioned Peach decline selector/outcome has been provisioned. Do not repurpose it as a Peach direct-card decline assertion; a provisioned no-3DS profile and documented decline fixture are required first.",
+      "no3ds_manual_capture_credit_card": "PeachPaymentsS2s supports automatic capture only; this positive manual-capture scenario is intentionally excluded rather than converted into an expected-error certification.",
+      "no3ds_manual_capture_debit_card": "PeachPaymentsS2s supports automatic capture only; this positive manual-capture scenario is intentionally excluded rather than converted into an expected-error certification.",
+      "no3ds_manual_capture_incremental_auth": "PeachPaymentsS2s supports automatic capture only and does not implement incremental authorization; this positive manual-capture scenario is intentionally excluded."
     },
     "PaymentService/Get": {
-      "sync_payment": "The shared scenario chains to an unsupported card Authorize; use the method-specific Peach redirect sync scenarios instead.",
-      "sync_payment_with_handle_response": "The shared scenario chains to an unsupported card Authorize; use the method-specific Peach redirect sync scenarios instead.",
       "sync_payment_payjustnow_redirect": "Declared but not certified: PayJustNow requires a merchant profile with this rail provisioned in the target environment; enable this scenario only after that profile is verified."
     },
     "PaymentService/Refund": {
-      "refund_full_amount": "The shared scenario chains to an unsupported card Authorize; use the eligible method-specific full-refund scenarios after shopper completion and a CHARGED-payment precondition become available. PeachEFT has no refund scenario and Masterpass is full-refund only.",
+      "refund_full_amount": "Live-verification gate: the generic chain can now select the direct NO_THREE_DS credit-card Authorize, but Refund must not run merely because Authorize returned a payment_id. Enable only after the provisioned no-3DS profile produces a CHARGED payment and the refund prerequisites are verified. PeachEFT has no refund scenario and Masterpass is full-refund only.",
       "refund_full_amount_float_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
       "refund_full_amount_happy_pay_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
       "refund_full_amount_masterpass": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before the full wallet Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
       "refund_full_amount_payflex_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
       "refund_full_amount_payjustnow_redirect": "Not live-runnable: PayJustNow requires a merchant profile with this rail provisioned in the target environment, and the redirect Authorize needs shopper completion to reach CHARGED before Refund. Enable only after both profile provisioning and a harness captured-payment precondition are available.",
-      "refund_partial_amount": "The shared scenario chains to an unsupported card Authorize; use the eligible PayLater partial-refund scenarios after shopper completion and a CHARGED-payment precondition become available. PeachEFT and Masterpass partial refunds are not supported.",
+      "refund_partial_amount": "Live-verification gate: the generic chain can now select the direct NO_THREE_DS credit-card Authorize, but partial Refund requires a provisioned CHARGED card payment and verified direct-card refund eligibility before it is runnable. PeachEFT and Masterpass partial refunds remain unsupported.",
       "refund_partial_amount_float_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
       "refund_partial_amount_happy_pay_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
       "refund_partial_amount_payflex_redirect": "Not live-runnable: the redirect Authorize remains AUTHENTICATION_PENDING and the harness has no shopper-completion hook to reach a CHARGED payment before Refund. Retain for certification once shopper completion and a captured-payment precondition are supported.",
       "refund_partial_amount_payjustnow_redirect": "Not live-runnable: PayJustNow requires a merchant profile with this rail provisioned in the target environment, and the redirect Authorize needs shopper completion to reach CHARGED before Refund. Enable only after both profile provisioning and a harness captured-payment precondition are available.",
-      "refund_with_reason": "The shared scenario chains to an unsupported card Authorize; the connector-specific paths currently cover full and eligible partial refunds without a reason."
+      "refund_with_reason": "Live-verification gate: the direct-card Authorize no longer makes this scenario inherently unsupported, but Refund-with-reason still requires a provisioned CHARGED payment and a verified reason-bearing refund response before enablement. Existing method-specific paths remain gated by their own prerequisites."
     },
     "RefundService/Get": {
-      "RefundService/Get": "The exact generic RefundService/Get scenario chains to an unsupported card Authorize and generic Refund; method-specific RSync scenarios remain excluded until shopper completion can produce the required CHARGED payment.",
-      "refund_sync": "The shared scenario chains to an unsupported card Authorize and generic Refund; use method-specific scenarios only after shopper completion and a CHARGED-payment precondition become available.",
+      "RefundService/Get": "Live-verification gate: this generic RSync scenario needs a connector_refund_id from a real Refund against a CHARGED payment. The direct-card Authorize is no longer the blocker, but neither that charged payment nor the prerequisite Refund is provisioned/verified here; method-specific redirect chains also still need shopper completion.",
+      "refund_sync": "Live-verification gate: RSync requires a real connector_refund_id from the generic Refund dependency, which itself must follow a provisioned CHARGED payment. The direct-card Authorize is now declared, but no charged-payment/refund chain has been verified; method-specific redirect scenarios also remain dependent on shopper completion.",
       "refund_sync_float_redirect_full": "Not live-runnable: RSync depends on a Refund whose redirect Authorize has no shopper-completion path to CHARGED in the harness. Retain for certification once captured-payment prerequisites are supported.",
       "refund_sync_happy_pay_redirect_full": "Not live-runnable: RSync depends on a Refund whose redirect Authorize has no shopper-completion path to CHARGED in the harness. Retain for certification once captured-payment prerequisites are supported.",
       "refund_sync_masterpass_full": "Not live-runnable: RSync depends on a full wallet Refund whose redirect Authorize has no shopper-completion path to CHARGED in the harness. Retain for certification once captured-payment prerequisites are supported.",
       "refund_sync_payflex_redirect_full": "Not live-runnable: RSync depends on a Refund whose redirect Authorize has no shopper-completion path to CHARGED in the harness. Retain for certification once captured-payment prerequisites are supported.",
       "refund_sync_payjustnow_redirect_full": "Not live-runnable: PayJustNow requires a profile with this rail provisioned and a shopper-completed CHARGED payment before Refund/RSync. Enable only after profile provisioning and harness support for captured-payment prerequisites.",
-      "refund_sync_with_reason": "The shared scenario chains to an unsupported card Authorize and generic Refund; the connector-specific paths currently cover full-refund sync without a reason."
+      "refund_sync_with_reason": "Live-verification gate: RSync-with-reason depends on a real reason-bearing Refund and its connector_refund_id. Direct-card Authorize support alone does not establish the required CHARGED-payment and Refund prerequisites; enable only after that provisioned chain is verified."
     }
   }
 }
