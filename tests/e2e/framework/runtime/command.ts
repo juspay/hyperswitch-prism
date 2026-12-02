@@ -71,7 +71,11 @@ export function projectsForConnector(
   connectors: readonly ConnectorProject[],
   connectorId: string,
 ): string[] {
-  if (connectorId === "all") return [];
+  if (connectorId === "all") {
+    return connectors.map(
+      (connector) => `${connector.id}/${connector.merchantVariant}`,
+    );
+  }
 
   const projects = connectors
     .filter((connector) => connector.id === connectorId)

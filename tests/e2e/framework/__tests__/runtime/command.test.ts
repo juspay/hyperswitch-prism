@@ -107,7 +107,11 @@ test("selects every synthetic merchant variant for one connector", () => {
 });
 
 test("uses every Playwright project for all and rejects unknown connectors", () => {
-  assert.deepEqual(projectsForConnector(connectors, "all"), []);
+  assert.deepEqual(projectsForConnector(connectors, "all"), [
+    "adyen/merchant_01",
+    "adyen/merchant_02",
+    "stripe/merchant_01",
+  ]);
   assert.throws(
     () => projectsForConnector(connectors, "missing"),
     /Available connectors: adyen, stripe/,
@@ -122,7 +126,19 @@ test("builds UI and headless Playwright arguments", () => {
     "--project",
     "adyen/merchant_01",
   ]);
-  assert.deepEqual(playwrightArguments([], true), ["playwright", "test"]);
+  assert.deepEqual(
+    playwrightArguments(
+      ["adyen/merchant_01", "authorizedotnet/merchant_01"],
+      true,
+    ),
+    [
+      "playwright",
+      "test",
+      "--project",
+      "adyen/merchant_01",
+      "authorizedotnet/merchant_01",
+    ],
+  );
 });
 
 test("translates a host-local UCS address only for containerized HS", () => {
