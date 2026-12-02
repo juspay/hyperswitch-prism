@@ -74,7 +74,8 @@ function _buildCreateClientAuthenticationTokenRequest(): types.IMerchantAuthenti
             "amount": {
                 "minorAmount": 1000,
                 "currency": Currency.USD
-            }
+            },
+            "returnUrl": "https://example.com/return"
         }
     };
 }
@@ -223,7 +224,8 @@ function _buildRefundRequest(connectorTransactionId: string): types.IPaymentServ
             "minorAmount": 1000,
             "currency": Currency.USD
         },
-        "reason": "customer_request"  // Reason for the refund.
+        "reason": "customer_request",  // Reason for the refund.
+        "connectorOrderId": "connector_order_id"  // Connector-side identifier for the original payment that this refund targets.
     };
 }
 

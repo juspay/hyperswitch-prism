@@ -94,14 +94,13 @@ pub enum TamaraPaymentStatus {
 impl From<TamaraPaymentStatus> for AttemptStatus {
     fn from(status: TamaraPaymentStatus) -> Self {
         match status {
-            // `updated` is Tamara's partial cancellation before capture; the remainder
-            // stays authorized. Only a full cancellation voids the payment.
-            TamaraPaymentStatus::Authorised | TamaraPaymentStatus::Updated => Self::Authorized,
+            TamaraPaymentStatus::Authorised => Self::Authorized,
             TamaraPaymentStatus::FullyCaptured
             | TamaraPaymentStatus::PartiallyCaptured
             | TamaraPaymentStatus::FullyRefunded
             | TamaraPaymentStatus::PartiallyRefunded => Self::Charged,
             TamaraPaymentStatus::Canceled => Self::Voided,
+            TamaraPaymentStatus::Updated => Self::Pending,
             TamaraPaymentStatus::Declined | TamaraPaymentStatus::Expired => Self::Failure,
             TamaraPaymentStatus::New
             | TamaraPaymentStatus::Approved
@@ -1106,13 +1105,8 @@ impl TryFrom<ResponseRouterData<TamaraRSyncResponse, Self>>
                 .iter()
                 .find(|refund| refund.refund_id == item.router_data.request.connector_refund_id)
         });
-        // Tamara documents `success` for an individual refund. Missing or unknown
-        // refund states must stay nonterminal, regardless of the parent order state.
-        let refund_status = match matching_refund.and_then(|refund| refund.refund_status.as_deref())
-        {
-            Some("success") => RefundStatus::Success,
-            _ => RefundStatus::Pending,
-        };
+        // The order-details endpoint does not provide a terminal refund-sync outcome.
+        let refund_status = RefundStatus::Pending;
         let raw_connector_status = matching_refund
             .and_then(|refund| refund.refund_status.clone())
             .map(|code| RawConnectorStatus {
@@ -1515,9 +1509,8 @@ impl From<TamaraWebhookEventType> for interfaces::webhooks::IncomingWebhookEvent
 impl From<TamaraWebhookEvent> for AttemptStatus {
     fn from(event: TamaraWebhookEvent) -> Self {
         match event {
-            TamaraWebhookEvent::OrderApproved | TamaraWebhookEvent::OrderAuthorised => {
-                Self::Authorized
-            }
+            TamaraWebhookEvent::OrderApproved => Self::Pending,
+            TamaraWebhookEvent::OrderAuthorised => Self::Authorized,
             TamaraWebhookEvent::OrderCaptured | TamaraWebhookEvent::OrderRefunded => Self::Charged,
             TamaraWebhookEvent::OrderCanceled => Self::Voided,
             TamaraWebhookEvent::OrderDeclined | TamaraWebhookEvent::OrderExpired => Self::Failure,
