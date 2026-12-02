@@ -48,9 +48,10 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -160,9 +161,10 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -237,9 +239,10 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -274,9 +277,10 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -324,9 +328,10 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -361,9 +366,10 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -528,9 +534,10 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -616,9 +623,10 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -661,9 +669,10 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -698,9 +707,10 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -752,9 +762,10 @@
           }
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_capture_001/capture?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_capture_001/capture",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -778,9 +789,10 @@
           }
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/auth/api_token?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/auth/api_token",
           "method": "Get",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -859,9 +871,10 @@
           }
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_connector_txn_001?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_connector_txn_001",
           "method": "Get",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -941,9 +954,10 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -988,9 +1002,10 @@
           "reason": "customer_request"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_connector_txn_001/refunds?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_connector_txn_001/refunds",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -1007,9 +1022,10 @@
           "refund_id": "probe_refund_id_001"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_refund_id_001?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_refund_id_001",
           "method": "Get",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -1081,9 +1097,10 @@
           "cancellation_reason": "requested_by_customer"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/capture/probe_void_001?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/capture/probe_void_001",
           "method": "Patch",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
