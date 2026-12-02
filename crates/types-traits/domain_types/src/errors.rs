@@ -568,7 +568,11 @@ impl ErrorSwitch<grpc_api_types::payments::ConnectorError> for ConnectorError {
                     error_info,
                     raw_connector_response: error_response.raw_connector_response.clone(),
                     raw_connector_request: error_response.raw_connector_request.clone(),
-                    typed_connector_response: error_response.typed_connector_response.clone(),
+                    // Unmasked JSON for the caller, kept in `Secret` so it never reaches logs.
+                    typed_connector_response: error_response
+                        .typed_connector_response
+                        .as_ref()
+                        .map(|typed| typed.for_api_response()),
                     typed_connector_request: error_response.typed_connector_request.clone(),
                 }
             }
@@ -1604,6 +1608,60 @@ impl ErrorSwitch<ApiClientError> for HttpClientError {
             Self::ServiceUnavailableReceived => ApiClientError::ServiceUnavailableReceived,
             Self::GatewayTimeoutReceived => ApiClientError::GatewayTimeoutReceived,
             Self::UnexpectedServerResponse => ApiClientError::UnexpectedServerResponse,
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
+mod typed_connector_response_tests {
+    use common_utils::{errors::ErrorSwitch, events::TypedConnectorResponse};
+    use hyperswitch_masking::{PeekInterface, Secret};
+
+    use super::ConnectorError;
+    use crate::router_data::ErrorResponse;
+
+    #[derive(serde::Serialize)]
+    struct SampleErrorBody {
+        code: String,
+        token: Secret<String>,
+    }
+
+    #[test]
+    // The SDK/FFI ConnectorError hands the caller the unmasked typed response.
+    fn sdk_connector_error_carries_unmasked_typed_response() {
+        let typed = TypedConnectorResponse::from_serializable(
+            &SampleErrorBody {
+                code: "resource_missing".to_string(),
+                token: Secret::new("private_token".to_string()),
+            },
+            "test",
+        );
+        let error = ConnectorError::ConnectorErrorResponse(Box::new(ErrorResponse {
+            typed_connector_response: typed,
+            ..Default::default()
+        }));
+
+        let proto: grpc_api_types::payments::ConnectorError = error.switch();
+        let api: serde_json::Value = serde_json::from_str(
+            proto
+                .typed_connector_response
+                .as_ref()
+                .map(|typed| typed.peek().as_str())
+                .expect("typed_connector_response returned"),
+        )
+        .expect("valid JSON");
+        assert_eq!(api["code"], "resource_missing");
+        assert_eq!(api["token"], "private_token");
+
+        // The same ErrorResponse, when logged, stays masked.
+        if let ConnectorError::ConnectorErrorResponse(response) = error {
+            let logged = hyperswitch_masking::masked_serialize(&*response)
+                .expect("masked serialize")
+                .to_string();
+            assert!(!logged.contains("private_token"), "leaked: {logged}");
+            assert!(logged.contains("resource_missing"), "lost: {logged}");
+            assert!(!format!("{response:?}").contains("private_token"));
         }
     }
 }

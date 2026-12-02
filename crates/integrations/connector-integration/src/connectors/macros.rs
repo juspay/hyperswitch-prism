@@ -76,12 +76,13 @@ pub(crate) fn validate_xml_structure(xml_str: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Builds the `typed_connector_response` value: masked JSON for logs/Debug, unmasked JSON for
+/// the API response (see [`common_utils::events::TypedConnectorResponse`]).
 pub(crate) fn serialize_typed_connector_payload<T: serde::Serialize>(
     payload: &T,
     context: &'static str,
-) -> Option<String> {
-    common_utils::events::MaskedSerdeValue::from_masked_optional(payload, context)
-        .map(|msv| msv.inner().to_string())
+) -> Option<common_utils::events::TypedConnectorResponse> {
+    common_utils::events::TypedConnectorResponse::from_serializable(payload, context)
 }
 
 pub struct NoRequestBody;
@@ -558,7 +559,7 @@ macro_rules! expand_fn_handle_response {
                 ))?;
 
             let response_body = bridge.response(response_bytes, res.status_code)?;
-            // Serialize once: masked Value for event logging, String for typed_connector_response
+            // Masked Value for event logging; masked + unmasked pair for typed_connector_response
             let masked = common_utils::events::MaskedSerdeValue::from_masked_optional(
                 &response_body,
                 "connector_response",
@@ -568,6 +569,13 @@ macro_rules! expand_fn_handle_response {
                     evt.response_data = Some(msv.clone());
                 }
             }
+            let typed = masked.and_then(|msv| {
+                common_utils::events::TypedConnectorResponse::from_masked(
+                    msv,
+                    &response_body,
+                    "typed_connector_response",
+                )
+            });
             tracing::info!(response=?response_body, "response from connector");
             let response_router_data = paste::paste! {
                 ResponseRouterData {
@@ -582,7 +590,7 @@ macro_rules! expand_fn_handle_response {
             let mut result = bridge.router_data_with_connector(response_router_data, res.status_code)?;
             result
                 .resource_common_data
-                .set_typed_connector_response(masked.as_ref().map(|m| m.inner().to_string()));
+                .set_typed_connector_response(typed);
             Ok(result)
         }
     };
@@ -606,7 +614,7 @@ macro_rules! expand_fn_handle_response {
             use domain_types::connector_types::RawConnectorRequestResponse;
             paste::paste! {let bridge = self.[< $flow:snake >];}
             let response_body = bridge.response(res.response, res.status_code)?;
-            // Serialize once: masked Value for event logging, String for typed_connector_response
+            // Masked Value for event logging; masked + unmasked pair for typed_connector_response
             let masked = common_utils::events::MaskedSerdeValue::from_masked_optional(
                 &response_body,
                 "connector_response",
@@ -616,6 +624,13 @@ macro_rules! expand_fn_handle_response {
                     evt.response_data = Some(msv.clone());
                 }
             }
+            let typed = masked.and_then(|msv| {
+                common_utils::events::TypedConnectorResponse::from_masked(
+                    msv,
+                    &response_body,
+                    "typed_connector_response",
+                )
+            });
             tracing::info!(response=?response_body, "response from connector");
             let response_router_data = paste::paste! {
                 ResponseRouterData {
@@ -630,7 +645,7 @@ macro_rules! expand_fn_handle_response {
             let mut result = bridge.router_data_with_connector(response_router_data, res.status_code)?;
             result
                 .resource_common_data
-                .set_typed_connector_response(masked.as_ref().map(|m| m.inner().to_string()));
+                .set_typed_connector_response(typed);
             Ok(result)
         }
     };

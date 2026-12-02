@@ -98,6 +98,13 @@ macro_rules! finalize_connector_response {
                 evt.response_data = Some(msv.clone());
             }
         }
+        let typed = masked.and_then(|msv| {
+            common_utils::events::TypedConnectorResponse::from_masked(
+                msv,
+                &$response,
+                "typed_connector_response",
+            )
+        });
         let mut result = error_stack::ResultExt::change_context(
             RouterDataV2::try_from(ResponseRouterData {
                 response: $response,
@@ -108,7 +115,7 @@ macro_rules! finalize_connector_response {
         )?;
         result
             .resource_common_data
-            .set_typed_connector_response(masked.as_ref().map(|m| m.inner().to_string()));
+            .set_typed_connector_response(typed);
         Ok(result)
     }};
 }
