@@ -287,8 +287,13 @@ fn void_request_uses_patch_order_id_and_cancellation_reason() {
     assert_eq!(request.method, common_utils::Method::Patch);
     assert_eq!(
         request.url,
-        "https://testapi.multisafepay.com/v1/json/capture/reservation%2F1?api_key=test-key"
+        "https://testapi.multisafepay.com/v1/json/capture/reservation%2F1"
     );
+    assert!(!request.url.contains("api_key"));
+    assert!(request
+        .headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("api_key")));
     assert_eq!(
         request.typed_connector_request_value.expect("body"),
         json!({
@@ -488,7 +493,15 @@ fn capture_request_uses_order_reference_and_requested_minor_amount() {
             .expect("build capture")
             .expect("HTTP request");
         assert_eq!(request.method, common_utils::Method::Post);
-        assert_eq!(request.url, "https://testapi.multisafepay.com/v1/json/orders/reservation%2F1/capture?api_key=test-key");
+        assert_eq!(
+            request.url,
+            "https://testapi.multisafepay.com/v1/json/orders/reservation%2F1/capture"
+        );
+        assert!(!request.url.contains("api_key"));
+        assert!(request
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("api_key")));
         assert_eq!(
             request.typed_connector_request_value.expect("body"),
             json!({
