@@ -147,7 +147,7 @@ CI should fetch and decrypt credentials before starting the test process. It the
 
 Use disposable Jenkins agents with sandbox-only secrets, minimal permissions, and restricted network access. Do not give untrusted fork code access to credentials or the Docker daemon.
 
-For Jenkins, provide an AWS identity with access to the encrypted object, `CONNECTOR_AUTH_S3_URI`, and either a secret file path in `CONNECTOR_AUTH_PASSPHRASE_FILE` or the `CONNECTOR_AUTH_PASSPHRASE` secret used by HS Cypress. If both are supplied, the file takes precedence. With AWS CLI and GnuPG available:
+For Jenkins, provide an AWS identity with access to the encrypted object, `CONNECTOR_AUTH_S3_URI`, and either a secret file path in `CONNECTOR_AUTH_PASSPHRASE_FILE` or the `CONNECTOR_AUTH_PASSPHRASE` secret. If both are supplied, the file takes precedence. With AWS CLI and GnuPG available:
 
 ```sh
 npm run test:s3

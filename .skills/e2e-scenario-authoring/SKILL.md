@@ -3,7 +3,7 @@ name: e2e-scenario-authoring
 description: >
   Design, implement, extend, or review merchant-journey Playwright E2E scenarios under
   tests/e2e in hyperswitch-prism. Use for new connector coverage, payment journeys,
-  scenario assertions, connector exclusions or overrides, and Cypress coverage parity.
+  scenario assertions, and connector exclusions or overrides.
 license: Apache-2.0
 metadata:
   domain: connector-e2e-testing
@@ -116,22 +116,6 @@ Do not hide a journey in a runner, fixture, operation, generic polling callback,
 
 An ordinary new scenario must not require framework changes. Change framework code only for a genuinely new endpoint/resource, missing generic capability, or correctness defect. Discuss broad framework changes before implementing them.
 
-## Cypress parity
-
-Treat the suite as the successor to HS Cypress connector coverage, but improve its structure rather than copying it mechanically.
-
-For the corresponding Cypress journey, inspect its fixture, command code, connector configuration, request mutations and assertions. Evaluate parity across the **fully resolved request and complete scenario**, not the size of one JSON fixture.
-
-Every meaningful Cypress behavior must be one of:
-
-- covered and asserted in the same journey;
-- covered in a clearly named separate journey because it changes behavior;
-- superseded by a current HS API field or stronger assertion;
-- connector-specific and owned by an override/dedicated scenario;
-- intentionally unsupported with an evidence-backed reason.
-
-Do not copy stale timestamps, deprecated aliases, connector-specific metadata or contradictory fields into a generic request just to make it larger. Do not silently omit Cypress behavior either; record the reason in the scenario metadata, contributor documentation, or PR explanation as appropriate.
-
 ## Implementation workflow
 
 1. Classify the request as an extension of an existing journey or a genuinely new journey.
@@ -158,6 +142,5 @@ Do not finish until all answers are yes:
 - Is the spec understandable without reading framework internals?
 - Does its path use authoritative payment terminology and fit the existing broad-to-narrow taxonomy?
 - Is every new folder axis justified by a materially different documented concept?
-- Does the change preserve or explicitly account for relevant Cypress coverage?
 - Are all values synthetic and all reports free of secrets and real identifiers?
 

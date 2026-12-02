@@ -21,7 +21,7 @@ test("returns an isolated template with explicit recursive values", () => {
   assert.equal(second.billing, undefined);
 });
 
-test("replaces arrays and rejects Cypress-style placeholders", () => {
+test("replaces arrays and rejects unresolved placeholders", () => {
   const resolved = request("card-payment.json", {
     order_details: [{ product_id: "synthetic-product" }],
   });
