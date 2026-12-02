@@ -19,38 +19,17 @@ use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+pub use rsync::*;
+
 pub const JSON: &str = "json";
-
-#[derive(Debug, Clone)]
-pub struct HyperpgAuthType {
-    pub username: Secret<String>,
-    pub password: Secret<String>,
-    pub merchant_id: Secret<String>,
-}
-
-impl TryFrom<&ConnectorSpecificConfig> for HyperpgAuthType {
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        match auth_type {
-            ConnectorSpecificConfig::Hyperpg {
-                username,
-                password,
-                merchant_id,
-                ..
-            } => Ok(Self {
-                username: username.to_owned(),
-                password: password.to_owned(),
-                merchant_id: merchant_id.to_owned(),
-            }),
-            _other => Err(error_stack::report!(
-                IntegrationError::FailedToObtainAuthType {
-                    context: Default::default()
-                }
-            )),
-        }
-    }
-}
 
 // ===== ERROR RESPONSE =====
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,55 +54,6 @@ pub struct HyperpgErrorInfo {
 pub struct HyperpgErrorField {
     pub field_name: Option<String>,
     pub reason: Option<String>,
-}
-
-// ===== STATUS ENUMS =====
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum HyperpgPaymentStatus {
-    New,
-    Pending,
-    PendingVbv,
-    Charged,
-    Failed,
-    Cancelled,
-    AuthenticationFailed,
-    AuthorizationFailed,
-    Authorizing,
-}
-
-impl From<&HyperpgPaymentStatus> for AttemptStatus {
-    fn from(status: &HyperpgPaymentStatus) -> Self {
-        match status {
-            HyperpgPaymentStatus::Charged => Self::Charged,
-            HyperpgPaymentStatus::New
-            | HyperpgPaymentStatus::Authorizing
-            | HyperpgPaymentStatus::Pending
-            | HyperpgPaymentStatus::PendingVbv => Self::Pending,
-            HyperpgPaymentStatus::Failed => Self::Failure,
-            HyperpgPaymentStatus::Cancelled => Self::Voided,
-            HyperpgPaymentStatus::AuthorizationFailed => Self::AuthorizationFailed,
-            HyperpgPaymentStatus::AuthenticationFailed => Self::AuthenticationFailed,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum HyperpgRefundStatus {
-    Pending,
-    Success,
-    Failed,
-}
-
-impl From<&HyperpgRefundStatus> for RefundStatus {
-    fn from(status: &HyperpgRefundStatus) -> Self {
-        match status {
-            HyperpgRefundStatus::Success => Self::Success,
-            HyperpgRefundStatus::Pending => Self::Pending,
-            HyperpgRefundStatus::Failed => Self::Failure,
-        }
-    }
 }
 
 // ===== REQUEST TYPES =====
@@ -273,44 +203,6 @@ pub struct HyperpgVoidRequest {
     pub amount: FloatMajorUnit,
 }
 
-#[derive(Debug, Serialize)]
-pub struct HyperpgRefundRequest {
-    pub unique_request_id: String,
-    pub amount: FloatMajorUnit,
-}
-
-impl<T: PaymentMethodDataTypes + fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        HyperpgRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    > for HyperpgRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        wrapper: HyperpgRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let router_data = wrapper.router_data;
-
-        let converter = FloatMajorUnitForConnector;
-        let amount = converter
-            .convert(&router_data.request.refund_money)
-            .change_context(IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
-            })?;
-
-        Ok(Self {
-            unique_request_id: router_data.request.connector_transaction_id.clone(),
-            amount,
-        })
-    }
-}
-
 // ===== RESPONSE TYPES =====
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -329,41 +221,6 @@ pub struct PaymentResponse {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Authentication {
     pub url: String,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct HyperpgSyncResponse {
-    pub order_id: String,
-    pub status: HyperpgPaymentStatus,
-    pub txn_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct HyperpgRefundSyncResponse {
-    pub order_id: String,
-    pub txn_id: Option<String>,
-    pub refunded: bool,
-    pub amount_refunded: FloatMajorUnit,
-    pub refunds: Option<Vec<HyperpgRefundItem>>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct HyperpgRefundResponse {
-    pub order_id: String,
-    pub refunded: bool,
-    pub amount_refunded: FloatMajorUnit,
-    pub refunds: Option<Vec<HyperpgRefundItem>>,
-    pub txn_id: String,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct HyperpgRefundItem {
-    pub status: HyperpgRefundStatus,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct HyperpgMeta {
-    pub order_id: Option<String>,
 }
 
 // ===== RESPONSE TRANSFORMERS =====
@@ -415,105 +272,6 @@ impl<T: PaymentMethodDataTypes + fmt::Debug + Sync + Send + 'static + Serialize>
                 ..router_data.resource_common_data.clone()
             },
             ..router_data
-        })
-    }
-}
-
-impl TryFrom<ResponseRouterData<HyperpgSyncResponse, Self>>
-    for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<HyperpgSyncResponse, Self>) -> Result<Self, Self::Error> {
-        let response = &item.response;
-        let router_data = item.router_data;
-
-        let status = AttemptStatus::from(&response.status);
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::NoResponseId,
-                connector_response_reference_id: None,
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..router_data.resource_common_data.clone()
-            },
-            ..router_data
-        })
-    }
-}
-
-impl TryFrom<ResponseRouterData<HyperpgRefundResponse, Self>>
-    for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<HyperpgRefundResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let response = &item.response;
-        // doc - The status of the refund initiated. Initial status will always be PENDING - doc link - https://docs.hyperpg.in/integration-doc/docs/base-integration/refund-order-api
-        let refund_status = RefundStatus::Pending;
-
-        let connector_refund_id = response.order_id.clone();
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id,
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            resource_common_data: RefundFlowData {
-                status: refund_status,
-                ..item.router_data.resource_common_data.clone()
-            },
-            ..item.router_data
-        })
-    }
-}
-
-impl TryFrom<ResponseRouterData<HyperpgRefundSyncResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<HyperpgRefundSyncResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let response = &item.response;
-
-        let refund_previous_status = item.router_data.resource_common_data.status;
-
-        let refund_status = response
-            .refunds
-            .as_ref()
-            .and_then(|refunds| refunds.first())
-            .map(|refund| RefundStatus::from(&refund.status))
-            .unwrap_or(refund_previous_status);
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: response.order_id.clone(),
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            resource_common_data: RefundFlowData {
-                status: refund_status,
-                ..item.router_data.resource_common_data.clone()
-            },
-            ..item.router_data
         })
     }
 }
