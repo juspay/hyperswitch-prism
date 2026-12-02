@@ -16,7 +16,9 @@ use domain_types::{
         RefundsResponseData, ResponseId,
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
-    payment_method_data::{PaymentMethodDataTypes, RawCardNumber},
+    payment_method_data::{
+        BankRedirectData, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, WalletData,
+    },
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
 };
@@ -86,7 +88,6 @@ pub enum Gateway {
 fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
     payment_method_data: &domain_types::payment_method_data::PaymentMethodData<T>,
 ) -> Result<Type, error_stack::Report<IntegrationError>> {
-    use domain_types::payment_method_data::{BankRedirectData, PaymentMethodData, WalletData};
     let payment_type = match payment_method_data {
         PaymentMethodData::Card(_) => Type::Direct,
         PaymentMethodData::MandatePayment => Type::Direct,
@@ -258,8 +259,6 @@ fn card_issuer_to_gateway(issuer: domain_types::utils::CardIssuer) -> Option<Gat
 fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
     payment_method_data: &domain_types::payment_method_data::PaymentMethodData<T>,
 ) -> Result<Gateway, error_stack::Report<IntegrationError>> {
-    use domain_types::payment_method_data::{BankRedirectData, PaymentMethodData, WalletData};
-
     let gateway = match payment_method_data {
         PaymentMethodData::Card(card_data) => {
             // Tier 1: Try to use card_network metadata (fast path)
