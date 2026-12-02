@@ -38,7 +38,7 @@ use transformers::{
 };
 
 use super::macros;
-use crate::{types::ResponseRouterData, with_error_response_body};
+use crate::{types::ResponseRouterData, utils, with_error_response_body};
 use domain_types::errors::ConnectorError;
 use domain_types::errors::IntegrationError;
 
@@ -324,7 +324,10 @@ macros::macro_connector_implementation!(
             if order_id.chars().count() > 50 {
                 return Err(IntegrationError::InvalidDataFormat { field_name: "merchant_capture_id", context: Default::default() }.into());
             }
-            let _ = multisafepay::MultisafepayAuthType::try_from(&req.connector_config)?;
+            let _ = multisafepay::MultisafepayAuthType::try_from(&req.connector_config)
+                .change_context(IntegrationError::FailedToObtainAuthType {
+                    context: Default::default(),
+                })?;
             Ok(format!("{}/orders/{}/capture",
                 self.connector_base_url_payments(req).trim_end_matches('/'),
                 urlencoding::encode(order_id)
@@ -375,7 +378,10 @@ macros::macro_connector_implementation!(
             if order_id.chars().count() > 50 {
                 return Err(IntegrationError::InvalidDataFormat { field_name: "merchant_void_id", context: Default::default() }.into());
             }
-            let _ = multisafepay::MultisafepayAuthType::try_from(&req.connector_config)?;
+            let _ = multisafepay::MultisafepayAuthType::try_from(&req.connector_config)
+                .change_context(IntegrationError::FailedToObtainAuthType {
+                    context: Default::default(),
+                })?;
             Ok(format!("{}/capture/{}",
                 self.connector_base_url_payments(req).trim_end_matches('/'),
                 urlencoding::encode(order_id)
@@ -526,13 +532,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
             .response
             .parse_struct("MultisafepayErrorResponse")
             .change_context(
-                crate::utils::response_deserialization_fail(
+                utils::response_deserialization_fail(
                     res.status_code,
                 "multisafepay: response body did not match the expected format; confirm API version and connector documentation."),
             )?;
 
         if response.success {
-            return Err(crate::utils::response_deserialization_fail(
+            return Err(utils::response_deserialization_fail(
                 res.status_code,
                 "multisafepay: expected an unsuccessful response for an HTTP error",
             )

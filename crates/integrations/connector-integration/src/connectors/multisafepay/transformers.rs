@@ -1,4 +1,4 @@
-use crate::types::ResponseRouterData;
+use crate::{types::ResponseRouterData, utils};
 use common_enums::{AttemptStatus, RefundStatus};
 use common_utils::consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE};
 use common_utils::{pii::Email, types::MinorUnit};
@@ -20,6 +20,7 @@ use domain_types::{
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
 };
+use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, Secret};
 use serde::{Deserialize, Serialize};
 
@@ -86,7 +87,6 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
     payment_method_data: &domain_types::payment_method_data::PaymentMethodData<T>,
 ) -> Result<Type, error_stack::Report<IntegrationError>> {
     use domain_types::payment_method_data::{BankRedirectData, PaymentMethodData, WalletData};
-    use error_stack::ResultExt;
 
     let payment_type = match payment_method_data {
         PaymentMethodData::Card(_) => Type::Direct,
@@ -142,7 +142,7 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
             | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
-                crate::utils::get_unimplemented_payment_method_error_message("multisafepay"),
+                utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
             ))
             .attach_printable("Wallet payment method not supported")?,
@@ -171,7 +171,7 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
             | BankRedirectData::LocalBankRedirect {}
             | BankRedirectData::OpenBanking { .. }
             | BankRedirectData::Netbanking { .. } => Err(IntegrationError::NotImplemented(
-                crate::utils::get_unimplemented_payment_method_error_message("multisafepay"),
+                utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
             ))
             .attach_printable("Bank redirect payment method not supported")?,
@@ -194,7 +194,7 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
         | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
             Err(IntegrationError::NotImplemented(
-                crate::utils::get_unimplemented_payment_method_error_message("multisafepay"),
+                utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
             ))
             .attach_printable("Payment method not supported")?
@@ -260,7 +260,6 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
     payment_method_data: &domain_types::payment_method_data::PaymentMethodData<T>,
 ) -> Result<Gateway, error_stack::Report<IntegrationError>> {
     use domain_types::payment_method_data::{BankRedirectData, PaymentMethodData, WalletData};
-    use error_stack::ResultExt;
 
     let gateway = match payment_method_data {
         PaymentMethodData::Card(card_data) => {
@@ -307,7 +306,7 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
             | BankRedirectData::LocalBankRedirect {}
             | BankRedirectData::OpenBanking { .. }
             | BankRedirectData::Netbanking { .. } => Err(IntegrationError::NotImplemented(
-                crate::utils::get_unimplemented_payment_method_error_message("multisafepay"),
+                utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
             ))
             .attach_printable("Bank redirect payment method not supported")?,
@@ -363,7 +362,7 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
             | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
-                crate::utils::get_unimplemented_payment_method_error_message("multisafepay"),
+                utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
             ))
             .attach_printable("Wallet payment method not supported")?,
@@ -378,9 +377,7 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
                 | BankDebitData::BacsBankDebit { .. }
                 | BankDebitData::SepaGuaranteedBankDebit { .. } => {
                     Err(IntegrationError::NotImplemented(
-                        crate::utils::get_unimplemented_payment_method_error_message(
-                            "multisafepay",
-                        ),
+                        utils::get_unimplemented_payment_method_error_message("multisafepay"),
                         Default::default(),
                     ))
                     .attach_printable("Only SEPA bank debit is supported by MultiSafepay")?
@@ -405,7 +402,7 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
         | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
             Err(IntegrationError::NotImplemented(
-                crate::utils::get_unimplemented_payment_method_error_message("multisafepay"),
+                utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
             ))
             .attach_printable("Payment method not supported")?
@@ -420,8 +417,6 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
 fn get_card_number_string<T: PaymentMethodDataTypes>(
     card_number: &RawCardNumber<T>,
 ) -> Result<String, error_stack::Report<IntegrationError>> {
-    use error_stack::ResultExt;
-
     // Serialize the card number and extract the string value
     // This works for both DefaultPCIHolder (cards::CardNumber) and VaultTokenHolder (String)
     let serialized = serde_json::to_value(card_number)
@@ -451,22 +446,44 @@ fn build_gateway_info<T: PaymentMethodDataTypes>(
     return_url: Option<&str>,
 ) -> Result<Option<MultisafepayGatewayInfo<T>>, error_stack::Report<IntegrationError>> {
     use common_utils::fp_utils::when;
-    use domain_types::payment_method_data::{BankDebitData, PaymentMethodData, WalletData};
-    use error_stack::ResultExt;
+    use domain_types::payment_method_data::{
+        BankDebitData, GpayTokenizationData, PaymentMethodData, WalletData,
+    };
 
     match (order_type, payment_method_data) {
         (Type::Direct, PaymentMethodData::Wallet(WalletData::GooglePay(wallet))) => {
+            if matches!(wallet.tokenization_data, GpayTokenizationData::Decrypted(_)) {
+                return Err(error_stack::report!(IntegrationError::NotImplemented(
+                    utils::get_unimplemented_payment_method_error_message("multisafepay"),
+                    Default::default(),
+                ))
+                .attach_printable(
+                    "MultiSafepay direct Google Pay orders require the encrypted gateway token",
+                ));
+            }
             let token = wallet
                 .tokenization_data
                 .get_encrypted_google_pay_payment_data_mandatory()
                 .change_context(IntegrationError::InvalidWalletToken {
                     wallet_name: "Google Pay".into(),
-                    context: Default::default(),
+                    context: domain_types::errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "MultiSafepay requires an encrypted Google Pay gateway token"
+                                .to_owned(),
+                        ),
+                        ..Default::default()
+                    },
                 })?;
             if token.token.trim().is_empty() || token.token_type != "PAYMENT_GATEWAY" {
                 return Err(IntegrationError::InvalidWalletToken {
                     wallet_name: "Google Pay".into(),
-                    context: Default::default(),
+                    context: domain_types::errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "MultiSafepay requires an encrypted Google Pay gateway token"
+                                .to_owned(),
+                        ),
+                        ..Default::default()
+                    },
                 }
                 .into());
             }
@@ -539,7 +556,7 @@ fn build_gateway_info<T: PaymentMethodDataTypes>(
                 )))
             }
             _ => Err(IntegrationError::NotImplemented(
-                crate::utils::get_unimplemented_payment_method_error_message("multisafepay"),
+                utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
             ))
             .attach_printable("Payment method not supported")?,
@@ -847,7 +864,8 @@ pub struct MultisafepayPaymentsRequest<T: PaymentMethodDataTypes> {
     pub seconds_active: Option<i32>,
 }
 
-// Implementation for macro-generated wrapper type
+// The connector macro constructs `MultisafepayRouterData`; keep this adapter
+// so the generated request path can reuse the canonical `&RouterDataV2` mapper.
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
         crate::connectors::multisafepay::MultisafepayRouterData<
@@ -894,8 +912,6 @@ impl<T: PaymentMethodDataTypes>
             PaymentsResponseData,
         >,
     ) -> Result<Self, Self::Error> {
-        use error_stack::ResultExt;
-
         let order_type = get_order_type_from_payment_method(&item.request.payment_method_data)?;
         let gateway = get_gateway_from_payment_method(&item.request.payment_method_data)?;
 
@@ -928,7 +944,13 @@ impl<T: PaymentMethodDataTypes>
                 | common_enums::CaptureMethod::Scheduled,
             ) => {
                 return Err(IntegrationError::CaptureMethodNotSupported {
-                    context: Default::default(),
+                    context: domain_types::errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "MultiSafepay supports automatic or single manual capture only"
+                                .to_owned(),
+                        ),
+                        ..Default::default()
+                    },
                 }
                 .into());
             }
@@ -1073,6 +1095,9 @@ pub struct MultisafepaySuccessResponse {
 }
 
 impl<'de> Deserialize<'de> for MultisafepayPaymentsResponse {
+    // The API uses a boolean `success` discriminator while success and error
+    // payloads have different `data` shapes. Serde's untagged matching can
+    // otherwise silently deserialize a successful response as the error variant.
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -1149,8 +1174,6 @@ impl MultisafepayResponseData {
         Option<Box<domain_types::router_response_types::RedirectForm>>,
         error_stack::Report<ConnectorError>,
     > {
-        use error_stack::ResultExt;
-
         if matches!(self.status, MultisafepayPaymentStatus::Initialized) {
             self.payment_url
                 .as_ref()
