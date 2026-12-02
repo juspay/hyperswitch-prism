@@ -1,16 +1,17 @@
 use common_enums::enums;
-use common_utils::{ext_traits::ValueExt, request::Method};
+use common_utils::{ext_traits::ValueExt, request::Method, MinorUnit};
 use domain_types::{
     connector_flow::{
         Authenticate, Authorize, Capture, CreateConnectorCustomer, PaymentMethodToken,
         PreAuthenticate, RSync, Refund, RepeatPayment, Void,
     },
     connector_types::{
-        ConnectorCustomerData, ConnectorCustomerResponse, MandateReference, MandateReferenceId,
-        PaymentFlowData, PaymentMethodTokenResponse, PaymentMethodTokenizationData,
-        PaymentVoidData, PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsCaptureData,
-        PaymentsPreAuthenticateData, PaymentsResponseData, RefundFlowData, RefundSyncData,
-        RefundsData, RefundsResponseData, RepeatPaymentData, ResponseId,
+        ConnectorCustomerData, ConnectorCustomerResponse, EventType, MandateReference,
+        MandateReferenceId, PaymentFlowData, PaymentMethodTokenResponse,
+        PaymentMethodTokenizationData, PaymentVoidData, PaymentsAuthenticateData,
+        PaymentsAuthorizeData, PaymentsCaptureData, PaymentsPreAuthenticateData,
+        PaymentsResponseData, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
+        RepeatPaymentData, ResponseId,
     },
     payment_method_data::{
         ApplePayPaymentData, BankDebitData, BankRedirectData, GiftCardData, GooglePayDecryptedData,
@@ -29,7 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::connectors::paysafe::PaysafeRouterData;
 use crate::types::ResponseRouterData;
-use domain_types::errors::{ConnectorError, WebhookError};
+use domain_types::errors::ConnectorError;
 use domain_types::errors::{IntegrationError, IntegrationErrorContext};
 
 pub use super::requests::*;
@@ -2898,95 +2899,115 @@ impl TryFrom<ResponseRouterData<PaysafeRSyncResponse, Self>>
     }
 }
 
-// ===== WEBHOOKS =====
-
-/// Paysafe PaymentHUB webhook envelope (`/webhookhandler`).
-///
-/// Every notification is a `WebhookEvent` whose `payload` holds the affected
-/// resource (a payment handle or a standalone credit), `eventName` carries the
-/// specific outcome, and `resourceId` echoes the resource
-/// identifier. Standalone-credit events (`SA_CREDIT_*`) are the payout rail and
-/// map onto payout event types; payment-handle events are surfaced for
-/// completeness but this connector only processes payout webhooks.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PaysafeWebhookBody {
-    pub payload: serde_json::Value,
-    pub attempt_number: String,
-    #[serde(rename = "type")]
-    pub resource_type: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payload: PaysafeWebhookPayload,
+    pub event_type: PaysafeWebhookEventType,
+    pub attempt_number: Option<u8>,
     pub resource_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_date: Option<String>,
     pub links: Option<Vec<PaysafeWebhookLink>>,
-    pub event_date: String,
-    pub event_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaysafeWebhookEventType {
+    PaymentHandleInitiated,
+    PaymentHandleProcessing,
+    PaymentHandlePayable,
+    PaymentHandleCompleted,
+    PaymentHandleExpired,
+    PaymentHandleErrored,
+    PaymentHandleFailed,
+    SaCreditReceived,
+    SaCreditPending,
+    SaCreditProcessing,
+    SaCreditHeld,
+    SaCreditCancelled,
+    SaCreditCompleted,
+    SaCreditFailed,
+    SaCreditErrored,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PaysafeWebhookPayload {
+    pub account_id: Secret<String>,
+    pub id: Option<String>,
+    pub merchant_ref_num: Option<String>,
+    pub payment_handle_token: Option<String>,
+    pub amount: MinorUnit,
+    pub currency_code: enums::Currency,
+    pub status_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PaysafeWebhookLink {
-    pub rel: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rel: Option<String>,
     pub href: Option<String>,
 }
 
-/// Standalone-credit (`SA_CREDIT_*`) webhooks notify on the standalone-credit
-/// rail, which is the Paysafe payout path. Payment-handle events are not
-/// payout events.
-pub fn is_paysafe_payout_webhook_event(event_name: &str) -> bool {
-    event_name.starts_with("SA_CREDIT_")
-}
+pub fn get_paysafe_webhook_event(event_type: &PaysafeWebhookEventType) -> EventType {
+    match event_type {
+        PaysafeWebhookEventType::PaymentHandleInitiated
+        | PaysafeWebhookEventType::PaymentHandleProcessing
+        | PaysafeWebhookEventType::PaymentHandlePayable
+        | PaysafeWebhookEventType::PaymentHandleCompleted => EventType::PayoutCreated,
 
-pub fn get_paysafe_webhook_event(event_name: &str) -> domain_types::connector_types::EventType {
-    use domain_types::connector_types::EventType;
+        PaysafeWebhookEventType::PaymentHandleExpired
+        | PaysafeWebhookEventType::PaymentHandleErrored
+        | PaysafeWebhookEventType::PaymentHandleFailed => EventType::PayoutFailure,
 
-    match event_name {
-        "PAYMENT_HANDLE_COMPLETED" => EventType::PaymentIntentSuccess,
-        "PAYMENT_HANDLE_FAILED" => EventType::PaymentIntentFailure,
-        "PAYMENT_HANDLE_CANCELLED" => EventType::PaymentIntentCancelled,
-        "SA_CREDIT_COMPLETED" => EventType::PayoutSuccess,
-        "SA_CREDIT_FAILED" => EventType::PayoutFailure,
-        "SA_CREDIT_CANCELLED" => EventType::PayoutCancelled,
-        "SA_CREDIT_HELD" => EventType::PayoutProcessing,
-        "SA_CREDIT_PENDING" | "SA_CREDIT_PROCESSING" => EventType::PayoutProcessing,
-        "SA_CREDIT_REVERSED" => EventType::PayoutReversed,
-        "SA_CREDIT_EXPIRED" => EventType::PayoutExpired,
-        _ => EventType::IncomingWebhookEventUnspecified,
+        PaysafeWebhookEventType::SaCreditReceived
+        | PaysafeWebhookEventType::SaCreditPending
+        | PaysafeWebhookEventType::SaCreditProcessing
+        | PaysafeWebhookEventType::SaCreditHeld => EventType::PayoutProcessing,
+
+        PaysafeWebhookEventType::SaCreditCancelled => EventType::PayoutCancelled,
+
+        PaysafeWebhookEventType::SaCreditCompleted => EventType::PayoutSuccess,
+
+        PaysafeWebhookEventType::SaCreditFailed | PaysafeWebhookEventType::SaCreditErrored => {
+            EventType::PayoutFailure
+        }
+
+        PaysafeWebhookEventType::Unknown => EventType::IncomingWebhookEventUnspecified,
     }
 }
 
 pub fn get_paysafe_payout_webhook_status(
-    event_name: &str,
-) -> error_stack::Result<enums::PayoutStatus, WebhookError> {
-    match event_name {
-        "SA_CREDIT_COMPLETED" => Ok(enums::PayoutStatus::Success),
-        "SA_CREDIT_FAILED" => Ok(enums::PayoutStatus::Failure),
-        "SA_CREDIT_CANCELLED" => Ok(enums::PayoutStatus::Cancelled),
-        "SA_CREDIT_REVERSED" => Ok(enums::PayoutStatus::Reversed),
-        "SA_CREDIT_EXPIRED" => Ok(enums::PayoutStatus::Expired),
-        "SA_CREDIT_HELD"
-        | "SA_CREDIT_PENDING"
-        | "SA_CREDIT_PROCESSING"
-        | "SA_CREDIT_RECEIVED"
-        | "SA_CREDIT_INITIATED" => Ok(enums::PayoutStatus::Pending),
-        _ => Err(error_stack::report!(WebhookError::WebhookEventTypeNotFound)),
+    event_type: &PaysafeWebhookEventType,
+) -> enums::PayoutStatus {
+    match event_type {
+        PaysafeWebhookEventType::PaymentHandleInitiated
+        | PaysafeWebhookEventType::PaymentHandleProcessing => enums::PayoutStatus::Initiated,
+
+        PaysafeWebhookEventType::PaymentHandlePayable
+        | PaysafeWebhookEventType::PaymentHandleCompleted => {
+            enums::PayoutStatus::RequiresFulfillment
+        }
+
+        PaysafeWebhookEventType::PaymentHandleExpired
+        | PaysafeWebhookEventType::PaymentHandleErrored
+        | PaysafeWebhookEventType::PaymentHandleFailed => enums::PayoutStatus::Failure,
+
+        PaysafeWebhookEventType::SaCreditReceived
+        | PaysafeWebhookEventType::SaCreditPending
+        | PaysafeWebhookEventType::SaCreditProcessing
+        | PaysafeWebhookEventType::SaCreditHeld => enums::PayoutStatus::Pending,
+
+        PaysafeWebhookEventType::SaCreditCancelled => enums::PayoutStatus::Cancelled,
+
+        PaysafeWebhookEventType::SaCreditCompleted => enums::PayoutStatus::Success,
+
+        PaysafeWebhookEventType::SaCreditFailed | PaysafeWebhookEventType::SaCreditErrored => {
+            enums::PayoutStatus::Failure
+        }
+
+        PaysafeWebhookEventType::Unknown => enums::PayoutStatus::Pending,
     }
-}
-
-/// The standalone-credit id embedded in a webhook `payload`.
-pub fn get_paysafe_webhook_payload_id(payload: &serde_json::Value) -> Option<String> {
-    payload
-        .get("id")
-        .and_then(serde_json::Value::as_str)
-        .map(String::from)
-}
-
-/// The connector-side reference (`merchantRefNum`) echoed in a webhook
-/// `payload`; it matches the `merchant_payout_id` used on the transfers.
-pub fn get_paysafe_webhook_payload_merchant_ref(payload: &serde_json::Value) -> Option<String> {
-    payload
-        .get("merchantRefNum")
-        .and_then(serde_json::Value::as_str)
-        .map(String::from)
 }

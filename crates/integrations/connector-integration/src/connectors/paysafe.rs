@@ -3,9 +3,9 @@ pub mod responses;
 pub mod transformers;
 
 use base64::Engine;
-use common_enums::{CurrencyUnit, PaymentMethod, PaymentMethodType};
+use common_enums::{enums, CurrencyUnit, PaymentMethod, PaymentMethodType};
 use common_utils::{
-    crypto::{HmacSha256, SignMessage},
+    crypto::{HmacSha256, VerifySignature},
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
@@ -179,34 +179,58 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Paysafe<T>
 {
-    /// Paysafe PaymentHUB webhooks sign the *entire* request body with
-    /// `Base64(HMAC-SHA256(body, secret))`, sent in the `Signature` header
-    /// (mirrors the official SDK's `SignatureVerifier`).
+    fn get_webhook_source_verification_signature(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secrets: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, error_stack::Report<WebhookError>> {
+        let signature = request
+            .headers
+            .iter()
+            .find_map(|(key, value)| key.eq_ignore_ascii_case("Signature").then_some(value))
+            .ok_or_else(|| error_stack::report!(WebhookError::WebhookSignatureNotFound))?;
+
+        BASE64_ENGINE
+            .decode(signature.trim().as_bytes())
+            .change_context(WebhookError::WebhookSourceVerificationFailed)
+    }
+
+    fn get_webhook_source_verification_message(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secrets: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, error_stack::Report<WebhookError>> {
+        Ok(request.body.clone())
+    }
+
     fn verify_webhook_source(
         &self,
         request: RequestDetails,
         connector_webhook_secret: Option<ConnectorWebhookSecrets>,
         _connector_account_details: Option<ConnectorSpecificConfig>,
     ) -> Result<bool, error_stack::Report<WebhookError>> {
-        let Some(secrets) = connector_webhook_secret else {
-            // No configured secret: treat as unverified so the caller falls back
-            // to a sync instead of failing the webhook outright.
-            return Ok(false);
+        let connector_webhook_secrets = match connector_webhook_secret {
+            Some(secrets) if !secrets.secret.is_empty() => secrets,
+            _ => {
+                return Err(error_stack::report!(
+                    WebhookError::WebhookVerificationSecretNotFound
+                ))
+                .attach_printable("Paysafe webhook signature key is missing or empty");
+            }
         };
 
-        let Some(signature_header) = get_paysafe_webhook_signature(&request.headers) else {
-            return Ok(false);
-        };
+        let signature =
+            self.get_webhook_source_verification_signature(&request, &connector_webhook_secrets)?;
+        let message =
+            self.get_webhook_source_verification_message(&request, &connector_webhook_secrets)?;
 
-        let expected = HmacSha256
-            .sign_message(&secrets.secret, &request.body)
-            .change_context(WebhookError::WebhookSourceVerificationFailed)?;
-
-        Ok(signature_header.trim() == BASE64_ENGINE.encode(expected))
+        HmacSha256
+            .verify_signature(&connector_webhook_secrets.secret, &signature, &message)
+            .change_context(WebhookError::WebhookSourceVerificationFailed)
     }
 
     fn sample_webhook_body(&self) -> &'static [u8] {
-        br#"{"payload":{"id":"sa_credit_probe_001","merchantRefNum":"payout_probe_001","status":"COMPLETED"},"attemptNumber":"1","type":"STANDALONE_CREDIT","resourceId":"sa_credit_probe_001","links":[{"rel":"standalone_credit"}],"eventDate":"2026-01-01T00:00:00Z","eventName":"SA_CREDIT_COMPLETED"}"#
+        br#"{"payload":{"id":"sa_credit_probe_001","merchantRefNum":"payout_probe_001","amount":1234,"currency":"EUR"},"attemptNumber":"1","eventType":"STANDALONE_CREDIT","resourceId":"sa_credit_probe_001","links":[{"rel":"standalone_credit"}],"eventDate":"2026-01-01T00:00:00Z"}"#
     }
 
     fn get_event_type(
@@ -217,7 +241,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .body
             .parse_struct("PaysafeWebhookBody")
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
-        Ok(paysafe::get_paysafe_webhook_event(&webhook_body.event_name))
+        Ok(paysafe::get_paysafe_webhook_event(&webhook_body.event_type))
     }
 
     fn get_webhook_event_reference(
@@ -229,19 +253,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .parse_struct("PaysafeWebhookBody")
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
-        // Only standalone-credit (`SA_CREDIT_*`) notifications identify a payout.
-        // Payment-handle notifications carry no payout reference and are left for
-        // the caller to resolve through the connector transaction id (PSync).
-        if !paysafe::is_paysafe_payout_webhook_event(&webhook_body.event_name) {
-            return Ok(None);
-        }
-
         let connector_payout_id = webhook_body
             .resource_id
             .clone()
-            .or_else(|| paysafe::get_paysafe_webhook_payload_id(&webhook_body.payload));
-        let merchant_payout_id =
-            paysafe::get_paysafe_webhook_payload_merchant_ref(&webhook_body.payload);
+            .or_else(|| webhook_body.payload.id.clone());
+
+        let merchant_payout_id = webhook_body.payload.merchant_ref_num.clone();
 
         Ok(Some(WebhookResourceReference::Payout(
             PayoutWebhookReference {
@@ -262,21 +279,29 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .parse_struct("PaysafeWebhookBody")
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
-        let status = paysafe::get_paysafe_payout_webhook_status(&webhook_body.event_name)?;
+        let status = paysafe::get_paysafe_payout_webhook_status(&webhook_body.event_type);
+
+        let (error_code, error_message) = match status {
+            enums::PayoutStatus::Failure => (
+                webhook_body.payload.status_reason.clone(),
+                webhook_body.payload.status_reason,
+            ),
+            _ => (None, None),
+        };
 
         let connector_payout_id = webhook_body
             .resource_id
             .clone()
-            .or_else(|| paysafe::get_paysafe_webhook_payload_id(&webhook_body.payload));
-        let merchant_payout_id =
-            paysafe::get_paysafe_webhook_payload_merchant_ref(&webhook_body.payload);
+            .or_else(|| webhook_body.payload.id.clone());
+
+        let merchant_payout_id = webhook_body.payload.merchant_ref_num.clone();
 
         Ok(PayoutWebhookDetailsResponse {
             connector_payout_id,
             merchant_payout_id,
             status,
-            error_code: None,
-            error_message: None,
+            error_code,
+            error_message,
             status_code: 200,
         })
     }
@@ -309,18 +334,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Body
 pub(crate) mod headers {
     pub(crate) const AUTHORIZATION: &str = "Authorization";
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
-}
-
-/// Reads the `Signature` header Paysafe webhooks are signed with. Header names
-/// are matched case-insensitively; PaymentHUB canonicalizes them to the HTTP
-/// client's casing, which varies by provider.
-fn get_paysafe_webhook_signature(
-    headers: &std::collections::HashMap<String, String>,
-) -> Option<String> {
-    headers.iter().find_map(|(key, value)| {
-        key.eq_ignore_ascii_case("Signature")
-            .then_some(value.clone())
-    })
 }
 
 macros::create_all_prerequisites!(

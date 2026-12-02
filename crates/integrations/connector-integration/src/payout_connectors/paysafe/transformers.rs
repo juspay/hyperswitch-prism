@@ -336,10 +336,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             PaysafeHandleStatus::Failed | PaysafeHandleStatus::Expired => {
                 common_enums::PayoutStatus::Failure
             }
-            PaysafeHandleStatus::Initiated
-            | PaysafeHandleStatus::Payable
-            | PaysafeHandleStatus::Processing
-            | PaysafeHandleStatus::Completed => common_enums::PayoutStatus::RequiresFulfillment,
+            PaysafeHandleStatus::Initiated | PaysafeHandleStatus::Processing => {
+                common_enums::PayoutStatus::Initiated
+            }
+            PaysafeHandleStatus::Payable | PaysafeHandleStatus::Completed => {
+                common_enums::PayoutStatus::RequiresFulfillment
+            }
         };
 
         let response = if payout_status == common_enums::PayoutStatus::Failure {
