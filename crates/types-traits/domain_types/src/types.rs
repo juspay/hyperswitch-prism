@@ -18206,8 +18206,7 @@ pub fn generate_repeat_payment_response<T: PaymentMethodDataTypes>(
                     }),
                     network_transaction_id: None,
                     network_txn_link_id: None,
-                    // Errors carry a transaction ID, not an order reference.
-                    merchant_charge_id: None,
+                    merchant_charge_id: err.connector_transaction_id,
                     connector_feature_data: None,
                     mandate_reference_details: None,
                     raw_connector_response,
