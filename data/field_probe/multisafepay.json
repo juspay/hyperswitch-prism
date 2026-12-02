@@ -340,7 +340,7 @@
       },
       "GooglePayDecrypted": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through multisafepay"
+        "error": "This feature is not implemented: Selected payment method through multisafepay. MultiSafepay direct Google Pay orders require the encrypted gateway token"
       },
       "GooglePayThirdPartySdk": {
         "status": "not_implemented",
