@@ -19,6 +19,115 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.02.0
+
+### Features
+
+- **connector:**
+  - [Elavon] add Google Pay with Converge decryption ([#2972](https://github.com/juspay/connector-service/pull/2972)) ([`3e70e48`](https://github.com/juspay/connector-service/commit/3e70e48691904f3d17f475a43c0ac9c0eddf3af1))
+  - [PLAID] add PaymentMethodService.GetAccountDetails flow and include it in composite payment method get ([#2946](https://github.com/juspay/connector-service/pull/2946)) ([`4856c82`](https://github.com/juspay/connector-service/commit/4856c8299ef956c11363a47a09d15a217e6c9853))
+
+### Bug Fixes
+
+- **connector:** Match Nuvei refund webhooks to payments and refunds ([#2985](https://github.com/juspay/connector-service/pull/2985)) ([`e7214c7`](https://github.com/juspay/connector-service/commit/e7214c79dc66677eb7a74e366234f4824e6839fd))
+
+**Full Changelog:** [`2026.12.01.2...2026.12.02.0`](https://github.com/juspay/connector-service/compare/2026.12.01.2...2026.12.02.0)
+
+- - -
+
+## 2026.12.01.2
+
+### Features
+
+- **connector:**
+  - Add fiservcommercehub 3ds flow ([#2944](https://github.com/juspay/connector-service/pull/2944)) ([`44855ee`](https://github.com/juspay/connector-service/commit/44855ee5153843d013b0cccf3dd2f0b6d668131e))
+  - [KGP] add Omise-backed KGP connector ([#2648](https://github.com/juspay/connector-service/pull/2648)) ([`ecb88dc`](https://github.com/juspay/connector-service/commit/ecb88dc4c8b7224635ddb2329aa46a59bf8e200b))
+
+### Bug Fixes
+
+- **connector:** [Rapyd] Omit customer interaction fields from MITs ([#2982](https://github.com/juspay/connector-service/pull/2982)) ([`755ee92`](https://github.com/juspay/connector-service/commit/755ee92cf53f502860106daef6e967593e54dccb))
+- **paco:** Map approval code to auth code ([#2521](https://github.com/juspay/connector-service/pull/2521)) ([`d186410`](https://github.com/juspay/connector-service/commit/d18641076a2f7fb3eadbd76a700f2c2aed4cb458))
+
+**Full Changelog:** [`2026.12.01.1...2026.12.01.2`](https://github.com/juspay/connector-service/compare/2026.12.01.1...2026.12.01.2)
+
+- - -
+
+## 2026.12.01.1
+
+### Miscellaneous Tasks
+
+- **deps:** Dep bumps on main ([#2981](https://github.com/juspay/connector-service/pull/2981)) ([`010fb30`](https://github.com/juspay/connector-service/commit/010fb302e3a4a244a0ff723a0e681d3e9e1c39bb))
+
+**Full Changelog:** [`2026.12.01.0...2026.12.01.1`](https://github.com/juspay/connector-service/compare/2026.12.01.0...2026.12.01.1)
+
+- - -
+
+## 2026.12.01.0
+
+### Features
+
+- **connector:** [PayPal] decrypted Google Pay verification, assurance details and 3DS completion ([#2960](https://github.com/juspay/connector-service/pull/2960)) ([`0becd59`](https://github.com/juspay/connector-service/commit/0becd5908e8b7b01de05ae3a6c600091d020b44b))
+- **proto:** Typed 3DS authenticate contract for external authentication (Netcetera) ([#2267](https://github.com/juspay/connector-service/pull/2267)) ([`94684bc`](https://github.com/juspay/connector-service/commit/94684bc6d80a3b5fd77d3d04c7686538256069b7))
+
+**Full Changelog:** [`2026.11.30.1...2026.12.01.0`](https://github.com/juspay/connector-service/compare/2026.11.30.1...2026.12.01.0)
+
+- - -
+
+## 2026.11.30.1
+
+### Features
+
+- **connector:**
+  - [Rapyd] Use customers for SetupMandate ([#2958](https://github.com/juspay/connector-service/pull/2958)) ([`09cc0fa`](https://github.com/juspay/connector-service/commit/09cc0faa1c128074fb79e497fa511cc07b98d614))
+  - [GoTyme] Propagate connector account identifiers for GoTyme payout transfer and sync flow ([#2942](https://github.com/juspay/connector-service/pull/2942)) ([`80a1d77`](https://github.com/juspay/connector-service/commit/80a1d7727677b91f5b212e3616a5492fcfe7d4be))
+
+### Bug Fixes
+
+- **connector:**
+  - [PayNearMe] Send numeric partial refund amounts ([#2959](https://github.com/juspay/connector-service/pull/2959)) ([`e74947f`](https://github.com/juspay/connector-service/commit/e74947f568af9605fd5608546323a6c09962c673))
+  - [Jpmorgan, TsysTransit, Stripe, Ilixium, Checkout] ([#2963](https://github.com/juspay/connector-service/pull/2963)) ([`a11cf6b`](https://github.com/juspay/connector-service/commit/a11cf6b4c3945c8b11d35f583db33850ee476783))
+  - Block moneris setup mandate request with non zero amount ([#2971](https://github.com/juspay/connector-service/pull/2971)) ([`2bbf6a7`](https://github.com/juspay/connector-service/commit/2bbf6a72e7a6625dcaf1aa768e82d82f82a7a327))
+- [TRAVELHUB] Adding authentication support ([#2973](https://github.com/juspay/connector-service/pull/2973)) ([`4615c78`](https://github.com/juspay/connector-service/commit/4615c784b5105356b70d84a9043577dfdaa6c2e8))
+
+### Testing
+
+- **e2e:** Cover core Adyen payment lifecycles ([#2759](https://github.com/juspay/connector-service/pull/2759)) ([`7cc069f`](https://github.com/juspay/connector-service/commit/7cc069fbca0a2b5eb0b29ab3a2d980c820344471))
+
+### Miscellaneous Tasks
+
+- **grace:** Align GRACE with the current connector contract, certification and 3DS return flow ([#2968](https://github.com/juspay/connector-service/pull/2968)) ([`3e46559`](https://github.com/juspay/connector-service/commit/3e46559bc263eadd85e6c6aad3211f0ac399144d))
+
+**Full Changelog:** [`2026.11.30.0...2026.11.30.1`](https://github.com/juspay/connector-service/compare/2026.11.30.0...2026.11.30.1)
+
+- - -
+
+## 2026.11.30.0
+
+### Features
+
+- **connector:** [FiservCommerceHub] add webhook event parsing ([#2948](https://github.com/juspay/connector-service/pull/2948)) ([`8b2d98d`](https://github.com/juspay/connector-service/commit/8b2d98d9c0aff58b4af0b06e9fcf684a5bf35d7b))
+
+### Bug Fixes
+
+- **connector:** [clearsale_br] deserialization fix ([#2956](https://github.com/juspay/connector-service/pull/2956)) ([`a2d27e5`](https://github.com/juspay/connector-service/commit/a2d27e5623121cce0d448fd5860f692e1dbba4bf))
+
+**Full Changelog:** [`2026.11.27.1...2026.11.30.0`](https://github.com/juspay/connector-service/compare/2026.11.27.1...2026.11.30.0)
+
+- - -
+
+## 2026.11.27.1
+
+### Features
+
+- **connector:**
+  - Support Fiserv Commerce Hub MITs with card and network tokens ([#2947](https://github.com/juspay/connector-service/pull/2947)) ([`4cee3ba`](https://github.com/juspay/connector-service/commit/4cee3bae2c5b68136f5f683174b087eac6f8c86c))
+  - [Stripe] add Klarna mandate support for normal and connect payments ([#2918](https://github.com/juspay/connector-service/pull/2918)) ([`984d7f2`](https://github.com/juspay/connector-service/commit/984d7f200fe284bda2a9556714b7a646d90b0a01))
+- **flywire:** Re-enable checkout payment methods ([#2955](https://github.com/juspay/connector-service/pull/2955)) ([`101c454`](https://github.com/juspay/connector-service/commit/101c45400ebe09e206f5b79a9ea69fb421ad14b0))
+
+**Full Changelog:** [`2026.11.27.0...2026.11.27.1`](https://github.com/juspay/connector-service/compare/2026.11.27.0...2026.11.27.1)
+
+- - -
+
 ## 2026.11.27.0
 
 ### Bug Fixes

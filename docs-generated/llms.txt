@@ -1,5 +1,5 @@
 # Connector Service — LLM Navigation Index
-# Connectors: 125
+# Connectors: 126
 #
 # This file helps AI coding assistants navigate connector-service documentation.
 # Each connector block lists: doc path, scenarios, supported payment methods,
@@ -8,7 +8,7 @@
 # Usage: fetch this file first, then fetch the specific connector doc or example.
 
 overview:
-  total_connectors: 125
+  total_connectors: 126
   docs_root: docs-generated/connectors/
   examples_root: examples/
   all_connectors_matrix: docs-generated/all_connector.md
@@ -274,7 +274,7 @@ examples_python: examples/ecommpay/ecommpay.py
 connector_id: elavon
 doc: docs/connectors/elavon.md
 scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
-payment_methods: Card
+payment_methods: Card, GooglePay
 flows: authorize, capture, get, incremental_authorization, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, refund_get, reverse, setup_recurring, void
 examples_python: examples/elavon/elavon.py
 
@@ -313,10 +313,10 @@ examples_python: examples/fiserv/fiserv.py
 ## Fiservcommercehub
 connector_id: fiservcommercehub
 doc: docs/connectors/fiservcommercehub.md
-scenarios: none
-payment_methods: none
-flows: capture, create_server_authentication_token, get, incremental_authorization, recurring_charge, refund, refund_get, reverse, void
-examples_python: none
+scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
+payment_methods: ApplePayDecrypted, Card, GooglePayDecrypted
+flows: authenticate, authorize, capture, create_server_authentication_token, get, handle_event, incremental_authorization, parse_event, post_authenticate, pre_authenticate, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, refund_get, reverse, setup_recurring, void
+examples_python: examples/fiservcommercehub/fiservcommercehub.py
 
 ## Fiservemea
 connector_id: fiservemea
@@ -502,6 +502,14 @@ payment_methods: AliPayRedirect, AmazonPayRedirect, ApplePay, ApplePayDecrypted,
 flows: authorize, capture, create_order, get, proxy_authorize, refund, refund_get, void
 examples_python: examples/juspay/juspay.py
 
+## Kgp
+connector_id: kgp
+doc: docs/connectors/kgp.md
+scenarios: none
+payment_methods: Card
+flows: capture, get, parse_event, refund, refund_get, token_authorize, tokenize, verify_redirect, void
+examples_python: none
+
 ## Kount
 connector_id: kount
 doc: docs/connectors/kount.md
@@ -571,7 +579,7 @@ connector_id: netcetera
 doc: docs/connectors/netcetera.md
 scenarios: none
 payment_methods: none
-flows: 
+flows: authenticate, post_authenticate, pre_authenticate
 examples_python: none
 
 ## Nexinets
@@ -779,7 +787,7 @@ connector_id: rapyd
 doc: docs/connectors/rapyd.md
 scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
 payment_methods: ApplePay, ApplePayDecrypted, Card, GooglePay, GooglePayDecrypted
-flows: authorize, capture, create_client_authentication_token, create_order, get, handle_event, parse_event, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, refund_get, setup_recurring, token_authorize, void
+flows: authorize, capture, create_client_authentication_token, create_order, get, handle_event, parse_event, proxy_authorize, recurring_charge, refund, refund_get, token_authorize, void
 examples_python: examples/rapyd/rapyd.py
 
 ## Razorpay
@@ -899,7 +907,7 @@ connector_id: travelhub
 doc: docs/connectors/travelhub.md
 scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
 payment_methods: ApplePay, ApplePayDecrypted, Card
-flows: authorize, capture, get, proxy_authorize, refund, void
+flows: authorize, capture, get, proxy_authorize, refund, verify_redirect, void
 examples_python: examples/travelhub/travelhub.py
 
 ## Truelayer
