@@ -686,6 +686,8 @@ message CompositePaymentMethodGetResponse {
   optional MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse access_token_response = 1;
   optional PaymentMethodServiceGetResponse get_response = 2;
   optional PaymentMethodServiceTokenizeResponse tokenize_response = 3;
+  // Separate account-details result; present when requested, supported, and a response is received.
+  optional PaymentMethodServiceGetAccountDetailsResponse get_account_details_response = 4;
 }
 
 // Request message for composite payment method recharge flow.

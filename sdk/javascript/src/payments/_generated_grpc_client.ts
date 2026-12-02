@@ -219,10 +219,12 @@ const _SECRET_STRING_FIELDS: Record<string, readonly string[]> = {
   PaymentMethodServiceCreateRequest: ["metadata", "connectorFeatureData"],
   PaymentMethodServiceCreateResponse: ["rawConnectorResponse", "typedConnectorResponse", "rawConnectorRequest", "typedConnectorRequest"],
   PaymentMethodServiceGetRequest: ["connectorFeatureData", "metadata"],
+  PaymentMethodServiceGetAccountDetailsRequest: ["connectorFeatureData", "metadata"],
   PaymentMethodServiceGetResponse: ["rawConnectorResponse", "typedConnectorResponse", "rawConnectorRequest", "typedConnectorRequest"],
+  PaymentMethodServiceGetAccountDetailsResponse: ["rawConnectorResponse", "typedConnectorResponse", "rawConnectorRequest", "typedConnectorRequest"],
   PaymentMethodServiceRefreshResponse: ["rawConnectorResponse", "typedConnectorResponse", "rawConnectorRequest", "typedConnectorRequest"],
   WalletDetails: ["walletPin"],
-  BankAccount: ["accountName", "accountId"],
+  BankAccount: ["accountName", "accountId", "accountHolderNames"],
   BankAccountDetailsAch: ["accountNumber", "routingNumber"],
   BankAccountDetailsBacs: ["accountNumber", "sortCode"],
   BankAccountDetailsSepa: ["iban", "bic"],
@@ -570,6 +572,7 @@ const _MSG_FIELD_TYPES: Record<string, Record<string, string>> = {
   PaymentMethodServiceCreateResponse: { "paymentMethodDetails": "PaymentMethodDetails", "customer": "Customer", "address": "Address", "error": "ErrorInfo", "responseHeaders": "ResponseHeadersEntry" },
   PaymentMethodServiceGetRequest: { "customer": "Customer", "state": "ConnectorState" },
   PaymentMethodServiceGetResponse: { "paymentMethodDetails": "PaymentMethodDetails", "customer": "Customer", "address": "Address", "error": "ErrorInfo", "responseHeaders": "ResponseHeadersEntry" },
+  PaymentMethodServiceGetAccountDetailsResponse: { "paymentMethodDetails": "PaymentMethodDetails", "error": "ErrorInfo", "responseHeaders": "ResponseHeadersEntry" },
   PaymentMethodServiceRefreshRequest: { "paymentMethod": "PaymentMethod" },
   PaymentMethodServiceRefreshResponse: { "result": "RefreshResult", "error": "ErrorInfo", "responseHeaders": "ResponseHeadersEntry" },
   RefreshResult: { "card": "CardRefreshResult" },
@@ -874,10 +877,15 @@ export class GrpcPaymentMethodClient {
     return callGrpc(this.ffi, this.config, "payment_method/create",
       req, types.PaymentMethodServiceCreateRequest, types.PaymentMethodServiceCreateResponse);
   }
-  /** PaymentMethodService.Get — Retrieve payment method details from the payment processor. */
+  /** PaymentMethodService.Get — Retrieve payment instrument details and credentials from the payment processor. */
   async paymentMethodGet(req: unknown): Promise<unknown> {
     return callGrpc(this.ffi, this.config, "payment_method/payment_method_get",
       req, types.PaymentMethodServiceGetRequest, types.PaymentMethodServiceGetResponse);
+  }
+  /** PaymentMethodService.GetAccountDetails — Retrieve provider-reported details of the account associated with a payment method, such as registered names and contact details. Does not verify ownership. */
+  async getAccountDetails(req: unknown): Promise<unknown> {
+    return callGrpc(this.ffi, this.config, "payment_method/get_account_details",
+      req, types.PaymentMethodServiceGetAccountDetailsRequest, types.PaymentMethodServiceGetAccountDetailsResponse);
   }
   /** PaymentMethodService.Refresh — Refresh a payment method the caller already holds in full. The request carries the instrument itself, not a reference to it: use Refresh when you own the complete payment method details and the provider exposes an endpoint that evaluates them. */
   async refresh(req: unknown): Promise<unknown> {
