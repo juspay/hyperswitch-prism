@@ -1,3 +1,6 @@
+use domain_types::connector_types::{
+    GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
+};
 use std::collections::HashSet;
 use std::str::FromStr;
 
@@ -111,6 +114,7 @@ pub trait ConnectorServiceTrait<T: PaymentMethodDataTypes>:
     + RechargeV2
     + CreatePaymentMethodV2
     + GetPaymentMethodV2
+    + GetPaymentMethodAccountDetailsV2
     + RefreshPaymentMethodV2<T>
     + PaymentVoidV2
     + PaymentVoidPostCaptureV2
@@ -208,7 +212,11 @@ pub trait AuthenticatorServiceTrait<T: PaymentMethodDataTypes>:
     + ClientAuthentication
     + PaymentTokenV2<T>
     + GetPaymentMethodV2
+    + GetPaymentMethodAccountDetailsV2
     + PaymentMethodEligibilityV2
+    + PaymentPreAuthenticateV2<T>
+    + PaymentAuthenticateV2<T>
+    + PaymentPostAuthenticateV2<T>
 {
 }
 
@@ -221,10 +229,8 @@ pub type BoxedFrmConnector = Box<&'static (dyn FrmServiceTrait + Sync)>;
 pub type BoxedPayoutConnector<T = domain_types::payment_method_data::DefaultPCIHolder> =
     Box<&'static (dyn PayoutServiceTrait<T> + Sync)>;
 
-pub type BoxedAuthenticatorConnector = Box<
-    &'static (dyn AuthenticatorServiceTrait<domain_types::payment_method_data::DefaultPCIHolder>
-                  + Sync),
->;
+pub type BoxedAuthenticatorConnector<T = domain_types::payment_method_data::DefaultPCIHolder> =
+    Box<&'static (dyn AuthenticatorServiceTrait<T> + Sync)>;
 
 /// Validate the common PSync contract used by connectors whose lookup requires a
 /// connector-generated transaction id.
@@ -247,6 +253,10 @@ pub fn validate_psync_connector_transaction_id(
 }
 
 pub trait ValidationTrait: ConnectorCommon {
+    fn should_do_get_account_details(&self) -> bool {
+        false
+    }
+
     fn should_do_order_create(&self) -> bool {
         false
     }
@@ -433,6 +443,16 @@ pub trait GetPaymentMethodV2:
     PaymentFlowData,
     GetPaymentMethodData,
     GetPaymentMethodResponseData,
+>
+{
+}
+
+pub trait GetPaymentMethodAccountDetailsV2:
+    ConnectorIntegrationV2<
+    connector_flow::GetPaymentMethodAccountDetails,
+    PaymentFlowData,
+    GetPaymentMethodAccountDetailsData,
+    GetPaymentMethodAccountDetailsResponseData,
 >
 {
 }

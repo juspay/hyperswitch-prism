@@ -132,7 +132,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
             merchant_account: auth_type.merchant_account,
             amount: Amount {
                 currency: router_data.request.currency.to_string(),
-                value: router_data.request.minor_refund_amount,
+                // `refund_money: Money` (private fields) - convert, don't unpack.
+                value: domain_types::utils::convert_amount(
+                    &common_utils::types::MinorUnitForConnector,
+                    &router_data.request.refund_money,
+                )?,
             },
             merchant_refund_reason: router_data.request.reason.clone(),
             reference: router_data.request.refund_id.clone(),
@@ -175,11 +179,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
         let router_data = &item.router_data;
         
         Ok(Self {
-            amount: Some(router_data.request.minor_refund_amount),
+            amount: Some(domain_types::utils::convert_amount(
+                &common_utils::types::MinorUnitForConnector,
+                &router_data.request.refund_money,
+            )?),
             currency: Some(router_data.request.currency.to_string()),
             reason: router_data.request.reason.clone(),
             description: None,
-            metadata: router_data.request.metadata.clone(),
+            // RefundsData has no `metadata` field; carry connector data in
+            // `refund_connector_metadata` / `connector_feature_data` if needed.
+            metadata: None,
             idempotency_key: Some(router_data.request.refund_id.clone()),
             refund_type: Some(RefundType::Full), // Determine based on amount vs original
         })
@@ -844,11 +853,11 @@ fn try_from(
 }
 
 fn is_partial_refund(request: &RefundsData) -> bool {
-    // Both operands must be the SAME type. `RefundsData` carries the amounts twice
-    // (domain_types/src/connector_types.rs:3471): `payment_amount: i64` /
-    // `refund_amount: i64`, and `minor_payment_amount: MinorUnit` /
-    // `minor_refund_amount: MinorUnit`. Compare minor-with-minor.
-    request.minor_refund_amount < request.minor_payment_amount
+    // `RefundsData` (domain_types/src/connector_types.rs) carries the amounts as
+    // `payment_money: Money` / `refund_money: Money`; the old `refund_amount`,
+    // `payment_amount`, `minor_*` fields are gone. `Money` fields are private,
+    // so compare the `MinorUnit`s through `.amount()`.
+    request.refund_money.amount() < request.payment_money.amount()
 }
 ```
 
@@ -879,8 +888,8 @@ fn try_from(
 
 > `RefundsData` has **no** `payment_method` field — verify with
 > `awk '/pub struct RefundsData/,/^}/' crates/types-traits/domain_types/src/connector_types.rs`.
-> The fields available to gate on are `refund_amount` / `payment_amount` (and their `minor_*`
-> counterparts), `currency`, `capture_method`, `connector_transaction_id`, and the carriers
+> The fields available to gate on are `refund_money` / `payment_money` (`Money`; read with
+> `.amount()`), `currency`, `capture_method`, `connector_transaction_id`, and the carriers
 > `connector_feature_data` / `refund_connector_metadata`.
 > If the connector's refund support depends on the **payment method**, that fact is not in
 > `RefundsData`: it must be written into `connector_metadata` during Authorize and read back
@@ -894,7 +903,7 @@ fn try_from(
     let req = &router_data.request;
 
     // Gate on a field RefundsData actually carries. Partial refunds are the common case:
-    if req.refund_amount != req.payment_amount {
+    if req.refund_money != req.payment_money {
         return Err(IntegrationError::NotSupported {
             message: "Partial refunds are not supported by this connector".to_string(),
             connector: "{connector_name_lower}",
@@ -1023,109 +1032,7 @@ fn try_from(
 
 ## Testing Strategies
 
-### Unit Test Structure
-```rust
-#[cfg(test)]
-mod refund_tests {
-    use super::*;
-
-    #[test]
-    fn test_refund_request_empty_body() {
-        let router_data = create_test_refund_router_data();
-        let refund_request = {ConnectorName}RefundRequest::try_from(&router_data);
-        
-        assert!(refund_request.is_ok());
-        // For empty body refunds, verify serialization produces {}
-        let serialized = serde_json::to_string(&refund_request.unwrap()).unwrap();
-        assert_eq!(serialized, "{}");
-    }
-
-    #[test]
-    fn test_refund_response_transformation() {
-        let response = {ConnectorName}RefundResponse {
-            status: "pending".to_string(),
-            id: "refund_123".to_string(),
-            links: create_test_links(),
-        };
-
-        let router_data = create_test_refund_router_data();
-        let response_router_data = ResponseRouterData {
-            response,
-            router_data: router_data,
-            http_code: 200,
-        };
-
-        let result = RouterDataV2::try_from(response_router_data);
-        assert!(result.is_ok());
-        
-        let result_data = result.unwrap();
-        match result_data.response {
-            Ok(RefundsResponseData { refund_status, .. }) => {
-                assert_eq!(refund_status, RefundStatus::Pending);
-            }
-            _ => panic!("Expected successful refund response"),
-        }
-    }
-
-    #[test]
-    fn test_refund_status_mapping() {
-        // Test common status patterns across different connectors
-        assert_eq!(
-            map_connector_refund_status("pending"),
-            RefundStatus::Pending
-        );
-        assert_eq!(
-            map_connector_refund_status("processing"),
-            RefundStatus::Pending
-        );
-        assert_eq!(
-            map_connector_refund_status("completed"),
-            RefundStatus::Success
-        );
-        assert_eq!(
-            map_connector_refund_status("succeeded"),
-            RefundStatus::Success
-        );
-        assert_eq!(
-            map_connector_refund_status("failed"),
-            RefundStatus::Failure
-        );
-        assert_eq!(
-            map_connector_refund_status("declined"),
-            RefundStatus::Failure
-        );
-    }
-
-    #[test]
-    fn test_url_construction() {
-        let router_data = create_test_refund_router_data();
-        let connector = {ConnectorName}::new();
-        
-        let url = connector.get_url(&router_data).unwrap();
-        assert!(url.contains("/payments/"));
-        assert!(url.ends_with("/refunds"));
-    }
-}
-```
-
-### Integration Test Pattern
-```rust
-#[tokio::test]
-async fn test_full_refund_flow() {
-    // 1. Create a payment first
-    let payment_response = create_test_payment().await;
-    assert!(payment_response.is_ok());
-    
-    // 2. Process refund
-    let refund_request = create_refund_request(&payment_response.unwrap());
-    let refund_response = process_refund(refund_request).await;
-    assert!(refund_response.is_ok());
-    
-    // 3. Check refund status with RSync
-    let sync_response = sync_refund_status(&refund_response.unwrap()).await;
-    assert!(sync_response.is_ok());
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration with Existing Connectors
 

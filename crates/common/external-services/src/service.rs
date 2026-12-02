@@ -928,11 +928,11 @@ where
                 _ => updated_router_data,
             };
             connector_request = connector_request.map(|mut req| {
+                req.add_header(
+                    consts::X_REQUEST_ID,
+                    Maskable::Masked(Secret::new(event_params.request_id.to_string())),
+                );
                 if event_params.shadow_mode {
-                    req.add_header(
-                        consts::X_REQUEST_ID,
-                        Maskable::Masked(Secret::new(event_params.request_id.to_string())),
-                    );
                     req.add_header(
                         consts::X_SOURCE_NAME,
                         Maskable::Masked(Secret::new(consts::X_CONNECTOR_SERVICE.to_string())),
@@ -1429,8 +1429,14 @@ where
     if external_call_attempted
         && (event_params.log_fields_enabled || event_params.masking_keys.enabled)
     {
+        let empty_fields = CompiledLogFields::default();
         apply_log_fields(
-            event_params.log_fields,
+            // Response masking must not enable transformations disabled by config.
+            if event_params.log_fields_enabled {
+                event_params.log_fields
+            } else {
+                &empty_fields
+            },
             connector_reply
                 .as_ref()
                 .map(|(body, content_type)| ConnectorResponseForLogging {
@@ -1540,7 +1546,8 @@ pub async fn call_connector_api(
     let url = Url::parse(&request.url).change_context(ApiClientError::UrlEncodingFailed)?;
     let connector_host = url.host_str().unwrap_or("unknown").to_string();
 
-    let should_bypass_proxy = proxy.bypass_urls.contains(&url.to_string());
+    let should_bypass_proxy = proxy.bypass_urls.contains(&url.to_string())
+        || proxy.bypass_hosts.contains(&connector_host);
 
     let proxy_name = header_proxy_name.unwrap_or("primary");
 

@@ -138,6 +138,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::marker::Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for {ConnectorName}<T>
 {
+    // Required, no default. Pick this connector's PSync lookup key explicitly.
+    fn validate_psync_reference_id(
+        &self,
+        data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), IntegrationError> {
+        connector_types::validate_psync_connector_transaction_id(data)
+    }
 }
 
 // Add other trait implementations as needed...
@@ -543,7 +551,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
         };
 
         Ok(Self {
-            amount: item.amount, // Use converted amount from RouterData
+            // Converter declared in `amount_converters: [..]` (cybersource/transformers.rs:4468-4471).
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: router_data.request.currency.to_string(),
             payment_method,
             reference: router_data.resource_common_data.connector_request_reference_id.clone(),
@@ -629,25 +642,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
         })
     }
 }
-
-// Helper struct for router data transformation
-pub struct {ConnectorName}RouterData<T, U> {
-    pub amount: {AmountType},
-    pub router_data: T,
-    pub connector: U,
-}
-
-impl<T, U> TryFrom<({AmountType}, T, U)> for {ConnectorName}RouterData<T, U> {
-    type Error = error_stack::Report<IntegrationError>;
-    
-    fn try_from((amount, router_data, connector): ({AmountType}, T, U)) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount,
-            router_data,
-            connector,
-        })
-    }
-}
 ```
 
 ## Legacy Manual Pattern (Reference)
@@ -706,7 +700,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> CustomResult<Option<RequestContent>, errors::IntegrationError> {
         let converted_amount = self
             .amount_converter
-            .convert(req.request.amount.amount, req.request.currency)
+            .convert(&req.request.money)
             .change_context(errors::IntegrationError::RequestEncodingFailed { context: Default::default() })?;
         
         let connector_router_data = {ConnectorName}RouterData::try_from((converted_amount, req))?;
@@ -746,6 +740,32 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
         self.build_error_response(res, event_builder, connector_config)
+    }
+}
+```
+
+### Transformers File (Manual Implementation)
+
+Without `create_all_prerequisites!` there is no generated `{ConnectorName}RouterData`, so the
+manual style declares its own wrapper carrying the amount `get_request_body` already converted
+from `&req.request.money` (mirrors `RazorpayRouterData`,
+`crates/integrations/connector-integration/src/connectors/razorpay/transformers.rs:209-221`).
+Never declare this next to the macro: it would duplicate the generated type.
+
+```rust
+pub struct {ConnectorName}RouterData<T> {
+    pub amount: {AmountType},
+    pub router_data: T,
+}
+
+impl<T> TryFrom<({AmountType}, T)> for {ConnectorName}RouterData<T> {
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from((amount, router_data): ({AmountType}, T)) -> Result<Self, Self::Error> {
+        Ok(Self {
+            amount,
+            router_data,
+        })
     }
 }
 ```
@@ -1271,101 +1291,7 @@ fn map_connector_status_to_attempt_status(
 
 ## Testing Patterns
 
-### Unit Test Structure
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use domain_types::connector_types::PaymentFlowData;
-    use common_enums::{Currency, AttemptStatus};
-
-    #[test]
-    fn test_authorize_request_transformation() {
-        // Test request transformation
-        let router_data = create_test_router_data();
-        let connector_req = {ConnectorName}AuthorizeRequest::try_from(&router_data);
-        
-        assert!(connector_req.is_ok());
-        let req = connector_req.unwrap();
-        assert_eq!(req.amount, MinorUnit::new(1000));
-        assert_eq!(req.currency, "USD");
-    }
-
-    #[test]
-    fn test_authorize_response_transformation() {
-        // Test response transformation
-        let response = {ConnectorName}AuthorizeResponse {
-            id: "test_transaction_id".to_string(),
-            status: {ConnectorName}PaymentStatus::Succeeded,
-            amount: Some(1000),
-            reference: Some("test_ref".to_string()),
-            error: None,
-        };
-
-        let router_data = create_test_router_data();
-        let response_router_data = ResponseRouterData {
-            response,
-            router_data: router_data,
-            http_code: 200,
-        };
-
-        let result = RouterDataV2::try_from(response_router_data);
-        assert!(result.is_ok());
-        
-        let router_data_result = result.unwrap();
-        assert_eq!(router_data_result.resource_common_data.status, AttemptStatus::Charged);
-    }
-
-    #[test]
-    fn test_error_response_handling() {
-        // Test error response handling
-        let error_response = {ConnectorName}ErrorResponse {
-            error_code: Some("INSUFFICIENT_FUNDS".to_string()),
-            error_message: Some("Insufficient funds".to_string()),
-            error_description: Some("Card has insufficient funds".to_string()),
-            transaction_id: Some("txn_123".to_string()),
-        };
-
-        // Test error response transformation
-        // ... assertions
-    }
-
-    fn create_test_router_data() -> RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<DefaultPCIHolder>, PaymentsResponseData> {
-        // Create test router data structure
-        // ... implementation
-    }
-}
-```
-
-### Integration Test Pattern
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-    
-    #[tokio::test]
-    async fn test_authorize_flow_integration() {
-        let connector = {ConnectorName}::new();
-        
-        // Mock request data
-        let request_data = create_test_authorize_request();
-        
-        // Test headers generation
-        let headers = connector.get_headers(&request_data).unwrap();
-        assert!(headers.contains(&("Content-Type".to_string(), "application/json".into())));
-        
-        // Test URL generation
-        let url = connector.get_url(&request_data).unwrap();
-        assert!(url.contains("{base_url}"));
-        
-        // Test request body generation
-        let request_body = connector.get_request_body(&request_data).unwrap();
-        assert!(request_body.is_some());
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Common Helper Functions
 
@@ -1448,18 +1374,13 @@ let (country_code, number) = phone_data.parse_phone_number()?;
 ### Amount Conversion Helpers
 
 ```rust
-// Helper function for amount conversion
-pub fn convert_amount(
-    amount_converter: &dyn AmountConvertor<Output = {AmountType}>,
-    amount: MinorUnit,
-    currency: common_enums::Currency,
-) -> Result<{AmountType}, IntegrationError> {
-    amount_converter
-        .convert(amount, currency)
-        .change_context(IntegrationError::RequestEncodingFailed {
-            context: Default::default(),
-        })
-}
+// Don't hand-roll a conversion helper: use the shared one.
+// domain_types::utils::convert_amount<T>(
+//     amount_convertor: &dyn AmountConvertor<Output = T>,
+//     money: &Money,
+// ) -> Result<T, Report<IntegrationError>>
+use domain_types::utils::convert_amount;
+let amount: {AmountType} = convert_amount(self.amount_converter, &req.request.money)?;
 
 // Amount validation
 pub fn validate_amount(amount: MinorUnit) -> Result<(), IntegrationError> {
@@ -1616,12 +1537,7 @@ pub fn extract_transaction_reference(response: &{ConnectorName}AuthorizeResponse
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test request transformation
-  - [ ] Test response transformation  
-  - [ ] Test error response handling
-  - [ ] Test status mapping
-  - [ ] Test authentication header generation
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test headers generation
