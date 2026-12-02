@@ -3850,6 +3850,7 @@ impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             acs_reference_number: None,
             directory_server_id: None,
             scheme_id: None,
+            authentication_stage: None,
         };
 
         Ok(Self {
@@ -4305,6 +4306,7 @@ impl Gp3ds2AuthenticationResponse {
             acs_reference_number: None,
             directory_server_id: None,
             scheme_id: None,
+            authentication_stage: None,
         }
     }
 
@@ -4770,6 +4772,7 @@ mod tests {
             acs_reference_number: None,
             directory_server_id: None,
             scheme_id: None,
+            authentication_stage: None,
         }
     }
 
