@@ -8,6 +8,7 @@ import {
   projectsForConnector,
   ucsUrlForHsContainer,
 } from "../framework/runtime/command.js";
+import { selectUiProjects } from "../framework/runtime/playwright-ui.js";
 import { loadConnectors } from "../framework/connectors/registry.js";
 
 if (process.env.CI) {
@@ -34,6 +35,7 @@ const projects = projectsForConnector(
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 const env = commandEnvironment(command);
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 if (!command.hsBaseUrl) {
   run(npm, ["run", "stack:up"], env);
@@ -41,6 +43,7 @@ if (!command.hsBaseUrl) {
 } else {
   await checkExternalHs(command.hsBaseUrl);
 }
+if (!command.headless) selectUiProjects(root, projects, env);
 run(npx, playwrightArguments(projects, command.headless), env);
 
 async function checkExternalHs(baseUrl: string): Promise<void> {
@@ -122,7 +125,6 @@ function applyManagedTargetMetadata(
   env: NodeJS.ProcessEnv,
   command: ReturnType<typeof parseE2eCommand>,
 ): void {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const versions = JSON.parse(
     readFileSync(resolve(root, ".runtime/versions.json"), "utf8"),
   ) as {
