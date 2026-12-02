@@ -2677,14 +2677,13 @@ pub fn get_datatrans_event_type(
     status: DatatransPaymentStatus,
 ) -> EventType {
     match (transaction_type, status) {
-        // Payment
         (
-            DatatransTransactionType::Payment,
+            DatatransTransactionType::Payment | DatatransTransactionType::CardCheck,
             DatatransPaymentStatus::Initialized | DatatransPaymentStatus::Authenticated,
         ) => EventType::PaymentIntentProcessing,
 
         (
-            DatatransTransactionType::Payment,
+            DatatransTransactionType::Payment | DatatransTransactionType::CardCheck,
             DatatransPaymentStatus::ChallengeOngoing | DatatransPaymentStatus::ChallengeRequired,
         ) => EventType::PaymentActionRequired,
 
@@ -2693,7 +2692,7 @@ pub fn get_datatrans_event_type(
         }
 
         (
-            DatatransTransactionType::Payment,
+            DatatransTransactionType::Payment | DatatransTransactionType::CardCheck,
             DatatransPaymentStatus::Settled | DatatransPaymentStatus::Transmitted,
         ) => EventType::PaymentIntentCaptureSuccess,
 
@@ -2701,45 +2700,25 @@ pub fn get_datatrans_event_type(
             EventType::PaymentIntentAuthorizationFailure
         }
 
-        (DatatransTransactionType::Payment, DatatransPaymentStatus::Canceled) => {
-            EventType::PaymentIntentCancelled
+        (
+            DatatransTransactionType::Payment | DatatransTransactionType::CardCheck,
+            DatatransPaymentStatus::Canceled,
+        ) => EventType::PaymentIntentCancelled,
+
+        (DatatransTransactionType::CardCheck, DatatransPaymentStatus::Authorized) => {
+            EventType::PaymentIntentCaptureSuccess
         }
-
-        // CardCheck
-        (
-            DatatransTransactionType::CardCheck,
-            DatatransPaymentStatus::Initialized | DatatransPaymentStatus::Authenticated,
-        ) => EventType::PaymentIntentProcessing,
-
-        (
-            DatatransTransactionType::CardCheck,
-            DatatransPaymentStatus::ChallengeOngoing | DatatransPaymentStatus::ChallengeRequired,
-        ) => EventType::PaymentActionRequired,
-
-        (
-            DatatransTransactionType::CardCheck,
-            DatatransPaymentStatus::Authorized
-            | DatatransPaymentStatus::Settled
-            | DatatransPaymentStatus::Transmitted,
-        ) => EventType::PaymentIntentSuccess,
 
         (DatatransTransactionType::CardCheck, DatatransPaymentStatus::Failed) => {
             EventType::PaymentIntentFailure
         }
 
-        (DatatransTransactionType::CardCheck, DatatransPaymentStatus::Canceled) => {
-            EventType::PaymentIntentCancelled
-        }
-
         // Credit (Refund)
-        (DatatransTransactionType::Credit, DatatransPaymentStatus::Initialized)
-        | (DatatransTransactionType::Credit, DatatransPaymentStatus::Authenticated) => {
-            EventType::RefundProcessing
-        }
-
         (
             DatatransTransactionType::Credit,
-            DatatransPaymentStatus::Authorized
+            DatatransPaymentStatus::Initialized
+            | DatatransPaymentStatus::Authenticated
+            | DatatransPaymentStatus::Authorized
             | DatatransPaymentStatus::ChallengeOngoing
             | DatatransPaymentStatus::ChallengeRequired,
         ) => EventType::RefundProcessing,
