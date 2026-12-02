@@ -2,6 +2,9 @@ pub mod transformers;
 
 use std::fmt::Debug;
 
+#[cfg(test)]
+mod test;
+
 use common_enums::CurrencyUnit;
 use common_utils::{
     errors::CustomResult, events, ext_traits::ByteSliceExt, types::StringMajorUnit,
@@ -316,7 +319,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         _data: &PaymentsSyncData,
         payment_flow_data: &PaymentFlowData,
     ) -> CustomResult<(), errors::IntegrationError> {
-        worldpayraft::get_sync_api_transaction_id(payment_flow_data).map(|_| ())
+        worldpayraft::sync_api_transaction_id(&payment_flow_data.connector_request_reference_id)
+            .map(|_| ())
     }
 }
 
