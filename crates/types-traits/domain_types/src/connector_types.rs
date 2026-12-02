@@ -78,7 +78,6 @@ pub enum ConnectorEnum {
     Payu,
     Cashtocode,
     Novalnet,
-    Netcetera,
     Nexinets,
     Noon,
     Braintree,
@@ -183,6 +182,7 @@ pub enum ConnectorEnum {
     Ecommpay,
     Payhound,
     Revpay,
+    Kgp,
 }
 
 // snake case for enum variants
@@ -225,7 +225,7 @@ pub enum FrmConnectorEnum {
     ClearsaleBr,
 }
 
-/// Enum representing connectors that support authenticator flows (account linking, identity verification)
+/// Enum representing connectors that support authenticator flows (3DS, account linking, identity verification)
 #[derive(
     Clone,
     Copy,
@@ -241,6 +241,7 @@ pub enum FrmConnectorEnum {
 )]
 #[strum(serialize_all = "snake_case")]
 pub enum AuthenticatorConnectorEnum {
+    Netcetera,
     Plaid,
 }
 
@@ -387,6 +388,7 @@ impl ForeignTryFrom<AuthType> for AuthenticatorConnectorEnum {
     fn foreign_try_from(config: AuthType) -> Result<Self, error_stack::Report<Self::Error>> {
         match config {
             AuthType::Plaid(_) => Ok(Self::Plaid),
+            AuthType::Netcetera(_) => Ok(Self::Netcetera),
             _ => Err(error_stack::Report::new(
                 IntegrationError::InvalidDataFormat {
                     field_name: "connector",
@@ -1792,12 +1794,15 @@ pub struct PaymentsAuthorizeData<T: PaymentMethodDataTypes> {
     pub recipient_details: Option<RecipientDetails>,
     /// Details about the sender of funds for account-funded transactions.
     pub sender_details: Option<SenderDetails>,
-    /// Connector-specific additional details (e.g. purpose of payment for Checkout.com).
+    /// Purpose of payment for the selected connector.
+    pub purpose_of_payment: Option<String>,
+    /// Connector-specific additional details.
     pub additional_connector_details: Option<AdditionalConnectorDetails>,
     /// Full customer details including date of birth, name, phone, etc.
     pub customer: Option<CustomerInfo>,
     /// Merchant business country, used for country-specific connector rules.
     pub business_country: Option<common_enums::CountryAlpha2>,
+    pub merchant_details: Option<crate::frm::frm_types::MerchantDetails>,
     /// Opt in to address verification when billing details are available.
     /// Only `Some(true)` requests AVS; connectors decide how to send it.
     pub enable_avs_check: Option<bool>,
@@ -2432,12 +2437,13 @@ impl<T: PaymentMethodDataTypes> PaymentsPreAuthenticateData<T> {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SdkInformation {
     pub sdk_app_id: String,
-    pub sdk_enc_data: String,
+    pub sdk_enc_data: Secret<String>,
     pub sdk_ephem_pub_key: std::collections::HashMap<String, String>,
     pub sdk_trans_id: String,
     pub sdk_reference_number: String,
     pub sdk_max_timeout: u8,
     pub sdk_type: Option<SdkType>,
+    pub sdk_server_signed_content: Option<Secret<String>>,
     pub device_details: Option<DeviceDetails>,
 }
 
@@ -2469,6 +2475,68 @@ pub enum DeviceChannel {
     App,
     #[serde(rename = "BRW")]
     Browser,
+    /// 3DS Requestor Initiated (EMVCo deviceChannel "03").
+    #[serde(rename = "3RI")]
+    ThreeRi,
+}
+
+/// EMVCo `threeDSRequestorChallengeInd` (3DS 2.2 codes 01-09).
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
+pub enum ThreeDsRequestorChallengeIndicator {
+    #[serde(rename = "01")]
+    NoPreference,
+    #[serde(rename = "02")]
+    NoChallengeRequested,
+    #[serde(rename = "03")]
+    ChallengeRequested,
+    #[serde(rename = "04")]
+    ChallengeMandated,
+    #[serde(rename = "05")]
+    NoChallengeTransactionalRiskAnalysis,
+    #[serde(rename = "06")]
+    NoChallengeDataShareOnly,
+    #[serde(rename = "07")]
+    NoChallengeScaAlreadyPerformed,
+    #[serde(rename = "08")]
+    NoChallengeWhitelistExemption,
+    #[serde(rename = "09")]
+    ChallengeWhitelistPrompt,
+}
+
+/// EMVCo `threeDSRequestorAuthenticationInd` (codes 01-07).
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
+pub enum ThreeDsRequestorAuthenticationIndicator {
+    #[serde(rename = "01")]
+    Payment,
+    #[serde(rename = "02")]
+    Recurring,
+    #[serde(rename = "03")]
+    Installment,
+    #[serde(rename = "04")]
+    AddCard,
+    #[serde(rename = "05")]
+    MaintainCard,
+    #[serde(rename = "06")]
+    CardholderVerification,
+    #[serde(rename = "07")]
+    BillingAgreement,
+}
+
+/// EMVCo `messageCategory`.
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
+pub enum ThreeDsMessageCategory {
+    #[serde(rename = "01")]
+    PaymentAuthentication,
+    #[serde(rename = "02")]
+    NonPaymentAuthentication,
+}
+
+/// EMVCo AReq `acquirer` object.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct AcquirerDetails {
+    pub acquirer_bin: Option<String>,
+    pub acquirer_merchant_id: Option<String>,
+    pub acquirer_country_code: Option<common_enums::CountryAlpha2>,
 }
 
 #[derive(Debug, Clone)]
@@ -2490,6 +2558,19 @@ pub struct PaymentsAuthenticateData<T: PaymentMethodDataTypes> {
     pub domain_data: Option<DomainData>,
     pub sdk_information: Option<SdkInformation>,
     pub device_channel: Option<DeviceChannel>,
+    /// EMVCo AReq `merchant` object (name, MCC, country).
+    pub merchant_details: Option<crate::frm::frm_types::MerchantDetails>,
+    /// EMVCo AReq `acquirer` object.
+    pub acquirer_details: Option<AcquirerDetails>,
+    /// EMVCo `threeDSRequestorChallengeInd`.
+    pub three_ds_requestor_challenge_indicator: Option<ThreeDsRequestorChallengeIndicator>,
+    /// EMVCo `threeDSRequestorAuthenticationInd`.
+    pub three_ds_requestor_authentication_indicator:
+        Option<ThreeDsRequestorAuthenticationIndicator>,
+    /// EMVCo `messageCategory`.
+    pub message_category: Option<ThreeDsMessageCategory>,
+    /// EMVCo `threeDSCompInd`: outcome of the 3DS Method (DDC) step.
+    pub threeds_completion_indicator: Option<ThreeDsCompletionIndicator>,
     /// Stored-credential intent, for connectors whose Authenticate leg can charge
     pub setup_future_usage: Option<common_enums::FutureUsage>,
     pub customer_acceptance: Option<CustomerAcceptance>,
@@ -2605,6 +2686,7 @@ pub struct PaymentsPostAuthenticateData<T: PaymentMethodDataTypes> {
     pub enrolled_for_3ds: bool,
     pub redirect_response: Option<ContinueRedirectionResponse>,
     pub capture_method: Option<common_enums::CaptureMethod>,
+    pub authentication_data: Option<router_request_types::AuthenticationData>,
     pub connector_order_reference_id: Option<String>,
 }
 
@@ -3961,7 +4043,9 @@ pub struct SetupMandateRequestData<T: PaymentMethodDataTypes> {
     pub recipient_details: Option<RecipientDetails>,
     /// Details about the sender of funds for account-funded transactions.
     pub sender_details: Option<SenderDetails>,
-    /// Connector-specific additional details (e.g. purpose of payment for Checkout.com).
+    /// Purpose of payment for the selected connector.
+    pub purpose_of_payment: Option<String>,
+    /// Connector-specific additional details.
     pub additional_connector_details: Option<AdditionalConnectorDetails>,
     /// Full customer details including date of birth, name, phone, etc.
     pub customer: Option<CustomerInfo>,
@@ -4088,7 +4172,9 @@ pub struct RepeatPaymentData<T: PaymentMethodDataTypes> {
     pub recipient_details: Option<RecipientDetails>,
     /// Details about the sender of funds for account-funded transactions.
     pub sender_details: Option<SenderDetails>,
-    /// Connector-specific additional details (e.g. purpose of payment for Checkout.com).
+    /// Purpose of payment for the selected connector.
+    pub purpose_of_payment: Option<String>,
+    /// Connector-specific additional details.
     pub additional_connector_details: Option<AdditionalConnectorDetails>,
     /// Full customer details including date of birth, name, phone, etc.
     pub customer: Option<CustomerInfo>,
@@ -6656,6 +6742,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Ecommpay(_) => Ok(Self::Payment(ConnectorEnum::Ecommpay)),
             AuthType::Payhound(_) => Ok(Self::Payment(ConnectorEnum::Payhound)),
             AuthType::Revpay(_) => Ok(Self::Payment(ConnectorEnum::Revpay)),
+            AuthType::Kgp(_) => Ok(Self::Payment(ConnectorEnum::Kgp)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),
             AuthType::TsysTransit(_) => Ok(Self::Payment(ConnectorEnum::TsysTransit)),
             AuthType::GlobalpaymentsRealex(_) => {
@@ -6677,6 +6764,9 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::ClearsaleBr(_) => Ok(Self::Frm(FrmConnectorEnum::ClearsaleBr)),
             AuthType::Givepayments(_) => Ok(Self::Payment(ConnectorEnum::Givepayments)),
             AuthType::Santander(_) => Ok(Self::Payout(PayoutConnectorEnum::Santander)),
+            AuthType::Netcetera(_) => {
+                Ok(Self::Authenticator(AuthenticatorConnectorEnum::Netcetera))
+            }
         }
     }
 }
@@ -6792,26 +6882,31 @@ impl SenderDetails {
 /// Connector-specific additional details passed through the payment request.
 #[derive(Debug, Clone)]
 pub struct AdditionalConnectorDetails {
-    /// Checkout.com-specific additional information.
+    /// Checkout.com-specific additional information retained for legacy payloads.
     pub checkout: Option<CheckoutAdditionalInformation>,
-    /// Worldpayxml-specific additional information.
+    /// Worldpayxml-specific additional information retained for legacy payloads.
     pub worldpayxml: Option<WorldpayxmlAdditionalInformation>,
-    /// Stripe-specific additional information.
+    /// Stripe-specific additional information retained for legacy payloads.
     pub stripe: Option<StripeAdditionalInformation>,
+    /// Request an SCA exemption when the initial CIT completed 3D Secure.
+    pub request_sca_exemption: Option<bool>,
+    /// Worldpayxml account funding transaction type.
+    pub funding_transaction_type: Option<String>,
+    /// Stripe MIT: fail instead of requesting additional customer authentication.
+    pub error_on_requires_action: Option<bool>,
     /// Merchant-supplied connector-specific user-defined data (e.g. Worldpay RAFT UserData1).
     pub user_data1: Option<String>,
     /// Merchant-supplied connector-specific user-defined data (e.g. Worldpay RAFT UserData2).
     pub user_data2: Option<String>,
     /// Merchant-supplied connector-specific user-defined data (e.g. Worldpay RAFT UserData3).
     pub user_data3: Option<String>,
+    /// Destination wallet to include in the connector payment request.
+    pub ewallet: Option<Secret<String>>,
 }
 
 /// Stripe-specific additional information.
 #[derive(Debug, Clone)]
 pub struct StripeAdditionalInformation {
-    /// For MIT (merchant-initiated) payments: when true, Stripe fails the payment outright
-    /// instead of returning a `requires_action` status, since there's no customer present to
-    /// complete additional authentication.
     pub error_on_requires_action: Option<bool>,
 }
 
@@ -6825,6 +6920,5 @@ pub struct WorldpayxmlAdditionalInformation {
 /// Checkout.com-specific additional information.
 #[derive(Debug, Clone)]
 pub struct CheckoutAdditionalInformation {
-    /// Free-text description of the reason or intent behind the payment.
     pub purpose_of_payment: Option<String>,
 }

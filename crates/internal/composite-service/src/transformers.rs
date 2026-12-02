@@ -28,7 +28,7 @@ use grpc_api_types::payments::{
 
 use crate::utils::{
     get_access_token, get_connector_customer_id, get_payment_method_token, get_session_token,
-    grpc_connector_from_connector_variant,
+    get_tokenized_payment_method, grpc_connector_from_connector_variant,
 };
 
 pub trait ForeignFrom<F>: Sized {
@@ -246,6 +246,7 @@ impl
         &CompositeAuthorizeRequest,
         Option<&MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse>,
         Option<&MerchantAuthenticationServiceCreateServerSessionAuthenticationTokenResponse>,
+        Option<&PaymentMethodServiceTokenizeResponse>,
         Option<&CustomerServiceCreateResponse>,
         Option<&PaymentServiceCreateOrderResponse>,
         Option<&PaymentMethodAuthenticationServicePreAuthenticateResponse>,
@@ -259,6 +260,7 @@ impl
             item,
             access_token_response,
             session_token_response,
+            payment_method_tokenize_response,
             create_customer_response,
             create_order_response,
             pre_authenticate_response,
@@ -268,6 +270,7 @@ impl
             &CompositeAuthorizeRequest,
             Option<&MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse>,
             Option<&MerchantAuthenticationServiceCreateServerSessionAuthenticationTokenResponse>,
+            Option<&PaymentMethodServiceTokenizeResponse>,
             Option<&CustomerServiceCreateResponse>,
             Option<&PaymentServiceCreateOrderResponse>,
             Option<&PaymentMethodAuthenticationServicePreAuthenticateResponse>,
@@ -322,7 +325,10 @@ impl
             order_tax_amount: item.order_tax_amount,
             surcharge_amount: None,
             shipping_cost: item.shipping_cost,
-            payment_method: item.payment_method.clone(),
+            payment_method: get_tokenized_payment_method(
+                item.payment_method.clone(),
+                payment_method_tokenize_response,
+            ),
             capture_method: item.capture_method,
             customer: item.customer.clone(),
             address: item.address.clone(),
@@ -374,8 +380,10 @@ impl
             sender_details: item.sender_details.clone(),
             additional_connector_details: item.additional_connector_details.clone(),
             business_country: item.business_country.clone(),
+            merchant_details: item.merchant_details.clone(),
             enable_avs_check: item.enable_avs_check,
             enable_account_name_verification: item.enable_account_name_verification,
+            purpose_of_payment: item.purpose_of_payment.clone(),
         }
     }
 }
@@ -755,6 +763,15 @@ impl
             capture_method: item.capture_method,
             webhook_url: item.webhook_url.clone(),
             domain_data: item.domain_data.clone(),
+            // The remaining typed 3DS request fields are not surfaced on
+            // CompositeAuthorizeRequest, so the composite path cannot drive them.
+            acquirer_details: None,
+            device_channel: None,
+            sdk_information: None,
+            three_ds_requestor_challenge_indicator: None,
+            three_ds_requestor_authentication_indicator: None,
+            message_category: None,
+            threeds_completion_indicator: None,
             // Used by connectors whose Authenticate leg charges the payment (frictionless 3DS)
             setup_future_usage: item.setup_future_usage,
             customer_acceptance: item.customer_acceptance.clone(),
@@ -762,6 +779,7 @@ impl
             payment_channel: item.payment_channel,
             billing_descriptor: item.billing_descriptor.clone(),
             l2_l3_data: item.l2_l3_data.clone(),
+            merchant_details: item.merchant_details.clone(),
         }
     }
 }
@@ -1109,6 +1127,30 @@ impl ForeignFrom<&CompositePaymentMethodGetRequest> for PaymentMethodServiceToke
     }
 }
 
+impl ForeignFrom<&CompositeAuthorizeRequest> for PaymentMethodServiceTokenizeRequest {
+    #[allow(deprecated)]
+    fn foreign_from(item: &CompositeAuthorizeRequest) -> Self {
+        Self {
+            integrity_specifications: item.integrity_specifications,
+            merchant_payment_method_id: item.merchant_payment_method_id.clone(),
+            amount: item.amount,
+            payment_method: item.payment_method.clone(),
+            customer: item.customer.clone(),
+            address: item.address.clone(),
+            metadata: item.metadata.clone(),
+            connector_feature_data: item.connector_feature_data.clone(),
+            return_url: item.return_url.clone(),
+            test_mode: item.test_mode,
+            state: item.state.clone(),
+            split_payments: item.split_payments.clone(),
+            setup_future_usage: item.setup_future_usage,
+            customer_acceptance: item.customer_acceptance.clone(),
+            setup_mandate_details: item.setup_mandate_details.clone(),
+            browser_info: item.browser_info.clone(),
+        }
+    }
+}
+
 impl ForeignFrom<&CompositePaymentMethodEligibilityRequest>
     for PaymentMethodServiceTokenizeRequest
 {
@@ -1326,8 +1368,10 @@ impl
             sender_details: request.sender_details.clone(),
             additional_connector_details: request.additional_connector_details.clone(),
             business_country: request.business_country.clone(),
+            merchant_details: request.merchant_details.clone(),
             enable_avs_check: request.enable_avs_check,
             enable_account_name_verification: request.enable_account_name_verification,
+            purpose_of_payment: request.purpose_of_payment.clone(),
         }
     }
 }
