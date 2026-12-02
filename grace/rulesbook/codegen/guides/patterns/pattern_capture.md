@@ -37,19 +37,24 @@ never existed in this contract.
 
 ```rust
 pub struct PaymentsCaptureData {
-    pub amount_to_capture: Money,                     // NON-Option; minor units in `.amount`
+    pub payment_method_data: Option<PaymentMethodData<DefaultPCIHolder>>,
+    pub capture_money: Money,                         // NON-Option; `.amount()` / `.currency()`
     pub currency: Currency,
     pub connector_transaction_id: ResponseId,         // NON-Option; use get_connector_transaction_id()
     pub multiple_capture_data: Option<MultipleCaptureRequestData>,
     pub connector_feature_data: Option<SecretSerdeValue>,
     pub integrity_object: Option<CaptureIntegrityObject>,
+    pub integrity_specifications: Option<IntegritySpecifications>,
+    pub is_overcapture_enabled: Option<bool>,
     pub browser_info: Option<BrowserInformation>,
     pub capture_method: Option<common_enums::CaptureMethod>,
     pub metadata: Option<SecretSerdeValue>,
-    pub order_tax_amount: Option<MinorUnit>,
+    pub domain_data: Option<DomainData>,
+    pub order_tax_money: Option<Money>,
     pub merchant_order_id: Option<String>,
     pub split_payments: Option<SplitPaymentsDetails>,
     pub split_settlement: Option<Box<SplitSettlement>>,
+    pub currency_conversion_data: Option<CurrencyConversionData>,
 }
 ```
 
@@ -58,8 +63,10 @@ Consequences:
 | Old idiom | Why it fails | Use instead |
 |---|---|---|
 | `request.payment_amount` | field does not exist → **E0609** | there is no authorized amount in the request; see below |
-| `request.amount_to_capture.is_none()` | not an `Option` → **E0599** | `amount_to_capture` is always present |
-| `request.amount_to_capture == Some(x)` | type mismatch → **E0308** | `request.amount_to_capture == x` (Money) or compare minor units via `amount_to_capture.amount` |
+| `request.amount_to_capture` / `request.minor_amount_to_capture` | renamed → **E0609** | `request.capture_money` (`Money`) |
+| `request.capture_money.amount` (field access) | `Money` fields are private → **E0616** | `request.capture_money.amount()` / `.currency()` |
+| `request.capture_money.is_none()` | not an `Option` → **E0599** | `capture_money` is always present |
+| `request.capture_money == Some(x)` | type mismatch → **E0308** | `request.capture_money == x` (Money) or compare minor units via `capture_money.amount()` |
 | `request.connector_transaction_id.as_ref().unwrap()` | it is a `ResponseId` enum | `request.get_connector_transaction_id()?` |
 
 **Partial-capture detection is connector-specific.** The capture request tells you
@@ -112,7 +119,7 @@ status: AttemptStatus::Charged, // Hardcoded!
 let status = common_enums::AttemptStatus::from(response.status.clone());
 
 // WRONG - Unnecessary validation
-if item.amount.get_amount_as_i64() <= 0 { ... } // Already validated upstream
+if router_data.request.capture_money.amount().get_amount_as_i64() <= 0 { ... } // Already validated upstream
 
 // CORRECT - API-required validation with purpose
 // Purpose: API requires original transaction reference for capture
@@ -649,7 +656,12 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, PaymentFlowData, Pa
         let transaction_id = router_data.request.get_connector_transaction_id()?;
 
         Ok(Self {
-            amount: item.amount, // Converted amount from RouterData
+            // Converter declared in `amount_converters: [..]` (noon/transformers.rs:1193-1196).
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.capture_money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: router_data.request.currency.to_string(),
             transaction_id: Some(transaction_id.clone()),
             reference: Some(router_data.resource_common_data.connector_request_reference_id.clone()),
@@ -684,7 +696,11 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, PaymentFlowData, Pa
                 merchant_authentication: auth,
                 transaction_request: {ConnectorName}CaptureTransactionDetails {
                     transaction_type: {ConnectorName}TransactionType::PriorAuthCaptureTransaction,
-                    amount: item.amount,
+                    amount: item
+                        .connector
+                        .amount_converter
+                        .convert(&router_data.request.capture_money)
+                        .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
                     ref_trans_id: transaction_id.clone(),
                 },
             },
@@ -762,30 +778,35 @@ impl TryFrom<ResponseRouterData<{ConnectorName}CaptureResponse, RouterDataV2<Cap
             payment_account_reference: None,
         };
 
+        // Integrity object (pattern_integrity_checks.md): prefer the amount the
+        // connector echoed, converted back to Money with the connector's own
+        // converter (`{ConnectorName}AmountConvertor` is generated by
+        // `macros::create_amount_converter_wrapper!`). Fall back to the request
+        // value only because this connector may omit `amount`.
+        let integrity_amount = match response.amount.clone() {
+            Some(amount) => {ConnectorName}AmountConvertor::convert_back(amount, router_data.request.currency)
+                .change_context(crate::utils::response_handling_fail_for_connector(
+                    item.http_code,
+                    "{connector_name}",
+                ))?
+                .amount(),
+            None => router_data.request.capture_money.amount(),
+        };
+
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
                 ..router_data.resource_common_data.clone()
             },
             response: Ok(payments_response_data),
+            request: PaymentsCaptureData {
+                integrity_object: Some(CaptureIntegrityObject {
+                    amount_to_capture: integrity_amount,
+                    currency: router_data.request.currency,
+                }),
+                ..router_data.request.clone()
+            },
             ..router_data.clone()
-        })
-    }
-}
-
-// Helper struct for router data transformation (same as authorize flow)
-pub struct {ConnectorName}RouterData<T> {
-    pub amount: {AmountType},
-    pub router_data: T,
-}
-
-impl<T> TryFrom<({AmountType}, T)> for {ConnectorName}RouterData<T> {
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from((amount, router_data): ({AmountType}, T)) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount,
-            router_data,
         })
     }
 }
@@ -1117,13 +1138,13 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>>
         // Consequence: Without this check, we get error code "AMOUNT_EXCEEDS_AUTH"
         //
         // NOTE: `PaymentsCaptureData` has NO `payment_amount` field, and
-        // `amount_to_capture: Money` is NOT an Option. The authorized amount is not
+        // `capture_money: Money` is NOT an Option. The authorized amount is not
         // part of the capture request at all — it has to come from what the
         // connector returned on Authorize (carried forward in
         // `connector_feature_data` / `metadata`). Only add the guard below when
         // you actually have that value; most connectors let the PSP reject the
         // over-capture instead.
-        let capture_amount = router_data.request.amount_to_capture.amount;
+        let capture_amount = router_data.request.capture_money.amount();
 
         if let Some(authorized_amount) = get_authorized_amount_from_metadata(router_data)? {
             if capture_amount > authorized_amount {
@@ -1136,7 +1157,11 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>>
         }
 
         Ok(Self {
-            amount: item.amount,
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.capture_money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: router_data.request.currency.to_string(),
             transaction_id,
         })
@@ -1159,7 +1184,7 @@ if router_data.request.currency.to_string().len() != 3 {
 }
 
 // AVOID: Unnecessary validation - amount is already validated upstream
-if item.amount.get_amount_as_i64() <= 0 {
+if router_data.request.capture_money.amount().get_amount_as_i64() <= 0 {
     return Err(IntegrationError::InvalidDataFormat {
         field_name: "amount",
         context: Default::default(),
@@ -1240,7 +1265,7 @@ fn get_url(&self, req: &RouterDataV2<Capture, ...>) -> CustomResult<String, Inte
     let base_url = self.connector_base_url_payments(req);
     
     // Determine if this is a full or partial capture.
-    // `amount_to_capture` is `i64` (NOT an Option) and there is no `payment_amount`
+    // `capture_money` is `Money` (NOT an Option) and there is no `payment_amount`
     // field, so "full vs partial" can only be answered against the authorized
     // amount the connector itself reported on Authorize — see `is_full_capture`.
     let is_full_capture = is_full_capture(&req.request, authorized_minor_amount);
@@ -1426,14 +1451,14 @@ impl TryFrom<ResponseRouterData<ConnectorCaptureResponse, ...>> for RouterDataV2
 /// Determine if this is a full capture based on amounts.
 ///
 /// `PaymentsCaptureData` (domain_types/src/connector_types.rs) carries ONLY what
-/// to capture — `amount_to_capture: Money` (non-Option; minor units in
-/// `.amount`). There is **no** `payment_amount` field,
+/// to capture — `capture_money: Money` (non-Option; minor units via
+/// `.amount()`). There is **no** `payment_amount` field,
 /// so the authorized amount MUST be supplied by the caller: read it from what the
 /// connector returned on Authorize (threaded through `connector_feature_data` /
 /// `metadata`), or use `multiple_capture_data` when the connector tracks
 /// captures itself.
 fn is_full_capture(request: &PaymentsCaptureData, authorized_amount: MinorUnit) -> bool {
-    request.amount_to_capture.amount == authorized_amount
+    request.capture_money.amount() == authorized_amount
 }
 
 /// Extract transaction ID from various link formats
@@ -1461,69 +1486,8 @@ fn calculate_sequence(router_data: &RouterDataV2<Capture, ...>) -> CaptureSequen
 /// Convert amounts for partial capture requests
 fn convert_partial_amount(router_data: &CaptureRouterData) -> AmountValue {
     AmountValue {
-        amount: router_data.amount.get_amount_as_i64(),
+        amount: router_data.router_data.request.capture_money.amount().get_amount_as_i64(),
         currency: router_data.router_data.request.currency.to_string(),
-    }
-}
-```
-
-### Multi-Endpoint Testing Strategies
-
-```rust
-#[cfg(test)]
-mod multi_endpoint_tests {
-    use super::*;
-
-    #[test]
-    fn test_endpoint_selection_full_capture() {
-        let router_data = create_full_capture_request();
-        let connector = TestConnector::new();
-        
-        let url = connector.get_url(&router_data).unwrap();
-        assert!(url.contains("/settlements"));
-        assert!(!url.contains("/partialSettlements"));
-    }
-
-    #[test]
-    fn test_endpoint_selection_partial_capture() {
-        let router_data = create_partial_capture_request();
-        let connector = TestConnector::new();
-        
-        let url = connector.get_url(&router_data).unwrap();
-        assert!(url.contains("/partialSettlements"));
-        assert!(!url.contains("/settlements"));
-    }
-
-    #[test]
-    fn test_request_structure_variations() {
-        let full_capture_data = create_full_capture_request();
-        let partial_capture_data = create_partial_capture_request();
-        
-        let full_req = ConnectorCaptureRequest::try_from(full_capture_data).unwrap();
-        let partial_req = ConnectorCaptureRequest::try_from(partial_capture_data).unwrap();
-        
-        match full_req {
-            ConnectorCaptureRequest::Full(_) => {}, // Expected
-            _ => panic!("Full capture should use Full request variant"),
-        }
-        
-        match partial_req {
-            ConnectorCaptureRequest::Partial(_) => {}, // Expected
-            _ => panic!("Partial capture should use Partial request variant"),
-        }
-    }
-
-    #[test]
-    fn test_response_schema_variations() {
-        // Test different response structures from different endpoints
-        let settlement_response = create_settlement_response();
-        let partial_response = create_partial_settlement_response();
-        
-        let settlement_result = RouterDataV2::try_from(settlement_response).unwrap();
-        let partial_result = RouterDataV2::try_from(partial_response).unwrap();
-        
-        assert_eq!(settlement_result.resource_common_data.status, AttemptStatus::Charged);
-        assert_eq!(partial_result.resource_common_data.status, AttemptStatus::PartialCharged);
     }
 }
 ```
@@ -1645,7 +1609,7 @@ impl TryFrom<CaptureRouterData> for CaptureRequest {
     fn try_from(item: CaptureRouterData) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         
-        // Check if this is a full capture. `amount_to_capture` is a plain `i64`;
+        // Check if this is a full capture. `capture_money` is a plain `Money`;
         // the authorized amount is connector-specific state, not a request field.
         let is_full_capture = is_full_capture(&router_data.request, authorized_minor_amount);
         
@@ -1655,7 +1619,7 @@ impl TryFrom<CaptureRouterData> for CaptureRequest {
         } else {
             // Return complex object for partial captures
             Ok(CaptureRequest::Complex(ComplexCaptureData {
-                amount: item.amount.get_amount_as_i64(),
+                amount: router_data.request.capture_money.amount().get_amount_as_i64(),
                 currency: router_data.request.currency.to_string(),
                 reference: router_data.resource_common_data.connector_request_reference_id.clone(),
                 sequence: Some(CaptureSequence {
@@ -1737,7 +1701,7 @@ impl TryFrom<CaptureRouterData> for ConditionalCaptureRequest {
             // Full request for partial capture
             Ok(Self {
                 transaction_id: Some(router_data.request.get_connector_transaction_id()?),
-                amount: Some(item.amount.get_amount_as_i64()),
+                amount: Some(router_data.request.capture_money.amount().get_amount_as_i64()),
                 currency: Some(router_data.request.currency.to_string()),
                 reference: Some(router_data.resource_common_data.connector_request_reference_id.clone()),
                 sequence: Some(CaptureSequence { number: 1, total: 1 }),
@@ -1748,11 +1712,11 @@ impl TryFrom<CaptureRouterData> for ConditionalCaptureRequest {
 }
 
 // Helper function to determine capture type.
-// `amount_to_capture` is NOT an Option, so there is no "no amount specified"
+// `capture_money` is NOT an Option, so there is no "no amount specified"
 // case to fall back on; compare against the authorized amount you carried
 // forward from Authorize.
 fn is_full_capture_amount(request: &PaymentsCaptureData, authorized_amount: MinorUnit) -> bool {
-    request.amount_to_capture.amount == authorized_amount
+    request.capture_money.amount() == authorized_amount
 }
 ```
 
@@ -1812,7 +1776,7 @@ impl TryFrom<CaptureRouterData> for NullAwareCaptureRequest {
             (CaptureAmount::FullCapture, None)
         } else {
             (
-                CaptureAmount::PartialCapture(item.amount.get_amount_as_i64()),
+                CaptureAmount::PartialCapture(router_data.request.capture_money.amount().get_amount_as_i64()),
                 Some(serde_json::json!({
                     "number": 1,
                     "total": 1
@@ -1888,7 +1852,7 @@ impl TryFrom<CaptureRouterData> for Value {
             // Include amount only for partial captures
             .add_field_if(
                 "amount", 
-                item.amount.get_amount_as_i64(), 
+                router_data.request.capture_money.amount().get_amount_as_i64(), 
                 !is_full_capture
             )
             // Include currency only for partial captures
@@ -1919,75 +1883,6 @@ fn check_sequence_support(_router_data: &RouterDataV2<Capture, PaymentFlowData, 
     // Implementation-specific logic to check if API supports sequence fields
     // This could be based on API version, merchant configuration, etc.
     true
-}
-```
-
-### Empty Request Body Testing
-
-```rust
-#[cfg(test)]
-mod empty_request_tests {
-    use super::*;
-    
-    #[test]
-    fn test_empty_request_serialization() {
-        let empty_request = CaptureRequest::Empty {};
-        let json = serde_json::to_string(&empty_request).unwrap();
-        assert_eq!(json, "{}");
-    }
-    
-    #[test]
-    fn test_full_capture_generates_empty_body() {
-        let router_data = create_full_capture_router_data();
-        let request = CaptureRequest::try_from(router_data).unwrap();
-        
-        match request {
-            CaptureRequest::Empty {} => {}, // Expected
-            _ => panic!("Full capture should generate empty request"),
-        }
-    }
-    
-    #[test]
-    fn test_partial_capture_generates_complex_body() {
-        let router_data = create_partial_capture_router_data();
-        let request = CaptureRequest::try_from(router_data).unwrap();
-        
-        match request {
-            CaptureRequest::Complex(_) => {}, // Expected
-            _ => panic!("Partial capture should generate complex request"),
-        }
-    }
-    
-    #[test]
-    fn test_conditional_fields_serialization() {
-        let full_capture_data = create_full_capture_router_data();
-        let partial_capture_data = create_partial_capture_router_data();
-        
-        let full_request = ConditionalCaptureRequest::try_from(full_capture_data).unwrap();
-        let partial_request = ConditionalCaptureRequest::try_from(partial_capture_data).unwrap();
-        
-        let full_json = serde_json::to_value(&full_request).unwrap();
-        let partial_json = serde_json::to_value(&partial_request).unwrap();
-        
-        // Full capture should have minimal fields
-        assert!(full_json.get("amount").is_none());
-        assert!(full_json.get("currency").is_none());
-        
-        // Partial capture should have all fields
-        assert!(partial_json.get("amount").is_some());
-        assert!(partial_json.get("currency").is_some());
-    }
-    
-    #[test] 
-    fn test_dynamic_request_builder() {
-        let full_capture_data = create_full_capture_router_data();
-        let request_value = Value::try_from(full_capture_data).unwrap();
-        
-        // Should only contain fields appropriate for full capture
-        let obj = request_value.as_object().unwrap();
-        assert!(!obj.contains_key("amount"));
-        assert!(!obj.contains_key("sequence"));
-    }
 }
 ```
 
@@ -2190,14 +2085,14 @@ impl TryFrom<CaptureRouterData> for ConditionalCaptureRequest {
             ComplexityLevel::Simple => {
                 // Basic capture with amount and currency
                 Ok(ConditionalCaptureRequest::SimpleCapture(SimpleCaptureRequest {
-                    amount: item.amount.get_amount_as_i64(),
+                    amount: router_data.request.capture_money.amount().get_amount_as_i64(),
                     currency: router_data.request.currency.to_string(),
                 }))
             },
             ComplexityLevel::Complex => {
                 // Advanced capture with full metadata
                 Ok(ConditionalCaptureRequest::ComplexCapture(ComplexCaptureRequest {
-                    amount: item.amount.get_amount_as_i64(),
+                    amount: router_data.request.capture_money.amount().get_amount_as_i64(),
                     currency: router_data.request.currency.to_string(),
                     reference: generate_capture_reference(&router_data),
                     sequence: calculate_capture_sequence(&router_data)?,
@@ -2224,7 +2119,7 @@ enum ComplexityLevel {
 }
 
 fn analyze_capture_context(router_data: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>) -> Result<CaptureContext, IntegrationError> {
-    // `amount_to_capture: i64` is always present — partiality is decided purely
+    // `capture_money: Money` is always present — partiality is decided purely
     // by comparing it to the authorized amount, which is connector-specific state.
     let is_partial = !is_full_capture(&router_data.request, authorized_minor_amount);
     
@@ -2253,7 +2148,7 @@ fn supports_empty_body_capture(router_data: &RouterDataV2<Capture, PaymentFlowDa
 fn is_simple_capture_scenario(router_data: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>) -> bool {
     // Determine if this is a simple capture scenario
     // Could be based on amount, merchant type, payment method, etc.
-    router_data.request.amount_to_capture < 10000 // `amount_to_capture` is already i64 minor units
+    router_data.request.capture_money.amount() < MinorUnit::new(10000) // `.amount()` is MinorUnit
 }
 
 fn supports_sequence_tracking(router_data: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>) -> bool {
@@ -2545,77 +2440,6 @@ fn parse_batch_capture_response(response: &Value) -> Result<(AttemptStatus, Stri
 }
 ```
 
-### Pattern 4: Configuration-Based Testing
-
-Test all conditional paths and configurations systematically.
-
-**Implementation:**
-```rust
-#[cfg(test)]
-mod conditional_implementation_tests {
-    use super::*;
-    
-    #[test]
-    fn test_configuration_determination() {
-        let test_cases = vec![
-            (create_full_capture_data(), CaptureEndpoint::FullSettlement, RequestType::Empty),
-            (create_partial_capture_data(), CaptureEndpoint::PartialSettlement, RequestType::Standard),
-            (create_simple_capture_data(), CaptureEndpoint::ImmediateCapture, RequestType::Minimal),
-            (create_complex_capture_data(), CaptureEndpoint::ImmediateCapture, RequestType::Extended),
-        ];
-        
-        for (router_data, expected_endpoint, expected_request_type) in test_cases {
-            let config = CaptureConfiguration::determine(&router_data).unwrap();
-            assert_eq!(config.endpoint, expected_endpoint);
-            assert_eq!(config.request_type, expected_request_type);
-        }
-    }
-    
-    #[test]
-    fn test_conditional_request_structures() {
-        let configs = vec![
-            (create_full_capture_data(), "ConditionalCaptureRequest::EmptyCapture"),
-            (create_simple_capture_data(), "ConditionalCaptureRequest::SimpleCapture"),
-            (create_complex_capture_data(), "ConditionalCaptureRequest::ComplexCapture"),
-        ];
-        
-        for (router_data, expected_variant) in configs {
-            let request = ConditionalCaptureRequest::try_from(router_data).unwrap();
-            match (&request, expected_variant) {
-                (ConditionalCaptureRequest::EmptyCapture, "ConditionalCaptureRequest::EmptyCapture") => {},
-                (ConditionalCaptureRequest::SimpleCapture(_), "ConditionalCaptureRequest::SimpleCapture") => {},
-                (ConditionalCaptureRequest::ComplexCapture(_), "ConditionalCaptureRequest::ComplexCapture") => {},
-                _ => panic!("Unexpected request variant for test case"),
-            }
-        }
-    }
-    
-    #[test]
-    fn test_response_parsing_for_all_endpoints() {
-        let test_responses = vec![
-            (create_settlement_response(), CaptureEndpoint::FullSettlement),
-            (create_partial_settlement_response(), CaptureEndpoint::PartialSettlement),
-            (create_immediate_capture_response(), CaptureEndpoint::ImmediateCapture),
-            (create_batch_capture_response(), CaptureEndpoint::BatchCapture),
-        ];
-        
-        for (response_data, endpoint) in test_responses {
-            // Test that each response type can be parsed correctly
-            let (status, tx_id, reference) = match endpoint {
-                CaptureEndpoint::FullSettlement => parse_settlement_response(&response_data).unwrap(),
-                CaptureEndpoint::PartialSettlement => parse_partial_settlement_response(&response_data).unwrap(),
-                CaptureEndpoint::ImmediateCapture => parse_immediate_capture_response(&response_data).unwrap(),
-                CaptureEndpoint::BatchCapture => parse_batch_capture_response(&response_data).unwrap(),
-            };
-            
-            // Validate that parsing produces reasonable results
-            assert!(!tx_id.is_empty());
-            assert!(matches!(status, AttemptStatus::Charged | AttemptStatus::PartialCharged | AttemptStatus::Pending | AttemptStatus::Failure));
-        }
-    }
-}
-```
-
 ## Amount Handling Patterns
 
 ### Pattern 1: Same Amount Format as Authorization
@@ -2624,8 +2448,13 @@ Most connectors use the same amount format for capture as authorization:
 ```rust
 impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>> for {ConnectorName}CaptureRequest {
     fn try_from(item: {ConnectorName}RouterData<...>) -> Result<Self, Self::Error> {
+        // Same converter as Authorize (noon/transformers.rs:1193-1196).
         Ok(Self {
-            amount: item.amount, // Use pre-converted amount
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&item.router_data.request.capture_money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             // ...
         })
     }
@@ -2640,13 +2469,17 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>> for {Connect
     fn try_from(item: {ConnectorName}RouterData<...>) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         
-        // `amount_to_capture: i64` is NOT an Option, and there is no
+        // `capture_money: Money` is NOT an Option, and there is no
         // `payment_amount` field on `PaymentsCaptureData` — the value you were
         // asked to capture is always present.
-        let capture_amount = router_data.request.amount_to_capture.amount;
+        let capture_amount = router_data.request.capture_money.amount();
 
         Ok(Self {
-            amount: item.amount, // Already converted
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.capture_money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             // Partial-capture detection is connector-specific: compare against the
             // authorized amount the connector reported on Authorize (carried in
             // `connector_feature_data` / `metadata`), or use `multiple_capture_data`.
@@ -2665,9 +2498,11 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>> for {Connect
     fn try_from(item: {ConnectorName}RouterData<...>) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         
-        // Validate currency matches original authorization
-        if let Some(original_currency) = &router_data.request.currency {
-            if original_currency != &router_data.request.currency {
+        // Validate currency matches the payment's. `request.currency` is a plain
+        // `Currency`; the payment's amount is `PaymentFlowData.money: Option<Money>`
+        // (read the same way in noon/transformers.rs:1090).
+        if let Some(payment_money) = router_data.resource_common_data.money.as_ref() {
+            if payment_money.currency() != router_data.request.currency {
                 return Err(IntegrationError::InvalidDataFormat {
                     field_name: "currency",
                     context: IntegrationErrorContext {
@@ -2683,7 +2518,11 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>> for {Connect
         }
         
         Ok(Self {
-            amount: item.amount,
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.capture_money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: router_data.request.currency.to_string(),
             // ...
         })
@@ -2781,171 +2620,7 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<Capture, ...>>> for {Connect
 
 ## Testing Patterns
 
-### Unit Test Structure for Capture Flow
-
-```rust
-#[cfg(test)]
-mod capture_tests {
-    use super::*;
-    use common_enums::{Currency, AttemptStatus};
-    use domain_types::connector_types::PaymentFlowData;
-
-    #[test]
-    fn test_capture_request_transformation() {
-        // Test capture request transformation
-        let router_data = create_test_capture_router_data();
-        let connector_req = {ConnectorName}CaptureRequest::try_from(&router_data);
-        
-        assert!(connector_req.is_ok());
-        let req = connector_req.unwrap();
-        assert_eq!(req.amount, MinorUnit::new(1000));
-        assert_eq!(req.currency, "USD");
-        assert!(req.transaction_id.is_some());
-    }
-
-    #[test]
-    fn test_capture_response_transformation_success() {
-        // Test successful capture response
-        let response = {ConnectorName}CaptureResponse {
-            id: "capture_123".to_string(),
-            status: {ConnectorName}CaptureStatus::Succeeded,
-            amount: Some(MinorUnit::new(1000)),
-            payment_id: Some("payment_456".to_string()),
-            reference: Some("test_ref".to_string()),
-            error: None,
-            error_code: None,
-        };
-
-        let router_data = create_test_capture_router_data();
-        let response_router_data = ResponseRouterData {
-            response,
-            router_data: router_data,
-            http_code: 200,
-        };
-
-        let result = RouterDataV2::try_from(response_router_data);
-        assert!(result.is_ok());
-        
-        let router_data_result = result.unwrap();
-        assert_eq!(router_data_result.resource_common_data.status, AttemptStatus::Charged);
-    }
-
-    #[test]
-    fn test_capture_response_transformation_failure() {
-        // Test failed capture response
-        let response = {ConnectorName}CaptureResponse {
-            id: "capture_789".to_string(),
-            status: {ConnectorName}CaptureStatus::Failed,
-            amount: None,
-            payment_id: Some("payment_456".to_string()),
-            reference: None,
-            error: Some("Insufficient authorization amount".to_string()),
-            error_code: Some("INSUFFICIENT_AUTHORIZATION".to_string()),
-        };
-
-        let router_data = create_test_capture_router_data();
-        let response_router_data = ResponseRouterData {
-            response,
-            router_data: router_data,
-            http_code: 400,
-        };
-
-        let result = RouterDataV2::try_from(response_router_data);
-        assert!(result.is_ok());
-        
-        let router_data_result = result.unwrap();
-        assert_eq!(router_data_result.resource_common_data.status, AttemptStatus::Failure);
-        assert!(router_data_result.response.is_err());
-    }
-
-    #[test]
-    fn test_missing_transaction_id_error() {
-        // Test error when connector_transaction_id is not a usable transaction id.
-        // `connector_transaction_id` is a `ResponseId`, not an `Option`, so assigning
-        // `None` is E0308 — set a variant the accessor rejects instead.
-        let mut router_data = create_test_capture_router_data();
-        router_data.request.connector_transaction_id = ResponseId::NoResponseId;
-
-        let connector_req = {ConnectorName}CaptureRequest::try_from(&router_data);
-        assert!(connector_req.is_err());
-    }
-
-    #[test]
-    fn test_capture_url_construction() {
-        // Test URL construction with transaction ID
-        let connector = {ConnectorName}::new();
-        let router_data = create_test_capture_router_data();
-        
-        let url = connector.get_url(&router_data).unwrap();
-        assert!(url.contains(
-            &router_data.request.get_connector_transaction_id().unwrap()
-        ));
-    }
-
-    fn create_test_capture_router_data() -> RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData> {
-        // Create test router data structure for capture
-        RouterDataV2 {
-            resource_common_data: PaymentFlowData {
-                // ... test data
-            },
-            // Real field list — crates/types-traits/domain_types/src/connector_types.rs
-            request: PaymentsCaptureData {
-                amount_to_capture: 1000,                       // i64, NOT an Option
-                minor_amount_to_capture: MinorUnit::new(1000),
-                currency: Currency::USD,
-                connector_transaction_id: ResponseId::ConnectorTransactionId(
-                    "test_txn_123".to_string(),
-                ),
-                multiple_capture_data: None,
-                connector_feature_data: None,
-                integrity_object: None,
-                browser_info: None,
-                capture_method: None,
-                metadata: None,
-                order_tax_amount: None,
-                merchant_order_id: None,
-                split_payments: None,
-                split_settlement: None,
-            },
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                // ... response data
-            }),
-            // ... other router data fields
-        }
-    }
-}
-```
-
-### Integration Test Pattern
-
-```rust
-#[cfg(test)]
-mod capture_integration_tests {
-    use super::*;
-    
-    #[tokio::test]
-    async fn test_capture_flow_integration() {
-        let connector = {ConnectorName}::new();
-        
-        // Mock capture request data
-        let request_data = create_test_capture_request();
-        
-        // Test headers generation
-        let headers = connector.get_headers(&request_data).unwrap();
-        assert!(headers.contains(&("Content-Type".to_string(), "application/json".into())));
-        
-        // Test URL generation
-        let url = connector.get_url(&request_data).unwrap();
-        // `connector_transaction_id` is a `ResponseId`; `.unwrap()` on it is E0599.
-        let transaction_id = request_data.request.get_connector_transaction_id().unwrap();
-        assert!(url.contains("capture") || url.contains(&transaction_id));
-        
-        // Test request body generation
-        let request_body = connector.get_request_body(&request_data).unwrap();
-        assert!(request_body.is_some());
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -3032,14 +2707,7 @@ mod capture_integration_tests {
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test capture request transformation
-  - [ ] Test capture response transformation (success)
-  - [ ] Test capture response transformation (failure)
-  - [ ] Test missing transaction ID error handling
-  - [ ] Test capture URL construction
-  - [ ] Test capture status mapping
-  - [ ] Test capture-specific error codes
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test capture headers generation

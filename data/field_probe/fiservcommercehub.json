@@ -3,30 +3,81 @@
   "flows": {
     "authenticate": {
       "default": {
-        "status": "not_supported",
-        "error": "authenticate flow not supported by fiservcommercehub connector"
+        "status": "supported",
+        "proto_request": {
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "authentication_data": {
+            "connector_transaction_id": "probe_authentication_txn_001",
+            "authentication_stage": "AUTHENTICATION_STAGE_DEVICE_DATA_COLLECTION_PENDING"
+          },
+          "return_url": "https://example.com/3ds-return",
+          "state": {
+            "access_token": {
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          },
+          "redirection_response": {
+            "payload": {
+              "MessageType": "profile.completed",
+              "SessionId": "probe_ddc_session_001",
+              "Status": "true"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://connect-cert.fiservapis.com/ch/payments-vas/v1/3ds/authenticate",
+          "method": "Post",
+          "headers": {
+            "accept-language": "en",
+            "api-key": "probe_key",
+            "auth-token-type": "HMAC",
+            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
+            "client-request-id": "00000000-0000-0000-0000-000000000000",
+            "content-type": "application/json",
+            "timestamp": "0000000000",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"amount\":{\"currency\":\"USD\",\"total\":10.0},\"source\":{\"sourceType\":\"PaymentCard\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"encryptionBlockFields\":\"card.cardData:16,card.nameOnCard:8,card.expirationMonth:2,card.expirationYear:4,card.securityCode:3\",\"encryptionTarget\":\"MANUAL\"}},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"additionalData3DS\":{\"authenticationTransactionId\":\"probe_authentication_txn_001\",\"serviceProviderReferenceId\":\"probe_ddc_session_001\",\"channel\":\"BROWSER\"},\"billingAddress\":{\"address\":{}}}"
+        }
       }
     },
     "authorize": {
       "Ach": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "AchBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Affirm": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Afterpay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Alfamart": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "AliPayRedirect": {
         "status": "not_implemented",
@@ -41,8 +92,65 @@
         "error": "This feature is not implemented: Fiserv CommerceHub requires the pre-decrypted Apple Pay flow (ApplePayPaymentData::Decrypted); the encrypted token variant is not supported — decrypt the Apple Pay payload with your own merchant certificate before submitting. Received ApplePayPaymentData::Encrypted; expected Decrypted"
       },
       "ApplePayDecrypted": {
-        "status": "error",
-        "error": "Failed to encode connector request. RSA OAEP-SHA256 encryption of decrypted wallet payment data failed"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "apple_pay_sdk": {
+              "payment_data": {
+                "decrypted_data": {
+                  "application_primary_account_number": "4111111111111111",
+                  "application_expiration_month": "03",
+                  "application_expiration_year": "2030",
+                  "payment_data": {
+                    "online_payment_cryptogram": "AAAAAA==",
+                    "eci_indicator": "05"
+                  },
+                  "merchant_token_identifier": "probe_merchant_token_id",
+                  "device_manufacturer_identifier": "040010030273"
+                }
+              },
+              "payment_method": {
+                "display_name": "Visa 1111",
+                "network": "Visa",
+                "type": "debit"
+              },
+              "transaction_identifier": "probe_txn_id"
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return",
+          "state": {
+            "access_token": {
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://connect-cert.fiservapis.com/ch/payments/v1/charges",
+          "method": "Post",
+          "headers": {
+            "accept-language": "en",
+            "api-key": "probe_key",
+            "auth-token-type": "HMAC",
+            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
+            "client-request-id": "00000000-0000-0000-0000-000000000000",
+            "content-type": "application/json",
+            "timestamp": "0000000000",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"amount\":{\"currency\":\"USD\",\"total\":10.0},\"source\":{\"sourceType\":\"DecryptedWallet\",\"walletType\":\"APPLE_PAY\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"encryptionBlockFields\":\"cavv:8,card.cardData:16,card.expirationMonth:2,card.expirationYear:4\",\"encryptionTarget\":\"MANUAL\"},\"accountType\":\"DPAN\"},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"transactionDetails\":{\"captureFlag\":true,\"merchantTransactionId\":\"probe_txn_001\"},\"transactionInteraction\":{\"origin\":\"ECOM\",\"eciIndicator\":\"SECURE_ECOM\"}}"
+        }
       },
       "ApplePayThirdPartySdk": {
         "status": "not_implemented",
@@ -50,23 +158,23 @@
       },
       "Bacs": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "BacsBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "BancontactCard": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "BcaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Becs": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "BillDeskRedirect": {
         "status": "not_implemented",
@@ -74,11 +182,11 @@
       },
       "Bizum": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Blik": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Bluecode": {
         "status": "not_implemented",
@@ -86,19 +194,62 @@
       },
       "BniVaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Boleto": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "BriVaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Card": {
-        "status": "error",
-        "error": "Failed to encode connector request. RSA OAEP-SHA256 encryption for card data failed"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return",
+          "state": {
+            "access_token": {
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://connect-cert.fiservapis.com/ch/payments/v1/charges",
+          "method": "Post",
+          "headers": {
+            "accept-language": "en",
+            "api-key": "probe_key",
+            "auth-token-type": "HMAC",
+            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
+            "client-request-id": "00000000-0000-0000-0000-000000000000",
+            "content-type": "application/json",
+            "timestamp": "0000000000",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"amount\":{\"currency\":\"USD\",\"total\":10.0},\"source\":{\"sourceType\":\"PaymentCard\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"encryptionBlockFields\":\"card.cardData:16,card.nameOnCard:8,card.expirationMonth:2,card.expirationYear:4,card.securityCode:3\"}},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"transactionDetails\":{\"captureFlag\":true,\"merchantTransactionId\":\"probe_txn_001\"},\"transactionInteraction\":{\"origin\":\"ECOM\"}}"
+        }
       },
       "CashappQr": {
         "status": "not_implemented",
@@ -110,11 +261,11 @@
       },
       "CimbVaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "ClassicReward": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Crypto": {
         "status": "not_implemented",
@@ -126,7 +277,7 @@
       },
       "DanamonVaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "DuitNow": {
         "status": "not_implemented",
@@ -134,7 +285,7 @@
       },
       "EVoucher": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "EaseBuzzRedirect": {
         "status": "not_implemented",
@@ -142,19 +293,19 @@
       },
       "Efecty": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Eft": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Eps": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "FamilyMart": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "GCash": {
         "status": "not_implemented",
@@ -162,7 +313,7 @@
       },
       "Giropay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Givex": {
         "status": "not_implemented",
@@ -177,8 +328,61 @@
         "error": "This feature is not implemented: Fiserv CommerceHub requires the pre-decrypted Google Pay flow (GpayTokenizationData::Decrypted); the encrypted ECv2 token variant is not supported — decrypt the Google Pay payload with your own merchant certificate before submitting. Received GpayTokenizationData::Encrypted; expected Decrypted"
       },
       "GooglePayDecrypted": {
-        "status": "error",
-        "error": "Failed to encode connector request. RSA OAEP-SHA256 encryption of decrypted wallet payment data failed"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "google_pay_sdk": {
+              "type": "CARD",
+              "description": "Visa 1111",
+              "info": {
+                "card_network": "VISA",
+                "card_details": "1111"
+              },
+              "tokenization_data": {
+                "decrypted_data": {
+                  "card_exp_month": "03",
+                  "card_exp_year": "2030",
+                  "application_primary_account_number": "4111111111111111",
+                  "cryptogram": "AAAAAA==",
+                  "eci_indicator": "05"
+                }
+              }
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return",
+          "state": {
+            "access_token": {
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://connect-cert.fiservapis.com/ch/payments/v1/charges",
+          "method": "Post",
+          "headers": {
+            "accept-language": "en",
+            "api-key": "probe_key",
+            "auth-token-type": "HMAC",
+            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
+            "client-request-id": "00000000-0000-0000-0000-000000000000",
+            "content-type": "application/json",
+            "timestamp": "0000000000",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"amount\":{\"currency\":\"USD\",\"total\":10.0},\"source\":{\"sourceType\":\"DecryptedWallet\",\"walletType\":\"GOOGLE_PAY\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"encryptionBlockFields\":\"cavv:8,card.cardData:16,card.expirationMonth:2,card.expirationYear:4\",\"encryptionTarget\":\"MANUAL\"},\"accountType\":\"DPAN\"},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"transactionDetails\":{\"captureFlag\":true,\"merchantTransactionId\":\"probe_txn_001\"},\"transactionInteraction\":{\"origin\":\"ECOM\",\"eciIndicator\":\"SECURE_ECOM\"}}"
+        }
       },
       "GooglePayThirdPartySdk": {
         "status": "not_implemented",
@@ -186,31 +390,31 @@
       },
       "Ideal": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Indomaret": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "IndonesianBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "InstantBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "InstantBankTransferFinland": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "InstantBankTransferPoland": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Interac": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "KakaoPay": {
         "status": "not_implemented",
@@ -218,11 +422,11 @@
       },
       "Klarna": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Lawson": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "LazyPayRedirect": {
         "status": "not_implemented",
@@ -230,15 +434,15 @@
       },
       "LocalBankRedirect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "LocalBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "MandiriVaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "MbWay": {
         "status": "not_implemented",
@@ -250,7 +454,7 @@
       },
       "MiniStop": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "MobilePayRedirect": {
         "status": "not_implemented",
@@ -262,39 +466,39 @@
       },
       "MultibancoBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Netbanking": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "OnlineBankingCzechRepublic": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "OnlineBankingFinland": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "OnlineBankingFpx": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "OnlineBankingPoland": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "OnlineBankingSlovakia": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "OnlineBankingThailand": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "OpenBanking": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "OpenBankingPis": {
         "status": "not_implemented",
@@ -302,23 +506,23 @@
       },
       "OpenBankingUk": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Oxxo": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "PagoEfectivo": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "PayEasy": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "PaySafeCard": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "PayURedirect": {
         "status": "not_implemented",
@@ -342,7 +546,7 @@
       },
       "PermataBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "PhonePeRedirect": {
         "status": "not_implemented",
@@ -350,23 +554,23 @@
       },
       "Pix": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Przelewy24": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Pse": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "RedCompra": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "RedPagos": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "RevolutPay": {
         "status": "not_implemented",
@@ -382,23 +586,23 @@
       },
       "Seicomart": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Sepa": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "SepaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "SepaGuaranteedDebit": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "SevenEleven": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Skrill": {
         "status": "not_implemented",
@@ -406,7 +610,7 @@
       },
       "Sofort": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Swish": {
         "status": "not_implemented",
@@ -418,7 +622,7 @@
       },
       "Trustly": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Twint": {
         "status": "not_implemented",
@@ -426,15 +630,15 @@
       },
       "UpiCollect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "UpiIntent": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "UpiQr": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Vipps": {
         "status": "not_implemented",
@@ -446,7 +650,7 @@
       },
       "Webpay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "Wero": {
         "status": "not_implemented",
@@ -465,7 +669,7 @@
           },
           "state": {
             "access_token": {
-              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA",
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
               "expires_in_seconds": 3600,
               "token_type": "Bearer"
             }
@@ -580,7 +784,7 @@
           },
           "state": {
             "access_token": {
-              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA",
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
               "expires_in_seconds": 3600,
               "token_type": "Bearer"
             }
@@ -605,7 +809,22 @@
     },
     "handle_event": {
       "default": {
-        "status": "not_implemented"
+        "status": "supported",
+        "proto_request": {
+          "merchant_event_id": "probe_event_001",
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{}"
+        }
       }
     },
     "incremental_authorization": {
@@ -621,7 +840,7 @@
           "reason": "incremental_auth_probe",
           "state": {
             "access_token": {
-              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA",
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
               "expires_in_seconds": 3600,
               "token_type": "Bearer"
             }
@@ -650,7 +869,21 @@
     },
     "parse_event": {
       "default": {
-        "status": "not_implemented"
+        "status": "supported",
+        "proto_request": {
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{}"
+        }
       }
     },
     "payment_method_eligibility": {
@@ -660,26 +893,197 @@
     },
     "post_authenticate": {
       "default": {
-        "status": "not_supported",
-        "error": "post_authenticate flow not supported by fiservcommercehub connector"
+        "status": "supported",
+        "proto_request": {
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "authentication_data": {
+            "connector_transaction_id": "probe_authentication_txn_001",
+            "authentication_stage": "AUTHENTICATION_STAGE_CHALLENGE_PENDING"
+          },
+          "state": {
+            "access_token": {
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://connect-cert.fiservapis.com/ch/payments-vas/v1/3ds/verify",
+          "method": "Post",
+          "headers": {
+            "accept-language": "en",
+            "api-key": "probe_key",
+            "auth-token-type": "HMAC",
+            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
+            "client-request-id": "00000000-0000-0000-0000-000000000000",
+            "content-type": "application/json",
+            "timestamp": "0000000000",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"additionalData3DS\":{\"authenticationTransactionId\":\"probe_authentication_txn_001\"}}"
+        }
       }
     },
     "pre_authenticate": {
       "default": {
-        "status": "not_supported",
-        "error": "pre_authenticate flow not supported by fiservcommercehub connector"
+        "status": "supported",
+        "proto_request": {
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "enrolled_for_3ds": false,
+          "return_url": "https://example.com/3ds-return",
+          "state": {
+            "access_token": {
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://connect-cert.fiservapis.com/ch/payments-vas/v1/3ds/device-data-initialize",
+          "method": "Post",
+          "headers": {
+            "accept-language": "en",
+            "api-key": "probe_key",
+            "auth-token-type": "HMAC",
+            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
+            "client-request-id": "00000000-0000-0000-0000-000000000000",
+            "content-type": "application/json",
+            "timestamp": "0000000000",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"amount\":{\"currency\":\"USD\",\"total\":10.0},\"source\":{\"sourceType\":\"PaymentCard\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"encryptionBlockFields\":\"card.cardData:16,card.nameOnCard:8,card.expirationMonth:2,card.expirationYear:4,card.securityCode:3\",\"encryptionTarget\":\"MANUAL\"}},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"transactionDetails\":{\"captureFlag\":true}}"
+        }
       }
     },
     "proxy_authorize": {
       "default": {
-        "status": "error",
-        "error": "Failed to encode connector request. RSA OAEP-SHA256 encryption for card data failed"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_proxy_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "card_proxy": {
+            "card_number": "4111111111111111",
+            "card_exp_month": "03",
+            "card_exp_year": "2030",
+            "card_cvc": "123",
+            "card_holder_name": "John Doe",
+            "card_network": "VISA"
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return",
+          "state": {
+            "access_token": {
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://connect-cert.fiservapis.com/ch/payments/v1/charges",
+          "method": "Post",
+          "headers": {
+            "accept-language": "en",
+            "api-key": "probe_key",
+            "auth-token-type": "HMAC",
+            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
+            "client-request-id": "00000000-0000-0000-0000-000000000000",
+            "content-type": "application/json",
+            "timestamp": "0000000000",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"amount\":{\"currency\":\"USD\",\"total\":10.0},\"source\":{\"sourceType\":\"PaymentCard\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"encryptionBlockFields\":\"card.cardData:16,card.nameOnCard:8,card.expirationMonth:2,card.expirationYear:4,card.securityCode:13\"}},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"transactionDetails\":{\"captureFlag\":true,\"merchantTransactionId\":\"probe_proxy_txn_001\"},\"transactionInteraction\":{\"origin\":\"ECOM\"}}"
+        }
       }
     },
     "proxy_setup_recurring": {
       "default": {
-        "status": "error",
-        "error": "Failed to encode connector request. RSA OAEP-SHA256 encryption for card data failed"
+        "status": "supported",
+        "proto_request": {
+          "merchant_recurring_payment_id": "probe_proxy_mandate_001",
+          "amount": {
+            "minor_amount": 0,
+            "currency": "USD"
+          },
+          "card_proxy": {
+            "card_number": "4111111111111111",
+            "card_exp_month": "03",
+            "card_exp_year": "2030",
+            "card_cvc": "123",
+            "card_holder_name": "John Doe",
+            "card_network": "VISA"
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "state": {
+            "access_token": {
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          },
+          "customer_acceptance": {
+            "acceptance_type": "OFFLINE",
+            "accepted_at": 0
+          },
+          "auth_type": "NO_THREE_DS",
+          "setup_future_usage": "OFF_SESSION"
+        },
+        "sample": {
+          "url": "https://connect-cert.fiservapis.com/ch/payments-vas/v1/tokens",
+          "method": "Post",
+          "headers": {
+            "accept-language": "en",
+            "api-key": "probe_key",
+            "auth-token-type": "HMAC",
+            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
+            "client-request-id": "00000000-0000-0000-0000-000000000000",
+            "content-type": "application/json",
+            "timestamp": "0000000000",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"source\":{\"sourceType\":\"PaymentCard\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"encryptionBlockFields\":\"card.cardData:16,card.nameOnCard:8,card.expirationMonth:2,card.expirationYear:4,card.securityCode:13\"}},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"transactionDetails\":{\"merchantTransactionId\":\"probe_proxy_mandate_001\",\"accountVerification\":true},\"transactionInteraction\":{\"origin\":\"ECOM\"},\"storedCredentials\":{\"initiator\":\"CARD_HOLDER\",\"sequence\":\"FIRST\"}}"
+        }
       }
     },
     "recurring_charge": {
@@ -708,7 +1112,7 @@
           "off_session": true,
           "state": {
             "access_token": {
-              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA",
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
               "expires_in_seconds": 3600,
               "token_type": "Bearer"
             }
@@ -756,7 +1160,7 @@
           "reason": "customer_request",
           "state": {
             "access_token": {
-              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA",
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
               "expires_in_seconds": 3600,
               "token_type": "Bearer"
             }
@@ -788,7 +1192,7 @@
           "refund_id": "probe_refund_id_001",
           "state": {
             "access_token": {
-              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA",
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
               "expires_in_seconds": 3600,
               "token_type": "Bearer"
             }
@@ -816,7 +1220,14 @@
         "status": "supported",
         "proto_request": {
           "merchant_reverse_id": "probe_reverse_001",
-          "connector_transaction_id": "probe_connector_txn_001"
+          "connector_transaction_id": "probe_connector_txn_001",
+          "state": {
+            "access_token": {
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
         },
         "sample": {
           "url": "https://connect-cert.fiservapis.com/ch/payments/v1/cancels",
@@ -837,14 +1248,63 @@
     },
     "setup_recurring": {
       "default": {
-        "status": "error",
-        "error": "Failed to encode connector request. RSA OAEP-SHA256 encryption for card data failed"
+        "status": "supported",
+        "proto_request": {
+          "merchant_recurring_payment_id": "probe_mandate_001",
+          "amount": {
+            "minor_amount": 0,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "enrolled_for_3ds": false,
+          "return_url": "https://example.com/mandate-return",
+          "setup_future_usage": "OFF_SESSION",
+          "request_incremental_authorization": false,
+          "customer_acceptance": {
+            "acceptance_type": "OFFLINE",
+            "accepted_at": 0
+          },
+          "state": {
+            "access_token": {
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://connect-cert.fiservapis.com/ch/payments-vas/v1/tokens",
+          "method": "Post",
+          "headers": {
+            "accept-language": "en",
+            "api-key": "probe_key",
+            "auth-token-type": "HMAC",
+            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
+            "client-request-id": "00000000-0000-0000-0000-000000000000",
+            "content-type": "application/json",
+            "timestamp": "0000000000",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"source\":{\"sourceType\":\"PaymentCard\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"encryptionBlockFields\":\"card.cardData:16,card.nameOnCard:8,card.expirationMonth:2,card.expirationYear:4,card.securityCode:3\"}},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"transactionDetails\":{\"merchantTransactionId\":\"probe_mandate_001\",\"accountVerification\":true},\"transactionInteraction\":{\"origin\":\"ECOM\"},\"storedCredentials\":{\"initiator\":\"CARD_HOLDER\",\"sequence\":\"FIRST\"}}"
+        }
       }
     },
     "token_authorize": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       }
     },
     "token_setup_recurring": {
@@ -892,7 +1352,7 @@
           "connector_transaction_id": "probe_connector_txn_001",
           "state": {
             "access_token": {
-              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA",
+              "token": "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB",
               "expires_in_seconds": 3600,
               "token_type": "Bearer"
             }

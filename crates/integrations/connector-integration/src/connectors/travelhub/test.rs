@@ -1,0 +1,415 @@
+#![allow(clippy::unwrap_used)]
+
+use super::transformers::{TravelhubPaymentsRequest, TravelhubPaymentsResponse};
+use super::{Travelhub, TravelhubRouterData};
+use crate::types::ResponseRouterData;
+use common_enums::{AttemptStatus, AuthenticationType, CaptureMethod, Currency};
+use domain_types::{
+    connector_flow::{Authorize, PSync},
+    connector_types::{
+        PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
+    },
+    payment_method_data::{Card, DefaultPCIHolder, PaymentMethodData, RawCardNumber},
+    router_data::{ConnectorSpecificConfig, ErrorResponse},
+    router_data_v2::RouterDataV2,
+    router_response_types::RedirectForm,
+};
+use hyperswitch_masking::Secret;
+use serde_json::{json, Value};
+
+type AuthorizeData = RouterDataV2<
+    Authorize,
+    PaymentFlowData,
+    PaymentsAuthorizeData<DefaultPCIHolder>,
+    PaymentsResponseData,
+>;
+
+fn authorize_data() -> AuthorizeData {
+    let mut data = RouterDataV2 {
+        flow: std::marker::PhantomData,
+        connector_config: ConnectorSpecificConfig::Travelhub {
+            username: Secret::new("test-user".into()),
+            password: Secret::new("test-password".into()),
+            merchant_id: Secret::new("test-merchant".into()),
+            base_url: None,
+        },
+        resource_common_data: PaymentFlowData {
+            merchant_id: Default::default(),
+            customer_id: Default::default(),
+            connector_customer: Default::default(),
+            payment_id: Default::default(),
+            attempt_id: Default::default(),
+            status: Default::default(),
+            payment_method: Default::default(),
+            payment_method_type: Default::default(),
+            description: Default::default(),
+            return_url: Default::default(),
+            address: Default::default(),
+            auth_type: Default::default(),
+            connector_feature_data: Default::default(),
+            captured_money: Default::default(),
+            capturable_money: Default::default(),
+            money: Default::default(),
+            access_token: Default::default(),
+            session_token: Default::default(),
+            reference_id: Default::default(),
+            connector_order_id: Default::default(),
+            preprocessing_id: Default::default(),
+            connector_api_version: Default::default(),
+            connector_request_reference_id: Default::default(),
+            test_mode: Default::default(),
+            connector_http_status_code: Default::default(),
+            connector_response_headers: Default::default(),
+            external_latency: Default::default(),
+            connectors: Default::default(),
+            raw_connector_response: Default::default(),
+            typed_connector_response: Default::default(),
+            raw_connector_request: Default::default(),
+            typed_connector_request: Default::default(),
+            vault_headers: Default::default(),
+            connector_response: Default::default(),
+            recurring_mandate_payment_data: Default::default(),
+            order_details: Default::default(),
+            authorized_money: Default::default(),
+            l2_l3_data: Default::default(),
+            merchant_request_id: Default::default(),
+            sender_payment_instrument_id: Default::default(),
+            connector_returned_payment_method_details: Default::default(),
+            settlement_status: Default::default(),
+            raw_connector_status: Default::default(),
+        },
+        request: PaymentsAuthorizeData {
+            purpose_of_payment: None,
+            payment_method_data: PaymentMethodData::Card(Card::default()),
+            money: common_utils::types::Money::zero(Currency::Unspecified),
+            order_tax_amount: Default::default(),
+            surcharge_money: Default::default(),
+            email: Default::default(),
+            customer_document_details: Default::default(),
+            customer_date_of_birth: Default::default(),
+            customer_name: Default::default(),
+            currency: Default::default(),
+            confirm: Default::default(),
+            billing_descriptor: Default::default(),
+            capture_method: Default::default(),
+            router_return_url: Default::default(),
+            webhook_url: Default::default(),
+            complete_authorize_url: Default::default(),
+            mandate_id: Default::default(),
+            setup_future_usage: Default::default(),
+            off_session: Default::default(),
+            browser_info: Default::default(),
+            order_category: Default::default(),
+            session_token: Default::default(),
+            access_token: Default::default(),
+            customer_acceptance: Default::default(),
+            enrolled_for_3ds: Default::default(),
+            related_transaction_id: Default::default(),
+            payment_experience: Default::default(),
+            payment_method_type: Default::default(),
+            customer_id: Default::default(),
+            request_incremental_authorization: Default::default(),
+            metadata: Default::default(),
+            authentication_data: Default::default(),
+            split_payments: Default::default(),
+            split_settlement: Default::default(),
+            merchant_order_id: Default::default(),
+            shipping_cost: Default::default(),
+            merchant_account_id: Default::default(),
+            integrity_object: Default::default(),
+            integrity_specifications: Default::default(),
+            merchant_config_currency: Default::default(),
+            all_keys_required: Default::default(),
+            request_extended_authorization: Default::default(),
+            enable_overcapture: Default::default(),
+            setup_mandate_details: Default::default(),
+            connector_feature_data: Default::default(),
+            connector_testing_data: Default::default(),
+            payment_channel: Default::default(),
+            enable_partial_authorization: Default::default(),
+            locale: Default::default(),
+            redirect_response: Default::default(),
+            threeds_method_comp_ind: Default::default(),
+            continue_redirection_url: Default::default(),
+            tokenization: Default::default(),
+            mit_category: Default::default(),
+            domain_data: Default::default(),
+            risk_assessment_data: Default::default(),
+            partner_merchant_identifier_details: Default::default(),
+            currency_conversion_data: Default::default(),
+            is_account_funding_transaction: Default::default(),
+            recipient_details: Default::default(),
+            sender_details: Default::default(),
+            additional_connector_details: Default::default(),
+            customer: Default::default(),
+            business_country: Default::default(),
+            merchant_details: None,
+            enable_avs_check: Default::default(),
+            enable_account_name_verification: Default::default(),
+            is_stored_credential: Default::default(),
+        },
+        response: Err(ErrorResponse::default()),
+    };
+    data.resource_common_data.auth_type = AuthenticationType::ThreeDs;
+    data.resource_common_data.connector_request_reference_id = "order-1".into();
+    data.request.currency = Currency::BRL;
+    data.request.capture_method = Some(CaptureMethod::Automatic);
+    data.request.router_return_url = Some("https://merchant.example/return".into());
+    data.request.payment_method_data = PaymentMethodData::Card(Card {
+        card_number: RawCardNumber("4111111111111111".parse().unwrap()),
+        card_exp_month: Secret::new("12".into()),
+        card_exp_year: Secret::new("2030".into()),
+        card_cvc: Secret::new("123".into()),
+        ..Default::default()
+    });
+    data
+}
+
+fn request(
+    data: AuthorizeData,
+) -> Result<
+    TravelhubPaymentsRequest<DefaultPCIHolder>,
+    error_stack::Report<domain_types::errors::IntegrationError>,
+> {
+    TravelhubPaymentsRequest::try_from(TravelhubRouterData {
+        connector: Travelhub::<DefaultPCIHolder>::new().clone(),
+        router_data: data,
+    })
+}
+
+#[test]
+fn three_ds_requests_travelhub_authentication_and_return_urls() {
+    let value = serde_json::to_value(request(authorize_data()).unwrap()).unwrap();
+    let card = value.pointer("/payment/paymentCard").unwrap();
+    assert_eq!(
+        card.get("authentication").and_then(Value::as_bool),
+        Some(true)
+    );
+    assert!(card.get("request3DS").is_none());
+    let action_redirects = value
+        .get("actionRedirect")
+        .and_then(Value::as_array)
+        .unwrap();
+    for name in ["ACCEPTED", "DECLINED", "CANCELLED", "ERROR", "PENDING"] {
+        assert!(action_redirects.iter().any(|entry| {
+            entry.get("name").and_then(Value::as_str) == Some(name)
+                && entry.get("value").and_then(Value::as_str)
+                    == Some("https://merchant.example/return")
+        }));
+    }
+}
+
+#[test]
+fn no_three_ds_still_skips_authentication_without_a_return_url() {
+    let mut data = authorize_data();
+    data.resource_common_data.auth_type = AuthenticationType::NoThreeDs;
+    data.request.router_return_url = None;
+    let value = serde_json::to_value(request(data).unwrap()).unwrap();
+    assert_eq!(
+        value
+            .pointer("/payment/paymentCard/authentication")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert!(value.get("actionRedirect").is_none());
+}
+
+#[test]
+fn managed_three_ds_requires_a_return_url() {
+    let mut data = authorize_data();
+    data.request.router_return_url = None;
+    let err = request(data).unwrap_err();
+    assert!(format!("{err:?}").contains("return_url"));
+}
+
+#[test]
+fn documented_hosted_redirect_is_returned_to_the_browser() {
+    let response: TravelhubPaymentsResponse = serde_json::from_value(json!({
+        "transactionId": "travelhub-1", "orderId": "order-1", "result": "REDIRECTED",
+        "redirect": {"url": "https://checkout.example/3ds", "parameters": null}, "response3DS": null
+    }))
+    .unwrap();
+    let result = AuthorizeData::try_from(ResponseRouterData {
+        response,
+        router_data: authorize_data(),
+        http_code: 200,
+    })
+    .unwrap();
+    assert_eq!(
+        result.resource_common_data.status,
+        AttemptStatus::AuthenticationPending
+    );
+    let redirect = match result.response.unwrap() {
+        PaymentsResponseData::TransactionResponse {
+            redirection_data, ..
+        } => redirection_data,
+        _ => None,
+    }
+    .unwrap();
+    let (endpoint, method) = match *redirect {
+        RedirectForm::Form {
+            endpoint, method, ..
+        } => Some((endpoint, method)),
+        _ => None,
+    }
+    .unwrap();
+    assert_eq!(endpoint, "https://checkout.example/3ds");
+    assert_eq!(method, common_utils::Method::Get);
+}
+
+#[test]
+fn external_authentication_is_forwarded_without_reauthenticating() {
+    let mut data = authorize_data();
+    data.request.router_return_url = None;
+    data.request.authentication_data = Some(
+        serde_json::from_value(json!({
+            "cavv": "external-cavv", "eci": "05", "ds_trans_id": "directory-transaction"
+        }))
+        .unwrap(),
+    );
+    let value = serde_json::to_value(request(data).unwrap()).unwrap();
+    let card = value.pointer("/payment/paymentCard").unwrap();
+    assert_eq!(
+        card.get("authentication").and_then(Value::as_bool),
+        Some(false)
+    );
+    let request_3ds = card.get("request3DS").unwrap();
+    assert_eq!(
+        request_3ds.get("cavv").and_then(Value::as_str),
+        Some("external-cavv")
+    );
+    assert_eq!(request_3ds.get("eci").and_then(Value::as_str), Some("05"));
+    assert!(value.get("actionRedirect").is_none());
+}
+
+#[test]
+fn blank_return_url_is_rejected_for_managed_authentication() {
+    let mut data = authorize_data();
+    data.request.router_return_url = Some("   ".into());
+    assert!(request(data).is_err());
+}
+
+#[test]
+fn redirected_without_a_destination_is_rejected() {
+    for redirect in [Value::Null, json!({"url": ""}), json!({"url": "   "})] {
+        let response: TravelhubPaymentsResponse = serde_json::from_value(json!({
+            "transactionId": "travelhub-1", "result": "REDIRECTED", "redirect": redirect
+        }))
+        .unwrap();
+        assert!(AuthorizeData::try_from(ResponseRouterData {
+            response,
+            router_data: authorize_data(),
+            http_code: 200
+        })
+        .is_err());
+    }
+}
+
+#[test]
+fn hosted_redirect_takes_precedence_over_legacy_acs_data() {
+    let response: TravelhubPaymentsResponse = serde_json::from_value(json!({
+        "transactionId": "travelhub-1", "result": "REDIRECTED",
+        "redirect": {"url": "https://checkout.example/3ds"},
+        "response3DS": {"acsURL": "https://acs.example/challenge", "paReq": "challenge"}
+    }))
+    .unwrap();
+    let result = AuthorizeData::try_from(ResponseRouterData {
+        response,
+        router_data: authorize_data(),
+        http_code: 200,
+    })
+    .unwrap();
+    let redirect = match result.response.unwrap() {
+        PaymentsResponseData::TransactionResponse {
+            redirection_data, ..
+        } => redirection_data,
+        _ => None,
+    }
+    .unwrap();
+    let (endpoint, method) = match *redirect {
+        RedirectForm::Form {
+            endpoint, method, ..
+        } => Some((endpoint, method)),
+        _ => None,
+    }
+    .unwrap();
+    assert_eq!(endpoint, "https://checkout.example/3ds");
+    assert_eq!(method, common_utils::Method::Get);
+}
+
+#[test]
+fn sync_distinguishes_authorization_capture_and_authentication_only() {
+    type SyncData = RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>;
+    for (capture_method, result, expected) in [
+        (CaptureMethod::Manual, "APPROVED", AttemptStatus::Authorized),
+        (CaptureMethod::Automatic, "APPROVED", AttemptStatus::Charged),
+        (CaptureMethod::Manual, "CAPTURED", AttemptStatus::Charged),
+        (
+            CaptureMethod::Automatic,
+            "AUTHENTICATED",
+            AttemptStatus::Pending,
+        ),
+        (
+            CaptureMethod::Automatic,
+            "PENDING_COMPLETION",
+            AttemptStatus::Pending,
+        ),
+        (
+            CaptureMethod::Automatic,
+            "REDIRECTED",
+            AttemptStatus::AuthenticationPending,
+        ),
+        (CaptureMethod::Automatic, "DECLINED", AttemptStatus::Failure),
+        (CaptureMethod::Automatic, "CANCELLED", AttemptStatus::Voided),
+    ] {
+        let initial = authorize_data();
+        let router_data = SyncData {
+            flow: std::marker::PhantomData,
+            resource_common_data: initial.resource_common_data,
+            connector_config: initial.connector_config,
+            request: PaymentsSyncData {
+                capture_method: Some(capture_method),
+                ..Default::default()
+            },
+            response: Err(ErrorResponse::default()),
+        };
+        let response: TravelhubPaymentsResponse = serde_json::from_value(json!({
+            "transactionId": "travelhub-1", "orderId": "order-1", "result": result
+        }))
+        .unwrap();
+        let converted = SyncData::try_from(ResponseRouterData {
+            response,
+            router_data,
+            http_code: 200,
+        })
+        .unwrap();
+        assert_eq!(converted.resource_common_data.status, expected, "{result}");
+    }
+}
+
+#[test]
+fn browser_return_cannot_supply_authoritative_payment_data() {
+    use domain_types::connector_types::{HttpMethod, RequestDetails};
+    use interfaces::connector_types::VerifyRedirectResponse;
+    let connector = Travelhub::<DefaultPCIHolder>::new();
+    let request = RequestDetails {
+        method: HttpMethod::Get,
+        uri: None,
+        headers: Default::default(),
+        body: vec![],
+        query_params: Some(
+            json!({
+                "transactionId": "different-transaction", "statusCode": "APPROVED",
+                "paymentAmount": "1", "orderSignature": "forged"
+            })
+            .to_string(),
+        ),
+    };
+    assert!(!connector
+        .verify_redirect_response_source(&request, None)
+        .unwrap());
+    let response = connector.process_redirect_response(&request, None).unwrap();
+    assert!(response.status.is_none());
+    assert!(response.resource_id.is_none());
+    assert!(response.response_money.is_none());
+}

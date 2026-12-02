@@ -113,6 +113,7 @@ private fun buildRefundRequest(connectorTransactionIdStr: String): PaymentServic
             currency = Currency.USD
         }
         reason = "customer_request"  // Reason for the refund.
+        connectorOrderId = "connector_order_id"  // Connector-side identifier for the original payment that this refund targets.
     }.build()
 }
 
