@@ -200,6 +200,7 @@ fn wallet_data_label(wallet_data: &WalletData) -> &'static str {
         WalletData::SatispayQr(_) => "satispay_qr",
         WalletData::Wero(_) => "wero",
         WalletData::LazyPayRedirect(_) => "lazy_pay_redirect",
+        WalletData::Masterpass {} => "masterpass",
         WalletData::PhonePeRedirect(_) => "phone_pe_redirect",
         WalletData::BillDeskRedirect(_) => "billdesk_redirect",
         WalletData::CashfreeRedirect(_) => "cashfree_redirect",

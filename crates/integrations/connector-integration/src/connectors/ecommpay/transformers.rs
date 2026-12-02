@@ -1327,6 +1327,7 @@ fn wallet_source<T: PaymentMethodDataTypes>(
         | WalletData::Satispay(_)
         | WalletData::Wero(_)
         | WalletData::LazyPayRedirect(_)
+        | WalletData::Masterpass {}
         | WalletData::PhonePeRedirect(_)
         | WalletData::BillDeskRedirect(_)
         | WalletData::CashfreeRedirect(_)

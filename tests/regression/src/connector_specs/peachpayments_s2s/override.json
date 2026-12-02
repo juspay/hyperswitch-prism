@@ -1,0 +1,1262 @@
+{
+  "PaymentService/Authorize": {
+    "no3ds_auto_capture_credit_card": {
+      "grpc_req": {
+        "merchant_transaction_id": "auto_generate",
+        "amount": {
+          "minor_amount": 6000,
+          "currency": "ZAR"
+        },
+        "payment_method": {
+          "card": {
+            "card_number": {
+              "value": "4200000000000091"
+            },
+            "card_exp_month": {
+              "value": "01"
+            },
+            "card_exp_year": {
+              "value": "32"
+            },
+            "card_cvc": {
+              "value": "123"
+            },
+            "card_holder_name": {
+              "value": "Test Holder"
+            },
+            "card_type": "credit"
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "auth_type": "NO_THREE_DS",
+        "enrolled_for_3ds": false,
+        "return_url": "https://example.com/peachpayments-s2s/return",
+        "webhook_url": null,
+        "complete_authorize_url": null,
+        "setup_future_usage": null,
+        "description": "No-3DS automatic-capture raw credit-card payment using the public Peach API-only fixture; sandbox outcome requires provisioned-profile verification",
+        "browser_info": null
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED",
+            "PENDING",
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "threeds_manual_capture_credit_card": {
+      "grpc_req": {
+        "merchant_transaction_id": "auto_generate",
+        "amount": {
+          "minor_amount": 6000,
+          "currency": "ZAR"
+        },
+        "payment_method": {
+          "card": {
+            "card_number": {
+              "value": "4200000000000091"
+            },
+            "card_exp_month": {
+              "value": "01"
+            },
+            "card_exp_year": {
+              "value": "32"
+            },
+            "card_cvc": {
+              "value": "123"
+            },
+            "card_holder_name": {
+              "value": "Test Holder"
+            },
+            "card_type": "credit"
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "auth_type": "THREE_DS",
+        "enrolled_for_3ds": true,
+        "return_url": "https://example.com/peachpayments-s2s/return",
+        "webhook_url": null,
+        "complete_authorize_url": null,
+        "setup_future_usage": null,
+        "description": "3DS automatic-capture raw credit-card payment; direct frictionless and challenge outcomes are both valid and require provisioned-profile verification",
+        "browser_info": {
+          "ip_address": "127.0.0.1",
+          "accept_header": "application/json",
+          "user_agent": "Mozilla/5.0 (integration-tests)",
+          "accept_language": "en-US",
+          "color_depth": 24,
+          "screen_height": 1080,
+          "screen_width": 1920,
+          "java_enabled": false,
+          "java_script_enabled": true,
+          "time_zone_offset_minutes": -480
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED",
+            "PENDING",
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "no3ds_auto_capture_float_redirect": {
+      "extends": "no3ds_auto_capture_klarna",
+      "grpc_req": {
+        "merchant_transaction_id": "peach_s2s_float_authorize",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        },
+        "payment_method": {
+          "klarna": null,
+          "float_redirect": {}
+        },
+        "capture_method": "AUTOMATIC",
+        "address": {
+          "shipping_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          },
+          "billing_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          }
+        },
+        "return_url": "https://example.com/peachpayments-s2s/return",
+        "webhook_url": null,
+        "complete_authorize_url": null,
+        "setup_future_usage": null,
+        "description": "Float redirect payment",
+        "locale": "en-ZA"
+      },
+      "assert": {
+        "status": {
+          "equals": "AUTHENTICATION_PENDING"
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "redirection_data": {
+          "must_exist": true
+        },
+        "redirection_data.uri.uri": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "no3ds_auto_capture_payflex_redirect": {
+      "extends": "no3ds_auto_capture_klarna",
+      "grpc_req": {
+        "merchant_transaction_id": "peach_s2s_payflex_authorize",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        },
+        "payment_method": {
+          "klarna": null,
+          "payflex_redirect": {}
+        },
+        "capture_method": "AUTOMATIC",
+        "address": {
+          "shipping_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          },
+          "billing_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          }
+        },
+        "return_url": "https://example.com/peachpayments-s2s/return",
+        "webhook_url": null,
+        "complete_authorize_url": null,
+        "setup_future_usage": null,
+        "description": "Payflex redirect payment",
+        "locale": "en-ZA"
+      },
+      "assert": {
+        "status": {
+          "equals": "AUTHENTICATION_PENDING"
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "redirection_data": {
+          "must_exist": true
+        },
+        "redirection_data.uri.uri": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "no3ds_auto_capture_happy_pay_redirect": {
+      "extends": "no3ds_auto_capture_klarna",
+      "grpc_req": {
+        "merchant_transaction_id": "peach_s2s_happy_pay_authorize",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        },
+        "payment_method": {
+          "klarna": null,
+          "happy_pay_redirect": {}
+        },
+        "capture_method": "AUTOMATIC",
+        "address": {
+          "shipping_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          },
+          "billing_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          }
+        },
+        "return_url": "https://example.com/peachpayments-s2s/return",
+        "webhook_url": null,
+        "complete_authorize_url": null,
+        "setup_future_usage": null,
+        "description": "HappyPay redirect payment",
+        "locale": "en-ZA"
+      },
+      "assert": {
+        "status": {
+          "equals": "AUTHENTICATION_PENDING"
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "redirection_data": {
+          "must_exist": true
+        },
+        "redirection_data.uri.uri": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "no3ds_auto_capture_payjustnow_redirect": {
+      "extends": "no3ds_auto_capture_klarna",
+      "grpc_req": {
+        "merchant_transaction_id": "peach_s2s_payjustnow_authorize",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        },
+        "payment_method": {
+          "klarna": null,
+          "payjustnow_redirect": {}
+        },
+        "capture_method": "AUTOMATIC",
+        "address": {
+          "shipping_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          },
+          "billing_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          }
+        },
+        "return_url": "https://example.com/peachpayments-s2s/return",
+        "webhook_url": null,
+        "complete_authorize_url": null,
+        "setup_future_usage": null,
+        "description": "PayJustNow redirect payment",
+        "locale": "en-ZA"
+      },
+      "assert": {
+        "status": {
+          "equals": "AUTHENTICATION_PENDING"
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "redirection_data": {
+          "must_exist": true
+        },
+        "redirection_data.uri.uri": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "no3ds_auto_capture_peach_eft": {
+      "extends": "no3ds_auto_capture_sepa_bank_transfer",
+      "grpc_req": {
+        "merchant_transaction_id": "peach_s2s_peach_eft_authorize",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        },
+        "payment_method": {
+          "sepa_bank_transfer": null,
+          "peach_eft": {}
+        },
+        "capture_method": "AUTOMATIC",
+        "address": {
+          "shipping_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          },
+          "billing_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          }
+        },
+        "return_url": "https://example.com/peachpayments-s2s/return",
+        "webhook_url": null,
+        "complete_authorize_url": null,
+        "setup_future_usage": null,
+        "description": "PeachEFT redirect bank transfer payment",
+        "locale": "en-ZA"
+      },
+      "assert": {
+        "status": {
+          "equals": "AUTHENTICATION_PENDING"
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "redirection_data": {
+          "must_exist": true
+        },
+        "redirection_data.uri.uri": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "no3ds_auto_capture_masterpass": {
+      "extends": "no3ds_auto_capture_alipay",
+      "grpc_req": {
+        "merchant_transaction_id": "peach_s2s_masterpass_authorize",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        },
+        "payment_method": {
+          "ali_pay_redirect": null,
+          "masterpass": {}
+        },
+        "capture_method": "AUTOMATIC",
+        "address": {
+          "shipping_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          },
+          "billing_address": {
+            "state": {
+              "value": "Gauteng"
+            },
+            "country_alpha2_code": "ZA",
+            "phone_country_code": "+27"
+          }
+        },
+        "return_url": "https://example.com/peachpayments-s2s/return",
+        "webhook_url": null,
+        "complete_authorize_url": null,
+        "setup_future_usage": null,
+        "description": "Masterpass redirect wallet payment",
+        "locale": "en-ZA"
+      },
+      "assert": {
+        "status": {
+          "equals": "AUTHENTICATION_PENDING"
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "redirection_data": {
+          "must_exist": true
+        },
+        "redirection_data.uri.uri": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    }
+  },
+  "PaymentService/Get": {
+    "sync_payment": {
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED",
+            "PENDING",
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "sync_payment_with_handle_response": {
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED",
+            "PENDING",
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "sync_payment_float_redirect": {
+      "extends": "sync_payment",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_float_redirect",
+          "context_map": {
+            "merchant_transaction_id": "req.merchant_transaction_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "amount.minor_amount": "req.amount.minor_amount",
+            "amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "payment_method_type": "FLOAT",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING",
+            "PENDING",
+            "CHARGED"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "sync_payment_payflex_redirect": {
+      "extends": "sync_payment",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_payflex_redirect",
+          "context_map": {
+            "merchant_transaction_id": "req.merchant_transaction_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "amount.minor_amount": "req.amount.minor_amount",
+            "amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "payment_method_type": "PAYFLEX",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING",
+            "PENDING",
+            "CHARGED"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "sync_payment_happy_pay_redirect": {
+      "extends": "sync_payment",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_happy_pay_redirect",
+          "context_map": {
+            "merchant_transaction_id": "req.merchant_transaction_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "amount.minor_amount": "req.amount.minor_amount",
+            "amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "payment_method_type": "HAPPY_PAY",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING",
+            "PENDING",
+            "CHARGED"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "sync_payment_payjustnow_redirect": {
+      "extends": "sync_payment",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_payjustnow_redirect",
+          "context_map": {
+            "merchant_transaction_id": "req.merchant_transaction_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "amount.minor_amount": "req.amount.minor_amount",
+            "amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "payment_method_type": "PAYJUSTNOW",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING",
+            "PENDING",
+            "CHARGED"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "sync_payment_peach_eft": {
+      "extends": "sync_payment",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_peach_eft",
+          "context_map": {
+            "merchant_transaction_id": "req.merchant_transaction_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "amount.minor_amount": "req.amount.minor_amount",
+            "amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "payment_method_type": "PEACH_EFT",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING",
+            "PENDING",
+            "CHARGED"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "sync_payment_masterpass": {
+      "extends": "sync_payment",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_masterpass",
+          "context_map": {
+            "merchant_transaction_id": "req.merchant_transaction_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "amount.minor_amount": "req.amount.minor_amount",
+            "amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "payment_method_type": "MASTERPASS",
+        "amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING",
+            "PENDING",
+            "CHARGED"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    }
+  },
+  "PaymentService/Refund": {
+    "refund_full_amount_float_redirect": {
+      "extends": "refund_full_amount",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_float_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id",
+            "payment_amount": "req.amount.minor_amount",
+            "refund_amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "merchant_refund_id": "peach_s2s_float_refund_full",
+        "payment_amount": 10000,
+        "refund_amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        },
+        "payment_method_type": "FLOAT",
+        "payment_method": {
+          "float_redirect": {}
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_partial_amount_float_redirect": {
+      "extends": "refund_partial_amount",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_float_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id",
+            "payment_amount": "req.amount.minor_amount",
+            "refund_amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "merchant_refund_id": "peach_s2s_float_refund_partial",
+        "payment_amount": 10000,
+        "refund_amount": {
+          "minor_amount": 5000,
+          "currency": "ZAR"
+        },
+        "payment_method_type": "FLOAT",
+        "payment_method": {
+          "float_redirect": {}
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_full_amount_payflex_redirect": {
+      "extends": "refund_full_amount",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_payflex_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id",
+            "payment_amount": "req.amount.minor_amount",
+            "refund_amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "merchant_refund_id": "peach_s2s_payflex_refund_full",
+        "payment_amount": 10000,
+        "refund_amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        },
+        "payment_method_type": "PAYFLEX",
+        "payment_method": {
+          "payflex_redirect": {}
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_partial_amount_payflex_redirect": {
+      "extends": "refund_partial_amount",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_payflex_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id",
+            "payment_amount": "req.amount.minor_amount",
+            "refund_amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "merchant_refund_id": "peach_s2s_payflex_refund_partial",
+        "payment_amount": 10000,
+        "refund_amount": {
+          "minor_amount": 5000,
+          "currency": "ZAR"
+        },
+        "payment_method_type": "PAYFLEX",
+        "payment_method": {
+          "payflex_redirect": {}
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_full_amount_happy_pay_redirect": {
+      "extends": "refund_full_amount",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_happy_pay_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id",
+            "payment_amount": "req.amount.minor_amount",
+            "refund_amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "merchant_refund_id": "peach_s2s_happy_pay_refund_full",
+        "payment_amount": 10000,
+        "refund_amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        },
+        "payment_method_type": "HAPPY_PAY",
+        "payment_method": {
+          "happy_pay_redirect": {}
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_partial_amount_happy_pay_redirect": {
+      "extends": "refund_partial_amount",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_happy_pay_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id",
+            "payment_amount": "req.amount.minor_amount",
+            "refund_amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "merchant_refund_id": "peach_s2s_happy_pay_refund_partial",
+        "payment_amount": 10000,
+        "refund_amount": {
+          "minor_amount": 5000,
+          "currency": "ZAR"
+        },
+        "payment_method_type": "HAPPY_PAY",
+        "payment_method": {
+          "happy_pay_redirect": {}
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_full_amount_payjustnow_redirect": {
+      "extends": "refund_full_amount",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_payjustnow_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id",
+            "payment_amount": "req.amount.minor_amount",
+            "refund_amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "merchant_refund_id": "peach_s2s_payjustnow_refund_full",
+        "payment_amount": 10000,
+        "refund_amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        },
+        "payment_method_type": "PAYJUSTNOW",
+        "payment_method": {
+          "payjustnow_redirect": {}
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_partial_amount_payjustnow_redirect": {
+      "extends": "refund_partial_amount",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_payjustnow_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id",
+            "payment_amount": "req.amount.minor_amount",
+            "refund_amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "merchant_refund_id": "peach_s2s_payjustnow_refund_partial",
+        "payment_amount": 10000,
+        "refund_amount": {
+          "minor_amount": 5000,
+          "currency": "ZAR"
+        },
+        "payment_method_type": "PAYJUSTNOW",
+        "payment_method": {
+          "payjustnow_redirect": {}
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_full_amount_masterpass": {
+      "extends": "refund_full_amount",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_masterpass",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id",
+            "payment_amount": "req.amount.minor_amount",
+            "refund_amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "grpc_req": {
+        "merchant_refund_id": "peach_s2s_masterpass_refund_full",
+        "payment_amount": 10000,
+        "refund_amount": {
+          "minor_amount": 10000,
+          "currency": "ZAR"
+        },
+        "payment_method_type": "MASTERPASS",
+        "payment_method": {
+          "masterpass": {}
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    }
+  },
+  "RefundService/Get": {
+    "refund_sync_float_redirect_full": {
+      "extends": "refund_sync",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_float_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id"
+          }
+        },
+        {
+          "suite": "PaymentService/Refund",
+          "scenario": "refund_full_amount_float_redirect",
+          "context_map": {
+            "merchant_refund_id": "req.merchant_refund_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "connector_refund_id": "res.connector_refund_id",
+            "refund_id": "res.connector_refund_id"
+          }
+        }
+      ],
+      "grpc_req": {
+        "payment_method_type": "FLOAT"
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_sync_payflex_redirect_full": {
+      "extends": "refund_sync",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_payflex_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id"
+          }
+        },
+        {
+          "suite": "PaymentService/Refund",
+          "scenario": "refund_full_amount_payflex_redirect",
+          "context_map": {
+            "merchant_refund_id": "req.merchant_refund_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "connector_refund_id": "res.connector_refund_id",
+            "refund_id": "res.connector_refund_id"
+          }
+        }
+      ],
+      "grpc_req": {
+        "payment_method_type": "PAYFLEX"
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_sync_happy_pay_redirect_full": {
+      "extends": "refund_sync",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_happy_pay_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id"
+          }
+        },
+        {
+          "suite": "PaymentService/Refund",
+          "scenario": "refund_full_amount_happy_pay_redirect",
+          "context_map": {
+            "merchant_refund_id": "req.merchant_refund_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "connector_refund_id": "res.connector_refund_id",
+            "refund_id": "res.connector_refund_id"
+          }
+        }
+      ],
+      "grpc_req": {
+        "payment_method_type": "HAPPY_PAY"
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_sync_payjustnow_redirect_full": {
+      "extends": "refund_sync",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_payjustnow_redirect",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id"
+          }
+        },
+        {
+          "suite": "PaymentService/Refund",
+          "scenario": "refund_full_amount_payjustnow_redirect",
+          "context_map": {
+            "merchant_refund_id": "req.merchant_refund_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "connector_refund_id": "res.connector_refund_id",
+            "refund_id": "res.connector_refund_id"
+          }
+        }
+      ],
+      "grpc_req": {
+        "payment_method_type": "PAYJUSTNOW"
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "refund_sync_masterpass_full": {
+      "extends": "refund_sync",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_masterpass",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id"
+          }
+        },
+        {
+          "suite": "PaymentService/Refund",
+          "scenario": "refund_full_amount_masterpass",
+          "context_map": {
+            "merchant_refund_id": "req.merchant_refund_id",
+            "connector_transaction_id": "res.connector_transaction_id",
+            "connector_refund_id": "res.connector_refund_id",
+            "refund_id": "res.connector_refund_id"
+          }
+        }
+      ],
+      "grpc_req": {
+        "payment_method_type": "MASTERPASS"
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "REFUND_SUCCESS",
+            "REFUND_PENDING"
+          ]
+        },
+        "connector_refund_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    }
+  }
+}

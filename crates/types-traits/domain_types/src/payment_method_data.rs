@@ -847,6 +847,7 @@ pub enum BankTransferData {
     IndonesianBankTransfer {
         bank_name: Option<common_enums::BankNames>,
     },
+    PeachEft {},
 }
 
 #[derive(serde::Deserialize, serde::Serialize, Debug, Clone, Eq, PartialEq)]
@@ -984,6 +985,10 @@ pub enum PayLaterData {
     AlmaRedirect {},
     TamaraRedirect {},
     AtomeRedirect {},
+    FloatRedirect {},
+    PayflexRedirect {},
+    HappyPayRedirect {},
+    PayjustnowRedirect {},
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -1026,6 +1031,7 @@ pub enum WalletData {
     SatispayQr(SatispayQrData),
     Wero(WeroData),
     LazyPayRedirect(LazyPayRedirection),
+    Masterpass {},
     PhonePeRedirect(PhonePeRedirection),
     BillDeskRedirect(BillDeskRedirection),
     CashfreeRedirect(CashfreeRedirection),

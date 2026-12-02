@@ -354,3 +354,5 @@ pub use self::payhound::Payhound;
 
 pub mod kgp;
 pub use self::kgp::Kgp;
+pub mod peachpayments_s2s;
+pub use self::peachpayments_s2s::PeachpaymentsS2s;

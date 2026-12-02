@@ -62,6 +62,7 @@ use domain_types::{
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
 };
+use interfaces::verification::ConnectorSourceVerificationSecrets;
 
 // authorize request transformer
 req_transformer!(
@@ -1011,11 +1012,10 @@ pub fn verify_redirect_response_transformer(
     payload: PaymentServiceVerifyRedirectResponseRequest,
     _config: &std::sync::Arc<ucs_env::configs::Config>,
     connector: domain_types::connector_types::ConnectorEnum,
-    _connector_config: domain_types::router_data::ConnectorSpecificConfig,
+    connector_config: domain_types::router_data::ConnectorSpecificConfig,
     _metadata: &common_utils::metadata::MaskedMetadata,
 ) -> Result<PaymentServiceVerifyRedirectResponseResponse, Box<ConnectorError>> {
     use domain_types::utils::ForeignTryFrom as _;
-    use interfaces::verification::ConnectorSourceVerificationSecrets;
 
     let connector_feature_data = payload.connector_feature_data;
 
@@ -1039,7 +1039,7 @@ pub fn verify_redirect_response_transformer(
         })
     })?;
 
-    let secrets = payload
+    let redirect_response_secrets = payload
         .redirect_response_secrets
         .map(|s| {
             domain_types::connector_types::ConnectorRedirectResponseSecrets::foreign_try_from(s)
@@ -1053,8 +1053,13 @@ pub fn verify_redirect_response_transformer(
                     })
                 })
         })
-        .transpose()?
-        .map(ConnectorSourceVerificationSecrets::RedirectResponseSecret);
+        .transpose()?;
+    let secrets = Some(
+        ConnectorSourceVerificationSecrets::AuthWithRedirectResponseSecret {
+            auth_headers: connector_config,
+            redirect_response_secret: redirect_response_secrets,
+        },
+    );
 
     let connector_data: connector_integration::types::ConnectorData<
         domain_types::payment_method_data::DefaultPCIHolder,

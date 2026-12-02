@@ -192,6 +192,23 @@ default = '{}'
 "customer.customer_document_details.document_type" = 4
 "customer.customer_document_details.document_number" = "12345678-5"
 
+# PeachPaymentsS2s keeps Card enabled along with every other registered payment-method
+# variant. The base Authorize request already supplies the raw Card PAN/expiry/CVC/holder
+# fields, and dummy_auth already supplies non-secret placeholder threeds_profile_id and
+# no_threeds_profile_id values. Apply only the common currency here (158 = Currency::ZAR);
+# replacing payment_method.card or card_type in this flow-wide table would corrupt the
+# other oneof variants instead of adding a second Card case.
+#
+# Leave auth_type at the base NO_THREE_DS value. A THREE_DS + browser_info override would
+# apply to every variant in the same run, would change rather than supplement the no-3DS
+# probes, and still would not probe both authentication types for Card. The shared registry
+# also has no FloatRedirect, PayflexRedirect, HappyPayRedirect, PayjustnowRedirect,
+# PeachEft, or Masterpass variant entries today, so TOML cannot register or validate those
+# six redirect variants. They, THREE_DS browser-field selection, and live challenge behavior
+# remain separate registry/static/external-verification work, not field-probe claims.
+[connector_overrides.authorize.peachpayments_s2s]
+"amount.currency" = 158
+
 # Nexixpay sends recurrence.contractId / contractType only when setting up a stored
 # credential (setup_future_usage OFF_SESSION) and actionType VERIFY only on a
 # zero-amount payment; the base request sets neither, so the probed body would never

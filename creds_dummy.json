@@ -413,6 +413,15 @@
     },
     "_comment": "Configuration for paypal connector"
   },
+  "peachpayments_s2s": {
+    "threeds_profile_id": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "no_threeds_profile_id": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "publishable_key": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "merchant_id": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "payment_response_hash_key": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "api_key": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
+    "_comment": "no_threeds_profile_id is optional except for NO_THREE_DS Authorize requests"
+  },
   "paybox": {
     "api_key": {
       "value": "<REPLACE_WITH_YOUR_VALUE>"

@@ -32,6 +32,7 @@ bypass_hosts = ["localhost", "local"]
 bypass_urls = ["localhost", "local"]
 
 [connectors]
+peachpayments_s2s.base_url = "https://app.next.peachpayments.com/api"
 revpay.base_url = "https://mpg.revpay.com.my"
 betterpayment.base_url = "https://api.betterpayment.de"
 ecommpay.base_url = "https://api.ecommpay.com/"

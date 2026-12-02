@@ -873,6 +873,49 @@ fn redirect_response_signature_verification_rejects_tampering() {
 }
 
 #[test]
+fn redirect_response_combined_secrets_verify_and_require_the_redirect_secret() {
+    use domain_types::connector_types::{
+        ConnectorRedirectResponseSecrets, HttpMethod, RequestDetails,
+    };
+    use interfaces::{
+        connector_types::VerifyRedirectResponse, verification::ConnectorSourceVerificationSecrets,
+    };
+
+    let connector = crate::connectors::revpay::Revpay::<DefaultPCIHolder>::new();
+    let secrets = |redirect_response_secret| {
+        Some(
+            ConnectorSourceVerificationSecrets::AuthWithRedirectResponseSecret {
+                // Deliberately different from the key used by the signed response.
+                // RevPay must select the redirect secret, not this connector config.
+                auth_headers: signature_test_config(),
+                redirect_response_secret,
+            },
+        )
+    };
+    let correct_secret = || ConnectorRedirectResponseSecrets {
+        secret: b"1OoL87PmJQ".to_vec(),
+        additional_secret: None,
+    };
+    let request = |amount: &str| RequestDetails {
+        method: HttpMethod::Get,
+        uri: None,
+        headers: Default::default(),
+        body: vec![],
+        query_params: Some(webhook_form_body(amount, "1", WEBHOOK_DOC_SIGNATURE)),
+    };
+
+    assert!(connector
+        .verify_redirect_response_source(&request("52.40"), secrets(Some(correct_secret())),)
+        .expect("valid combined-secret redirect verification"));
+    assert!(!connector
+        .verify_redirect_response_source(&request("52.41"), secrets(Some(correct_secret())),)
+        .expect("tampered combined-secret redirect verification"));
+    assert!(connector
+        .verify_redirect_response_source(&request("52.40"), secrets(None))
+        .is_err());
+}
+
+#[test]
 fn redirect_response_rejects_malformed_json_instead_of_treating_it_as_form_data() {
     use domain_types::connector_types::{HttpMethod, RequestDetails};
     use interfaces::connector_types::VerifyRedirectResponse;

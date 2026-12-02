@@ -1443,12 +1443,17 @@ impl PaymentService for Payments {
                         .map_err(|e| e.to_grpc_error())?
                         .ok_or(ucs_env::error::GrpcError::from(IntegrationError::MissingRequiredField { field_name: "request_details", context: domain_types::errors::IntegrationErrorContext::default() }))?;
 
-                    let secrets = payload
+                    let redirect_response_secrets = payload
                         .redirect_response_secrets
                         .map(domain_types::connector_types::ConnectorRedirectResponseSecrets::foreign_try_from)
                         .transpose()
-                        .map_err(|e| e.to_grpc_error())?
-                        .map(ConnectorSourceVerificationSecrets::RedirectResponseSecret);
+                        .map_err(|e| e.to_grpc_error())?;
+                    let secrets = Some(
+                        ConnectorSourceVerificationSecrets::AuthWithRedirectResponseSecret {
+                            auth_headers: metadata_payload.connector_config,
+                            redirect_response_secret: redirect_response_secrets,
+                        },
+                    );
                     let connector_feature_data = payload.connector_feature_data;
 
                        let connector_data: ConnectorData<DefaultPCIHolder> =

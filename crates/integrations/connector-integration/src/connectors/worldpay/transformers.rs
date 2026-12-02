@@ -235,6 +235,7 @@ fn fetch_payment_instrument<
             | WalletDataPaymentMethod::SatispayQr(_)
             | WalletDataPaymentMethod::Wero(_)
             | WalletDataPaymentMethod::LazyPayRedirect(_)
+            | WalletDataPaymentMethod::Masterpass {}
             | WalletDataPaymentMethod::PhonePeRedirect(_)
             | WalletDataPaymentMethod::BillDeskRedirect(_)
             | WalletDataPaymentMethod::CashfreeRedirect(_)

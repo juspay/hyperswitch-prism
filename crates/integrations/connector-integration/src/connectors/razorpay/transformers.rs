@@ -346,6 +346,7 @@ impl TryFrom<&WalletData> for RazorpayWalletType {
             | WalletData::SatispayIntent(_)
             | WalletData::SatispayQr(_)
             | WalletData::Wero(_)
+            | WalletData::Masterpass {}
             | WalletData::PaymayaRedirect(_)
             | WalletData::AliPayPlusRedirect {}
             | WalletData::BoostRedirect {}

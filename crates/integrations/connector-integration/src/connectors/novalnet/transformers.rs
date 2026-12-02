@@ -649,6 +649,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletDataPaymentMethod::SatispayQr(_)
                 | WalletDataPaymentMethod::Wero(_)
                 | WalletDataPaymentMethod::LazyPayRedirect(_)
+                | WalletDataPaymentMethod::Masterpass {}
                 | WalletDataPaymentMethod::PhonePeRedirect(_)
                 | WalletDataPaymentMethod::BillDeskRedirect(_)
                 | WalletDataPaymentMethod::CashfreeRedirect(_)
@@ -2560,6 +2561,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletDataPaymentMethod::SatispayQr(_)
                 | WalletDataPaymentMethod::Wero(_)
                 | WalletDataPaymentMethod::LazyPayRedirect(_)
+                | WalletDataPaymentMethod::Masterpass {}
                 | WalletDataPaymentMethod::PhonePeRedirect(_)
                 | WalletDataPaymentMethod::BillDeskRedirect(_)
                 | WalletDataPaymentMethod::CashfreeRedirect(_)
