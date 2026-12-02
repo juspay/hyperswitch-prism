@@ -734,9 +734,9 @@ payment_methods: Card
 flows: authorize, capture, get, handle_event, parse_event, proxy_authorize, proxy_setup_recurring, refund, refund_get, setup_recurring, void
 examples_python: examples/peachpayments/peachpayments.py
 
-## Peachpayments S2S
-connector_id: peachpayments_s2s
-doc: docs/connectors/peachpayments_s2s.md
+## Peachpayments V2
+connector_id: peachpayments_v2
+doc: docs/connectors/peachpayments_v2.md
 scenarios: none
 payment_methods: none
 flows: get, refund, refund_get

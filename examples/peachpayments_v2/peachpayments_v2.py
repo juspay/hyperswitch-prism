@@ -1,9 +1,9 @@
 # This file is auto-generated. Do not edit manually.
 # Replace YOUR_API_KEY and placeholder values with real data.
-# Regenerate: python3 scripts/generate-connector-docs.py peachpayments_s2s
+# Regenerate: python3 scripts/generate-connector-docs.py peachpayments_v2
 #
-# Peachpayments_S2S — all integration scenarios and flows in one file.
-# Run a scenario:  python3 peachpayments_s2s.py checkout_card
+# Peachpayments_V2 — all integration scenarios and flows in one file.
+# Run a scenario:  python3 peachpayments_v2.py checkout_card
 
 import asyncio
 import sys
@@ -16,7 +16,7 @@ SUPPORTED_FLOWS = ["get", "refund", "refund_get"]
 _default_config = sdk_config_pb2.ConnectorConfig(
     options=sdk_config_pb2.SdkOptions(environment=sdk_config_pb2.Environment.SANDBOX),
     # connector_config=payment_pb2.ConnectorSpecificConfig(
-    #     peachpayments_s2s=payment_pb2.PeachpaymentsS2SConfig(api_key=...),
+    #     peachpayments_v2=payment_pb2.PeachpaymentsV2Config(api_key=...),
     # ),
 )
 

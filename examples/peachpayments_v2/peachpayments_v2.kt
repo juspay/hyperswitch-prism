@@ -1,11 +1,11 @@
 // This file is auto-generated. Do not edit manually.
 // Replace YOUR_API_KEY and placeholder values with real data.
-// Regenerate: python3 scripts/generate-connector-docs.py peachpayments_s2s
+// Regenerate: python3 scripts/generate-connector-docs.py peachpayments_v2
 //
-// Peachpayments_S2S — all scenarios and flows in one file.
-// Run a scenario:  ./gradlew run --args="peachpayments_s2s processCheckoutCard"
+// Peachpayments_V2 — all scenarios and flows in one file.
+// Run a scenario:  ./gradlew run --args="peachpayments_v2 processCheckoutCard"
 
-package examples.peachpayments_s2s
+package examples.peachpayments_v2
 
 import types.Payment.*
 import types.Events.*
@@ -22,7 +22,7 @@ val SUPPORTED_FLOWS = listOf<String>("get", "refund", "refund_get")
 
 val _defaultConfig: ConnectorConfig = ConnectorConfig.newBuilder()
     .setOptions(SdkOptions.newBuilder().setEnvironment(Environment.SANDBOX).build())
-    // .setConnectorConfig(...) — set your PeachpaymentsS2S credentials here
+    // .setConnectorConfig(...) — set your PeachpaymentsV2 credentials here
     .build()
 
 

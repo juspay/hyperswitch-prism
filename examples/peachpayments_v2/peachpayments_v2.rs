@@ -1,9 +1,9 @@
 // This file is auto-generated. Do not edit manually.
 // Replace YOUR_API_KEY and placeholder values with real data.
-// Regenerate: python3 scripts/generate-connector-docs.py peachpayments_s2s
+// Regenerate: python3 scripts/generate-connector-docs.py peachpayments_v2
 //
-// Peachpayments_S2S — all scenarios and flows in one file.
-// Run a scenario:  cargo run --example peachpayments_s2s -- process_checkout_card
+// Peachpayments_V2 — all scenarios and flows in one file.
+// Run a scenario:  cargo run --example peachpayments_v2 -- process_checkout_card
 use grpc_api_types::payments::connector_specific_config;
 use grpc_api_types::payments::*;
 use hyperswitch_payments_client::ConnectorClient;

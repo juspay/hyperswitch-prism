@@ -888,7 +888,7 @@ enum Connector {
   PAYHOUND = 157;
   REVPAY = 158;
   KGP = 159;
-  PEACHPAYMENTS_S2S = 160;
+  PEACHPAYMENTS_V2 = 160;
 }
 
 // Payment method types
@@ -6332,7 +6332,7 @@ message KgpConfig {
 }
 
 // Peach Payments Orchestration API (independent from the BankInt Peachpayments connector).
-message PeachpaymentsS2sConfig {
+message PeachpaymentsV2Config {
   SecretString threeds_profile_id = 1;
   SecretString publishable_key = 2;
   SecretString merchant_id = 3;
@@ -6710,8 +6710,8 @@ message ConnectorSpecificConfig {
     NetceteraConfig netcetera = 170;
     // KGP = 159
     KgpConfig kgp = 171;
-    // PEACHPAYMENTS_S2S = 160
-    PeachpaymentsS2sConfig peachpayments_s2s = 172;
+    // PEACHPAYMENTS_V2 = 160
+    PeachpaymentsV2Config peachpayments_v2 = 172;
   }
 }
 

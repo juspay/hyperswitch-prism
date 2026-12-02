@@ -32,10 +32,9 @@ use interfaces::{
 };
 use serde::Serialize;
 use transformers::{
-    self as peachpayments_s2s, PeachpaymentsS2sPaymentsRequest, PeachpaymentsS2sPaymentsResponse,
-    PeachpaymentsS2sPaymentsResponse as PeachpaymentsS2sPSyncResponse,
-    PeachpaymentsS2sRefundRequest, PeachpaymentsS2sRefundResponse,
-    PeachpaymentsS2sRefundResponse as PeachpaymentsS2sRSyncResponse,
+    self as peachpayments_v2, PeachpaymentsV2PaymentsRequest, PeachpaymentsV2PaymentsResponse,
+    PeachpaymentsV2PaymentsResponse as PeachpaymentsV2PSyncResponse, PeachpaymentsV2RefundRequest,
+    PeachpaymentsV2RefundResponse, PeachpaymentsV2RefundResponse as PeachpaymentsV2RSyncResponse,
 };
 
 use crate::{connectors::macros, types::ResponseRouterData, with_error_response_body};
@@ -348,7 +347,7 @@ fn configured_payment_response_hash_key(
     connector_config: &ConnectorSpecificConfig,
 ) -> CustomResult<&[u8], errors::IntegrationError> {
     match connector_config {
-        ConnectorSpecificConfig::PeachpaymentsS2s {
+        ConnectorSpecificConfig::PeachpaymentsV2 {
             payment_response_hash_key,
             ..
         } => Ok(payment_response_hash_key.peek().as_bytes()),
@@ -360,7 +359,7 @@ fn configured_payment_response_hash_key(
 }
 
 /// Verifies a signed Peach `return_url` GET query or form-POST body using only
-/// `ConnectorSpecificConfig::PeachpaymentsS2s::payment_response_hash_key`.
+/// `ConnectorSpecificConfig::PeachpaymentsV2::payment_response_hash_key`.
 ///
 /// The raw UTF-8 key bytes authenticate `HMAC-SHA512`; no other connector
 /// credential participates. The returned status remains untrusted for order
@@ -414,7 +413,7 @@ fn required_peach_payment_id(
                         .to_string(),
                 ),
                 additional_context: Some(
-                    "PeachpaymentsS2s PSync requires the original non-empty Peach payment_id"
+                    "PeachpaymentsV2 PSync requires the original non-empty Peach payment_id"
                         .to_string(),
                 ),
                 ..Default::default()
@@ -438,7 +437,7 @@ fn required_peach_refund_id(
                         .to_string(),
                 ),
                 additional_context: Some(
-                    "PeachpaymentsS2s RSync requires the initiated non-empty Peach refund_id; merchant references and downstream processor IDs cannot be substituted"
+                    "PeachpaymentsV2 RSync requires the initiated non-empty Peach refund_id; merchant references and downstream processor IDs cannot be substituted"
                         .to_string(),
                 ),
                 ..Default::default()
@@ -450,34 +449,34 @@ fn required_peach_refund_id(
 }
 
 macros::create_amount_converter_wrapper!(
-    connector_name: PeachpaymentsS2s,
+    connector_name: PeachpaymentsV2,
     amount_type: MinorUnit
 );
 
 macros::create_all_prerequisites!(
-    connector_name: PeachpaymentsS2s,
+    connector_name: PeachpaymentsV2,
     generic_type: T,
     api: [
         (
             flow: Authorize,
-            request_body: PeachpaymentsS2sPaymentsRequest<T>,
-            response_body: PeachpaymentsS2sPaymentsResponse,
+            request_body: PeachpaymentsV2PaymentsRequest<T>,
+            response_body: PeachpaymentsV2PaymentsResponse,
             router_data: RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ),
         (
             flow: PSync,
-            response_body: PeachpaymentsS2sPSyncResponse,
+            response_body: PeachpaymentsV2PSyncResponse,
             router_data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ),
         (
             flow: Refund,
-            request_body: PeachpaymentsS2sRefundRequest,
-            response_body: PeachpaymentsS2sRefundResponse,
+            request_body: PeachpaymentsV2RefundRequest,
+            response_body: PeachpaymentsV2RefundResponse,
             router_data: RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
         ),
         (
             flow: RSync,
-            response_body: PeachpaymentsS2sRSyncResponse,
+            response_body: PeachpaymentsV2RSyncResponse,
             router_data: RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
         )
     ],
@@ -506,25 +505,25 @@ macros::create_all_prerequisites!(
             &self,
             req: &'a RouterDataV2<F, PaymentFlowData, Req, Res>,
         ) -> &'a str {
-            req.resource_common_data.connectors.peachpayments_s2s.base_url.trim_end_matches('/')
+            req.resource_common_data.connectors.peachpayments_v2.base_url.trim_end_matches('/')
         }
 
         pub fn connector_base_url_refunds<'a, F, Req, Res>(
             &self,
             req: &'a RouterDataV2<F, RefundFlowData, Req, Res>,
         ) -> &'a str {
-            req.resource_common_data.connectors.peachpayments_s2s.base_url.trim_end_matches('/')
+            req.resource_common_data.connectors.peachpayments_v2.base_url.trim_end_matches('/')
         }
     }
 );
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::PaymentAuthorizeV2<T> for PeachpaymentsS2s<T>
+    connector_types::PaymentAuthorizeV2<T> for PeachpaymentsV2<T>
 {
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::PaymentSyncV2 for PeachpaymentsS2s<T>
+    connector_types::PaymentSyncV2 for PeachpaymentsV2<T>
 {
     fn validate_psync_reference_id(
         &self,
@@ -536,20 +535,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::RefundV2 for PeachpaymentsS2s<T>
+    connector_types::RefundV2 for PeachpaymentsV2<T>
 {
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::RefundSyncV2 for PeachpaymentsS2s<T>
+    connector_types::RefundSyncV2 for PeachpaymentsV2<T>
 {
 }
 
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: PeachpaymentsS2s,
-    curl_request: Json(PeachpaymentsS2sPaymentsRequest),
-    curl_response: PeachpaymentsS2sPaymentsResponse,
+    connector: PeachpaymentsV2,
+    curl_request: Json(PeachpaymentsV2PaymentsRequest),
+    curl_response: PeachpaymentsV2PaymentsResponse,
     flow_name: Authorize,
     resource_common_data: PaymentFlowData,
     flow_request: PaymentsAuthorizeData<T>,
@@ -576,8 +575,8 @@ macros::macro_connector_implementation!(
 
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: PeachpaymentsS2s,
-    curl_response: PeachpaymentsS2sPSyncResponse,
+    connector: PeachpaymentsV2,
+    curl_response: PeachpaymentsV2PSyncResponse,
     flow_name: PSync,
     resource_common_data: PaymentFlowData,
     flow_request: PaymentsSyncData,
@@ -614,9 +613,9 @@ macros::macro_connector_implementation!(
 
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: PeachpaymentsS2s,
-    curl_request: Json(PeachpaymentsS2sRefundRequest),
-    curl_response: PeachpaymentsS2sRefundResponse,
+    connector: PeachpaymentsV2,
+    curl_request: Json(PeachpaymentsV2RefundRequest),
+    curl_response: PeachpaymentsV2RefundResponse,
     flow_name: Refund,
     resource_common_data: RefundFlowData,
     flow_request: RefundsData,
@@ -643,8 +642,8 @@ macros::macro_connector_implementation!(
 
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: PeachpaymentsS2s,
-    curl_response: PeachpaymentsS2sRSyncResponse,
+    connector: PeachpaymentsV2,
+    curl_response: PeachpaymentsV2RSyncResponse,
     flow_name: RSync,
     resource_common_data: RefundFlowData,
     flow_request: RefundSyncData,
@@ -683,10 +682,10 @@ macros::macro_connector_implementation!(
 // CONNECTOR COMMON IMPLEMENTATION
 // =============================================================================
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> ConnectorCommon
-    for PeachpaymentsS2s<T>
+    for PeachpaymentsV2<T>
 {
     fn id(&self) -> &'static str {
-        "peachpayments_s2s"
+        "peachpayments_v2"
     }
 
     // Read the vendor spec and match its wire format. There is no safe default:
@@ -713,17 +712,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
     }
 
     fn base_url<'a>(&self, connectors: &'a Connectors) -> &'a str {
-        &connectors.peachpayments_s2s.base_url
+        &connectors.peachpayments_v2.base_url
     }
 
     fn get_auth_header(
         &self,
         auth_type: &ConnectorSpecificConfig,
     ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
-        let auth = peachpayments_s2s::PeachpaymentsS2sAuthType::try_from(auth_type)
-            .change_context(errors::IntegrationError::FailedToObtainAuthType {
+        let auth = peachpayments_v2::PeachpaymentsV2AuthType::try_from(auth_type).change_context(
+            errors::IntegrationError::FailedToObtainAuthType {
                 context: Default::default(),
-            })?;
+            },
+        )?;
         Ok(vec![(
             headers::API_KEY.to_string(),
             auth.api_key.expose().to_string().into_masked(),
@@ -736,12 +736,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         event_builder: Option<&mut events::Event>,
         _connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-        let response: peachpayments_s2s::PeachpaymentsS2sErrorResponse = res
+        let response: peachpayments_v2::PeachpaymentsV2ErrorResponse = res
             .response
-            .parse_struct("PeachpaymentsS2sErrorResponse")
+            .parse_struct("PeachpaymentsV2ErrorResponse")
             .change_context(crate::utils::response_deserialization_fail(
                 res.status_code,
-                "peachpayments_s2s: error body did not match the documented error shape",
+                "peachpayments_v2: error body did not match the documented error shape",
             ))?;
 
         with_error_response_body!(event_builder, response);
@@ -764,7 +764,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
 // BODY DECODING IMPLEMENTATION
 // =============================================================================
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> BodyDecoding
-    for PeachpaymentsS2s<T>
+    for PeachpaymentsV2<T>
 {
 }
 // =============================================================================
@@ -779,7 +779,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Body
 //   1. Remove that flow's name from the `not_implemented` list below.
 //   2. Add a manual marker-trait impl, e.g.
 //        impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-//            connector_types::PaymentAuthorizeV2<T> for PeachpaymentsS2s<T> {}
+//            connector_types::PaymentAuthorizeV2<T> for PeachpaymentsV2<T> {}
 //   3. Add a `macros::macro_connector_implementation!(...)` block with the
 //      flow's request/response types, HTTP method, and `get_url`/`get_headers`.
 //      For a flow with NO outbound HTTP call (everything decided locally), use
@@ -795,7 +795,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Body
 // ===== CONNECTOR SERVICE TRAIT IMPLEMENTATION =====
 // Aggregate trait - composes all other connector traits.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::ConnectorServiceTrait<T> for PeachpaymentsS2s<T>
+    connector_types::ConnectorServiceTrait<T> for PeachpaymentsV2<T>
 {
 }
 
@@ -803,17 +803,17 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // These are simple marker traits that are NOT flows and therefore have no arm
 // in expand_flow_status_impl!. They must be impl'd manually.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::ValidationTrait for PeachpaymentsS2s<T>
+    connector_types::ValidationTrait for PeachpaymentsV2<T>
 {
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    interfaces::webhooks::IncomingWebhook for PeachpaymentsS2s<T>
+    interfaces::webhooks::IncomingWebhook for PeachpaymentsV2<T>
 {
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::VerifyRedirectResponse for PeachpaymentsS2s<T>
+    connector_types::VerifyRedirectResponse for PeachpaymentsV2<T>
 {
     fn verify_redirect_response_source(
         &self,
@@ -834,7 +834,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 ..
             }) => config,
             _ => return Err(errors::IntegrationError::MissingRequiredField {
-                field_name: "PeachpaymentsS2s connector account details",
+                field_name: "PeachpaymentsV2 connector account details",
                 context: errors::IntegrationErrorContext {
                     suggested_action: Some(
                         "Provide AuthHeaders containing the configured payment_response_hash_key"
@@ -915,7 +915,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // template-generation/connector.rs.template - do NOT emit a second one here,
 // two impls of the same trait for the same type do not compile.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    interfaces::verification::SourceVerification for PeachpaymentsS2s<T>
+    interfaces::verification::SourceVerification for PeachpaymentsV2<T>
 {
 }
 
@@ -923,7 +923,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // Emits payout marker-trait impls and default no-op ConnectorIntegrationV2
 // impls for all PayoutXxxV2 flows.
 crate::connectors::macros::macro_connector_payout_implementation!(
-    connector: PeachpaymentsS2s,
+    connector: PeachpaymentsV2,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize]
 );
@@ -933,7 +933,7 @@ crate::connectors::macros::macro_connector_payout_implementation!(
 // flow listed. Each stub's get_url returns
 // IntegrationError::connector_flow_not_implemented(...).
 crate::connectors::macros::macro_connector_flow_status_impls!(
-    connector: PeachpaymentsS2s,
+    connector: PeachpaymentsV2,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     not_implemented: [
@@ -984,7 +984,7 @@ mod browser_return_tests {
     const FORM_POST_BODY: &str = "status=processing&payment_id=peach_payment_123&payment_intent_client_secret=secret_123&manual_retry_allowed=false&signature=2fb2e81868f598b9a0297738e68698c11916d08e5d73042fd4209ed36a1b99444d3f46783583f2a6092aad96077995822a26f86a4c2c1f2143d3ab32663f5d32&signature_algorithm=HMAC-SHA512";
 
     fn config_with_key(key: &str) -> ConnectorSpecificConfig {
-        ConnectorSpecificConfig::PeachpaymentsS2s {
+        ConnectorSpecificConfig::PeachpaymentsV2 {
             threeds_profile_id: Secret::new("not-an-hmac-key".to_string()),
             no_threeds_profile_id: None,
             publishable_key: Secret::new("also-not-an-hmac-key".to_string()),
@@ -1136,7 +1136,7 @@ mod browser_return_tests {
             Some("secret_123")
         );
 
-        let connector = PeachpaymentsS2s::<DefaultPCIHolder>::new();
+        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
         assert!(connector
             .verify_redirect_response_source(
                 &request,
@@ -1153,7 +1153,7 @@ mod browser_return_tests {
 
     #[test]
     fn redirect_trait_supports_get_and_processing_stays_neutral_for_psync() {
-        let connector = PeachpaymentsS2s::<DefaultPCIHolder>::new();
+        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
         let request = get_request(&duplicate_fields_query());
         assert!(connector
             .verify_redirect_response_source(
@@ -1204,7 +1204,7 @@ mod browser_return_tests {
 
     #[test]
     fn combined_secrets_without_caller_secret_verify_and_reject_tampering() {
-        let connector = PeachpaymentsS2s::<DefaultPCIHolder>::new();
+        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
         let secrets = || {
             Some(
                 ConnectorSourceVerificationSecrets::AuthWithRedirectResponseSecret {
@@ -1227,7 +1227,7 @@ mod browser_return_tests {
 
     #[test]
     fn combined_secrets_ignore_wrong_caller_secret_and_use_configured_hash_key() {
-        let connector = PeachpaymentsS2s::<DefaultPCIHolder>::new();
+        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
         let secrets = Some(
             ConnectorSourceVerificationSecrets::AuthWithRedirectResponseSecret {
                 auth_headers: config(),
@@ -1248,7 +1248,7 @@ mod browser_return_tests {
     #[test]
     fn trait_requires_configured_hash_key_not_caller_supplied_secret_bytes() {
         let request = post_request(FORM_POST_BODY);
-        let connector = PeachpaymentsS2s::<DefaultPCIHolder>::new();
+        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
         let result = connector.verify_redirect_response_source(
             &request,
             Some(ConnectorSourceVerificationSecrets::RedirectResponseSecret(
@@ -1274,7 +1274,7 @@ mod browser_return_tests {
 
     #[test]
     fn non2xx_error_response_propagates_nested_gateway_fields_exactly() {
-        let connector = PeachpaymentsS2s::<DefaultPCIHolder>::new();
+        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
         let message = "This Payment could not be refund because it has a status of requires_customer_action. The expected state is succeeded, partially_captured";
         let error = connector
             .build_error_response(
@@ -1298,7 +1298,7 @@ mod browser_return_tests {
 
     #[test]
     fn non2xx_error_response_rejects_missing_required_fields_without_fallbacks() {
-        let connector = PeachpaymentsS2s::<DefaultPCIHolder>::new();
+        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
         for body in [
             r#"{"error":{"message":"amount is invalid","code":"PEACH_AMOUNT_001"}}"#,
             r#"{"error":{"type":"invalid_request","code":"PEACH_AMOUNT_001"}}"#,

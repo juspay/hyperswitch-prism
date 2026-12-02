@@ -192,7 +192,7 @@ default = '{}'
 "customer.customer_document_details.document_type" = 4
 "customer.customer_document_details.document_number" = "12345678-5"
 
-# PeachPaymentsS2s keeps Card enabled along with every other registered payment-method
+# PeachPaymentsV2 keeps Card enabled along with every other registered payment-method
 # variant. The base Authorize request already supplies the raw Card PAN/expiry/CVC/holder
 # fields, and dummy_auth already supplies non-secret placeholder threeds_profile_id and
 # no_threeds_profile_id values. Apply only the common currency here (158 = Currency::ZAR);
@@ -206,7 +206,7 @@ default = '{}'
 # PeachEft, or Masterpass variant entries today, so TOML cannot register or validate those
 # six redirect variants. They, THREE_DS browser-field selection, and live challenge behavior
 # remain separate registry/static/external-verification work, not field-probe claims.
-[connector_overrides.authorize.peachpayments_s2s]
+[connector_overrides.authorize.peachpayments_v2]
 "amount.currency" = 158
 
 # Nexixpay sends recurrence.contractId / contractType only when setting up a stored

@@ -183,7 +183,7 @@ pub enum ConnectorEnum {
     Payhound,
     Revpay,
     Kgp,
-    PeachpaymentsS2s,
+    PeachpaymentsV2,
 }
 
 // snake case for enum variants
@@ -6751,7 +6751,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Payhound(_) => Ok(Self::Payment(ConnectorEnum::Payhound)),
             AuthType::Revpay(_) => Ok(Self::Payment(ConnectorEnum::Revpay)),
             AuthType::Kgp(_) => Ok(Self::Payment(ConnectorEnum::Kgp)),
-            AuthType::PeachpaymentsS2s(_) => Ok(Self::Payment(ConnectorEnum::PeachpaymentsS2s)),
+            AuthType::PeachpaymentsV2(_) => Ok(Self::Payment(ConnectorEnum::PeachpaymentsV2)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),
             AuthType::TsysTransit(_) => Ok(Self::Payment(ConnectorEnum::TsysTransit)),
             AuthType::GlobalpaymentsRealex(_) => {

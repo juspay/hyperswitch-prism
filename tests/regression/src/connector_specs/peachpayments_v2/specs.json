@@ -1,5 +1,5 @@
 {
-  "connector": "peachpayments_s2s",
+  "connector": "peachpayments_v2",
   "supported_suites": [
     "PaymentService/Authorize",
     "PaymentService/Get",
@@ -20,9 +20,9 @@
       "no3ds_auto_capture_debit_card": "Live-verification gate: the declared public Peach fixture is a credit-card example, not evidence of a provisioned debit fixture or outcome. Retain this scenario as excluded until a genuine Peach debit test fixture and no-3DS profile are verified; this is not a claim that debit cards are unsupported.",
       "no3ds_auto_capture_payjustnow_redirect": "Declared but not certified: PayJustNow requires a merchant profile with this rail provisioned in the target environment; enable this scenario only after that profile is verified.",
       "no3ds_fail_payment": "Live-verification gate: the shared failure scenario uses another connector's fixture and no sanctioned Peach decline selector/outcome has been provisioned. Do not repurpose it as a Peach direct-card decline assertion; a provisioned no-3DS profile and documented decline fixture are required first.",
-      "no3ds_manual_capture_credit_card": "PeachPaymentsS2s supports automatic capture only; this positive manual-capture scenario is intentionally excluded rather than converted into an expected-error certification.",
-      "no3ds_manual_capture_debit_card": "PeachPaymentsS2s supports automatic capture only; this positive manual-capture scenario is intentionally excluded rather than converted into an expected-error certification.",
-      "no3ds_manual_capture_incremental_auth": "PeachPaymentsS2s supports automatic capture only and does not implement incremental authorization; this positive manual-capture scenario is intentionally excluded."
+      "no3ds_manual_capture_credit_card": "PeachPaymentsV2 supports automatic capture only; this positive manual-capture scenario is intentionally excluded rather than converted into an expected-error certification.",
+      "no3ds_manual_capture_debit_card": "PeachPaymentsV2 supports automatic capture only; this positive manual-capture scenario is intentionally excluded rather than converted into an expected-error certification.",
+      "no3ds_manual_capture_incremental_auth": "PeachPaymentsV2 supports automatic capture only and does not implement incremental authorization; this positive manual-capture scenario is intentionally excluded."
     },
     "PaymentService/Get": {
       "sync_payment_payjustnow_redirect": "Declared but not certified: PayJustNow requires a merchant profile with this rail provisioned in the target environment; enable this scenario only after that profile is verified."

@@ -413,7 +413,7 @@
     },
     "_comment": "Configuration for paypal connector"
   },
-  "peachpayments_s2s": {
+  "peachpayments_v2": {
     "threeds_profile_id": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
     "no_threeds_profile_id": { "value": "<REPLACE_WITH_YOUR_VALUE>" },
     "publishable_key": { "value": "<REPLACE_WITH_YOUR_VALUE>" },

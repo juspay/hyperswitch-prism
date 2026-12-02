@@ -1227,7 +1227,7 @@ pub enum ConnectorSpecificConfig {
     /// Peach Payments Orchestration API credentials. This is independent of
     /// the classic/BankInt `Peachpayments` connector variant. The no-3DS profile is
     /// required only for no-3DS Authorize requests and may be absent for all other flows.
-    PeachpaymentsS2s {
+    PeachpaymentsV2 {
         threeds_profile_id: Secret<String>,
         no_threeds_profile_id: Option<Secret<String>>,
         publishable_key: Secret<String>,
@@ -1261,7 +1261,7 @@ fn connector_patch_key(variant: &str) -> String {
         "GlobalpaymentsHeartland" => "globalpayments_heartland",
         "ElavonPg" => "elavon_pg",
         "GlobalpaymentsRealex" => "globalpayments_realex",
-        "PeachpaymentsS2s" => "peachpayments_s2s",
+        "PeachpaymentsV2" => "peachpayments_v2",
         "ClearSaleBr" => "clearsale_br",
         other => return other.to_ascii_lowercase(),
     }
@@ -1709,7 +1709,7 @@ impl ConnectorSpecificConfig {
                 key_index
             },
             Kgp { api_key },
-            PeachpaymentsS2s {
+            PeachpaymentsV2 {
                 threeds_profile_id,
                 no_threeds_profile_id,
                 publishable_key,
@@ -2288,7 +2288,7 @@ impl ConnectorSpecificConfig {
                     key_index
                 },
                 Kgp { api_key },
-                PeachpaymentsS2s {
+                PeachpaymentsV2 {
                     threeds_profile_id,
                     no_threeds_profile_id,
                     publishable_key,
@@ -3166,16 +3166,16 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 base_url: kgp.base_url,
                 secondary_base_url: kgp.secondary_base_url,
             }),
-            AuthType::PeachpaymentsS2s(peachpayments_s2s) => Ok(Self::PeachpaymentsS2s {
-                threeds_profile_id: peachpayments_s2s.threeds_profile_id.ok_or_else(err)?,
-                no_threeds_profile_id: peachpayments_s2s.no_threeds_profile_id,
-                publishable_key: peachpayments_s2s.publishable_key.ok_or_else(err)?,
-                merchant_id: peachpayments_s2s.merchant_id.ok_or_else(err)?,
-                payment_response_hash_key: peachpayments_s2s
+            AuthType::PeachpaymentsV2(peachpayments_v2) => Ok(Self::PeachpaymentsV2 {
+                threeds_profile_id: peachpayments_v2.threeds_profile_id.ok_or_else(err)?,
+                no_threeds_profile_id: peachpayments_v2.no_threeds_profile_id,
+                publishable_key: peachpayments_v2.publishable_key.ok_or_else(err)?,
+                merchant_id: peachpayments_v2.merchant_id.ok_or_else(err)?,
+                payment_response_hash_key: peachpayments_v2
                     .payment_response_hash_key
                     .ok_or_else(err)?,
-                api_key: peachpayments_s2s.api_key.ok_or_else(err)?,
-                base_url: peachpayments_s2s.base_url,
+                api_key: peachpayments_v2.api_key.ok_or_else(err)?,
+                base_url: peachpayments_v2.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4708,15 +4708,15 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
-                ConnectorEnum::PeachpaymentsS2s => {
+                ConnectorEnum::PeachpaymentsV2 => {
                     Err(errors::IntegrationError::FailedToObtainAuthType {
                         context: crate::errors::IntegrationErrorContext {
                             additional_context: Some(
-                                "Legacy connector auth cannot represent Peach Payments S2S credentials and dual-profile configuration"
+                                "Legacy connector auth cannot represent Peach Payments V2 credentials and dual-profile configuration"
                                     .to_string(),
                             ),
                             suggested_action: Some(
-                                "Use typed PeachpaymentsS2s config with flat snake_case credentials"
+                                "Use typed PeachpaymentsV2 config with flat snake_case credentials"
                                     .to_string(),
                             ),
                             ..Default::default()

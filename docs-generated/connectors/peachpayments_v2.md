@@ -1,9 +1,9 @@
-# Peachpayments S2S
+# Peachpayments V2
 
 <!--
 This file is auto-generated. Do not edit by hand.
-Source: data/field_probe/peachpayments_s2s.json
-Regenerate: python3 scripts/generators/docs/generate.py peachpayments_s2s
+Source: data/field_probe/peachpayments_v2.json
+Regenerate: python3 scripts/generators/docs/generate.py peachpayments_v2
 -->
 
 ## SDK Configuration
@@ -23,7 +23,7 @@ from payments.generated import sdk_config_pb2, payment_pb2, events_pb2, payment_
 config = sdk_config_pb2.ConnectorConfig(
     options=sdk_config_pb2.SdkOptions(environment=sdk_config_pb2.Environment.SANDBOX),
     # connector_config=payment_pb2.ConnectorSpecificConfig(
-    #     peachpayments_s2s=payment_pb2.PeachpaymentsS2SConfig(api_key=...),
+    #     peachpayments_v2=payment_pb2.PeachpaymentsV2Config(api_key=...),
     # ),
 )
 
@@ -41,9 +41,9 @@ const { PaymentClient } = require('hyperswitch-prism');
 const { ConnectorConfig, Environment, Connector } = require('hyperswitch-prism').types;
 
 const config = ConnectorConfig.create({
-    connector: Connector.PEACHPAYMENTS_S2S,
+    connector: Connector.PEACHPAYMENTS_V2,
     environment: Environment.SANDBOX,
-    // auth: { peachpaymentsS2S: { apiKey: { value: 'YOUR_API_KEY' } } },
+    // auth: { peachpaymentsV2: { apiKey: { value: 'YOUR_API_KEY' } } },
 });
 ```
 
@@ -57,7 +57,7 @@ const config = ConnectorConfig.create({
 ```kotlin
 val config = ConnectorConfig.newBuilder()
     .setOptions(SdkOptions.newBuilder().setEnvironment(Environment.SANDBOX).build())
-    // .setConnectorConfig(...) — set your PeachpaymentsS2S credentials here
+    // .setConnectorConfig(...) — set your PeachpaymentsV2 credentials here
     .build()
 ```
 
@@ -105,7 +105,7 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/peachpayments_s2s/peachpayments_s2s.py) · [TypeScript](../../examples/peachpayments_s2s/peachpayments_s2s.ts#L55) · [Kotlin](../../examples/peachpayments_s2s/peachpayments_s2s.kt#L55) · [Rust](../../examples/peachpayments_s2s/peachpayments_s2s.rs)
+**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py) · [TypeScript](../../examples/peachpayments_v2/peachpayments_v2.ts#L55) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L55) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs)
 
 #### PaymentService.Refund
 
@@ -116,7 +116,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/peachpayments_s2s/peachpayments_s2s.py) · [TypeScript](../../examples/peachpayments_s2s/peachpayments_s2s.ts#L64) · [Kotlin](../../examples/peachpayments_s2s/peachpayments_s2s.kt#L63) · [Rust](../../examples/peachpayments_s2s/peachpayments_s2s.rs)
+**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py) · [TypeScript](../../examples/peachpayments_v2/peachpayments_v2.ts#L64) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L63) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs)
 
 ### Refunds
 
@@ -129,4 +129,4 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/peachpayments_s2s/peachpayments_s2s.py) · [TypeScript](../../examples/peachpayments_s2s/peachpayments_s2s.ts#L73) · [Kotlin](../../examples/peachpayments_s2s/peachpayments_s2s.kt#L73) · [Rust](../../examples/peachpayments_s2s/peachpayments_s2s.rs)
+**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py) · [TypeScript](../../examples/peachpayments_v2/peachpayments_v2.ts#L73) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L73) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs)

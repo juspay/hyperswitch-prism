@@ -1,120 +1,120 @@
 {
-  "connector": "peachpayments_s2s",
+  "connector": "peachpayments_v2",
   "flows": {
     "authenticate": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: authenticate flow for peachpayments_s2s"
+        "error": "This feature is not implemented: authenticate flow for peachpayments_v2"
       }
     },
     "authorize": {
       "Ach": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "AchBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Affirm": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Afterpay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Alfamart": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "AliPayRedirect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "AmazonPayRedirect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "ApplePay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "ApplePayDecrypted": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "ApplePayThirdPartySdk": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Bacs": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "BacsBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "BancontactCard": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "BcaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Becs": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "BillDeskRedirect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Bizum": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Blik": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Bluecode": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "BniVaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Boleto": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "BriVaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Card": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "CashappQr": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "CashfreeRedirect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "CimbVaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "ClassicReward": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Crypto": {
         "status": "not_implemented",
@@ -122,11 +122,11 @@
       },
       "Dana": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "DanamonVaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "DuitNow": {
         "status": "not_implemented",
@@ -134,35 +134,35 @@
       },
       "EVoucher": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "EaseBuzzRedirect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Efecty": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Eft": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Eps": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "FamilyMart": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "GCash": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Giropay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Givex": {
         "status": "not_implemented",
@@ -170,87 +170,87 @@
       },
       "GoPay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "GooglePay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "GooglePayDecrypted": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "GooglePayThirdPartySdk": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Ideal": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Indomaret": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "IndonesianBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "InstantBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "InstantBankTransferFinland": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "InstantBankTransferPoland": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Interac": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "KakaoPay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Klarna": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Lawson": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "LazyPayRedirect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "LocalBankRedirect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "LocalBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "MandiriVaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "MbWay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Mifinity": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "MiniStop": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "MobilePayRedirect": {
         "status": "not_implemented",
@@ -258,43 +258,43 @@
       },
       "Momo": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "MultibancoBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Netbanking": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "OnlineBankingCzechRepublic": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "OnlineBankingFinland": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "OnlineBankingFpx": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "OnlineBankingPoland": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "OnlineBankingSlovakia": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "OnlineBankingThailand": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "OpenBanking": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "OpenBankingPis": {
         "status": "not_implemented",
@@ -302,35 +302,35 @@
       },
       "OpenBankingUk": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Oxxo": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "PagoEfectivo": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "PayEasy": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "PaySafeCard": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "PayURedirect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "PaypalRedirect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "PaypalSdk": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Paysera": {
         "status": "not_implemented",
@@ -342,169 +342,169 @@
       },
       "PermataBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "PhonePeRedirect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Pix": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Przelewy24": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Pse": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "RedCompra": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "RedPagos": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "RevolutPay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "SamsungPay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Satispay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Seicomart": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Sepa": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "SepaBankTransfer": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "SepaGuaranteedDebit": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "SevenEleven": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Skrill": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Sofort": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Swish": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "TouchNGo": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Trustly": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Twint": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "UpiCollect": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "UpiIntent": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "UpiQr": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Vipps": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "WeChatPayQr": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Webpay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Wero": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       }
     },
     "capture": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: capture flow for peachpayments_s2s"
+        "error": "This feature is not implemented: capture flow for peachpayments_v2"
       }
     },
     "create_client_authentication_token": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: client_authentication_token flow for peachpayments_s2s"
+        "error": "This feature is not implemented: client_authentication_token flow for peachpayments_v2"
       }
     },
     "create_order": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: create_order flow for peachpayments_s2s"
+        "error": "This feature is not implemented: create_order flow for peachpayments_v2"
       }
     },
     "create_server_authentication_token": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: server_authentication_token flow for peachpayments_s2s"
+        "error": "This feature is not implemented: server_authentication_token flow for peachpayments_v2"
       }
     },
     "create_server_session_authentication_token": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: server_session_authentication_token flow for peachpayments_s2s"
+        "error": "This feature is not implemented: server_session_authentication_token flow for peachpayments_v2"
       }
     },
     "customer_create": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: create_connector_customer flow for peachpayments_s2s"
+        "error": "This feature is not implemented: create_connector_customer flow for peachpayments_v2"
       }
     },
     "customer_get": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: get_connector_customer flow for peachpayments_s2s"
+        "error": "This feature is not implemented: get_connector_customer flow for peachpayments_v2"
       }
     },
     "dispute_accept": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: accept_dispute flow for peachpayments_s2s"
+        "error": "This feature is not implemented: accept_dispute flow for peachpayments_v2"
       }
     },
     "dispute_defend": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: defend_dispute flow for peachpayments_s2s"
+        "error": "This feature is not implemented: defend_dispute flow for peachpayments_v2"
       }
     },
     "dispute_get": {
@@ -515,13 +515,13 @@
     "dispute_submit_evidence": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: submit_evidence flow for peachpayments_s2s"
+        "error": "This feature is not implemented: submit_evidence flow for peachpayments_v2"
       }
     },
     "eligibility": {
       "default": {
         "status": "not_supported",
-        "error": "eligibility flow not supported by peachpayments_s2s connector"
+        "error": "eligibility flow not supported by peachpayments_v2 connector"
       }
     },
     "get": {
@@ -555,7 +555,7 @@
     "incremental_authorization": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: incremental_authorization flow for peachpayments_s2s"
+        "error": "This feature is not implemented: incremental_authorization flow for peachpayments_v2"
       }
     },
     "parse_event": {
@@ -571,37 +571,37 @@
     "post_authenticate": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: post_authenticate flow for peachpayments_s2s"
+        "error": "This feature is not implemented: post_authenticate flow for peachpayments_v2"
       }
     },
     "pre_authenticate": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: pre_authenticate flow for peachpayments_s2s"
+        "error": "This feature is not implemented: pre_authenticate flow for peachpayments_v2"
       }
     },
     "proxy_authorize": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       }
     },
     "proxy_setup_recurring": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: setup_mandate flow for peachpayments_s2s"
+        "error": "This feature is not implemented: setup_mandate flow for peachpayments_v2"
       }
     },
     "recurring_charge": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: repeat_payment flow for peachpayments_s2s"
+        "error": "This feature is not implemented: repeat_payment flow for peachpayments_v2"
       }
     },
     "recurring_revoke": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: mandate_revoke flow for peachpayments_s2s"
+        "error": "This feature is not implemented: mandate_revoke flow for peachpayments_v2"
       }
     },
     "refresh": {
@@ -658,51 +658,51 @@
     "reverse": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: void_post_capture flow for peachpayments_s2s"
+        "error": "This feature is not implemented: void_post_capture flow for peachpayments_v2"
       }
     },
     "setup_recurring": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: setup_mandate flow for peachpayments_s2s"
+        "error": "This feature is not implemented: setup_mandate flow for peachpayments_v2"
       }
     },
     "token_authorize": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_s2s"
+        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       }
     },
     "token_setup_recurring": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: setup_mandate flow for peachpayments_s2s"
+        "error": "This feature is not implemented: setup_mandate flow for peachpayments_v2"
       }
     },
     "tokenize": {
       "ApplePay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method_token flow for peachpayments_s2s"
+        "error": "This feature is not implemented: payment_method_token flow for peachpayments_v2"
       },
       "ApplePayDecrypted": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method_token flow for peachpayments_s2s"
+        "error": "This feature is not implemented: payment_method_token flow for peachpayments_v2"
       },
       "ApplePayThirdPartySdk": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method_token flow for peachpayments_s2s"
+        "error": "This feature is not implemented: payment_method_token flow for peachpayments_v2"
       },
       "Card": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method_token flow for peachpayments_s2s"
+        "error": "This feature is not implemented: payment_method_token flow for peachpayments_v2"
       },
       "GooglePay": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method_token flow for peachpayments_s2s"
+        "error": "This feature is not implemented: payment_method_token flow for peachpayments_v2"
       },
       "GooglePayDecrypted": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method_token flow for peachpayments_s2s"
+        "error": "This feature is not implemented: payment_method_token flow for peachpayments_v2"
       }
     },
     "verify_redirect": {
@@ -714,7 +714,7 @@
     "void": {
       "default": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: void flow for peachpayments_s2s"
+        "error": "This feature is not implemented: void flow for peachpayments_v2"
       }
     }
   }

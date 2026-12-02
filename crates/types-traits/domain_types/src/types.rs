@@ -483,7 +483,7 @@ pub struct Connectors {
     pub payhound: ConnectorParams,
     pub revpay: ConnectorParams,
     pub kgp: ConnectorParams,
-    pub peachpayments_s2s: ConnectorParams,
+    pub peachpayments_v2: ConnectorParams,
 }
 
 #[derive(Clone, Deserialize, Serialize, Debug, Default, PartialEq, config_patch_derive::Patch)]
@@ -903,8 +903,8 @@ impl Connectors {
             ConnectorEnum::Revpay => {
                 patched.revpay.apply(params_patch);
             }
-            ConnectorEnum::PeachpaymentsS2s => {
-                patched.peachpayments_s2s.apply(params_patch);
+            ConnectorEnum::PeachpaymentsV2 => {
+                patched.peachpayments_v2.apply(params_patch);
             }
             ConnectorEnum::Airwallex => {
                 patched.airwallex.apply(params_patch);

@@ -30,7 +30,7 @@
         "capture_method": "AUTOMATIC",
         "auth_type": "NO_THREE_DS",
         "enrolled_for_3ds": false,
-        "return_url": "https://example.com/peachpayments-s2s/return",
+        "return_url": "https://example.com/peachpayments-v2/return",
         "webhook_url": null,
         "complete_authorize_url": null,
         "setup_future_usage": null,
@@ -83,7 +83,7 @@
         "capture_method": "AUTOMATIC",
         "auth_type": "THREE_DS",
         "enrolled_for_3ds": true,
-        "return_url": "https://example.com/peachpayments-s2s/return",
+        "return_url": "https://example.com/peachpayments-v2/return",
         "webhook_url": null,
         "complete_authorize_url": null,
         "setup_future_usage": null,
@@ -120,7 +120,7 @@
     "no3ds_auto_capture_float_redirect": {
       "extends": "no3ds_auto_capture_klarna",
       "grpc_req": {
-        "merchant_transaction_id": "peach_s2s_float_authorize",
+        "merchant_transaction_id": "peach_v2_float_authorize",
         "amount": {
           "minor_amount": 10000,
           "currency": "ZAR"
@@ -146,7 +146,7 @@
             "phone_country_code": "+27"
           }
         },
-        "return_url": "https://example.com/peachpayments-s2s/return",
+        "return_url": "https://example.com/peachpayments-v2/return",
         "webhook_url": null,
         "complete_authorize_url": null,
         "setup_future_usage": null,
@@ -174,7 +174,7 @@
     "no3ds_auto_capture_payflex_redirect": {
       "extends": "no3ds_auto_capture_klarna",
       "grpc_req": {
-        "merchant_transaction_id": "peach_s2s_payflex_authorize",
+        "merchant_transaction_id": "peach_v2_payflex_authorize",
         "amount": {
           "minor_amount": 10000,
           "currency": "ZAR"
@@ -200,7 +200,7 @@
             "phone_country_code": "+27"
           }
         },
-        "return_url": "https://example.com/peachpayments-s2s/return",
+        "return_url": "https://example.com/peachpayments-v2/return",
         "webhook_url": null,
         "complete_authorize_url": null,
         "setup_future_usage": null,
@@ -228,7 +228,7 @@
     "no3ds_auto_capture_happy_pay_redirect": {
       "extends": "no3ds_auto_capture_klarna",
       "grpc_req": {
-        "merchant_transaction_id": "peach_s2s_happy_pay_authorize",
+        "merchant_transaction_id": "peach_v2_happy_pay_authorize",
         "amount": {
           "minor_amount": 10000,
           "currency": "ZAR"
@@ -254,7 +254,7 @@
             "phone_country_code": "+27"
           }
         },
-        "return_url": "https://example.com/peachpayments-s2s/return",
+        "return_url": "https://example.com/peachpayments-v2/return",
         "webhook_url": null,
         "complete_authorize_url": null,
         "setup_future_usage": null,
@@ -282,7 +282,7 @@
     "no3ds_auto_capture_payjustnow_redirect": {
       "extends": "no3ds_auto_capture_klarna",
       "grpc_req": {
-        "merchant_transaction_id": "peach_s2s_payjustnow_authorize",
+        "merchant_transaction_id": "peach_v2_payjustnow_authorize",
         "amount": {
           "minor_amount": 10000,
           "currency": "ZAR"
@@ -308,7 +308,7 @@
             "phone_country_code": "+27"
           }
         },
-        "return_url": "https://example.com/peachpayments-s2s/return",
+        "return_url": "https://example.com/peachpayments-v2/return",
         "webhook_url": null,
         "complete_authorize_url": null,
         "setup_future_usage": null,
@@ -336,7 +336,7 @@
     "no3ds_auto_capture_peach_eft": {
       "extends": "no3ds_auto_capture_sepa_bank_transfer",
       "grpc_req": {
-        "merchant_transaction_id": "peach_s2s_peach_eft_authorize",
+        "merchant_transaction_id": "peach_v2_peach_eft_authorize",
         "amount": {
           "minor_amount": 10000,
           "currency": "ZAR"
@@ -362,7 +362,7 @@
             "phone_country_code": "+27"
           }
         },
-        "return_url": "https://example.com/peachpayments-s2s/return",
+        "return_url": "https://example.com/peachpayments-v2/return",
         "webhook_url": null,
         "complete_authorize_url": null,
         "setup_future_usage": null,
@@ -390,7 +390,7 @@
     "no3ds_auto_capture_masterpass": {
       "extends": "no3ds_auto_capture_alipay",
       "grpc_req": {
-        "merchant_transaction_id": "peach_s2s_masterpass_authorize",
+        "merchant_transaction_id": "peach_v2_masterpass_authorize",
         "amount": {
           "minor_amount": 10000,
           "currency": "ZAR"
@@ -416,7 +416,7 @@
             "phone_country_code": "+27"
           }
         },
-        "return_url": "https://example.com/peachpayments-s2s/return",
+        "return_url": "https://example.com/peachpayments-v2/return",
         "webhook_url": null,
         "complete_authorize_url": null,
         "setup_future_usage": null,
@@ -715,7 +715,7 @@
         }
       ],
       "grpc_req": {
-        "merchant_refund_id": "peach_s2s_float_refund_full",
+        "merchant_refund_id": "peach_v2_float_refund_full",
         "payment_amount": 10000,
         "refund_amount": {
           "minor_amount": 10000,
@@ -755,7 +755,7 @@
         }
       ],
       "grpc_req": {
-        "merchant_refund_id": "peach_s2s_float_refund_partial",
+        "merchant_refund_id": "peach_v2_float_refund_partial",
         "payment_amount": 10000,
         "refund_amount": {
           "minor_amount": 5000,
@@ -795,7 +795,7 @@
         }
       ],
       "grpc_req": {
-        "merchant_refund_id": "peach_s2s_payflex_refund_full",
+        "merchant_refund_id": "peach_v2_payflex_refund_full",
         "payment_amount": 10000,
         "refund_amount": {
           "minor_amount": 10000,
@@ -835,7 +835,7 @@
         }
       ],
       "grpc_req": {
-        "merchant_refund_id": "peach_s2s_payflex_refund_partial",
+        "merchant_refund_id": "peach_v2_payflex_refund_partial",
         "payment_amount": 10000,
         "refund_amount": {
           "minor_amount": 5000,
@@ -875,7 +875,7 @@
         }
       ],
       "grpc_req": {
-        "merchant_refund_id": "peach_s2s_happy_pay_refund_full",
+        "merchant_refund_id": "peach_v2_happy_pay_refund_full",
         "payment_amount": 10000,
         "refund_amount": {
           "minor_amount": 10000,
@@ -915,7 +915,7 @@
         }
       ],
       "grpc_req": {
-        "merchant_refund_id": "peach_s2s_happy_pay_refund_partial",
+        "merchant_refund_id": "peach_v2_happy_pay_refund_partial",
         "payment_amount": 10000,
         "refund_amount": {
           "minor_amount": 5000,
@@ -955,7 +955,7 @@
         }
       ],
       "grpc_req": {
-        "merchant_refund_id": "peach_s2s_payjustnow_refund_full",
+        "merchant_refund_id": "peach_v2_payjustnow_refund_full",
         "payment_amount": 10000,
         "refund_amount": {
           "minor_amount": 10000,
@@ -995,7 +995,7 @@
         }
       ],
       "grpc_req": {
-        "merchant_refund_id": "peach_s2s_payjustnow_refund_partial",
+        "merchant_refund_id": "peach_v2_payjustnow_refund_partial",
         "payment_amount": 10000,
         "refund_amount": {
           "minor_amount": 5000,
@@ -1035,7 +1035,7 @@
         }
       ],
       "grpc_req": {
-        "merchant_refund_id": "peach_s2s_masterpass_refund_full",
+        "merchant_refund_id": "peach_v2_masterpass_refund_full",
         "payment_amount": 10000,
         "refund_amount": {
           "minor_amount": 10000,

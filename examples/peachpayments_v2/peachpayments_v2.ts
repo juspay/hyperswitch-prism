@@ -1,9 +1,9 @@
 // This file is auto-generated. Do not edit manually.
 // Replace YOUR_API_KEY and placeholder values with real data.
-// Regenerate: python3 scripts/generate-connector-docs.py peachpayments_s2s
+// Regenerate: python3 scripts/generate-connector-docs.py peachpayments_v2
 //
-// Peachpayments_S2S — all integration scenarios and flows in one file.
-// Run a scenario:  npx tsx peachpayments_s2s.ts checkout_autocapture
+// Peachpayments_V2 — all integration scenarios and flows in one file.
+// Run a scenario:  npx tsx peachpayments_v2.ts checkout_autocapture
 
 import { PaymentClient, RefundClient, types } from 'hyperswitch-prism';
 const { Environment, Currency } = types;
@@ -13,7 +13,7 @@ const _defaultConfig: types.IConnectorConfig = {
     options: {
         environment: Environment.SANDBOX,
     },
-    // connectorConfig: { peachpaymentsS2S: { apiKey: { value: 'YOUR_API_KEY' } } },
+    // connectorConfig: { peachpaymentsV2: { apiKey: { value: 'YOUR_API_KEY' } } },
 };
 
 

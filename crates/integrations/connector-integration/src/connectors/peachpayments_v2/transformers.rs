@@ -32,7 +32,7 @@ use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
-use crate::{connectors::peachpayments_s2s::PeachpaymentsS2sRouterData, types::ResponseRouterData};
+use crate::{connectors::peachpayments_v2::PeachpaymentsV2RouterData, types::ResponseRouterData};
 
 /// Credentials accepted by the Peach Payments Orchestration API connector.
 ///
@@ -40,7 +40,7 @@ use crate::{connectors::peachpayments_s2s::PeachpaymentsS2sRouterData, types::Re
 /// stay available to the flow transformers for their documented body or local
 /// verification uses.
 #[derive(Debug, Clone)]
-pub struct PeachpaymentsS2sAuthType {
+pub struct PeachpaymentsV2AuthType {
     pub threeds_profile_id: Secret<String>,
     pub no_threeds_profile_id: Option<Secret<String>>,
     pub publishable_key: Secret<String>,
@@ -49,12 +49,12 @@ pub struct PeachpaymentsS2sAuthType {
     pub api_key: Secret<String>,
 }
 
-impl TryFrom<&ConnectorSpecificConfig> for PeachpaymentsS2sAuthType {
+impl TryFrom<&ConnectorSpecificConfig> for PeachpaymentsV2AuthType {
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
         match auth_type {
-            ConnectorSpecificConfig::PeachpaymentsS2s {
+            ConnectorSpecificConfig::PeachpaymentsV2 {
                 threeds_profile_id,
                 no_threeds_profile_id,
                 publishable_key,
@@ -81,12 +81,12 @@ impl TryFrom<&ConnectorSpecificConfig> for PeachpaymentsS2sAuthType {
 
 /// Peach Payments `GenericErrorResponseOpenApi` error envelope.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PeachpaymentsS2sErrorResponse {
-    pub error: PeachpaymentsS2sErrorDetails,
+pub struct PeachpaymentsV2ErrorResponse {
+    pub error: PeachpaymentsV2ErrorDetails,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PeachpaymentsS2sErrorDetails {
+pub struct PeachpaymentsV2ErrorDetails {
     #[serde(rename = "type")]
     pub error_type: String,
     pub message: String,
@@ -99,14 +99,14 @@ pub struct PeachpaymentsS2sErrorDetails {
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PeachpaymentsS2sAuthenticationType {
+pub enum PeachpaymentsV2AuthenticationType {
     ThreeDs,
     NoThreeDs,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PeachpaymentsS2sPaymentMethod {
+pub enum PeachpaymentsV2PaymentMethod {
     Card,
     PayLater,
     BankTransfer,
@@ -115,7 +115,7 @@ pub enum PeachpaymentsS2sPaymentMethod {
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PeachpaymentsS2sPaymentMethodType {
+pub enum PeachpaymentsV2PaymentMethodType {
     Credit,
     Debit,
     Float,
@@ -127,7 +127,7 @@ pub enum PeachpaymentsS2sPaymentMethodType {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct PeachpaymentsS2sCard<T: PaymentMethodDataTypes> {
+pub struct PeachpaymentsV2Card<T: PaymentMethodDataTypes> {
     pub card_number: RawCardNumber<T>,
     pub card_exp_month: Secret<String>,
     pub card_exp_year: Secret<String>,
@@ -137,39 +137,39 @@ pub struct PeachpaymentsS2sCard<T: PaymentMethodDataTypes> {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PeachpaymentsS2sPayLaterData {
-    FloatRedirect(PeachpaymentsS2sEmptyObject),
-    PayflexRedirect(PeachpaymentsS2sEmptyObject),
-    HappyPayRedirect(PeachpaymentsS2sEmptyObject),
-    PayjustnowRedirect(PeachpaymentsS2sEmptyObject),
+pub enum PeachpaymentsV2PayLaterData {
+    FloatRedirect(PeachpaymentsV2EmptyObject),
+    PayflexRedirect(PeachpaymentsV2EmptyObject),
+    HappyPayRedirect(PeachpaymentsV2EmptyObject),
+    PayjustnowRedirect(PeachpaymentsV2EmptyObject),
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PeachpaymentsS2sBankTransferData {
-    PeachEft(PeachpaymentsS2sEmptyObject),
+pub enum PeachpaymentsV2BankTransferData {
+    PeachEft(PeachpaymentsV2EmptyObject),
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PeachpaymentsS2sWalletData {
-    ScanToPayRedirect(PeachpaymentsS2sEmptyObject),
+pub enum PeachpaymentsV2WalletData {
+    ScanToPayRedirect(PeachpaymentsV2EmptyObject),
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PeachpaymentsS2sPaymentMethodData<T: PaymentMethodDataTypes> {
-    Card(PeachpaymentsS2sCard<T>),
-    PayLater(PeachpaymentsS2sPayLaterData),
-    BankTransfer(PeachpaymentsS2sBankTransferData),
-    Wallet(PeachpaymentsS2sWalletData),
+pub enum PeachpaymentsV2PaymentMethodData<T: PaymentMethodDataTypes> {
+    Card(PeachpaymentsV2Card<T>),
+    PayLater(PeachpaymentsV2PayLaterData),
+    BankTransfer(PeachpaymentsV2BankTransferData),
+    Wallet(PeachpaymentsV2WalletData),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PeachpaymentsS2sEmptyObject {}
+pub struct PeachpaymentsV2EmptyObject {}
 
 #[derive(Debug, Clone, Serialize)]
-pub struct PeachpaymentsS2sBrowserInformation {
+pub struct PeachpaymentsV2BrowserInformation {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color_depth: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -202,7 +202,7 @@ pub struct PeachpaymentsS2sBrowserInformation {
     pub referer: Option<String>,
 }
 
-impl From<&BrowserInformation> for PeachpaymentsS2sBrowserInformation {
+impl From<&BrowserInformation> for PeachpaymentsV2BrowserInformation {
     fn from(browser_info: &BrowserInformation) -> Self {
         Self {
             color_depth: browser_info.color_depth,
@@ -227,18 +227,18 @@ impl From<&BrowserInformation> for PeachpaymentsS2sBrowserInformation {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct PeachpaymentsS2sPaymentsRequest<T: PaymentMethodDataTypes> {
+pub struct PeachpaymentsV2PaymentsRequest<T: PaymentMethodDataTypes> {
     pub amount: MinorUnit,
     pub currency: Currency,
     pub confirm: bool,
     pub return_url: String,
     pub profile_id: String,
-    pub authentication_type: PeachpaymentsS2sAuthenticationType,
+    pub authentication_type: PeachpaymentsV2AuthenticationType,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub browser_info: Option<PeachpaymentsS2sBrowserInformation>,
-    pub payment_method: PeachpaymentsS2sPaymentMethod,
-    pub payment_method_type: PeachpaymentsS2sPaymentMethodType,
-    pub payment_method_data: PeachpaymentsS2sPaymentMethodData<T>,
+    pub browser_info: Option<PeachpaymentsV2BrowserInformation>,
+    pub payment_method: PeachpaymentsV2PaymentMethod,
+    pub payment_method_type: PeachpaymentsV2PaymentMethodType,
+    pub payment_method_data: PeachpaymentsV2PaymentMethodData<T>,
     /// Peach's Authorize methods are sale-only, so this value is consumed
     /// locally and must never reach the wire.
     #[serde(skip_serializing)]
@@ -253,7 +253,7 @@ fn missing_profile_id(field_name: &'static str) -> error_stack::Report<Integrati
                 "Configure a nonblank {field_name} for the requested Peach authentication type"
             )),
             additional_context: Some(
-                "PeachpaymentsS2s never falls back to the other configured profile".to_string(),
+                "PeachpaymentsV2 never falls back to the other configured profile".to_string(),
             ),
             ..Default::default()
         },
@@ -272,7 +272,7 @@ fn required_profile_id(
     }
 }
 
-impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
+impl<T: PaymentMethodDataTypes> PeachpaymentsV2PaymentsRequest<T> {
     fn from_router_data(
         router_data: &RouterDataV2<
             Authorize,
@@ -285,7 +285,7 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
         let request = &router_data.request;
         if !request.is_auto_capture() {
             return Err(error_stack::report!(IntegrationError::NotImplemented(
-                "PeachpaymentsS2s supports automatic capture only; manual capture is not implemented"
+                "PeachpaymentsV2 supports automatic capture only; manual capture is not implemented"
                     .to_string(),
                 IntegrationErrorContext::default(),
             )));
@@ -295,7 +295,7 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
             .payment_method_data
         {
             PaymentMethodData::Card(card) => {
-                card.card_number.try_card_number("peachpayments_s2s")?;
+                card.card_number.try_card_number("peachpayments_v2")?;
                 let payment_method_type = match card
                     .card_type
                     .as_deref()
@@ -303,12 +303,12 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
                 {
                     // This is the documented raw-PAN fallback only. No funding
                     // type is inferred from PAN, network, token, or metadata.
-                    None => PeachpaymentsS2sPaymentMethodType::Credit,
+                    None => PeachpaymentsV2PaymentMethodType::Credit,
                     Some(card_type) if card_type == "credit" => {
-                        PeachpaymentsS2sPaymentMethodType::Credit
+                        PeachpaymentsV2PaymentMethodType::Credit
                     }
                     Some(card_type) if card_type == "debit" => {
-                        PeachpaymentsS2sPaymentMethodType::Debit
+                        PeachpaymentsV2PaymentMethodType::Debit
                     }
                     Some(_) => {
                         return Err(error_stack::report!(
@@ -320,7 +320,7 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
                                             .to_string(),
                                     ),
                                     additional_context: Some(
-                                        "PeachpaymentsS2s rejects blank and unsupported card funding types instead of relabeling them"
+                                        "PeachpaymentsV2 rejects blank and unsupported card funding types instead of relabeling them"
                                             .to_string(),
                                     ),
                                     ..Default::default()
@@ -342,7 +342,7 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
                                         .to_string(),
                                 ),
                                 additional_context: Some(
-                                    "Peach requires a cardholder name; PeachpaymentsS2s does not fabricate one"
+                                    "Peach requires a cardholder name; PeachpaymentsV2 does not fabricate one"
                                         .to_string(),
                                 ),
                                 ..Default::default()
@@ -350,9 +350,9 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
                         })
                     })?;
                 (
-                    PeachpaymentsS2sPaymentMethod::Card,
+                    PeachpaymentsV2PaymentMethod::Card,
                     payment_method_type,
-                    PeachpaymentsS2sPaymentMethodData::Card(PeachpaymentsS2sCard {
+                    PeachpaymentsV2PaymentMethodData::Card(PeachpaymentsV2Card {
                         card_number: card.card_number.clone(),
                         card_exp_month: card.get_card_expiry_month_2_digit()?,
                         card_exp_year: card.get_card_expiry_year_2_digit()?,
@@ -362,57 +362,55 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
                 )
             }
             PaymentMethodData::Wallet(WalletData::Masterpass {}) => (
-                PeachpaymentsS2sPaymentMethod::Wallet,
-                PeachpaymentsS2sPaymentMethodType::ScanToPay,
-                PeachpaymentsS2sPaymentMethodData::Wallet(
-                    PeachpaymentsS2sWalletData::ScanToPayRedirect(PeachpaymentsS2sEmptyObject {}),
+                PeachpaymentsV2PaymentMethod::Wallet,
+                PeachpaymentsV2PaymentMethodType::ScanToPay,
+                PeachpaymentsV2PaymentMethodData::Wallet(
+                    PeachpaymentsV2WalletData::ScanToPayRedirect(PeachpaymentsV2EmptyObject {}),
                 ),
             ),
             PaymentMethodData::PayLater(PayLaterData::FloatRedirect {}) => (
-                PeachpaymentsS2sPaymentMethod::PayLater,
-                PeachpaymentsS2sPaymentMethodType::Float,
-                PeachpaymentsS2sPaymentMethodData::PayLater(
-                    PeachpaymentsS2sPayLaterData::FloatRedirect(PeachpaymentsS2sEmptyObject {}),
+                PeachpaymentsV2PaymentMethod::PayLater,
+                PeachpaymentsV2PaymentMethodType::Float,
+                PeachpaymentsV2PaymentMethodData::PayLater(
+                    PeachpaymentsV2PayLaterData::FloatRedirect(PeachpaymentsV2EmptyObject {}),
                 ),
             ),
             PaymentMethodData::PayLater(PayLaterData::PayflexRedirect {}) => (
-                PeachpaymentsS2sPaymentMethod::PayLater,
-                PeachpaymentsS2sPaymentMethodType::Payflex,
-                PeachpaymentsS2sPaymentMethodData::PayLater(
-                    PeachpaymentsS2sPayLaterData::PayflexRedirect(PeachpaymentsS2sEmptyObject {}),
+                PeachpaymentsV2PaymentMethod::PayLater,
+                PeachpaymentsV2PaymentMethodType::Payflex,
+                PeachpaymentsV2PaymentMethodData::PayLater(
+                    PeachpaymentsV2PayLaterData::PayflexRedirect(PeachpaymentsV2EmptyObject {}),
                 ),
             ),
             PaymentMethodData::PayLater(PayLaterData::HappyPayRedirect {}) => (
-                PeachpaymentsS2sPaymentMethod::PayLater,
-                PeachpaymentsS2sPaymentMethodType::HappyPay,
-                PeachpaymentsS2sPaymentMethodData::PayLater(
-                    PeachpaymentsS2sPayLaterData::HappyPayRedirect(PeachpaymentsS2sEmptyObject {}),
+                PeachpaymentsV2PaymentMethod::PayLater,
+                PeachpaymentsV2PaymentMethodType::HappyPay,
+                PeachpaymentsV2PaymentMethodData::PayLater(
+                    PeachpaymentsV2PayLaterData::HappyPayRedirect(PeachpaymentsV2EmptyObject {}),
                 ),
             ),
             PaymentMethodData::PayLater(PayLaterData::PayjustnowRedirect {}) => (
-                PeachpaymentsS2sPaymentMethod::PayLater,
-                PeachpaymentsS2sPaymentMethodType::Payjustnow,
-                PeachpaymentsS2sPaymentMethodData::PayLater(
-                    PeachpaymentsS2sPayLaterData::PayjustnowRedirect(
-                        PeachpaymentsS2sEmptyObject {},
-                    ),
+                PeachpaymentsV2PaymentMethod::PayLater,
+                PeachpaymentsV2PaymentMethodType::Payjustnow,
+                PeachpaymentsV2PaymentMethodData::PayLater(
+                    PeachpaymentsV2PayLaterData::PayjustnowRedirect(PeachpaymentsV2EmptyObject {}),
                 ),
             ),
             PaymentMethodData::BankTransfer(bank_transfer_data) => {
                 match bank_transfer_data.deref() {
                     BankTransferData::PeachEft {} => (
-                        PeachpaymentsS2sPaymentMethod::BankTransfer,
-                        PeachpaymentsS2sPaymentMethodType::PeachEft,
-                        PeachpaymentsS2sPaymentMethodData::BankTransfer(
-                            PeachpaymentsS2sBankTransferData::PeachEft(
-                                PeachpaymentsS2sEmptyObject {},
+                        PeachpaymentsV2PaymentMethod::BankTransfer,
+                        PeachpaymentsV2PaymentMethodType::PeachEft,
+                        PeachpaymentsV2PaymentMethodData::BankTransfer(
+                            PeachpaymentsV2BankTransferData::PeachEft(
+                                PeachpaymentsV2EmptyObject {},
                             ),
                         ),
                     ),
                     _ => {
                         return Err(error_stack::report!(IntegrationError::NotImplemented(
                             crate::utils::get_unimplemented_payment_method_error_message(
-                                "peachpayments_s2s",
+                                "peachpayments_v2",
                             ),
                             IntegrationErrorContext::default(),
                         )));
@@ -422,7 +420,7 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
             _ => {
                 return Err(error_stack::report!(IntegrationError::NotImplemented(
                     crate::utils::get_unimplemented_payment_method_error_message(
-                        "peachpayments_s2s",
+                        "peachpayments_v2",
                     ),
                     IntegrationErrorContext::default(),
                 )));
@@ -446,7 +444,7 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
             }));
         }
 
-        let auth = PeachpaymentsS2sAuthType::try_from(&router_data.connector_config)?;
+        let auth = PeachpaymentsV2AuthType::try_from(&router_data.connector_config)?;
         // Select the profile and wire authentication type atomically for every
         // Authorize method. Browser presence follows the same UCS auth mode;
         // no-3DS still forwards a supplied object without imposing 3DS rules.
@@ -473,8 +471,8 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
                 })?;
                 (
                     required_profile_id(&auth.threeds_profile_id, "threeds_profile_id")?,
-                    PeachpaymentsS2sAuthenticationType::ThreeDs,
-                    Some(PeachpaymentsS2sBrowserInformation::from(browser_info)),
+                    PeachpaymentsV2AuthenticationType::ThreeDs,
+                    Some(PeachpaymentsV2BrowserInformation::from(browser_info)),
                 )
             }
             AuthenticationType::NoThreeDs => {
@@ -484,11 +482,11 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
                     .ok_or_else(|| missing_profile_id("no_threeds_profile_id"))?;
                 (
                     required_profile_id(profile_id, "no_threeds_profile_id")?,
-                    PeachpaymentsS2sAuthenticationType::NoThreeDs,
+                    PeachpaymentsV2AuthenticationType::NoThreeDs,
                     request
                         .browser_info
                         .as_ref()
-                        .map(PeachpaymentsS2sBrowserInformation::from),
+                        .map(PeachpaymentsV2BrowserInformation::from),
                 )
             }
         };
@@ -510,7 +508,7 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsS2sPaymentsRequest<T> {
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<
-        PeachpaymentsS2sRouterData<
+        PeachpaymentsV2RouterData<
             RouterDataV2<
                 Authorize,
                 PaymentFlowData,
@@ -519,12 +517,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             >,
             T,
         >,
-    > for PeachpaymentsS2sPaymentsRequest<T>
+    > for PeachpaymentsV2PaymentsRequest<T>
 {
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(
-        item: PeachpaymentsS2sRouterData<
+        item: PeachpaymentsV2RouterData<
             RouterDataV2<
                 Authorize,
                 PaymentFlowData,
@@ -543,7 +541,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // =============================================================================
 
 #[derive(Debug, Clone, Serialize)]
-pub struct PeachpaymentsS2sRefundRequest {
+pub struct PeachpaymentsV2RefundRequest {
     pub payment_id: String,
     pub merchant_id: String,
     pub amount: MinorUnit,
@@ -554,7 +552,7 @@ pub struct PeachpaymentsS2sRefundRequest {
 fn unsupported_refund(message: impl Into<String>) -> error_stack::Report<IntegrationError> {
     error_stack::report!(IntegrationError::NotSupported {
         message: message.into(),
-        connector: "peachpayments_s2s",
+        connector: "peachpayments_v2",
         context: IntegrationErrorContext::default(),
     })
 }
@@ -578,12 +576,12 @@ fn validate_refund_payment_method(
         }
         Some(PaymentMethodCategory::BankTransfer) => {
             return Err(unsupported_refund(
-                "PeachEFT and other bank-transfer refunds are not supported by PeachpaymentsS2s",
+                "PeachEFT and other bank-transfer refunds are not supported by PeachpaymentsV2",
             ));
         }
         Some(_) => {
             return Err(unsupported_refund(
-                "The selected payment method is not supported for PeachpaymentsS2s refunds",
+                "The selected payment method is not supported for PeachpaymentsV2 refunds",
             ));
         }
     }
@@ -591,7 +589,7 @@ fn validate_refund_payment_method(
     match &request.payment_method_data {
         Some(PaymentMethodData::Card(_)) => Ok(()),
         Some(PaymentMethodData::BankTransfer(_)) => Err(unsupported_refund(
-            "PeachEFT and other bank-transfer refunds are not supported by PeachpaymentsS2s",
+            "PeachEFT and other bank-transfer refunds are not supported by PeachpaymentsV2",
         )),
         Some(PaymentMethodData::Wallet(WalletData::Masterpass {})) if is_partial => Err(
             unsupported_refund("Masterpass / Scan to Pay supports full refunds only"),
@@ -608,12 +606,12 @@ fn validate_refund_payment_method(
         ))
         | None => Ok(()),
         Some(_) => Err(unsupported_refund(
-            "The selected payment method is not supported for PeachpaymentsS2s refunds",
+            "The selected payment method is not supported for PeachpaymentsV2 refunds",
         )),
     }
 }
 
-impl PeachpaymentsS2sRefundRequest {
+impl PeachpaymentsV2RefundRequest {
     fn from_router_data(
         router_data: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
         converter: &'static (dyn common_utils::types::AmountConvertor<Output = MinorUnit> + Sync),
@@ -629,7 +627,7 @@ impl PeachpaymentsS2sRefundRequest {
                             .to_string(),
                     ),
                     additional_context: Some(
-                        "PeachpaymentsS2s Refund cannot use a merchant reference or downstream processor ID in place of payment_id"
+                        "PeachpaymentsV2 Refund cannot use a merchant reference or downstream processor ID in place of payment_id"
                             .to_string(),
                     ),
                     ..Default::default()
@@ -683,7 +681,7 @@ impl PeachpaymentsS2sRefundRequest {
                         "Provide a refund reason of at most 255 characters".to_string(),
                     ),
                     additional_context: Some(
-                        "PeachpaymentsS2s rejects over-length reasons instead of truncating them"
+                        "PeachpaymentsV2 rejects over-length reasons instead of truncating them"
                             .to_string(),
                     ),
                     ..Default::default()
@@ -691,7 +689,7 @@ impl PeachpaymentsS2sRefundRequest {
             }));
         }
 
-        let auth = PeachpaymentsS2sAuthType::try_from(&router_data.connector_config)?;
+        let auth = PeachpaymentsV2AuthType::try_from(&router_data.connector_config)?;
         let merchant_id = auth.merchant_id.expose();
         if merchant_id.trim().is_empty() {
             return Err(error_stack::report!(
@@ -717,16 +715,16 @@ impl PeachpaymentsS2sRefundRequest {
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<
-        PeachpaymentsS2sRouterData<
+        PeachpaymentsV2RouterData<
             RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
             T,
         >,
-    > for PeachpaymentsS2sRefundRequest
+    > for PeachpaymentsV2RefundRequest
 {
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(
-        item: PeachpaymentsS2sRouterData<
+        item: PeachpaymentsV2RouterData<
             RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
             T,
         >,
@@ -737,7 +735,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PeachpaymentsS2sRefundStatus {
+pub enum PeachpaymentsV2RefundStatus {
     Succeeded,
     Failed,
     Pending,
@@ -746,14 +744,14 @@ pub enum PeachpaymentsS2sRefundStatus {
     Unknown,
 }
 
-impl From<PeachpaymentsS2sRefundStatus> for RefundStatus {
-    fn from(status: PeachpaymentsS2sRefundStatus) -> Self {
+impl From<PeachpaymentsV2RefundStatus> for RefundStatus {
+    fn from(status: PeachpaymentsV2RefundStatus) -> Self {
         match status {
-            PeachpaymentsS2sRefundStatus::Succeeded => Self::Success,
-            PeachpaymentsS2sRefundStatus::Failed => Self::Failure,
-            PeachpaymentsS2sRefundStatus::Pending => Self::Pending,
-            PeachpaymentsS2sRefundStatus::Review => Self::ManualReview,
-            PeachpaymentsS2sRefundStatus::Unknown => Self::Unknown,
+            PeachpaymentsV2RefundStatus::Succeeded => Self::Success,
+            PeachpaymentsV2RefundStatus::Failed => Self::Failure,
+            PeachpaymentsV2RefundStatus::Pending => Self::Pending,
+            PeachpaymentsV2RefundStatus::Review => Self::ManualReview,
+            PeachpaymentsV2RefundStatus::Unknown => Self::Unknown,
         }
     }
 }
@@ -762,12 +760,12 @@ impl From<PeachpaymentsS2sRefundStatus> for RefundStatus {
 /// values; nullable OpenAPI fields remain optional. Additional response keys
 /// stay forward-compatible through Serde's default ignore-unknown behavior.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PeachpaymentsS2sRefundResponse {
+pub struct PeachpaymentsV2RefundResponse {
     pub refund_id: String,
     pub payment_id: String,
     pub amount: MinorUnit,
     pub currency: Currency,
-    pub status: PeachpaymentsS2sRefundStatus,
+    pub status: PeachpaymentsV2RefundStatus,
     pub connector: String,
     pub reason: Option<String>,
     pub metadata: Option<serde_json::Value>,
@@ -794,7 +792,7 @@ pub struct RefundResponseIntegrityObject {
     pub payment_id: String,
     pub amount: MinorUnit,
     pub currency: Currency,
-    pub status: PeachpaymentsS2sRefundStatus,
+    pub status: PeachpaymentsV2RefundStatus,
     pub connector: String,
     pub reason: Option<String>,
     pub metadata: Option<serde_json::Value>,
@@ -812,8 +810,8 @@ pub struct RefundResponseIntegrityObject {
     pub raw_connector_response: Option<String>,
 }
 
-impl From<&PeachpaymentsS2sRefundResponse> for RefundResponseIntegrityObject {
-    fn from(response: &PeachpaymentsS2sRefundResponse) -> Self {
+impl From<&PeachpaymentsV2RefundResponse> for RefundResponseIntegrityObject {
+    fn from(response: &PeachpaymentsV2RefundResponse) -> Self {
         Self {
             refund_id: response.refund_id.clone(),
             payment_id: response.payment_id.clone(),
@@ -847,7 +845,7 @@ fn required_refund_response_id(
     if value.trim().is_empty() {
         Err(crate::utils::unexpected_response_fail(
             http_code,
-            format!("peachpayments_s2s: refund response has a blank required {field_name}"),
+            format!("peachpayments_v2: refund response has a blank required {field_name}"),
         )
         .into())
     } else {
@@ -856,7 +854,7 @@ fn required_refund_response_id(
 }
 
 fn refund_error_details(
-    response: &PeachpaymentsS2sRefundResponse,
+    response: &PeachpaymentsV2RefundResponse,
 ) -> (Option<String>, Option<String>) {
     let code = response
         .error_code
@@ -871,13 +869,13 @@ fn refund_error_details(
     (code, message)
 }
 
-impl TryFrom<ResponseRouterData<PeachpaymentsS2sRefundResponse, Self>>
+impl TryFrom<ResponseRouterData<PeachpaymentsV2RefundResponse, Self>>
     for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<PeachpaymentsS2sRefundResponse, Self>,
+        item: ResponseRouterData<PeachpaymentsV2RefundResponse, Self>,
     ) -> Result<Self, Self::Error> {
         let response = item.response;
         let response_integrity_object = RefundResponseIntegrityObject::from(&response);
@@ -896,7 +894,7 @@ impl TryFrom<ResponseRouterData<PeachpaymentsS2sRefundResponse, Self>>
         let connector_metadata = serde_json::to_value(&response_integrity_object).change_context(
             crate::utils::response_handling_fail(
                 item.http_code,
-                "peachpayments_s2s: failed to serialize refund response metadata",
+                "peachpayments_v2: failed to serialize refund response metadata",
             ),
         )?;
         let typed_connector_response = crate::connectors::macros::serialize_typed_connector_payload(
@@ -953,13 +951,13 @@ impl TryFrom<ResponseRouterData<PeachpaymentsS2sRefundResponse, Self>>
     }
 }
 
-impl TryFrom<ResponseRouterData<PeachpaymentsS2sRefundResponse, Self>>
+impl TryFrom<ResponseRouterData<PeachpaymentsV2RefundResponse, Self>>
     for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<PeachpaymentsS2sRefundResponse, Self>,
+        item: ResponseRouterData<PeachpaymentsV2RefundResponse, Self>,
     ) -> Result<Self, Self::Error> {
         let response = item.response;
         let response_integrity_object = RefundResponseIntegrityObject::from(&response);
@@ -978,7 +976,7 @@ impl TryFrom<ResponseRouterData<PeachpaymentsS2sRefundResponse, Self>>
         let connector_metadata = serde_json::to_value(&response_integrity_object).change_context(
             crate::utils::response_handling_fail(
                 item.http_code,
-                "peachpayments_s2s: failed to serialize RSync refund response metadata",
+                "peachpayments_v2: failed to serialize RSync refund response metadata",
             ),
         )?;
         let typed_connector_response = crate::connectors::macros::serialize_typed_connector_payload(
@@ -1044,7 +1042,7 @@ impl TryFrom<ResponseRouterData<PeachpaymentsS2sRefundResponse, Self>>
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PeachpaymentsS2sIntentStatus {
+pub enum PeachpaymentsV2IntentStatus {
     Succeeded,
     Failed,
     Cancelled,
@@ -1065,54 +1063,54 @@ pub enum PeachpaymentsS2sIntentStatus {
     Unknown,
 }
 
-impl From<PeachpaymentsS2sIntentStatus> for AttemptStatus {
-    fn from(status: PeachpaymentsS2sIntentStatus) -> Self {
+impl From<PeachpaymentsV2IntentStatus> for AttemptStatus {
+    fn from(status: PeachpaymentsV2IntentStatus) -> Self {
         match status {
-            PeachpaymentsS2sIntentStatus::Succeeded => Self::Charged,
-            PeachpaymentsS2sIntentStatus::Failed => Self::Failure,
-            PeachpaymentsS2sIntentStatus::Cancelled => Self::Voided,
-            PeachpaymentsS2sIntentStatus::CancelledPostCapture => Self::VoidedPostCapture,
-            PeachpaymentsS2sIntentStatus::Processing => Self::Pending,
-            PeachpaymentsS2sIntentStatus::RequiresCustomerAction => Self::AuthenticationPending,
-            PeachpaymentsS2sIntentStatus::RequiresMerchantAction => Self::Pending,
-            PeachpaymentsS2sIntentStatus::RequiresPaymentMethod => Self::PaymentMethodAwaited,
-            PeachpaymentsS2sIntentStatus::RequiresConfirmation => Self::ConfirmationAwaited,
-            PeachpaymentsS2sIntentStatus::RequiresCapture => Self::Authorized,
-            PeachpaymentsS2sIntentStatus::PartiallyCaptured => Self::PartialCharged,
-            PeachpaymentsS2sIntentStatus::PartiallyCapturedAndCapturable => {
+            PeachpaymentsV2IntentStatus::Succeeded => Self::Charged,
+            PeachpaymentsV2IntentStatus::Failed => Self::Failure,
+            PeachpaymentsV2IntentStatus::Cancelled => Self::Voided,
+            PeachpaymentsV2IntentStatus::CancelledPostCapture => Self::VoidedPostCapture,
+            PeachpaymentsV2IntentStatus::Processing => Self::Pending,
+            PeachpaymentsV2IntentStatus::RequiresCustomerAction => Self::AuthenticationPending,
+            PeachpaymentsV2IntentStatus::RequiresMerchantAction => Self::Pending,
+            PeachpaymentsV2IntentStatus::RequiresPaymentMethod => Self::PaymentMethodAwaited,
+            PeachpaymentsV2IntentStatus::RequiresConfirmation => Self::ConfirmationAwaited,
+            PeachpaymentsV2IntentStatus::RequiresCapture => Self::Authorized,
+            PeachpaymentsV2IntentStatus::PartiallyCaptured => Self::PartialCharged,
+            PeachpaymentsV2IntentStatus::PartiallyCapturedAndCapturable => {
                 Self::PartialChargedAndChargeable
             }
-            PeachpaymentsS2sIntentStatus::PartiallyAuthorizedAndRequiresCapture => {
+            PeachpaymentsV2IntentStatus::PartiallyAuthorizedAndRequiresCapture => {
                 Self::PartiallyAuthorized
             }
-            PeachpaymentsS2sIntentStatus::PartiallyCapturedAndProcessing => Self::CaptureInitiated,
-            PeachpaymentsS2sIntentStatus::Conflicted => Self::Unresolved,
-            PeachpaymentsS2sIntentStatus::Expired => Self::Expired,
-            PeachpaymentsS2sIntentStatus::Unknown => Self::Unknown,
+            PeachpaymentsV2IntentStatus::PartiallyCapturedAndProcessing => Self::CaptureInitiated,
+            PeachpaymentsV2IntentStatus::Conflicted => Self::Unresolved,
+            PeachpaymentsV2IntentStatus::Expired => Self::Expired,
+            PeachpaymentsV2IntentStatus::Unknown => Self::Unknown,
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PeachpaymentsS2sNextActionType {
+pub enum PeachpaymentsV2NextActionType {
     RedirectToUrl,
     #[serde(other)]
     Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PeachpaymentsS2sNextAction {
+pub struct PeachpaymentsV2NextAction {
     #[serde(rename = "type")]
-    pub next_action_type: PeachpaymentsS2sNextActionType,
+    pub next_action_type: PeachpaymentsV2NextActionType,
     pub redirect_to_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PeachpaymentsS2sPaymentsResponse {
+pub struct PeachpaymentsV2PaymentsResponse {
     pub payment_id: String,
     pub merchant_id: String,
-    pub status: PeachpaymentsS2sIntentStatus,
+    pub status: PeachpaymentsV2IntentStatus,
     pub amount: MinorUnit,
     pub net_amount: MinorUnit,
     pub amount_capturable: MinorUnit,
@@ -1128,7 +1126,7 @@ pub struct PeachpaymentsS2sPaymentsResponse {
     pub client_secret: Option<Secret<String>>,
     pub created: Option<String>,
     pub updated: Option<String>,
-    pub next_action: Option<PeachpaymentsS2sNextAction>,
+    pub next_action: Option<PeachpaymentsV2NextAction>,
     pub connector_transaction_id: Option<String>,
     pub reference_id: Option<String>,
     pub error_code: Option<String>,
@@ -1149,7 +1147,7 @@ pub struct PeachpaymentsS2sPaymentsResponse {
 pub struct PaymentResponseIntegrityObject {
     pub payment_id: String,
     pub merchant_id: String,
-    pub status: PeachpaymentsS2sIntentStatus,
+    pub status: PeachpaymentsV2IntentStatus,
     pub amount: MinorUnit,
     pub net_amount: MinorUnit,
     pub amount_capturable: MinorUnit,
@@ -1167,8 +1165,8 @@ pub struct PaymentResponseIntegrityObject {
     pub reference_id: Option<String>,
 }
 
-impl From<&PeachpaymentsS2sPaymentsResponse> for PaymentResponseIntegrityObject {
-    fn from(response: &PeachpaymentsS2sPaymentsResponse) -> Self {
+impl From<&PeachpaymentsV2PaymentsResponse> for PaymentResponseIntegrityObject {
+    fn from(response: &PeachpaymentsV2PaymentsResponse) -> Self {
         Self {
             payment_id: response.payment_id.clone(),
             merchant_id: response.merchant_id.clone(),
@@ -1193,12 +1191,12 @@ impl From<&PeachpaymentsS2sPaymentsResponse> for PaymentResponseIntegrityObject 
 }
 
 fn redirection_data(
-    response: &PeachpaymentsS2sPaymentsResponse,
+    response: &PeachpaymentsV2PaymentsResponse,
     http_code: u16,
 ) -> Result<Option<Box<RedirectForm>>, error_stack::Report<ConnectorError>> {
     match response.next_action.as_ref() {
         Some(action) => match action.next_action_type {
-            PeachpaymentsS2sNextActionType::RedirectToUrl => action
+            PeachpaymentsV2NextActionType::RedirectToUrl => action
                 .redirect_to_url
                 .as_ref()
                 .filter(|url| !url.trim().is_empty())
@@ -1206,20 +1204,20 @@ fn redirection_data(
                 .ok_or_else(|| {
                     crate::utils::unexpected_response_fail(
                         http_code,
-                        "peachpayments_s2s: redirect_to_url next action is missing its URL",
+                        "peachpayments_v2: redirect_to_url next action is missing its URL",
                     )
                     .into()
                 }),
-            PeachpaymentsS2sNextActionType::Unknown => Err(crate::utils::unexpected_response_fail(
+            PeachpaymentsV2NextActionType::Unknown => Err(crate::utils::unexpected_response_fail(
                 http_code,
-                "peachpayments_s2s: unsupported next_action.type; only redirect_to_url is supported",
+                "peachpayments_v2: unsupported next_action.type; only redirect_to_url is supported",
             )
             .into()),
         },
-        None if response.status == PeachpaymentsS2sIntentStatus::RequiresCustomerAction => {
+        None if response.status == PeachpaymentsV2IntentStatus::RequiresCustomerAction => {
             Err(crate::utils::unexpected_response_fail(
                 http_code,
-                "peachpayments_s2s: requires_customer_action response is missing next_action",
+                "peachpayments_v2: requires_customer_action response is missing next_action",
             )
             .into())
         }
@@ -1234,7 +1232,7 @@ fn required_payment_response_id(
     if value.trim().is_empty() {
         Err(crate::utils::unexpected_response_fail(
             http_code,
-            "peachpayments_s2s: payment response has a blank required payment_id",
+            "peachpayments_v2: payment response has a blank required payment_id",
         )
         .into())
     } else {
@@ -1243,7 +1241,7 @@ fn required_payment_response_id(
 }
 
 fn in_band_failure(
-    response: &PeachpaymentsS2sPaymentsResponse,
+    response: &PeachpaymentsV2PaymentsResponse,
     http_code: u16,
     payment_id: String,
 ) -> ErrorResponse {
@@ -1276,13 +1274,13 @@ fn in_band_failure(
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    TryFrom<ResponseRouterData<PeachpaymentsS2sPaymentsResponse, Self>>
+    TryFrom<ResponseRouterData<PeachpaymentsV2PaymentsResponse, Self>>
     for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<PeachpaymentsS2sPaymentsResponse, Self>,
+        item: ResponseRouterData<PeachpaymentsV2PaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
         let response = item.response;
         let router_data = item.router_data;
@@ -1298,7 +1296,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let connector_metadata = serde_json::to_value(&response_integrity_object).change_context(
             crate::utils::response_handling_fail(
                 http_code,
-                "peachpayments_s2s: failed to serialize payment integrity metadata",
+                "peachpayments_v2: failed to serialize payment integrity metadata",
             ),
         )?;
 
@@ -1306,7 +1304,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // malformed or unsupported next action. Never let redirect validation
         // replace the connector's actual failed status. The response snapshot
         // stays available to reconciliation through connector_feature_data.
-        if response.status == PeachpaymentsS2sIntentStatus::Failed {
+        if response.status == PeachpaymentsV2IntentStatus::Failed {
             return Ok(Self {
                 resource_common_data: PaymentFlowData {
                     status,
@@ -1360,13 +1358,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     }
 }
 
-impl TryFrom<ResponseRouterData<PeachpaymentsS2sPaymentsResponse, Self>>
+impl TryFrom<ResponseRouterData<PeachpaymentsV2PaymentsResponse, Self>>
     for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<PeachpaymentsS2sPaymentsResponse, Self>,
+        item: ResponseRouterData<PeachpaymentsV2PaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
         let response = item.response;
         let router_data = item.router_data;
@@ -1385,11 +1383,11 @@ impl TryFrom<ResponseRouterData<PeachpaymentsS2sPaymentsResponse, Self>>
         let connector_metadata = serde_json::to_value(&response_integrity_object).change_context(
             crate::utils::response_handling_fail(
                 http_code,
-                "peachpayments_s2s: failed to serialize PSync payment integrity metadata",
+                "peachpayments_v2: failed to serialize PSync payment integrity metadata",
             ),
         )?;
 
-        if response.status == PeachpaymentsS2sIntentStatus::Failed {
+        if response.status == PeachpaymentsV2IntentStatus::Failed {
             return Ok(Self {
                 resource_common_data: PaymentFlowData {
                     status,
@@ -1465,7 +1463,7 @@ mod tests {
     use interfaces::connector_integration_v2::ConnectorIntegrationV2;
     use serde_json::json;
 
-    use crate::connectors::peachpayments_s2s::{headers, PeachpaymentsS2s};
+    use crate::connectors::peachpayments_v2::{headers, PeachpaymentsV2};
 
     type AuthorizeRouter = RouterDataV2<
         Authorize,
@@ -1509,7 +1507,7 @@ mod tests {
     }
 
     fn connector_config() -> ConnectorSpecificConfig {
-        ConnectorSpecificConfig::PeachpaymentsS2s {
+        ConnectorSpecificConfig::PeachpaymentsV2 {
             threeds_profile_id: Secret::new("configured-profile-id".to_string()),
             no_threeds_profile_id: Some(Secret::new(
                 "configured-no-threeds-profile-id".to_string(),
@@ -1567,7 +1565,7 @@ mod tests {
     }
 
     fn transform_authorize_response(
-        response: PeachpaymentsS2sPaymentsResponse,
+        response: PeachpaymentsV2PaymentsResponse,
     ) -> Result<AuthorizeRouter, error_stack::Report<ConnectorError>> {
         AuthorizeRouter::try_from(ResponseRouterData {
             response,
@@ -1576,7 +1574,7 @@ mod tests {
         })
     }
 
-    fn payment_response(status_value: &str) -> PeachpaymentsS2sPaymentsResponse {
+    fn payment_response(status_value: &str) -> PeachpaymentsV2PaymentsResponse {
         serde_json::from_value(serde_json::json!({
             "payment_id": "peach_payment_123",
             "merchant_id": "merchant_123",
@@ -1609,7 +1607,7 @@ mod tests {
     fn psync_router(connector_transaction_id: ResponseId) -> PSyncRouter {
         let authorize = authorize_router();
         let mut connectors = Connectors::default();
-        connectors.peachpayments_s2s.base_url =
+        connectors.peachpayments_v2.base_url =
             "https://app.sandbox-next.peachpayments.com/api/".to_string();
         let mut resource_common_data = authorize.resource_common_data;
         resource_common_data.connectors = std::sync::Arc::new(connectors);
@@ -1629,16 +1627,16 @@ mod tests {
     fn build_psync_request(
         router: &PSyncRouter,
     ) -> Result<Option<Request>, error_stack::Report<IntegrationError>> {
-        <PeachpaymentsS2s<DefaultPCIHolder> as ConnectorIntegrationV2<
+        <PeachpaymentsV2<DefaultPCIHolder> as ConnectorIntegrationV2<
             PSync,
             PaymentFlowData,
             PaymentsSyncData,
             PaymentsResponseData,
-        >>::build_request_v2(PeachpaymentsS2s::new(), router)
+        >>::build_request_v2(PeachpaymentsV2::new(), router)
     }
 
     fn sync_payment_response(
-        response: PeachpaymentsS2sPaymentsResponse,
+        response: PeachpaymentsV2PaymentsResponse,
     ) -> Result<PSyncRouter, error_stack::Report<ConnectorError>> {
         PSyncRouter::try_from(ResponseRouterData {
             response,
@@ -1692,18 +1690,18 @@ mod tests {
 
     #[test]
     fn float_request_serializes_exact_payload_without_internal_fields() {
-        let request = PeachpaymentsS2sPaymentsRequest::<DefaultPCIHolder> {
+        let request = PeachpaymentsV2PaymentsRequest::<DefaultPCIHolder> {
             amount: MinorUnit::new(6000),
             currency: Currency::ZAR,
             confirm: true,
             return_url: "https://merchant.example/return".to_string(),
             profile_id: "configured-no-threeds-profile-id".to_string(),
-            authentication_type: PeachpaymentsS2sAuthenticationType::NoThreeDs,
+            authentication_type: PeachpaymentsV2AuthenticationType::NoThreeDs,
             browser_info: None,
-            payment_method: PeachpaymentsS2sPaymentMethod::PayLater,
-            payment_method_type: PeachpaymentsS2sPaymentMethodType::Float,
-            payment_method_data: PeachpaymentsS2sPaymentMethodData::PayLater(
-                PeachpaymentsS2sPayLaterData::FloatRedirect(PeachpaymentsS2sEmptyObject {}),
+            payment_method: PeachpaymentsV2PaymentMethod::PayLater,
+            payment_method_type: PeachpaymentsV2PaymentMethodType::Float,
+            payment_method_data: PeachpaymentsV2PaymentMethodData::PayLater(
+                PeachpaymentsV2PayLaterData::FloatRedirect(PeachpaymentsV2EmptyObject {}),
             ),
             capture_method: Some(CaptureMethod::Automatic),
         };
@@ -1739,7 +1737,7 @@ mod tests {
         );
 
         let request =
-            PeachpaymentsS2sPaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
+            PeachpaymentsV2PaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
                 .expect("Float request");
         assert_eq!(
             serde_json::to_value(request).expect("wire request"),
@@ -1785,7 +1783,7 @@ mod tests {
         );
 
         let request =
-            PeachpaymentsS2sPaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
+            PeachpaymentsV2PaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
                 .expect("PeachEFT request");
         let actual = serde_json::to_value(request).expect("wire request");
         assert_eq!(
@@ -1866,7 +1864,7 @@ mod tests {
         );
 
         let request =
-            PeachpaymentsS2sPaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
+            PeachpaymentsV2PaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
                 .expect("Masterpass request");
         assert_eq!(request.capture_method, Some(CaptureMethod::Automatic));
         let actual = serde_json::to_value(request).expect("wire request");
@@ -1923,7 +1921,7 @@ mod tests {
         );
 
         let request =
-            PeachpaymentsS2sPaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
+            PeachpaymentsV2PaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
                 .expect("PayLater request");
         let actual = serde_json::to_value(request).expect("wire request");
         assert_eq!(
@@ -1991,7 +1989,7 @@ mod tests {
         let mut router = authorize_router();
         router.request.capture_method = Some(CaptureMethod::Manual);
         assert!(
-            PeachpaymentsS2sPaymentsRequest::from_router_data(&router, &MinorUnitForConnector,)
+            PeachpaymentsV2PaymentsRequest::from_router_data(&router, &MinorUnitForConnector,)
                 .is_err()
         );
     }
@@ -2119,8 +2117,8 @@ mod tests {
     fn complete_authorize_response_preserves_redirect_id_metadata_and_integrity() {
         let mut response = payment_response("requires_customer_action");
         response.payment_method_type = Some("payflex".to_string());
-        response.next_action = Some(PeachpaymentsS2sNextAction {
-            next_action_type: PeachpaymentsS2sNextActionType::RedirectToUrl,
+        response.next_action = Some(PeachpaymentsV2NextAction {
+            next_action_type: PeachpaymentsV2NextActionType::RedirectToUrl,
             redirect_to_url: Some(
                 "https://app.sandbox-next.peachpayments.com/api/payments/redirect/abc?x=1"
                     .to_string(),
@@ -2225,8 +2223,8 @@ mod tests {
         let mut response = payment_response("failed");
         response.error_code = Some("100.396.101".to_string());
         response.error_message = Some("declined".to_string());
-        response.next_action = Some(PeachpaymentsS2sNextAction {
-            next_action_type: PeachpaymentsS2sNextActionType::Unknown,
+        response.next_action = Some(PeachpaymentsV2NextAction {
+            next_action_type: PeachpaymentsV2NextActionType::Unknown,
             redirect_to_url: None,
         });
         let result = AuthorizeRouter::try_from(ResponseRouterData {
@@ -2334,8 +2332,8 @@ mod tests {
     #[test]
     fn redirect_response_uses_verbatim_url_and_source_amounts() {
         let mut response = payment_response("requires_customer_action");
-        response.next_action = Some(PeachpaymentsS2sNextAction {
-            next_action_type: PeachpaymentsS2sNextActionType::RedirectToUrl,
+        response.next_action = Some(PeachpaymentsV2NextAction {
+            next_action_type: PeachpaymentsV2NextActionType::RedirectToUrl,
             redirect_to_url: Some(
                 "https://app.sandbox-next.peachpayments.com/api/payments/redirect/abc?x=1"
                     .to_string(),
@@ -2371,8 +2369,8 @@ mod tests {
         let mut response = payment_response("failed");
         response.error_code = Some("100.396.101".to_string());
         response.error_message = Some("shopper cancelled".to_string());
-        response.next_action = Some(PeachpaymentsS2sNextAction {
-            next_action_type: PeachpaymentsS2sNextActionType::Unknown,
+        response.next_action = Some(PeachpaymentsV2NextAction {
+            next_action_type: PeachpaymentsV2NextActionType::Unknown,
             redirect_to_url: None,
         });
 
@@ -2394,8 +2392,8 @@ mod tests {
         let mut response = payment_response("requires_customer_action");
         assert!(redirection_data(&response, 200).is_err());
 
-        response.next_action = Some(PeachpaymentsS2sNextAction {
-            next_action_type: PeachpaymentsS2sNextActionType::RedirectToUrl,
+        response.next_action = Some(PeachpaymentsV2NextAction {
+            next_action_type: PeachpaymentsV2NextActionType::RedirectToUrl,
             redirect_to_url: None,
         });
         assert!(redirection_data(&response, 200).is_err());
@@ -2412,81 +2410,75 @@ mod tests {
     fn every_documented_status_maps_explicitly_and_unknown_is_not_success() {
         let cases = [
             (
-                PeachpaymentsS2sIntentStatus::Succeeded,
+                PeachpaymentsV2IntentStatus::Succeeded,
                 AttemptStatus::Charged,
             ),
-            (PeachpaymentsS2sIntentStatus::Failed, AttemptStatus::Failure),
+            (PeachpaymentsV2IntentStatus::Failed, AttemptStatus::Failure),
             (
-                PeachpaymentsS2sIntentStatus::Cancelled,
+                PeachpaymentsV2IntentStatus::Cancelled,
                 AttemptStatus::Voided,
             ),
             (
-                PeachpaymentsS2sIntentStatus::CancelledPostCapture,
+                PeachpaymentsV2IntentStatus::CancelledPostCapture,
                 AttemptStatus::VoidedPostCapture,
             ),
             (
-                PeachpaymentsS2sIntentStatus::Processing,
+                PeachpaymentsV2IntentStatus::Processing,
                 AttemptStatus::Pending,
             ),
             (
-                PeachpaymentsS2sIntentStatus::RequiresCustomerAction,
+                PeachpaymentsV2IntentStatus::RequiresCustomerAction,
                 AttemptStatus::AuthenticationPending,
             ),
             (
-                PeachpaymentsS2sIntentStatus::RequiresMerchantAction,
+                PeachpaymentsV2IntentStatus::RequiresMerchantAction,
                 AttemptStatus::Pending,
             ),
             (
-                PeachpaymentsS2sIntentStatus::RequiresPaymentMethod,
+                PeachpaymentsV2IntentStatus::RequiresPaymentMethod,
                 AttemptStatus::PaymentMethodAwaited,
             ),
             (
-                PeachpaymentsS2sIntentStatus::RequiresConfirmation,
+                PeachpaymentsV2IntentStatus::RequiresConfirmation,
                 AttemptStatus::ConfirmationAwaited,
             ),
             (
-                PeachpaymentsS2sIntentStatus::RequiresCapture,
+                PeachpaymentsV2IntentStatus::RequiresCapture,
                 AttemptStatus::Authorized,
             ),
             (
-                PeachpaymentsS2sIntentStatus::PartiallyCaptured,
+                PeachpaymentsV2IntentStatus::PartiallyCaptured,
                 AttemptStatus::PartialCharged,
             ),
             (
-                PeachpaymentsS2sIntentStatus::PartiallyCapturedAndCapturable,
+                PeachpaymentsV2IntentStatus::PartiallyCapturedAndCapturable,
                 AttemptStatus::PartialChargedAndChargeable,
             ),
             (
-                PeachpaymentsS2sIntentStatus::PartiallyAuthorizedAndRequiresCapture,
+                PeachpaymentsV2IntentStatus::PartiallyAuthorizedAndRequiresCapture,
                 AttemptStatus::PartiallyAuthorized,
             ),
             (
-                PeachpaymentsS2sIntentStatus::PartiallyCapturedAndProcessing,
+                PeachpaymentsV2IntentStatus::PartiallyCapturedAndProcessing,
                 AttemptStatus::CaptureInitiated,
             ),
             (
-                PeachpaymentsS2sIntentStatus::Conflicted,
+                PeachpaymentsV2IntentStatus::Conflicted,
                 AttemptStatus::Unresolved,
             ),
-            (
-                PeachpaymentsS2sIntentStatus::Expired,
-                AttemptStatus::Expired,
-            ),
-            (
-                PeachpaymentsS2sIntentStatus::Unknown,
-                AttemptStatus::Unknown,
-            ),
+            (PeachpaymentsV2IntentStatus::Expired, AttemptStatus::Expired),
+            (PeachpaymentsV2IntentStatus::Unknown, AttemptStatus::Unknown),
         ];
 
         for (peach_status, expected) in cases {
             assert_eq!(AttemptStatus::from(peach_status), expected);
         }
         assert_eq!(
-            serde_json::from_value::<PeachpaymentsS2sIntentStatus>(serde_json::json!(
+            serde_json::from_value::<PeachpaymentsV2IntentStatus>(serde_json::json!(
                 "future_status"
             ))
             .expect("future statuses must deserialize"),
-            PeachpaymentsS2sIntentStatus::Unknown
+            PeachpaymentsV2IntentStatus::Unknown
         );
     }
 
@@ -2495,7 +2487,7 @@ mod tests {
 
     fn refund_router(refund_amount: i64) -> RefundRouter {
         let mut connectors = Connectors::default();
-        connectors.peachpayments_s2s.base_url =
+        connectors.peachpayments_v2.base_url =
             "https://app.sandbox-next.peachpayments.com/api/".to_string();
         RefundRouter {
             flow: std::marker::PhantomData,
@@ -2534,12 +2526,12 @@ mod tests {
     fn build_refund_request(
         router: &RefundRouter,
     ) -> Result<Option<Request>, error_stack::Report<IntegrationError>> {
-        <PeachpaymentsS2s<DefaultPCIHolder> as ConnectorIntegrationV2<
+        <PeachpaymentsV2<DefaultPCIHolder> as ConnectorIntegrationV2<
             Refund,
             RefundFlowData,
             RefundsData,
             RefundsResponseData,
-        >>::build_request_v2(PeachpaymentsS2s::new(), router)
+        >>::build_request_v2(PeachpaymentsV2::new(), router)
     }
 
     fn request_json(request: Request) -> serde_json::Value {
@@ -2554,7 +2546,7 @@ mod tests {
         }
     }
 
-    fn refund_response(status_value: &str) -> PeachpaymentsS2sRefundResponse {
+    fn refund_response(status_value: &str) -> PeachpaymentsV2RefundResponse {
         serde_json::from_value(json!({
             "refund_id": "peach_refund_456",
             "payment_id": "peach_payment_123",
@@ -2575,7 +2567,7 @@ mod tests {
     }
 
     fn transform_refund_response(
-        response: PeachpaymentsS2sRefundResponse,
+        response: PeachpaymentsV2RefundResponse,
     ) -> Result<RefundRouter, error_stack::Report<ConnectorError>> {
         RefundRouter::try_from(ResponseRouterData {
             response,
@@ -2606,16 +2598,16 @@ mod tests {
     fn build_rsync_request(
         router: &RSyncRouter,
     ) -> Result<Option<Request>, error_stack::Report<IntegrationError>> {
-        <PeachpaymentsS2s<DefaultPCIHolder> as ConnectorIntegrationV2<
+        <PeachpaymentsV2<DefaultPCIHolder> as ConnectorIntegrationV2<
             RSync,
             RefundFlowData,
             RefundSyncData,
             RefundsResponseData,
-        >>::build_request_v2(PeachpaymentsS2s::new(), router)
+        >>::build_request_v2(PeachpaymentsV2::new(), router)
     }
 
     fn transform_rsync_response(
-        response: PeachpaymentsS2sRefundResponse,
+        response: PeachpaymentsV2RefundResponse,
         connector_refund_id: &str,
     ) -> Result<RSyncRouter, error_stack::Report<ConnectorError>> {
         RSyncRouter::try_from(ResponseRouterData {
@@ -2879,24 +2871,24 @@ mod tests {
     fn every_refund_status_maps_explicitly_and_deserialization_unknown_is_unknown() {
         let cases = [
             (
-                PeachpaymentsS2sRefundStatus::Succeeded,
+                PeachpaymentsV2RefundStatus::Succeeded,
                 RefundStatus::Success,
             ),
-            (PeachpaymentsS2sRefundStatus::Failed, RefundStatus::Failure),
-            (PeachpaymentsS2sRefundStatus::Pending, RefundStatus::Pending),
+            (PeachpaymentsV2RefundStatus::Failed, RefundStatus::Failure),
+            (PeachpaymentsV2RefundStatus::Pending, RefundStatus::Pending),
             (
-                PeachpaymentsS2sRefundStatus::Review,
+                PeachpaymentsV2RefundStatus::Review,
                 RefundStatus::ManualReview,
             ),
-            (PeachpaymentsS2sRefundStatus::Unknown, RefundStatus::Unknown),
+            (PeachpaymentsV2RefundStatus::Unknown, RefundStatus::Unknown),
         ];
         for (peach_status, expected) in cases {
             assert_eq!(RefundStatus::from(peach_status), expected);
         }
         assert_eq!(
-            serde_json::from_value::<PeachpaymentsS2sRefundStatus>(json!("future_status"))
+            serde_json::from_value::<PeachpaymentsV2RefundStatus>(json!("future_status"))
                 .expect("future refund statuses must deserialize"),
-            PeachpaymentsS2sRefundStatus::Unknown
+            PeachpaymentsV2RefundStatus::Unknown
         );
     }
 
