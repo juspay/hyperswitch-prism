@@ -147,6 +147,11 @@ pub struct Card<T: PaymentMethodDataTypes> {
 pub trait PaymentMethodDataTypes: Clone {
     type Inner: Default + Debug + Send + Eq + PartialEq + Serialize + DeserializeOwned + Clone;
 
+    /// Whether the card number and CVC are vault placeholders that the injector substitutes,
+    /// rather than real values. A connector that must process the real values, such as
+    /// encrypting them, has the vault proxy do it.
+    const VAULT_ALIASED: bool;
+
     fn peek_inner(inner: &Self::Inner) -> &str;
     fn is_cobadged_inner(inner: &Self::Inner) -> Result<bool, IntegrationError>;
 
@@ -197,6 +202,7 @@ impl<T: PaymentMethodDataTypes> RawCardNumber<T> {
 
 impl PaymentMethodDataTypes for DefaultPCIHolder {
     type Inner = cards::CardNumber;
+    const VAULT_ALIASED: bool = false;
 
     fn peek_inner(inner: &Self::Inner) -> &str {
         inner.peek()
@@ -228,6 +234,7 @@ impl PaymentMethodDataTypes for DefaultPCIHolder {
 
 impl PaymentMethodDataTypes for VaultTokenHolder {
     type Inner = Secret<String>; //Token
+    const VAULT_ALIASED: bool = true;
 
     fn peek_inner(inner: &Self::Inner) -> &str {
         inner.peek()

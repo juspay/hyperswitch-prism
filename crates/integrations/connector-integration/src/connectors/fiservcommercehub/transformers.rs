@@ -6,6 +6,10 @@ use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     crypto::{self, RsaOaepSha256, SignMessage},
     pii::SecretSerdeValue,
+    request::{
+        ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
+        ProxyTransformInstruction, ProxyTransformation,
+    },
     types::FloatMajorUnitForConnector,
     FloatMajorUnit,
 };
@@ -40,6 +44,8 @@ use serde::{Deserialize, Serialize};
 pub(crate) const ACCESS_TOKEN_SEPARATOR: &str = "|||";
 pub(crate) const TOKEN_SOURCE_TRANSARMOR: &str = "TRANSARMOR";
 const MERCHANT_INVOICE_NUMBER_MAX_LEN: usize = 12;
+/// JSON Pointer to the card block in the Authorize and SetupMandate request bodies.
+const ENCRYPTION_BLOCK_POINTER: &str = "/source/encryptionData/encryptionBlock";
 const FISERV_PAYMENT_METHOD_ENCRYPTION_URL: &str =
     "https://developer.fiserv.com/product/CommerceHub/docs/Payment-Methods/Payment-Methods.mdx";
 pub(crate) const FISERV_PAYMENT_AUTHENTICATION_URL: &str =
@@ -118,6 +124,24 @@ fn encrypt_fiserv_block(
     })
 }
 
+/// The field of a vault placeholder such as `{{$card_number}}` (`$card_number`), whose value only
+/// the vault proxy has.
+fn vault_field(value: &str) -> Option<&str> {
+    value
+        .strip_prefix("{{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+        .map(str::trim)
+}
+
+/// The UTF-8 byte length of a card block field. A placeholder's length is computed by the vault
+/// proxy from the value it substitutes, for the same vault field.
+fn block_field_length(value: &str) -> String {
+    vault_field(value).map_or_else(
+        || value.len().to_string(),
+        |field| format!("{{{{{field} | byte_length}}}}"),
+    )
+}
+
 fn encrypt_card_data<T: PaymentMethodDataTypes>(
     card: &domain_types::payment_method_data::Card<T>,
     key_id: String,
@@ -138,37 +162,102 @@ fn encrypt_card_data<T: PaymentMethodDataTypes>(
             },
         })?;
     let expiration_month = card.card_exp_month.peek().to_string();
-    let expiration_year = card.get_expiry_year_4_digit().peek().to_string();
+    // The vault proxy expands a vault year to 4 digits, so its length is known before it does.
+    let (expiration_year, expiration_year_len) = match vault_field(card.card_exp_year.peek()) {
+        Some(field) => (format!("{{{{{field} | exp_year_4}}}}"), "4".to_owned()),
+        None => {
+            let year = card.get_expiry_year_4_digit().peek().to_string();
+            let year_len = year.len().to_string();
+            (year, year_len)
+        }
+    };
     let security_code = card.card_cvc.peek().to_string();
 
     let plain_block =
         format!("{card_data}{name_on_card}{expiration_month}{expiration_year}{security_code}");
 
-    let card_data_len = card_data.len();
-    let name_on_card_len = name_on_card.len();
-    let expiration_month_len = expiration_month.len();
-    let expiration_year_len = expiration_year.len();
-    let security_code_len = security_code.len();
+    let card_data_len = block_field_length(&card_data);
+    let name_on_card_len = block_field_length(&name_on_card);
+    let expiration_month_len = block_field_length(&expiration_month);
+    let security_code_len = block_field_length(&security_code);
     let encryption_block_fields = format!(
         "card.cardData:{card_data_len},card.nameOnCard:{name_on_card_len},card.expirationMonth:{expiration_month_len},card.expirationYear:{expiration_year_len},card.securityCode:{security_code_len}"
     );
 
-    let encrypted_bytes = encrypt_fiserv_block(
-        public_key_der,
-        plain_block.as_bytes(),
-        "payment_method_data.card",
-        FISERV_PAYMENT_METHOD_ENCRYPTION_URL,
-        "RSA OAEP-SHA256 encryption for card data failed",
-    )
-    .attach_printable("RSA OAEP-SHA256 encryption of card data failed")?;
-
-    let encryption_block = Secret::new(general_purpose::STANDARD.encode(&encrypted_bytes));
+    // A vault-aliased card holds placeholders, so the vault proxy encrypts the block after
+    // substituting them (see `vault_proxy_transformation`).
+    let encryption_block = if T::VAULT_ALIASED {
+        Secret::new(plain_block)
+    } else {
+        let encrypted_bytes = encrypt_fiserv_block(
+            public_key_der,
+            plain_block.as_bytes(),
+            "payment_method_data.card",
+            FISERV_PAYMENT_METHOD_ENCRYPTION_URL,
+            "RSA OAEP-SHA256 encryption for card data failed",
+        )
+        .attach_printable("RSA OAEP-SHA256 encryption of card data failed")?;
+        Secret::new(general_purpose::STANDARD.encode(&encrypted_bytes))
+    };
 
     Ok(EncryptedCardData {
         key_id,
         encryption_block,
         encryption_block_fields,
     })
+}
+
+/// Steps for the vault proxy when the card block holds vault placeholders: encrypt the block with
+/// Fiserv's key, then sign the request as `build_hmac_headers` does for requests sent directly.
+/// `None` when Prism encrypts and signs the request itself.
+pub(super) fn vault_proxy_transformation<T: PaymentMethodDataTypes>(
+    payment_method_data: &PaymentMethodData<T>,
+    resource_common_data: &PaymentFlowData,
+    connector_config: &ConnectorSpecificConfig,
+) -> Result<Option<ProxyTransformation>, error_stack::Report<errors::IntegrationError>> {
+    (T::VAULT_ALIASED && matches!(payment_method_data, PaymentMethodData::Card(_)))
+        .then(
+            || -> Result<_, error_stack::Report<errors::IntegrationError>> {
+                let access_token = resource_common_data.get_access_token()?;
+                let encoded_public_key = access_token
+                    .split(ACCESS_TOKEN_SEPARATOR)
+                    .nth(1)
+                    .filter(|key| !key.is_empty())
+                    .ok_or(errors::IntegrationError::MissingRequiredField {
+                        field_name: "encoded_public_key",
+                        context: Default::default(),
+                    })?;
+                let auth = FiservcommercehubAuthType::try_from(connector_config)?;
+                Ok(ProxyTransformation {
+                    steps: vec![
+                        ProxyTransformInstruction::Encrypt {
+                            field: ENCRYPTION_BLOCK_POINTER.to_owned(),
+                            scheme: ProxyEncryptScheme::RsaOaepSha256,
+                            key: Secret::new(encoded_public_key.to_owned()),
+                            encoding: ProxyEncoding::Base64,
+                        },
+                        ProxyTransformInstruction::Serialize {
+                            format: ProxySerializeFormat::Json,
+                        },
+                        ProxyTransformInstruction::Sign {
+                            message: vec![
+                                ProxyMessagePart::Header(super::headers::API_KEY.to_owned()),
+                                ProxyMessagePart::Header(
+                                    super::headers::CLIENT_REQUEST_ID.to_owned(),
+                                ),
+                                ProxyMessagePart::Header(super::headers::TIMESTAMP.to_owned()),
+                                ProxyMessagePart::Body,
+                            ],
+                            scheme: ProxySignScheme::HmacSha256,
+                            key: auth.api_secret,
+                            encoding: ProxyEncoding::Base64,
+                            header: super::headers::AUTHORIZATION.to_owned(),
+                        },
+                    ],
+                })
+            },
+        )
+        .transpose()
 }
 
 // =============================================================================
@@ -627,36 +716,54 @@ impl FiservcommercehubAuthType {
             request_body_str,
         )?;
 
-        Ok(vec![
+        Ok(Self::headers(
+            content_type,
+            api_key,
+            client_request_id,
+            timestamp,
+            Some(authorization),
+        ))
+    }
+
+    /// Headers for a request the vault proxy signs: those of `build_hmac_headers` without
+    /// `Authorization`, which the proxy adds (see `vault_proxy_transformation`).
+    pub fn build_vault_proxy_headers(&self, content_type: &str) -> Vec<(String, Maskable<String>)> {
+        Self::headers(
+            content_type,
+            self.api_key.peek().to_string(),
+            Self::generate_client_request_id(),
+            Self::generate_timestamp(),
+            None,
+        )
+    }
+
+    fn headers(
+        content_type: &str,
+        api_key: String,
+        client_request_id: String,
+        timestamp: String,
+        authorization: Option<String>,
+    ) -> Vec<(String, Maskable<String>)> {
+        [
+            (super::headers::CONTENT_TYPE, content_type.to_string()),
+            (super::headers::API_KEY, api_key),
+            (super::headers::TIMESTAMP, timestamp),
+            (super::headers::CLIENT_REQUEST_ID, client_request_id),
+        ]
+        .into_iter()
+        .chain(authorization.map(|authorization| (super::headers::AUTHORIZATION, authorization)))
+        .chain([
             (
-                super::headers::CONTENT_TYPE.to_string(),
-                Secret::new(content_type.to_string()).into_masked(),
+                super::headers::AUTH_TOKEN_TYPE,
+                super::headers::AUTH_TOKEN_TYPE_HMAC.to_string(),
             ),
             (
-                super::headers::API_KEY.to_string(),
-                Secret::new(api_key).into_masked(),
-            ),
-            (
-                super::headers::TIMESTAMP.to_string(),
-                Secret::new(timestamp).into_masked(),
-            ),
-            (
-                super::headers::CLIENT_REQUEST_ID.to_string(),
-                Secret::new(client_request_id).into_masked(),
-            ),
-            (
-                super::headers::AUTHORIZATION.to_string(),
-                Secret::new(authorization).into_masked(),
-            ),
-            (
-                super::headers::AUTH_TOKEN_TYPE.to_string(),
-                Secret::new(super::headers::AUTH_TOKEN_TYPE_HMAC.to_string()).into_masked(),
-            ),
-            (
-                super::headers::ACCEPT_LANGUAGE.to_string(),
-                Secret::new(super::headers::ACCEPT_LANGUAGE_EN.to_string()).into_masked(),
+                super::headers::ACCEPT_LANGUAGE,
+                super::headers::ACCEPT_LANGUAGE_EN.to_string(),
             ),
         ])
+        .map(|(name, value)| (name.to_string(), Secret::new(value).into_masked()))
+        .collect()
     }
 }
 

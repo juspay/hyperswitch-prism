@@ -23,8 +23,8 @@ hyperswitch_masking = { version = "0.0.1", default-features = false, features = 
     "serde",
     "time",
 ] }
-# TODO! update to latest Hyperswitch Tag once hyperswitch_masking crate changes are merged to hyperswitch main
-injector = { git = "https://github.com/juspay/hyperswitch", tag = "2026.11.13.1" }
+# TODO! move to the Hyperswitch release tag once the vault proxy encryption PRs (#15329, #15430) are merged
+injector = { git = "https://github.com/juspay/hyperswitch", rev = "b93d89c07d6b7845f4f2454fbaa4b259cbbbc192" }
 tracing-kafka = { path = "../../common/tracing-kafka", optional = true }
 connector_request_kafka = { path = "../../common/connector_request_kafka", optional = true }
 ucs_env = { path = "../../common/ucs_env" }
