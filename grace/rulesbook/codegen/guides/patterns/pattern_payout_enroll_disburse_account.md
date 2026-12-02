@@ -643,11 +643,9 @@ above).
      (`crates/types-traits/domain_types/src/errors.rs`) naming the rail.
 5. Add response parsing that lifts the enrolled account id into `connector_payout_id` and maps the connector's verification state to `PayoutStatus::RequiresVendorAccountCreation` (pending) or `PayoutStatus::Success` (ready).
 6. Propagate the enrolled account id back to the router so subsequent `PayoutCreate`/`PayoutTransfer` calls can reference it via `connector_payout_method_id` at `crates/types-traits/domain_types/src/payouts/payouts_types.rs`.
-7. Write unit tests for each supported `payout_method_data` variant.
-8. Write an integration test chain alongside
-   `crates/grpc-server/grpc-server/tests/payout_flows_test.rs`:
-   `PayoutCreateRecipient` → `PayoutEnrollDisburseAccount` → `PayoutTransfer`.
-9. **Register the connector at all six sites** listed in the scope note above (the four shared wiring sites below plus the connector file itself and its `payout_connectors.rs` export), and add
+7. Do not add Rust tests or a `payout_flows_test.rs` case (`grace/workflow/1_orchestrator.md` Rule 3); record a manual sandbox run in the PR for each supported `payout_method_data` variant and the
+   `PayoutCreateRecipient` → `PayoutEnrollDisburseAccount` → `PayoutTransfer` chain.
+8. **Register the connector at all six sites** listed in the scope note above (the four shared wiring sites below plus the connector file itself and its `payout_connectors.rs` export), and add
    **no** `config/superposition.toml` entry and **no** `connector_specs/<connector>/specs.json`
    entry — `PayoutService` is in `IGNORE_SERVICES` in both
    `tests/regression/src/bin/check_connector_specs.rs` and `check_coverage.rs`.
@@ -706,14 +704,7 @@ above).
 
 ## Testing Notes
 
-### Unit Tests
-
-Each connector implementing PayoutEnrollDisburseAccount should cover:
-
-- `TryFrom<&RouterDataV2<PayoutEnrollDisburseAccount, ...>>` for each supported `PayoutMethodData` variant the connector accepts (Card, Bank::Ach, Bank::Sepa, Bank::Pix, Wallet, Passthrough as applicable).
-- Each unsupported variant — expect `IntegrationError::NotSupported { message, connector, context }` (errors.rs) with a clear field name.
-- `payout_method_data = None` — expect `IntegrationError::MissingRequiredField { field_name: "payout_method_data", .. }`.
-- Response parsing: pending-verification → `PayoutStatus::RequiresVendorAccountCreation`; instant-verified → `PayoutStatus::Success`; rejected → `PayoutStatus::Failure`.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Payouts have no `connector_specs` suite, so prove the cases below with a manual sandbox run recorded in the PR.
 
 ### Integration Scenarios
 

@@ -280,7 +280,7 @@ pub enum PaymentMethodData<T: PaymentMethodDataTypes> {
 match &item.router_data.request.payment_method_data {
     PaymentMethodData::BankRedirect(BankRedirectData::OpenBankingUk { .. }) => {
         let currency = item.router_data.request.currency;
-        let amount_in_minor = item.router_data.request.amount;
+        let amount_in_minor = item.router_data.request.money.amount();
 
         let hosted_page = HostedPage {
             return_uri: item.router_data.request.router_return_url.clone().ok_or(

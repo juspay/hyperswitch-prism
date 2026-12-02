@@ -175,7 +175,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let amount = item
             .connector
             .amount_converter
-            .convert(item.router_data.request.amount.amount, item.router_data.request.currency)
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?;
 
         let payment_method = match &item.router_data.request.payment_method_data {
@@ -436,7 +436,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 let first_name = address.get_first_name()?;
 
                 Ok(Self {
-                    amount: item.router_data.request.amount,
+                    amount: item.router_data.request.money.amount(),
                     currency,
                     internal_reference: item
                         .router_data
@@ -855,9 +855,15 @@ impl ConnectorPaymentsRequest {
                     bank: bank_name.to_string(),
                 })
             }
-            BankRedirectData::Blik { blik_code, .. } => {
+            BankRedirectData::Blik { blik_code } => {
+                // `blik_code: Option<Secret<String>>` (payment_method_data.rs).
                 Ok(PaymentMethodDetails::Blik {
-                    code: blik_code.to_string(),
+                    code: blik_code
+                        .clone()
+                        .ok_or(IntegrationError::MissingRequiredField {
+                            field_name: "blik_code",
+                            context: Default::default(),
+                        })?,
                 })
             }
             BankRedirectData::Interac { .. } => {
@@ -998,71 +1004,7 @@ fn get_attempt_status(item: BankRedirectPaymentStatus) -> AttemptStatus {
 
 ## Testing Patterns
 
-### Unit Tests for Request Building
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_ideal_request_building() {
-        let bank_redirect = BankRedirectData::Ideal {
-            bank_name: "ING".to_string(),
-        };
-
-        let request = PaymentMethodDetails::try_from(&bank_redirect).unwrap();
-
-        match request {
-            PaymentMethodDetails::Ideal { issuer } => {
-                assert_eq!(issuer, "ING");
-            }
-            _ => panic!("Expected Ideal payment method"),
-        }
-    }
-
-    #[test]
-    fn test_sofort_request_building() {
-        let bank_redirect = BankRedirectData::Sofort;
-
-        let request = PaymentMethodDetails::try_from(&bank_redirect).unwrap();
-
-        match request {
-            PaymentMethodDetails::Sofort { country } => {
-                assert_eq!(country, "DE");
-            }
-            _ => panic!("Expected Sofort payment method"),
-        }
-    }
-}
-```
-
-### Integration Tests for Status Mapping
-
-```rust
-#[cfg(test)]
-mod status_tests {
-    use super::*;
-
-    #[test]
-    fn test_received_status_maps_to_charged() {
-        let status = BankRedirectPaymentStatus::Received;
-        assert_eq!(get_attempt_status(status), AttemptStatus::Charged);
-    }
-
-    #[test]
-    fn test_pending_status_maps_to_pending() {
-        let status = BankRedirectPaymentStatus::Completed;
-        assert_eq!(get_attempt_status(status), AttemptStatus::Pending);
-    }
-
-    #[test]
-    fn test_failed_status_maps_to_failure() {
-        let status = BankRedirectPaymentStatus::Failed;
-        assert_eq!(get_attempt_status(status), AttemptStatus::Failure);
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Implementation Checklist
 
@@ -1081,9 +1023,9 @@ When implementing a new connector with Bank Redirect support:
 
 ## Cross-References
 
-- [pattern_authorize.md](./pattern_authorize.md) - General authorize flow patterns
-- [pattern_webhooks.md](./pattern_webhooks.md) - Webhook handling patterns
-- [pattern_psync.md](./pattern_psync.md) - Payment sync patterns for async payments
+- [pattern_authorize.md](../../pattern_authorize.md) - General authorize flow patterns
+- [pattern_IncomingWebhook_flow.md](../../pattern_IncomingWebhook_flow.md) - Webhook handling patterns
+- [pattern_psync.md](../../pattern_psync.md) - Payment sync patterns for async payments
 
 ---
 

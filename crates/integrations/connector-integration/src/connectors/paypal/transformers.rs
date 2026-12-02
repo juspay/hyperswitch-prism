@@ -8,6 +8,7 @@ use cards;
 use common_enums;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
+    pii::Email,
     types::{MinorUnit, StringMajorUnit},
     CustomResult, Method,
 };
@@ -598,14 +599,40 @@ pub enum PaypalStoredCredentialUsage {
     Subsequent,
 }
 
-/// PayPal requires `date` here for Mastercard (and documents it for Discover). No field
-/// carries the original transaction date to prism yet, so those MITs surface PayPal's
-/// MISSING_REQUIRED_PARAMETER error.
+/// PayPal requires `date` here for Mastercard (and documents it for Discover).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaypalPreviousNetworkTransactionReference {
     id: Secret<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     network: Option<PaypalCardBrand>,
+}
+
+/// Length of the Banknet reference that starts a Mastercard trace id. The trace id is the
+/// Banknet reference followed by the MMDD settlement date.
+const MASTERCARD_BANKNET_REFERENCE_LEN: usize = 9;
+
+impl PaypalPreviousNetworkTransactionReference {
+    /// Splits a Mastercard trace id back into PayPal's `id` and `date`. Other NTIs are sent as is.
+    fn new(network_transaction_id: &str, network: Option<PaypalCardBrand>) -> Self {
+        let trace_id = network_transaction_id.trim();
+        let (id, date) = match trace_id.split_at_checked(MASTERCARD_BANKNET_REFERENCE_LEN) {
+            Some((reference, date))
+                if matches!(network, Some(PaypalCardBrand::Mastercard))
+                    && date.len() == 4
+                    && date.bytes().all(|byte| byte.is_ascii_digit()) =>
+            {
+                (reference, Some(date.to_owned()))
+            }
+            _ => (network_transaction_id, None),
+        };
+        Self {
+            id: Secret::new(id.to_owned()),
+            date,
+            network,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -728,6 +755,7 @@ pub struct ThreeDsMethod {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ThreeDsType {
     ScaAlways,
+    ScaWhenRequired,
 }
 
 #[derive(Debug, Serialize)]
@@ -747,7 +775,33 @@ pub struct ContextStruct {
 
 #[derive(Debug, Serialize)]
 pub struct GooglePayRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_address: Option<Email>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone_number: Option<GooglePayPhoneNumber>,
     pub decrypted_token: GooglePayDecryptedToken,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assurance_details: Option<GooglePayAssuranceDetailsRequest>,
+    pub attributes: GooglePayAttributes,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GooglePayPhoneNumber {
+    pub country_code: String,
+    pub national_number: Secret<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GooglePayAssuranceDetailsRequest {
+    pub account_verified: bool,
+    pub card_holder_authenticated: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GooglePayAttributes {
+    pub verification: ThreeDsMethod,
 }
 
 #[derive(Debug, Serialize)]
@@ -809,6 +863,8 @@ pub struct GooglePayDecryptedToken {
 
 #[derive(Debug, Serialize)]
 pub struct GooglePayDecryptedCard {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<Secret<String>>,
     pub number: Secret<String>,
     pub expiry: Secret<String>,
 }
@@ -1738,7 +1794,42 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         } else {
                             common_enums::GooglePayAuthMethod::PanOnly
                         };
+                        let flow_data = &item.router_data.resource_common_data;
+                        let name = flow_data.get_optional_payment_billing_full_name();
+                        let method = match flow_data.auth_type {
+                            common_enums::AuthenticationType::ThreeDs => ThreeDsType::ScaAlways,
+                            common_enums::AuthenticationType::NoThreeDs => {
+                                ThreeDsType::ScaWhenRequired
+                            }
+                        };
                         let payment_source = Some(PaymentSourceItem::GooglePay(GooglePayRequest {
+                            name: name.clone(),
+                            email_address: flow_data
+                                .get_optional_billing_email()
+                                .or_else(|| item.router_data.request.email.clone()),
+                            // PayPal rejects a phone_number without country_code.
+                            phone_number: flow_data
+                                .get_optional_billing()
+                                .and_then(|billing| billing.phone.as_ref())
+                                .and_then(|phone| {
+                                    Some(GooglePayPhoneNumber {
+                                        country_code: phone
+                                            .country_code
+                                            .as_deref()?
+                                            .trim_start_matches('+')
+                                            .to_owned(),
+                                        national_number: phone.number.clone()?,
+                                    })
+                                }),
+                            assurance_details: gpay_data.info.assurance_details.as_ref().map(
+                                |details| GooglePayAssuranceDetailsRequest {
+                                    account_verified: details.account_verified,
+                                    card_holder_authenticated: details.card_holder_authenticated,
+                                },
+                            ),
+                            attributes: GooglePayAttributes {
+                                verification: ThreeDsMethod { method },
+                            },
                             decrypted_token: GooglePayDecryptedToken {
                                 message_id: common_utils::fp_utils::generate_uuid_v4(),
                                 // TODO: message_expiration is hardcoded because HS does not currently
@@ -1750,6 +1841,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 cryptogram: decrypted_data.cryptogram.clone(),
                                 eci_indicator: decrypted_data.eci_indicator.clone(),
                                 card: GooglePayDecryptedCard {
+                                    name,
                                     number: Secret::new(
                                         decrypted_data
                                             .application_primary_account_number
@@ -2126,6 +2218,23 @@ pub enum PaypalIncrementalStatus {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PaypalNetworkTransactionReference {
     id: String,
+    date: Option<String>,
+    network: Option<String>,
+}
+
+impl PaypalNetworkTransactionReference {
+    /// PayPal returns a Mastercard reference as separate `id` and MMDD `date`; join them into
+    /// the standard trace id so the NTI carries the date a later MIT needs.
+    fn network_transaction_id(&self) -> String {
+        match (self.network.as_deref(), &self.date) {
+            (Some("MASTERCARD"), Some(date))
+                if self.id.len() == MASTERCARD_BANKNET_REFERENCE_LEN =>
+            {
+                format!("{}{date}", self.id)
+            }
+            _ => self.id.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -2347,12 +2456,29 @@ pub enum PaypalPostAuthenticateResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaypalLiabilityResponse {
-    pub payment_source: CardParams,
+    pub payment_source: PostAuthenticatePaymentSource<CardParams>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaypalNonLiabilityResponse {
-    payment_source: CardsData,
+    payment_source: PostAuthenticatePaymentSource<CardsData>,
+}
+
+/// PayPal nests the 3DS result under `payment_source.card` for cards and under
+/// `payment_source.google_pay.card` for decrypted Google Pay.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PostAuthenticatePaymentSource<T> {
+    Card(T),
+    GooglePay { google_pay: T },
+}
+
+impl<T> PostAuthenticatePaymentSource<T> {
+    fn source(&self) -> &T {
+        match self {
+            Self::Card(source) | Self::GooglePay { google_pay: source } => source,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2648,7 +2774,7 @@ where
         let network_txn_id = payment_collection_item
             .network_transaction_reference
             .as_ref()
-            .map(|reference| reference.id.clone());
+            .map(PaypalNetworkTransactionReference::network_transaction_id);
 
         match utils::is_payment_failure(status) {
             true => {
@@ -3658,6 +3784,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 match (
                     liability_response
                         .payment_source
+                        .source()
                         .card
                         .authentication_result
                         .three_d_secure
@@ -3665,6 +3792,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         .as_ref(),
                     liability_response
                         .payment_source
+                        .source()
                         .card
                         .authentication_result
                         .three_d_secure
@@ -3672,6 +3800,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         .as_ref(),
                     &liability_response
                         .payment_source
+                        .source()
                         .card
                         .authentication_result
                         .liability_shift,
@@ -3709,20 +3838,24 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         // Failed: Authentication checks failed
                         let error_message = format!(
                             "Cannot continue with Authorization due to failed Liability Shift. Connector Responded with LiabilityShift: {:?}, EnrollmentStatus: {:?}, and AuthenticationStatus: {:?}",
-                            liability_response.payment_source.card.authentication_result.liability_shift,
+                            liability_response.payment_source.source().card.authentication_result.liability_shift,
                             liability_response
                                 .payment_source
+                                .source()
                                 .card
                                 .authentication_result
                                 .three_d_secure
                                 .enrollment_status
+                                .clone()
                                 .unwrap_or(EnrollmentStatus::Null),
                             liability_response
                                 .payment_source
+                                .source()
                                 .card
                                 .authentication_result
                                 .three_d_secure
                                 .authentication_status
+                                .clone()
                                 .unwrap_or(AuthenticationStatus::Null),
                         );
 
@@ -4058,13 +4191,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
             MandateReferenceId::NetworkMandateId(nti) => match &request.payment_method_data {
                 PaymentMethodData::CardDetailsForNetworkTransactionId(card) => {
-                    let previous_reference = PaypalPreviousNetworkTransactionReference {
-                        id: Secret::new(nti.network_transaction_id.clone()),
-                        network: PaypalCardBrand::resolve(
+                    let previous_reference = PaypalPreviousNetworkTransactionReference::new(
+                        &nti.network_transaction_id,
+                        PaypalCardBrand::resolve(
                             card.card_network.as_ref(),
                             card.get_card_issuer().ok(),
                         ),
-                    };
+                    );
                     PaymentSourceItem::Card(CardRequest::CardRequestStruct(Box::new(
                         CardRequestStruct {
                             billing_address: get_address_info(
@@ -4103,13 +4236,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             },
             MandateReferenceId::NetworkTokenWithNTI(nti) => match &request.payment_method_data {
                 PaymentMethodData::NetworkToken(token) => {
-                    let previous_reference = PaypalPreviousNetworkTransactionReference {
-                        id: Secret::new(nti.network_transaction_id.clone()),
-                        network: PaypalCardBrand::resolve(
+                    let previous_reference = PaypalPreviousNetworkTransactionReference::new(
+                        &nti.network_transaction_id,
+                        PaypalCardBrand::resolve(
                             token.card_network.as_ref(),
                             token.get_card_issuer().ok(),
                         ),
-                    };
+                    );
                     PaymentSourceItem::Card(CardRequest::CardRequestStruct(Box::new(
                         CardRequestStruct {
                             billing_address: get_address_info(
