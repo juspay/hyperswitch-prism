@@ -1,7 +1,11 @@
-import { connectorFromFile } from "../../framework/connector.js";
+import {
+  cardCreditConnectorAccount,
+  connectorFromFile,
+} from "../../framework/connector.js";
 import type { ScenarioId } from "../../scenarios/catalog.js";
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
+  baseConnectorAccount: cardCreditConnectorAccount,
   exclude: {
     "payments/create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm": {
       reason: "External 3DS validation is owned by Stripe using documented sandbox data.",

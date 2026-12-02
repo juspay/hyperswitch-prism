@@ -1,9 +1,13 @@
-import type { ConnectorDefinition } from "../framework/connector.js";
+import {
+  cardCreditConnectorAccount,
+  type ConnectorDefinition,
+} from "../framework/connector.js";
 import type { ScenarioId } from "../scenarios/catalog.js";
 
 /** Compile-checked reference for connector configuration; never auto-discovered. */
 export const exampleConnector = {
   id: "example",
+  baseConnectorAccount: cardCreditConnectorAccount,
   credentialKey: "example-credentials-key",
   credentialEntry: "connector_1",
   card: {
@@ -62,6 +66,7 @@ export const exampleConnector = {
 /** Separate because one connector cannot override and exclude the same scenario. */
 export const exampleExcludedConnector = {
   id: "example-excluded",
+  baseConnectorAccount: cardCreditConnectorAccount,
   exclude: {
     "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm":
       {

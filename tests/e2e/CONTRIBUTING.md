@@ -22,7 +22,7 @@ The complete decision rules for AI-assisted contributions are in `.skills/e2e-sc
 5. For an asynchronous scenario, use native Playwright `expect.poll` with an explicit timeout and read-only retrieval inside the spec. `retrievePayment` makes one GET. Do not retry mutations. Keep the final selected values in the reported comparison; the current immediate-success scenario does not poll.
 6. Run `npm run check`, `npm run list`, and the new spec against the sandbox. An empty placeholder does not count as coverage.
 
-Use a new variable for each response and pass fields directly to the next operation. Responses are not automatically stored in shared state. Each test receives an isolated merchant and connector account. Keep request amounts, addresses, and expected outcomes fixed; generated resource identifiers are created only for isolation.
+Use a new variable for each response and pass fields directly to the next operation. Responses are not automatically stored in shared state. Journeys in one connector merchant variant reuse its worker-scoped merchant, API key, profile, base connector account and route. Customers, payments, saved instruments and transaction state remain isolated per test. Keep request amounts, addresses, and expected outcomes fixed; generated journey identifiers are created only for isolation.
 
 ## Request data
 
@@ -110,7 +110,7 @@ Read the final diff as a contributor seeing the framework for the first time:
 - Does each file stay within the boundaries above? Are ordinary scenario additions independent of framework internals?
 - Can a mutation be retried, a failed result be treated as success, or a native HS connector path pass as UCS?
 - Are response types supported by runtime validation, rather than unchecked casts? Are missing fields visible in failure reports?
-- Are fixtures and identifiers isolated per test? Are request data and expected results stable?
+- Are journey resources and transaction identifiers isolated per test while connector-variant setup is reused? Are request data and expected results stable?
 - Does test discovery point to the actual spec, and does the report identify the failed operation and comparison?
 - Does the final public diff contain only generic documentation and sandbox data, with no credentials or production values?
 

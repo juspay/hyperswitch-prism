@@ -1,7 +1,11 @@
-import { connectorFromFile } from "../../framework/connector.js";
+import {
+  cardCreditConnectorAccount,
+  connectorFromFile,
+} from "../../framework/connector.js";
 import type { ScenarioId } from "../../scenarios/catalog.js";
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
+  baseConnectorAccount: cardCreditConnectorAccount,
   webhookReplay: "stripe-payment-intent",
   // https://docs.stripe.com/testing#regulatory-cards
   threeDsFrictionlessCard: { card_number: "4000000032200000" },

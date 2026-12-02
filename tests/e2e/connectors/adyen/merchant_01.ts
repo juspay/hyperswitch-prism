@@ -1,4 +1,7 @@
-import { connectorFromFile } from "../../framework/connector.js";
+import {
+  cardCreditConnectorAccount,
+  connectorFromFile,
+} from "../../framework/connector.js";
 import type { ScenarioId } from "../../scenarios/catalog.js";
 
 const asynchronousCapture = {
@@ -21,6 +24,7 @@ const asynchronousCapture = {
 } as const;
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
+  baseConnectorAccount: cardCreditConnectorAccount,
   threeDsChallenge: {
     // https://docs.adyen.com/development-resources/testing/3d-secure-2-authentication/
     kind: "submit-form",

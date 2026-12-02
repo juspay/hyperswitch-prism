@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectorFromFile, isConnector } from "../connector.js";
+import {
+  cardCreditConnectorAccount,
+  connectorFromFile,
+  isConnector,
+} from "../connector.js";
 
 test("derives and brands a connector from its definition filename", () => {
   const connector = connectorFromFile(
     "file:///repo/tests/e2e/connectors/stripe/merchant_01.ts",
-    {},
+    { baseConnectorAccount: cardCreditConnectorAccount },
   );
 
   assert.equal(connector.id, "stripe");
@@ -15,11 +19,17 @@ test("derives and brands a connector from its definition filename", () => {
 
 test("rejects connector definitions outside synthetic merchant paths", () => {
   assert.throws(
-    () => connectorFromFile("file:///repo/tests/e2e/examples/stripe.ts", {}),
+    () =>
+      connectorFromFile("file:///repo/tests/e2e/examples/stripe.ts", {
+        baseConnectorAccount: cardCreditConnectorAccount,
+      }),
     /must be located under connectors/,
   );
   assert.throws(
-    () => connectorFromFile("file:///repo/tests/e2e/connectors/stripe.ts", {}),
+    () =>
+      connectorFromFile("file:///repo/tests/e2e/connectors/stripe.ts", {
+        baseConnectorAccount: cardCreditConnectorAccount,
+      }),
     /must be connectors/,
   );
 });

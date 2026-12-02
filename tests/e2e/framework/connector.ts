@@ -45,8 +45,25 @@ export type ScenarioOverrides = {
   expectations?: Record<string, ExpectationOverride>;
 };
 
+export type ConnectorAccountConfiguration = {
+  paymentMethodsEnabled: readonly JsonObject[];
+};
+
+/** Base MCA configuration shared by this connector's card journeys. */
+export const cardCreditConnectorAccount = {
+  paymentMethodsEnabled: [
+    {
+      payment_method: "card",
+      payment_method_types: [
+        { payment_method_type: "credit", card_networks: ["Visa"] },
+      ],
+    },
+  ],
+} as const satisfies ConnectorAccountConfiguration;
+
 export type ConnectorDefinition<TScenarioId extends string = string> = {
   id: string;
+  baseConnectorAccount: ConnectorAccountConfiguration;
   credentialKey?: string;
   credentialEntry?: string;
   card?: Partial<CardData>;

@@ -4,7 +4,6 @@ import { createReference } from "../../test-data/index.js";
 import { HyperswitchClient, stringField } from "../api/client.js";
 import type { ConnectorDefinition } from "../connector.js";
 import { loadConnectorCredentials } from "../connectors/credentials.js";
-import type { JsonObject } from "../json.js";
 import { configuration } from "../runtime/configuration.js";
 
 export type TestMerchant = {
@@ -19,17 +18,15 @@ export type TestMerchant = {
 export async function setupMerchant(
   hs: HyperswitchClient,
   connector: ConnectorDefinition,
-  paymentMethodsEnabled: readonly JsonObject[],
-  signedPaymentWebhook: boolean,
 ): Promise<TestMerchant> {
-  return test.step("Set up isolated test merchant", async () => {
+  return test.step("Set up connector merchant variant", async () => {
     const credentials =
       await test.step("Load sandbox connector configuration", () =>
         loadConnectorCredentials(
           connector.credentialKey ?? connector.id,
           connector.credentialEntry,
         ));
-    const webhookSigningSecret = signedPaymentWebhook
+    const webhookSigningSecret = connector.webhookReplay
       ? await test.step("Prepare disposable webhook signing configuration", () => {
           const configured =
             credentials.connector_webhook_details?.merchant_secret;
@@ -40,10 +37,6 @@ export async function setupMerchant(
             process.env.E2E_EXTERNAL_HS ||
             !["127.0.0.1", "localhost", "[::1]"].includes(host)
           ) {
-            test.skip(
-              true,
-              "Signed webhook replay on an external HS target requires a sandbox webhook signing key",
-            );
             return undefined;
           }
           // This key belongs only to the fresh local HS connector account.
@@ -111,6 +104,8 @@ export async function setupMerchant(
 
     const merchantConnectorId =
       await test.step("Create and verify sandbox connector account", async () => {
+        const paymentMethodsEnabled =
+          connector.baseConnectorAccount.paymentMethodsEnabled;
         const merchantConnector = await hs.call(
           "POST",
           `/account/${merchantId}/connectors`,

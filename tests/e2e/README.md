@@ -157,15 +157,37 @@ The command downloads and decrypts into a private temporary directory, runs `npm
 
 ## Scenarios
 
-Before payment calls, fixtures create an isolated merchant, issue an API key expiring in one hour, use its default business profile (or create one if absent), create the sandbox connector account, and activate a single-connector routing rule. Setup validates the returned merchant association, profile, sandbox mode, and enabled payment methods.
+Before payment calls, fixtures lazily provision one merchant environment for each
+connector merchant variant in the Playwright worker. That environment contains the
+merchant, one-hour API key, business profile, base sandbox connector account and
+single-connector routing rule. Every journey in that project reuses it; customers,
+payments, mandates, captures, refunds and void state remain isolated to the journey.
+Setup validates the returned merchant association, profile, sandbox mode, and
+enabled payment methods.
 
 In Playwright UI, select a scenario and open **Actions**. Expand
-**Set up isolated test merchant** to see each prerequisite and which one failed.
-A single scenario runs its own prerequisites, so no setup test or prior run
-is required. Route activation is configuration. The payment's recorded gateway
-and correlated events are checked or reported separately after the call.
+**Prepare connector merchant variant** to see the mandatory prerequisite. The
+first selected scenario expands into the complete provisioning sequence; later
+scenarios reuse that project environment. A single selected scenario still works
+without running a separate setup test first. Route activation is configuration.
+The payment's recorded gateway and correlated events are checked or reported
+separately after the call.
 
-Each scenario declares `paymentMethodsEnabled`, which is sent as the connector account's `payment_methods_enabled`. The current scenario enables card credit only. Declare additional methods in scenarios that exercise them; the common setup does not assume every test uses cards. Optional merchant contact fields, webhook subscriptions, parent merchants, tokenization, and mandate settings are not prerequisites for this fresh-card scenario and are not enabled implicitly. Customer creation belongs in a journey that actually uses a customer.
+| Resource | Lifecycle scope |
+| --- | --- |
+| HS/UCS stack | Entire local run |
+| Merchant, API key, business profile, base connector account and routing | Connector merchant variant project |
+| Alternative connector account or configuration | Only the journey that requires it |
+| Customer, payment, saved card, mandate, token, capture, refund and void state | Individual journey |
+
+Each connector merchant variant declares its base connector-account configuration.
+Card variants can reuse `cardCreditConnectorAccount`. Each scenario separately
+declares the payment methods it requires, and setup fails if the base account does
+not enable them. A materially different connector account belongs to the one
+scenario needing it rather than changing the shared base account. Optional merchant
+contact fields, webhook subscriptions, parent merchants, tokenization, and mandate
+settings are not enabled implicitly. Customer creation belongs in a journey that
+actually uses a customer.
 
 The implemented Adyen scenario requires `succeeded` in the create/confirm response, the full amount received, and zero amount left capturable. It includes inline customer creation, full billing and shipping, browser information, description, metadata, a merchant order reference and order items. It checks their returned values, merchant/profile ownership, one attempt, a normalized return URL, null error/mandate fields, generated reference presence, then verifies the recorded charged attempt through UCS and existence of the associated customer record. Generated processor references are reported only as presence checks. It does not retrieve or synchronize the payment, accept `processing`, poll through intermediate states, or exercise failure scenarios.
 
@@ -365,7 +387,7 @@ key material. Planned-file presence does not assert API or connector support.
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for the reference pattern, file boundaries, and review checklist. Before implementing connector differences, follow [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md). The supported public fixture API is `test`, `connector`, `scenario`, `merchant` identifiers, `customers`, `payments`, `paymentMethods`, `refunds`, `webhooks`, `databaseEvidence`, `expected`, `report`, and Playwright's `page` for browser journeys.
 
-Scenarios belong to the shared superset under `scenarios/`. `scenarios/catalog.ts` contains implemented scenario IDs only; each spec owns the metadata displayed in reports. Playwright runs every implemented scenario for each discovered synthetic merchant variant by default. A variant may exclude a scenario only with a nonempty reason. Keep merchant differences in `connectors/`; do not copy scenarios into connector directories. A variant name such as `merchant_01` is only a synthetic configuration label: setup creates a fresh merchant for every test.
+Scenarios belong to the shared superset under `scenarios/`. `scenarios/catalog.ts` contains implemented scenario IDs only; each spec owns the metadata displayed in reports. Playwright runs every implemented scenario for each discovered synthetic merchant variant by default. A variant may exclude a scenario only with a nonempty reason. Keep merchant differences in `connectors/`; do not copy scenarios into connector directories. A variant name such as `merchant_01` is only a synthetic configuration label: its merchant, API key, profile, base connector account and route are provisioned once per project worker and reused by that variant's journeys.
 
 - Add one default-exported synthetic merchant definition under `connectors/<connector-id>/merchant_01.ts`; the folder becomes the connector ID and the file becomes the variant name. Add `merchant_02.ts` only for a distinct synthetic behavior. Never document a mapping to a real merchant.
 - Do not maintain a scenario allowlist. Newly implemented catalog scenarios run for every variant automatically; exclude only a scenario the variant cannot run, with a nonempty reason.
@@ -417,7 +439,7 @@ Resource adapters apply request overrides by stable call ID. They omit configure
 | `scenarios/catalog.ts` | List canonical IDs for typed overrides/exclusions; metadata and setup requirements live in specs. |
 | `scenarios/**/*.spec.ts` | Own the complete journey, request data, use of responses, and expected results. |
 | `scenarios/**/*.planned.ts` | Reserve an agreed scenario name and location without registering executable coverage. |
-| `connectors/<id>/merchant_XX.ts` | Define one automatically discovered synthetic merchant variant using `connectorFromFile`, with optional overrides and reasoned exclusions. All other implemented scenarios run automatically. |
+| `connectors/<id>/merchant_XX.ts` | Define one automatically discovered synthetic merchant variant and its base connector account using `connectorFromFile`, with optional overrides and reasoned exclusions. All other implemented scenarios run automatically. |
 | `connectors/<id>/webhooks/*.json` | Fixed connector-shaped webhook event samples; no credentials or runtime identifiers. |
 | `examples/connector.ts` | Compile-checked reference for all supported connector configuration forms; never discovered or executed. |
 | `framework/fixtures.ts` | Compose the supported scenario fixtures and keep raw HTTP, credentials and setup details private. |
@@ -426,7 +448,7 @@ Resource adapters apply request overrides by stable call ID. They omit configure
 | `framework/request.ts` | Clone a neutral JSON request template and apply explicit scenario values without shared mutation. |
 | `framework/json.ts` | Define shared JSON value and object types. |
 | `framework/api/*.ts` | Make one HS API call for the named public resource with endpoint-appropriate authentication and minimally validate its response. No database reads or journey assertions. |
-| `framework/setup/merchant.ts` | Configure UCS and provision the merchant, API key, profile, connector account, and routing rule. |
+| `framework/setup/merchant.ts` | Configure UCS and provision the connector variant's worker-scoped merchant, API key, profile, base connector account, and routing rule. |
 | `framework/connectors/*.ts` | Load external sandbox credentials, discover connector modules, and resolve typed connector overrides. |
 | `framework/evidence/*.ts` | Read optional database facts and correlate masked UCS events. |
 | `framework/reporting/report.ts` | Group Playwright steps and attach caller-selected report-safe comparisons. |
