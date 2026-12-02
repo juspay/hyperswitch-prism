@@ -44,9 +44,6 @@ pub use self::cashtocode::Cashtocode;
 pub mod novalnet;
 pub use self::novalnet::Novalnet;
 
-pub mod netcetera;
-pub use self::netcetera::Netcetera;
-
 pub mod nexinets;
 pub use self::nexinets::Nexinets;
 
@@ -354,3 +351,6 @@ pub mod ecommpay;
 pub use self::ecommpay::Ecommpay;
 pub mod payhound;
 pub use self::payhound::Payhound;
+
+pub mod kgp;
+pub use self::kgp::Kgp;

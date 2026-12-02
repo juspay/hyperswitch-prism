@@ -1233,7 +1233,7 @@ impl Currency {
     pub fn is_three_decimal_currency(self) -> bool {
         matches!(
             self,
-            Self::BHD | Self::JOD | Self::KWD | Self::OMR | Self::TND
+            Self::BHD | Self::IQD | Self::JOD | Self::KWD | Self::LYD | Self::OMR | Self::TND
         )
     }
 
@@ -1324,7 +1324,6 @@ impl Currency {
                 | Self::IDR
                 | Self::ILS
                 | Self::INR
-                | Self::IQD
                 | Self::IRR
                 | Self::ISK
                 | Self::JMD
@@ -1339,7 +1338,6 @@ impl Currency {
                 | Self::LKR
                 | Self::LRD
                 | Self::LSL
-                | Self::LYD
                 | Self::MAD
                 | Self::MDL
                 | Self::MKD
@@ -2889,6 +2887,16 @@ pub enum RoutableConnectors {
     Ppro,
     Plaid,
     Zsl,
+}
+
+/// Server-selected stage of a connector-managed authentication flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthenticationStage {
+    DeviceDataCollectionPending,
+    ChallengePending,
+    ReadyToAuthorize,
+    Failed,
 }
 
 /// Indicates the transaction status

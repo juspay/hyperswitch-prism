@@ -567,10 +567,13 @@ impl<T: PaymentMethodDataTypes> TryFrom<ExamplePayRouterData<RouterDataV2<Author
         let router_data = item.router_data;
         let connector = item.connector;
 
-        let amount = connector.amount_converter.convert(
-            router_data.request.amount.amount,
-            router_data.request.currency,
-        )?;
+        // `request.money` is domain Money; converters take `&Money`.
+        let amount = connector
+            .amount_converter
+            .convert(&router_data.request.money)
+            .change_context(errors::IntegrationError::AmountConversionFailed {
+                context: Default::default(),
+            })?;
 
         Ok(Self {
             amount,
@@ -656,7 +659,7 @@ After implementing a flow with macros, verify:
 ## See Also
 
 - **[macro_patterns_reference.md](./macro_patterns_reference.md)** - Complete macro reference
-- **[macro_templates.md](../template-generation/macro_templates.md)** - Code generation templates
+- **[macro_templates.md](../../template-generation/macro_templates.md)** - Code generation templates
 - **Individual pattern files** - Flow-specific implementation details
   - pattern_authorize.md
   - pattern_psync.md

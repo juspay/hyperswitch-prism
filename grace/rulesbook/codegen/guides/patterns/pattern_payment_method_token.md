@@ -659,25 +659,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
         })
     }
 }
-
-// Helper struct for router data transformation
-pub struct {ConnectorName}RouterData<T, U> {
-    pub amount: {AmountType},
-    pub router_data: T,
-    pub connector: U,
-}
-
-impl<T, U> TryFrom<({AmountType}, T, U)> for {ConnectorName}RouterData<T, U> {
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from((amount, router_data, connector): ({AmountType}, T, U)) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount,
-            router_data,
-            connector,
-        })
-    }
-}
 ```
 
 ## Token Request/Response Patterns
@@ -932,110 +913,7 @@ impl ConnectorCommon for {ConnectorName} {
 
 ## Testing Patterns
 
-### Unit Test Structure for PaymentMethodToken
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use domain_types::connector_types::PaymentFlowData;
-
-    #[test]
-    fn test_token_request_transformation() {
-        // Create test router data for tokenization
-        let router_data = create_test_token_router_data();
-
-        let connector_req = {ConnectorName}TokenRequest::try_from(&router_data);
-
-        assert!(connector_req.is_ok());
-        let req = connector_req.unwrap();
-
-        // Verify token-specific fields
-        if let PaymentMethodData::Card(card) = &router_data.request.payment_method_data {
-            assert_eq!(req.card_number, card.card_number.get_card_no_as_string());
-        }
-    }
-
-    #[test]
-    fn test_token_response_transformation() {
-        let response = {ConnectorName}TokenResponse {
-            id: "token_test_id".to_string(),
-            status: Some({ConnectorName}TokenStatus::Completed),
-            token: None,
-        };
-
-        let router_data = create_test_token_router_data();
-        let response_router_data = ResponseRouterData {
-            response,
-            router_data: router_data,
-            http_code: 200,
-        };
-
-        let result = RouterDataV2::try_from(response_router_data);
-        assert!(result.is_ok());
-
-        let router_data_result = result.unwrap();
-
-        // Verify token extraction
-        if let Ok(PaymentMethodTokenResponse { token }) = &router_data_result.response {
-            assert_eq!(token, "token_test_id");
-        } else {
-            panic!("Expected PaymentMethodTokenResponse");
-        }
-    }
-
-    #[test]
-    fn test_validation_trait() {
-        let connector = {ConnectorName}::new();
-
-        // Test card payment method
-        assert!(connector.should_do_payment_method_token(
-            common_enums::PaymentMethod::Card,
-            None,
-        ));
-
-        // Test wallet payment method
-        assert!(!connector.should_do_payment_method_token(
-            common_enums::PaymentMethod::Wallet,
-            Some(common_enums::PaymentMethodType::GooglePay),
-        ));
-    }
-
-    fn create_test_token_router_data() -> RouterDataV2<PaymentMethodToken, PaymentFlowData, PaymentMethodTokenizationData, PaymentMethodTokenResponse> {
-        // Create test router data structure with card payment method
-        // ... implementation
-    }
-}
-```
-
-### Integration Test Pattern
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_payment_method_token_flow_integration() {
-        let connector = {ConnectorName}::new();
-
-        // Mock tokenization request data
-        let request_data = create_test_token_request();
-
-        // Test headers generation
-        let headers = connector.get_headers(&request_data).unwrap();
-        assert!(headers.contains(&("Content-Type".to_string(), "application/json".into())));
-
-        // Test URL generation for token endpoint
-        let url = connector.get_url(&request_data).unwrap();
-        assert!(url.contains("token") || url.contains("payment_method"));
-
-        // Test request body generation
-        let request_body = connector.get_request_body(&request_data).unwrap();
-        assert!(request_body.is_some());
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -1092,12 +970,7 @@ mod integration_tests {
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test request transformation with card payment method
-  - [ ] Test response transformation with successful token
-  - [ ] Test token extraction from response
-  - [ ] Test validation trait for different payment methods
-  - [ ] Test error handling for token-specific errors
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test headers generation
@@ -1239,5 +1112,5 @@ By following these patterns, you can implement a production-ready PaymentMethodT
 
 - [pattern_authorize.md](./pattern_authorize.md) - Authorization flow using tokens
 - [pattern_setup_mandate.md](./pattern_setup_mandate.md) - Mandate setup patterns
-- [repeat_payment_flow_patterns.md](./repeat_payment_flow_patterns.md) - Using tokens for repeat payments
+- [pattern_repeat_payment_flow.md](./pattern_repeat_payment_flow.md) - Using tokens for repeat payments
 - [../connector_integration_guide.md](../connector_integration_guide.md) - Complete UCS integration process

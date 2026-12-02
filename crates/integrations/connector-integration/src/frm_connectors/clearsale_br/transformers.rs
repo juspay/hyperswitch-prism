@@ -115,6 +115,22 @@ pub(crate) fn customer_type_from_config(raw: Option<&str>) -> Result<Option<Cust
     }
 }
 
+/// Parse the account-level `product` id, stored as text in the
+/// `product` is optional, so blank or unparsable values log and resolve to
+/// `None` (the downstream default applies) rather than failing the request.
+fn parse_product(raw: Option<&str>) -> Option<i32> {
+    match raw.map(str::trim) {
+        None | Some("") => None,
+        Some(value) => value.parse::<i32>().ok().or_else(|| {
+            tracing::warn!(
+                "ClearSale connector_config.clearsale_br.product {value:?} is not a valid product \
+                 id integer; dropping to the connector default"
+            );
+            None
+        }),
+    }
+}
+
 /// ClearSale order `b2bB2c` wire codes (spec §5.1): size-3 `b2b` / `b2c`.
 fn customer_type_wire_code(customer_type: CustomerType) -> &'static str {
     match customer_type {
@@ -159,7 +175,7 @@ impl TryFrom<&ConnectorSpecificConfig> for ClearSaleAuthType {
                 username: username.clone(),
                 password: password.clone(),
                 b2b_b2c: customer_type_from_config(b2b_b2c.as_deref())?,
-                product: *product,
+                product: parse_product(product.as_deref()),
             }),
             _ => Err(error_stack::report!(
                 errors::IntegrationError::FailedToObtainAuthType {
@@ -186,19 +202,71 @@ impl TryFrom<&ConnectorSpecificConfig> for ClearSaleAuthType {
 // Error response
 // ──────────────────────────────────────────────────────────────────────────
 
-/// ClearSale error bodies are not formally documented; they commonly carry a
-/// `Message`/`message` field. Both casings are accepted.
+/// ClearSale uses ASP.NET-style validation errors, but returns bare text for
+/// authentication failures and no body for some internal errors.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ClearSaleErrorResponse {
-    #[serde(default, alias = "Message")]
+#[serde(untagged)]
+pub enum ClearSaleErrorResponse {
+    Json(ClearSaleJsonErrorResponse),
+    PlainText(String),
+    Empty,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClearSaleJsonErrorResponse {
+    #[serde(rename = "message", alias = "Message")]
     pub message: Option<String>,
+    #[serde(default, rename = "modelState", alias = "ModelState")]
+    pub model_state: Option<std::collections::BTreeMap<String, Vec<String>>>,
 }
 
 impl ClearSaleErrorResponse {
+    /// Error handling must not fail just because the upstream body is not the
+    /// expected JSON shape. Preserve unrecognized text rather than replacing a
+    /// connector error with ResponseDeserializationFailed.
+    pub fn from_response_body(body: &[u8]) -> Self {
+        if String::from_utf8_lossy(body).trim().is_empty() {
+            return Self::Empty;
+        }
+        serde_json::from_slice(body)
+            .unwrap_or_else(|_| Self::PlainText(String::from_utf8_lossy(body).trim().to_owned()))
+    }
+
     pub fn message(&self) -> String {
-        self.message
-            .clone()
-            .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string())
+        let message = match self {
+            Self::Json(response) => response.message.as_deref().unwrap_or_default().trim(),
+            Self::PlainText(message) => message.trim(),
+            Self::Empty => "",
+        };
+        if message.is_empty() {
+            common_utils::consts::NO_ERROR_MESSAGE.to_string()
+        } else {
+            message.to_owned()
+        }
+    }
+
+    /// Keep ClearSale's validation details separate from its summary message.
+    pub fn reason(&self) -> Option<String> {
+        let Self::Json(response) = self else {
+            return None;
+        };
+        let reason = response
+            .model_state
+            .as_ref()
+            .into_iter()
+            .flat_map(|model_state| model_state.iter())
+            .flat_map(|(field, errors)| {
+                errors.iter().map(move |error| {
+                    if field.is_empty() {
+                        error.clone()
+                    } else {
+                        format!("{field}: {error}")
+                    }
+                })
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        (!reason.is_empty()).then_some(reason)
     }
 }
 
@@ -2515,7 +2583,8 @@ pub(crate) fn clearsale_payment_outcome_status(
             | AttemptStatus::PartialChargedAndChargeable,
         ) => Some("PGA"),
         Some(
-            AttemptStatus::AuthorizationFailed
+            AttemptStatus::AuthenticationFailed
+            | AttemptStatus::AuthorizationFailed
             | AttemptStatus::CaptureFailed
             | AttemptStatus::Failure,
         ) => Some("PGR"),
