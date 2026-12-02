@@ -1,4 +1,4 @@
-use crate::{types::ResponseRouterData, utils};
+use crate::{connectors::multisafepay, types::ResponseRouterData, utils};
 use common_enums::{AttemptStatus, RefundStatus};
 use common_utils::consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE};
 use common_utils::{pii::Email, types::MinorUnit};
@@ -87,7 +87,6 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
     payment_method_data: &domain_types::payment_method_data::PaymentMethodData<T>,
 ) -> Result<Type, error_stack::Report<IntegrationError>> {
     use domain_types::payment_method_data::{BankRedirectData, PaymentMethodData, WalletData};
-
     let payment_type = match payment_method_data {
         PaymentMethodData::Card(_) => Type::Direct,
         PaymentMethodData::MandatePayment => Type::Direct,
@@ -455,7 +454,13 @@ fn build_gateway_info<T: PaymentMethodDataTypes>(
             if matches!(wallet.tokenization_data, GpayTokenizationData::Decrypted(_)) {
                 return Err(error_stack::report!(IntegrationError::NotImplemented(
                     utils::get_unimplemented_payment_method_error_message("multisafepay"),
-                    Default::default(),
+                    domain_types::errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "MultiSafepay direct Google Pay orders require the encrypted gateway token"
+                                .to_owned(),
+                        ),
+                        ..Default::default()
+                    },
                 ))
                 .attach_printable(
                     "MultiSafepay direct Google Pay orders require the encrypted gateway token",
@@ -868,7 +873,7 @@ pub struct MultisafepayPaymentsRequest<T: PaymentMethodDataTypes> {
 // so the generated request path can reuse the canonical `&RouterDataV2` mapper.
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
-        crate::connectors::multisafepay::MultisafepayRouterData<
+        multisafepay::MultisafepayRouterData<
             RouterDataV2<
                 Authorize,
                 PaymentFlowData,
@@ -882,7 +887,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(
-        wrapper: crate::connectors::multisafepay::MultisafepayRouterData<
+        wrapper: multisafepay::MultisafepayRouterData<
             RouterDataV2<
                 Authorize,
                 PaymentFlowData,
@@ -892,26 +897,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             T,
         >,
     ) -> Result<Self, Self::Error> {
-        Self::try_from(&wrapper.router_data)
-    }
-}
-
-// Keep the original implementation for backwards compatibility
-impl<T: PaymentMethodDataTypes>
-    TryFrom<
-        &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
-    > for MultisafepayPaymentsRequest<T>
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: &RouterDataV2<
-            Authorize,
-            PaymentFlowData,
-            PaymentsAuthorizeData<T>,
-            PaymentsResponseData,
-        >,
-    ) -> Result<Self, Self::Error> {
+        let item = &wrapper.router_data;
         let order_type = get_order_type_from_payment_method(&item.request.payment_method_data)?;
         let gateway = get_gateway_from_payment_method(&item.request.payment_method_data)?;
 
@@ -1336,19 +1322,23 @@ pub struct MultisafepayCaptureRequest {
     pub new_order_status: MultisafepayPaymentStatus,
 }
 
-impl TryFrom<&RouterDataV2<CaptureFlow, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>>
-    for MultisafepayCaptureRequest
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        multisafepay::MultisafepayRouterData<
+            RouterDataV2<CaptureFlow, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+            T,
+        >,
+    > for MultisafepayCaptureRequest
 {
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(
-        item: &RouterDataV2<
-            CaptureFlow,
-            PaymentFlowData,
-            PaymentsCaptureData,
-            PaymentsResponseData,
+        wrapper: multisafepay::MultisafepayRouterData<
+            RouterDataV2<CaptureFlow, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+            T,
         >,
     ) -> Result<Self, Self::Error> {
+        let item = &wrapper.router_data;
         if item.request.capture_money.amount().get_amount_as_i64() < 0 {
             return Err(IntegrationError::InvalidDataFormat {
                 field_name: "amount_to_capture",
@@ -1361,26 +1351,6 @@ impl TryFrom<&RouterDataV2<CaptureFlow, PaymentFlowData, PaymentsCaptureData, Pa
             amount: item.request.capture_money.amount(),
             new_order_status: MultisafepayPaymentStatus::Completed,
         })
-    }
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        crate::connectors::multisafepay::MultisafepayRouterData<
-            RouterDataV2<CaptureFlow, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
-            T,
-        >,
-    > for MultisafepayCaptureRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        wrapper: crate::connectors::multisafepay::MultisafepayRouterData<
-            RouterDataV2<CaptureFlow, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Self::try_from(&wrapper.router_data)
     }
 }
 
@@ -1445,14 +1415,23 @@ pub struct MultisafepayVoidRequest {
     pub description: Option<String>,
 }
 
-impl TryFrom<&RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>>
-    for MultisafepayVoidRequest
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        multisafepay::MultisafepayRouterData<
+            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+            T,
+        >,
+    > for MultisafepayVoidRequest
 {
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(
-        item: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        wrapper: multisafepay::MultisafepayRouterData<
+            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+            T,
+        >,
     ) -> Result<Self, Self::Error> {
+        let item = &wrapper.router_data;
         let reason = item
             .request
             .cancellation_reason
@@ -1467,26 +1446,6 @@ impl TryFrom<&RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsRespo
             reason: reason.clone(),
             description: item.resource_common_data.description.clone(),
         })
-    }
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        crate::connectors::multisafepay::MultisafepayRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for MultisafepayVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        wrapper: crate::connectors::multisafepay::MultisafepayRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Self::try_from(&wrapper.router_data)
     }
 }
 
@@ -1594,10 +1553,9 @@ pub struct MultisafepayRefundRequest {
     pub amount: MinorUnit,
 }
 
-// Implementation for macro-generated wrapper type
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
-        crate::connectors::multisafepay::MultisafepayRouterData<
+        multisafepay::MultisafepayRouterData<
             RouterDataV2<
                 domain_types::connector_flow::Refund,
                 RefundFlowData,
@@ -1611,7 +1569,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(
-        wrapper: crate::connectors::multisafepay::MultisafepayRouterData<
+        wrapper: multisafepay::MultisafepayRouterData<
             RouterDataV2<
                 domain_types::connector_flow::Refund,
                 RefundFlowData,
@@ -1622,22 +1580,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let item = &wrapper.router_data;
-        Ok(Self {
-            currency: item.request.currency,
-            amount: item.request.refund_money.amount(),
-        })
-    }
-}
-
-// Keep the original implementation for backwards compatibility
-impl<F> TryFrom<&RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>>
-    for MultisafepayRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: &RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>,
-    ) -> Result<Self, Self::Error> {
         Ok(Self {
             currency: item.request.currency,
             amount: item.request.refund_money.amount(),
