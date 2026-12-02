@@ -1,5 +1,6 @@
 use crate::types::ResponseRouterData;
 use common_enums::{AttemptStatus, RefundStatus};
+use common_utils::consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE};
 use common_utils::{pii::Email, types::MinorUnit};
 use domain_types::errors::{ConnectorError, IntegrationError};
 use domain_types::{
@@ -619,70 +620,31 @@ impl TryFrom<&ConnectorSpecificConfig> for MultisafepayAuthType {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MultisafepayErrorResponse {
-    #[serde(deserialize_with = "deserialize_unsuccessful")]
     pub success: bool,
-    #[serde(default, deserialize_with = "deserialize_error_data")]
-    pub data: Option<MultisafepayErrorData>,
+    pub data: Option<serde_json::Value>,
     pub error_code: Option<i32>,
     pub error_info: Option<String>,
 }
 
-fn deserialize_unsuccessful<'de, D>(deserializer: D) -> Result<bool, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    if bool::deserialize(deserializer)? {
-        Err(serde::de::Error::custom(
-            "expected success: false in an error response",
-        ))
-    } else {
-        Ok(false)
-    }
-}
-
-fn deserialize_error_data<'de, D>(
-    deserializer: D,
-) -> Result<Option<MultisafepayErrorData>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = serde_json::Value::deserialize(deserializer)?;
-    if value.is_object() {
-        serde_json::from_value(value)
-            .map(Some)
-            .map_err(serde::de::Error::custom)
-    } else {
-        Ok(None)
-    }
-}
-
 impl MultisafepayErrorResponse {
     pub fn into_error_response(self, status_code: u16) -> ErrorResponse {
-        let nested = self.data.unwrap_or_default();
-        let message = self.error_info.or(nested.error_info);
         ErrorResponse {
             status_code,
             code: self
                 .error_code
-                .or(nested.error_code)
                 .map(|code| code.to_string())
-                .unwrap_or_else(|| "UNKNOWN".to_string()),
-            message: message
+                .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+            message: self
+                .error_info
                 .clone()
-                .unwrap_or_else(|| "Unknown error occurred".to_string()),
-            reason: message,
+                .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+            reason: self.error_info,
             attempt_status: Some(domain_types::router_data::FlowStatus::Payment(
                 AttemptStatus::Failure,
             )),
             ..Default::default()
         }
     }
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct MultisafepayErrorData {
-    pub error_code: Option<i32>,
-    pub error_info: Option<String>,
 }
 
 // ===== DIRECT TRANSACTION STRUCTURES =====
@@ -1097,38 +1059,46 @@ impl<T: PaymentMethodDataTypes>
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum MultisafepayPaymentsResponse {
-    Payment {
-        success: bool,
-        data: MultisafepayResponseData,
-        error_code: Option<i32>,
-        error_info: Option<String>,
-    },
+    Success(MultisafepaySuccessResponse),
     Error(MultisafepayErrorResponse),
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct MultisafepaySuccessResponse {
+    pub success: bool,
+    pub data: MultisafepayResponseData,
+}
+
+impl<'de> Deserialize<'de> for MultisafepayPaymentsResponse {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let success = value
+            .get("success")
+            .and_then(serde_json::Value::as_bool)
+            .ok_or_else(|| serde::de::Error::custom("expected a boolean success field"))?;
+
+        if success {
+            serde_json::from_value(value)
+                .map(Self::Success)
+                .map_err(serde::de::Error::custom)
+        } else {
+            serde_json::from_value(value)
+                .map(Self::Error)
+                .map_err(serde::de::Error::custom)
+        }
+    }
 }
 
 impl MultisafepayPaymentsResponse {
     fn into_result(self, status_code: u16) -> Result<MultisafepayResponseData, ErrorResponse> {
         match self {
-            Self::Payment {
-                success: true,
-                data,
-                ..
-            } => Ok(data),
-            Self::Payment {
-                data,
-                error_code,
-                error_info,
-                ..
-            } => Err(MultisafepayErrorResponse {
-                success: false,
-                data: serde_json::from_value(serde_json::json!(data.extra)).ok(),
-                error_code,
-                error_info,
-            }
-            .into_error_response(status_code)),
+            Self::Success(response) => Ok(response.data),
             Self::Error(error) => Err(error.into_error_response(status_code)),
         }
     }
@@ -1141,7 +1111,6 @@ pub type MultisafepayRefundSyncResponse = MultisafepayRefundResponse;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct MultisafepayResponseData {
-    #[serde(default)]
     pub order_id: Option<String>,
     pub payment_url: Option<String>,
     // transaction_id can be either a string or integer in different responses
@@ -1152,9 +1121,6 @@ pub struct MultisafepayResponseData {
     pub financial_status: Option<String>,
     pub amount: Option<MinorUnit>,
     pub currency: Option<common_enums::Currency>,
-    // Additional fields that may appear in GET response - using flatten to ignore unknown fields
-    #[serde(flatten)]
-    pub extra: std::collections::HashMap<String, serde_json::Value>,
 }
 
 impl MultisafepayResponseData {
@@ -1213,11 +1179,14 @@ where
 {
     use serde::Deserialize;
     let value: Option<serde_json::Value> = Option::deserialize(deserializer)?;
-    Ok(value.and_then(|v| match v {
-        serde_json::Value::String(s) => Some(s),
-        serde_json::Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    }))
+    match value {
+        None => Ok(None),
+        Some(serde_json::Value::String(id)) => Ok(Some(id)),
+        Some(serde_json::Value::Number(id)) if id.is_u64() => Ok(Some(id.to_string())),
+        _ => Err(serde::de::Error::custom(
+            "expected transaction_id to be an unsigned integer or string",
+        )),
+    }
 }
 
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<MultisafepayPaymentsResponse, Self>>
@@ -1238,7 +1207,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<MultisafepayPaymentsR
                         ..item.router_data.resource_common_data
                     },
                     ..item.router_data
-                })
+                });
             }
         };
 
@@ -1295,7 +1264,7 @@ impl TryFrom<ResponseRouterData<MultisafepayPaymentsResponse, Self>>
                         ..item.router_data.resource_common_data
                     },
                     ..item.router_data
-                })
+                });
             }
         };
 
@@ -1544,6 +1513,9 @@ impl TryFrom<ResponseRouterData<MultisafepayVoidResponse, Self>>
             }
             .into_error_response(item.http_code)),
             MultisafepayVoidResponse::Error(error) => {
+                if error.success {
+                    return Err(ConnectorError::response_handling_failed(item.http_code).into());
+                }
                 Err(error.into_error_response(item.http_code))
             }
         };

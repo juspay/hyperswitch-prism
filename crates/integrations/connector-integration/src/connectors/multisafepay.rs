@@ -530,6 +530,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
                 "multisafepay: response body did not match the expected format; confirm API version and connector documentation."),
             )?;
 
+        if response.success {
+            return Err(crate::utils::response_deserialization_fail(
+                res.status_code,
+                "multisafepay: expected an unsuccessful response for an HTTP error",
+            )
+            .into());
+        }
+
         with_error_response_body!(event_builder, response);
 
         let typed =

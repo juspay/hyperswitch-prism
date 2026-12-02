@@ -363,7 +363,7 @@ fn void_errors_include_nested_failure_and_http_errors() {
     let router = void_router();
     for body in [
         json!({"success": false, "data": [], "error_code": 1006, "error_info": "Cannot cancel"}),
-        json!({"success": false, "data": {"error_code": 1006, "error_info": "Cannot cancel"}}),
+        json!({"success": false, "data": {}, "error_code": 1006, "error_info": "Cannot cancel"}),
         json!({"success": true, "data": {"success": false, "order_id": "reservation/1", "transaction_id": 123456789}, "error_code": 1006, "error_info": "Cannot cancel"}),
     ] {
         let result = connector
@@ -1001,10 +1001,17 @@ fn challenge_with_invalid_redirect_url_returns_an_error() {
 
 #[test]
 fn api_error_envelopes_preserve_codes_on_http_200() {
-    for data in [json!([]), json!({}), serde_json::Value::Null] {
-        let result = response_router(
-            json!({"success": false, "data": data, "error_code": 1019, "error_info": "The site is blocked"}),
-        );
+    for body in [
+        json!({"success": false, "data": [], "error_code": 1019, "error_info": "The site is blocked"}),
+        json!({"success": false, "data": {}, "error_code": 1019, "error_info": "The site is blocked"}),
+        json!({"success": false, "data": null, "error_code": 1019, "error_info": "The site is blocked"}),
+        json!({"success": false, "error_code": 1019, "error_info": "The site is blocked"}),
+        json!({"success": false, "data": {"error_code": 9999, "error_info": "Ignored nested details"}, "error_code": 1019, "error_info": "The site is blocked"}),
+        json!({"success": false, "data": {"status": "completed", "order_id": "order-1"}, "error_code": 1019, "error_info": "The site is blocked"}),
+        // Error payloads must not be parsed as successful payment data.
+        json!({"success": false, "data": {"amount": "invalid"}, "error_code": 1019, "error_info": "The site is blocked"}),
+    ] {
+        let result = response_router(body);
         assert_eq!(
             result.resource_common_data.status,
             common_enums::AttemptStatus::Failure
@@ -1016,17 +1023,21 @@ fn api_error_envelopes_preserve_codes_on_http_200() {
 }
 
 #[test]
-fn http_error_mapping_accepts_empty_arrays_and_legacy_nested_errors() {
+fn documented_card_error_response_preserves_top_level_details() {
     for body in [
-        json!({"success": false, "data": [], "error_code": 1019, "error_info": "Blocked"}),
-        json!({"success": false, "data": {"error_code": 1019, "error_info": "Blocked"}}),
+        json!({"success": false, "data": [], "error_code": 1019, "error_info": "The site is blocked in your account."}),
+        json!({"success": false, "data": {}, "error_code": 1019, "error_info": "The site is blocked in your account."}),
     ] {
-        let error = serde_json::from_value::<MultisafepayErrorResponse>(body)
-            .expect("error JSON")
-            .into_error_response(400);
+        let response = serde_json::from_value::<MultisafepayPaymentsResponse>(body.clone())
+            .expect("error JSON");
+        let MultisafepayPaymentsResponse::Error(response) = response else {
+            panic!("expected error variant");
+        };
+        assert_eq!(response.data.as_ref(), body.get("data"));
+        let error = response.into_error_response(404);
         assert_eq!(error.code, "1019");
-        assert_eq!(error.message, "Blocked");
-        assert_eq!(error.status_code, 400);
+        assert_eq!(error.message, "The site is blocked in your account.");
+        assert_eq!(error.status_code, 404);
     }
 }
 
@@ -1042,11 +1053,73 @@ fn expired_payment_is_terminal() {
 }
 
 #[test]
+fn response_variant_is_selected_by_success_without_requiring_an_error_code() {
+    for data in [
+        json!([]),
+        json!({"status": "completed"}),
+        serde_json::Value::Null,
+    ] {
+        let body = json!({"success": false, "data": data});
+        let response = serde_json::from_value::<MultisafepayPaymentsResponse>(body.clone())
+            .expect("error without error_code");
+        let MultisafepayPaymentsResponse::Error(error) = response else {
+            panic!("success false must select the error variant");
+        };
+        assert!(error.error_code.is_none());
+        assert_eq!(
+            serde_json::to_value(&MultisafepayPaymentsResponse::Error(error)).expect("JSON")
+                ["success"],
+            false
+        );
+        let result = response_router(body);
+        assert_eq!(
+            result.resource_common_data.status,
+            common_enums::AttemptStatus::Failure
+        );
+        assert_eq!(
+            result.response.expect_err("decline").code,
+            common_utils::consts::NO_ERROR_CODE
+        );
+    }
+    let response = serde_json::from_value::<MultisafepayPaymentsResponse>(json!({
+        "success": true,
+        "data": {"order_id": "order-1", "status": "completed", "amount": 100},
+        "error_code": 1019
+    }))
+    .expect("success flag takes precedence over error_code");
+    assert!(matches!(response, MultisafepayPaymentsResponse::Success(_)));
+}
+
+#[test]
+fn response_requires_a_boolean_success_flag() {
+    for body in [
+        json!({"data": {}, "error_code": 1019}),
+        json!({"success": "true", "data": {}}),
+        json!({"success": null, "data": {}}),
+        json!({"success": 0, "error_code": 1019}),
+    ] {
+        assert!(serde_json::from_value::<MultisafepayPaymentsResponse>(body).is_err());
+    }
+}
+
+#[test]
 fn malformed_success_is_not_reinterpreted_as_a_decline() {
-    assert!(serde_json::from_value::<MultisafepayPaymentsResponse>(
-        json!({"success": true, "data": []})
-    )
-    .is_err());
+    let connector = super::Multisafepay::<DefaultPCIHolder>::new();
+    for body in [
+        json!({"success": true, "data": []}),
+        json!({"success": true, "data": null}),
+        json!({"success": true}),
+        json!({"success": true, "data": [], "error_code": 1019, "error_info": "Must not become a decline"}),
+        json!({"success": true, "data": {"amount": "invalid"}}),
+        json!({"success": true, "data": {"amount": 49.95}}),
+        json!({"success": true, "data": {"transaction_id": 1.5}}),
+        json!({"success": true, "data": {"transaction_id": true}}),
+        json!({"success": true, "data": {"transaction_id": {}}}),
+    ] {
+        assert!(connector
+            .handle_response_v2(&google_pay_router(), None, capture_response(body, 200))
+            .is_err());
+    }
 }
 
 #[test]
