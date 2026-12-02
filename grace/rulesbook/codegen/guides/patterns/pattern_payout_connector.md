@@ -434,7 +434,7 @@ PayoutConnectorEnum::Trustly => Box::new(payout_connectors::TrustlyPayouts::<
 
 ## Testing & Certification Notes
 
-- **Unit tests** go in `payout_connectors/foo/transformers.rs` (or a `#[cfg(test)] mod test`): request-shape assertions, one test per status-mapping branch including the `Unknown` branch, and auth-type extraction failure on the wrong `ConnectorSpecificConfig` variant.
+- **No Rust tests.** GRACE does not add `#[cfg(test)]` modules or `#[test]` functions (`grace/workflow/1_orchestrator.md` Rule 3); validation is the manual sandbox run below.
 - **No `connector_specs` entry, no CI certification.** `.github/scripts/verify-new-connectors.sh` keys off a new spec directory under `tests/regression/src/connector_specs/`; a payout-only connector creates none, so it is not merge-gated by certification. That is a coverage gap, not permission to skip validation — record a manual sandbox run in the PR.
 - **Integration scenarios worth exercising by hand**: happy-path transfer; transfer with `PayoutFlowData.access_token = None` (expect `FailedToObtainAuthType` if the connector needs OAuth); `PayoutGet` on an unknown payout id; processor decline mapped through `build_error_response`; malformed 2xx body → `ConnectorError::ResponseDeserializationFailed`.
 

@@ -2026,6 +2026,11 @@ fn get_authentication_data_for_validation_response(
         challenge_code_reason: None,
         message_extension: None,
         authentication_type: None,
+        acs_signed_content: None,
+        acs_reference_number: None,
+        directory_server_id: None,
+        scheme_id: None,
+        authentication_stage: None,
     }
 }
 
@@ -2060,6 +2065,11 @@ fn get_authentication_data_for_authenticate_response(
         challenge_code_reason: None,
         message_extension: None,
         authentication_type: None,
+        acs_signed_content: None,
+        acs_reference_number: None,
+        directory_server_id: None,
+        scheme_id: None,
+        authentication_stage: None,
     }
 }
 
@@ -2187,8 +2197,7 @@ impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         redirection_data: Some(Box::new(RedirectForm::CybersourceAuthSetup {
                             access_token: info_response
                                 .consumer_authentication_information
-                                .access_token
-                                .expose(),
+                                .access_token,
                             ddc_url: info_response
                                 .consumer_authentication_information
                                 .device_data_collection_url,
@@ -2399,7 +2408,7 @@ impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         ) {
                             (Some(token), Some(step_up_url)) => {
                                 Some(RedirectForm::CybersourceConsumerAuth {
-                                    access_token: token.expose(),
+                                    access_token: token,
                                     step_up_url,
                                 })
                             }
