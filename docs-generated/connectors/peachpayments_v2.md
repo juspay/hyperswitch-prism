@@ -86,15 +86,179 @@ let config = ConnectorConfig {
 </tr>
 </table>
 
+## Integration Scenarios
+
+Complete, runnable examples for common integration patterns. Each example shows the full flow with status handling. Copy-paste into your app and replace placeholder values.
+
+### One-step Payment (Authorize + Capture)
+
+Simple payment that authorizes and captures in one call. Use for immediate charges.
+
+**Response status handling:**
+
+| Status | Recommended action |
+|--------|-------------------|
+| `AUTHORIZED` | Payment authorized and captured — funds will be settled automatically |
+| `PENDING` | Payment processing — await webhook for final status before fulfilling |
+| `FAILED` | Payment declined — surface error to customer, do not retry without new details |
+
+**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py#L78) · [JavaScript](../../examples/peachpayments_v2/peachpayments_v2.js) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L84) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs#L101)
+
+### Refund
+
+Return funds to the customer for a completed payment.
+
+**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py#L97) · [JavaScript](../../examples/peachpayments_v2/peachpayments_v2.js) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L100) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs#L117)
+
+### Get Payment Status
+
+Retrieve current payment status from the connector.
+
+**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py#L122) · [JavaScript](../../examples/peachpayments_v2/peachpayments_v2.js) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L122) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs#L140)
+
 ## API Reference
 
 | Flow (Service.RPC) | Category | gRPC Request Message |
 |--------------------|----------|----------------------|
+| [PaymentService.Authorize](#paymentserviceauthorize) | Payments | `PaymentServiceAuthorizeRequest` |
 | [PaymentService.Get](#paymentserviceget) | Payments | `PaymentServiceGetRequest` |
 | [PaymentService.Refund](#paymentservicerefund) | Payments | `PaymentServiceRefundRequest` |
 | [RefundService.Get](#refundserviceget) | Refunds | `RefundServiceGetRequest` |
 
 ### Payments
+
+#### PaymentService.Authorize
+
+Authorize a payment amount on a payment method. This reserves funds without capturing them, essential for verifying availability before finalizing.
+
+| | Message |
+|---|---------|
+| **Request** | `PaymentServiceAuthorizeRequest` |
+| **Response** | `PaymentServiceAuthorizeResponse` |
+
+**Supported payment method types:**
+
+| Payment Method | Supported |
+|----------------|:---------:|
+| Card | ✓ |
+| Bancontact | ⚠ |
+| Apple Pay | ⚠ |
+| Apple Pay Dec | ⚠ |
+| Apple Pay SDK | ⚠ |
+| Google Pay | ⚠ |
+| Google Pay Dec | ⚠ |
+| Google Pay SDK | ⚠ |
+| PayPal SDK | ⚠ |
+| Amazon Pay | ⚠ |
+| Cash App | ⚠ |
+| PayPal | ⚠ |
+| WeChat Pay | ⚠ |
+| Alipay | ⚠ |
+| Revolut Pay | ⚠ |
+| MiFinity | ⚠ |
+| Bluecode | ⚠ |
+| Paze | ⚠ |
+| Samsung Pay | ⚠ |
+| MB Way | ⚠ |
+| Satispay | ⚠ |
+| Wero | ⚠ |
+| GoPay | ⚠ |
+| GCash | ⚠ |
+| Momo | ⚠ |
+| Dana | ⚠ |
+| Kakao Pay | ⚠ |
+| Touch 'n Go | ⚠ |
+| Twint | ⚠ |
+| Vipps | ⚠ |
+| Swish | ⚠ |
+| Affirm | ⚠ |
+| Afterpay | ⚠ |
+| Klarna | ⚠ |
+| UPI Collect | ⚠ |
+| UPI Intent | ⚠ |
+| UPI QR | ⚠ |
+| Thailand | ⚠ |
+| Czech | ⚠ |
+| Finland | ⚠ |
+| FPX | ⚠ |
+| Poland | ⚠ |
+| Slovakia | ⚠ |
+| UK | ⚠ |
+| PIS | ⚠ |
+| Generic | ⚠ |
+| WebPay | ⚠ |
+| Local | ⚠ |
+| iDEAL | ⚠ |
+| Sofort | ⚠ |
+| Trustly | ⚠ |
+| Giropay | ⚠ |
+| EPS | ⚠ |
+| Przelewy24 | ⚠ |
+| PSE | ⚠ |
+| BLIK | ⚠ |
+| Interac | ⚠ |
+| Bizum | ⚠ |
+| EFT | ⚠ |
+| DuitNow | ⚠ |
+| ACH | ⚠ |
+| SEPA | ⚠ |
+| BACS | ⚠ |
+| Multibanco | ⚠ |
+| Instant | ⚠ |
+| Instant FI | ⚠ |
+| Instant PL | ⚠ |
+| Pix | ⚠ |
+| Permata | ⚠ |
+| BCA | ⚠ |
+| BNI VA | ⚠ |
+| BRI VA | ⚠ |
+| CIMB VA | ⚠ |
+| Danamon VA | ⚠ |
+| Mandiri VA | ⚠ |
+| Local | ⚠ |
+| Indonesian | ⚠ |
+| ACH | ⚠ |
+| SEPA | ⚠ |
+| BACS | ⚠ |
+| BECS | ⚠ |
+| SEPA Guaranteed | ⚠ |
+| Crypto | ⚠ |
+| Reward | ⚠ |
+| Givex | ⚠ |
+| PaySafeCard | ⚠ |
+| E-Voucher | ⚠ |
+| Boleto | ⚠ |
+| Efecty | ⚠ |
+| Pago Efectivo | ⚠ |
+| Red Compra | ⚠ |
+| Red Pagos | ⚠ |
+| Alfamart | ⚠ |
+| Indomaret | ⚠ |
+| Oxxo | ⚠ |
+| 7-Eleven | ⚠ |
+| Lawson | ⚠ |
+| Mini Stop | ⚠ |
+| Family Mart | ⚠ |
+| Seicomart | ⚠ |
+| Pay Easy | ⚠ |
+
+**Payment method objects** — use these in the `payment_method` field of the Authorize request.
+
+##### Card (Raw PAN)
+
+```python
+"payment_method": {
+  "card": {
+    "card_number": "4111111111111111",
+    "card_exp_month": "03",
+    "card_exp_year": "2030",
+    "card_cvc": "737",
+    "card_holder_name": "John Doe"
+  }
+}
+```
+
+**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py) · [TypeScript](../../examples/peachpayments_v2/peachpayments_v2.ts#L148) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L140) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs)
 
 #### PaymentService.Get
 
@@ -105,7 +269,7 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py) · [TypeScript](../../examples/peachpayments_v2/peachpayments_v2.ts#L55) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L55) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs)
+**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py) · [TypeScript](../../examples/peachpayments_v2/peachpayments_v2.ts#L157) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L152) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs)
 
 #### PaymentService.Refund
 
@@ -116,7 +280,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py) · [TypeScript](../../examples/peachpayments_v2/peachpayments_v2.ts#L64) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L63) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs)
+**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py) · [TypeScript](../../examples/peachpayments_v2/peachpayments_v2.ts#L166) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L160) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs)
 
 ### Refunds
 
@@ -129,4 +293,4 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py) · [TypeScript](../../examples/peachpayments_v2/peachpayments_v2.ts#L73) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L73) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs)
+**Examples:** [Python](../../examples/peachpayments_v2/peachpayments_v2.py) · [TypeScript](../../examples/peachpayments_v2/peachpayments_v2.ts#L175) · [Kotlin](../../examples/peachpayments_v2/peachpayments_v2.kt#L170) · [Rust](../../examples/peachpayments_v2/peachpayments_v2.rs)

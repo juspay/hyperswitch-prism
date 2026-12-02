@@ -97,8 +97,40 @@
         "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
       },
       "Card": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "ZAR"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://app.sandbox-next.peachpayments.com/api/payments",
+          "method": "Post",
+          "headers": {
+            "accept": "application/json",
+            "api-key": "probe_key",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"amount\":1000,\"currency\":\"ZAR\",\"confirm\":true,\"return_url\":\"https://example.com/return\",\"profile_id\":\"probe_key\",\"authentication_type\":\"no_three_ds\",\"payment_method\":\"card\",\"payment_method_type\":\"credit\",\"payment_method_data\":{\"card\":{\"card_number\":\"4111111111111111\",\"card_exp_month\":\"03\",\"card_exp_year\":\"30\",\"card_cvc\":\"737\",\"card_holder_name\":\"John Doe\"}}}"
+        }
       },
       "CashappQr": {
         "status": "not_implemented",
@@ -582,8 +614,8 @@
     },
     "proxy_authorize": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through peachpayments_v2"
+        "status": "not_supported",
+        "error": "A vault-aliased card number is not supported by peachpayments_v2"
       }
     },
     "proxy_setup_recurring": {
