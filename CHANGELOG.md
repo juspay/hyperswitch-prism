@@ -19,6 +19,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.02.1
+
+### Features
+
+- **connector:** [JPMorgan] Populate avs and cvv result in payment response ([#2984](https://github.com/juspay/connector-service/pull/2984)) ([`60c5a6e`](https://github.com/juspay/connector-service/commit/60c5a6ecf1a6cf9dc2bdab82c0b977d44dd594a3))
+- **events:** Distinguish webhook parse and handle flows ([#2987](https://github.com/juspay/connector-service/pull/2987)) ([`077cef2`](https://github.com/juspay/connector-service/commit/077cef2896bcf6ea638ca68bff071ecb94c1d0de))
+
+### Bug Fixes
+
+- **ci:** Updated s3 path with latest stripe creds ([#2993](https://github.com/juspay/connector-service/pull/2993)) ([`9445c5b`](https://github.com/juspay/connector-service/commit/9445c5b438db7dc8045f5cd45c1c18122f63d11b))
+- **connector:** Raft response parsing for user data field ([#2986](https://github.com/juspay/connector-service/pull/2986)) ([`8da6e7b`](https://github.com/juspay/connector-service/commit/8da6e7b63df6439d4266960ae562fb5d0af8516e))
+
+### Refactors
+
+- **cards:** Make card types standalone ([#2988](https://github.com/juspay/connector-service/pull/2988)) ([`2b2ebb6`](https://github.com/juspay/connector-service/commit/2b2ebb69fc4d84bd74bbbfcc52e8a2f4fb63cb09))
+
+**Full Changelog:** [`2026.12.02.0...2026.12.02.1`](https://github.com/juspay/connector-service/compare/2026.12.02.0...2026.12.02.1)
+
+- - -
+
+## 2026.12.02.0
+
+### Features
+
+- **connector:**
+  - [Elavon] add Google Pay with Converge decryption ([#2972](https://github.com/juspay/connector-service/pull/2972)) ([`3e70e48`](https://github.com/juspay/connector-service/commit/3e70e48691904f3d17f475a43c0ac9c0eddf3af1))
+  - [PLAID] add PaymentMethodService.GetAccountDetails flow and include it in composite payment method get ([#2946](https://github.com/juspay/connector-service/pull/2946)) ([`4856c82`](https://github.com/juspay/connector-service/commit/4856c8299ef956c11363a47a09d15a217e6c9853))
+
+### Bug Fixes
+
+- **connector:** Match Nuvei refund webhooks to payments and refunds ([#2985](https://github.com/juspay/connector-service/pull/2985)) ([`e7214c7`](https://github.com/juspay/connector-service/commit/e7214c79dc66677eb7a74e366234f4824e6839fd))
+
+**Full Changelog:** [`2026.12.01.2...2026.12.02.0`](https://github.com/juspay/connector-service/compare/2026.12.01.2...2026.12.02.0)
+
+- - -
+
 ## 2026.12.01.2
 
 ### Features

@@ -4807,6 +4807,18 @@ message PaymentMethodServiceGetRequest {
   optional string payment_method_token = 9;  // PaymentMethod Token Information
 }
 
+// Request account details associated with a payment method, such as registered holder names.
+message PaymentMethodServiceGetAccountDetailsRequest {
+  optional string merchant_payment_method_id = 1; // Merchant reference for the payment instrument
+  optional string connector_payment_method_id = 2; // Connector account reference.
+
+  optional SecretString connector_feature_data = 3; // Connector-specific metadata for the transaction
+  optional SecretString metadata = 4; // Additional metadata for the connector
+  optional bool test_mode = 5; // Whether to use the connector test environment
+  PaymentMethodType payment_method_type = 6; // PaymentMethodType enum (CARD, WALLET, UPI, etc.)
+  optional string payment_method_token = 7;  // Connector token used to retrieve associated account details
+}
+
 message PaymentMethodServiceGetResponse {
   optional string merchant_payment_method_id = 1; // Merchant's reference ID for the payment method
   optional string connector_payment_method_id = 2; // Connector-issued payment method ID (incase of wallet_detail it is connector_wallet_id)
@@ -4827,6 +4839,25 @@ message PaymentMethodServiceGetResponse {
   optional SecretString typed_connector_response = 11;
   optional SecretString raw_connector_request = 10;
   optional SecretString typed_connector_request = 12;
+}
+
+// Associated account details reside in the matching payment_method_details branch.
+message PaymentMethodServiceGetAccountDetailsResponse {
+  optional string merchant_payment_method_id = 1; // Merchant's reference ID for the payment method
+  optional string connector_payment_method_id = 2; // Connector reference associated with the returned account details
+
+  PaymentMethodDetails payment_method_details = 3; // details of the Payment method
+
+  // Error Information
+  optional ErrorInfo error = 4;
+  uint32 status_code = 5;
+  map<string, string> response_headers = 6;
+
+  // Raw Response/Request for debugging
+  optional SecretString raw_connector_response = 7;
+  optional SecretString typed_connector_response = 9;
+  optional SecretString raw_connector_request = 8;
+  optional SecretString typed_connector_request = 10;
 }
 
 // Refresh a stored card against the network updater.
@@ -4940,6 +4971,7 @@ message BankAccount {
     BankAccountDetailsSepa sepa = 9;             // EU SEPA
   }
   optional string bank_name = 10;                // Name of the financial institution
+  repeated SecretString account_holder_names = 11; // BankAccount holder names
 }
 
 // ACH bank account details (United States)
