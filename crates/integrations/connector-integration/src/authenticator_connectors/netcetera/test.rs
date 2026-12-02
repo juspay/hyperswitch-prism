@@ -178,6 +178,7 @@ fn post_auth_data<T: PaymentMethodDataTypes>(
             redirect_response: None,
             capture_method: None,
             connector_order_reference_id: None,
+            authentication_data: None,
         },
         response: Err(ErrorResponse::default()),
     })

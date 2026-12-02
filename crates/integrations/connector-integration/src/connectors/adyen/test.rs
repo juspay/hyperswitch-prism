@@ -627,7 +627,7 @@ mod webhook_additional_data_tests {
                 }
             }]
         });
-        let item = get_webhook_object_from_body(body.to_string().into_bytes()).unwrap();
+        let item = get_webhook_object_from_body(body.to_string().as_bytes()).unwrap();
         assert_eq!(item.psp_reference, "PSP1");
         assert!(item.additional_data.hmac_signature.is_none());
     }

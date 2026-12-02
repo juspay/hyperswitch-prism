@@ -16,7 +16,7 @@ use domain_types::{
     types::AuthorizationRequest,
     utils::ForeignTryFrom,
 };
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use interfaces::{api::ConnectorCommon, webhooks::IncomingWebhook};
 use serde_json::json;
 
@@ -187,9 +187,13 @@ fn webhook_signature_rejects_tampered_body_wrong_key_and_invalid_headers() {
         uri: None,
         headers: std::collections::HashMap::from([(
             "gateway-webhook-signature".to_owned(),
-            "97yD9DBThCSxMpjmqm+xQ+9NWaFJRhdZl0edvC0aPNg=".to_owned(),
+            "97yD9DBThCSxMpjmqm+xQ+9NWaFJRhdZl0edvC0aPNg="
+                .to_owned()
+                .into(),
         )]),
-        body: b"The quick brown fox jumps over the lazy dog".to_vec(),
+        body: b"The quick brown fox jumps over the lazy dog"
+            .to_vec()
+            .into(),
         query_params: None,
     };
     assert!(connector
@@ -202,13 +206,15 @@ fn webhook_signature_rejects_tampered_body_wrong_key_and_invalid_headers() {
     assert!(!connector
         .verify_webhook_source(request.clone(), None, Some(wrong_key))
         .expect("reject wrong key"));
-    request.body.push(b'!');
+    let mut tampered_body = request.body.peek().clone();
+    tampered_body.push(b'!');
+    request.body = tampered_body.into();
     assert!(!connector
         .verify_webhook_source(request.clone(), None, Some(config()))
         .expect("reject tampered body"));
     request.headers.insert(
         "gateway-webhook-signature".to_owned(),
-        "not base64!".to_owned(),
+        "not base64!".to_owned().into(),
     );
     assert!(connector
         .verify_webhook_source(request.clone(), None, Some(config()))
@@ -242,9 +248,9 @@ fn form_webhook(body: &str) -> RequestDetails {
         uri: None,
         headers: std::collections::HashMap::from([(
             "content-type".to_owned(),
-            "application/x-www-form-urlencoded".to_owned(),
+            "application/x-www-form-urlencoded".to_owned().into(),
         )]),
-        body: body.as_bytes().to_vec(),
+        body: body.as_bytes().to_vec().into(),
         query_params: None,
     }
 }
@@ -334,7 +340,9 @@ fn form_signature_is_verified_on_original_encoded_bytes() {
     let mut request = form_webhook("id=123&name=John%20Doe");
     request.headers.insert(
         "gateway-webhook-signature".to_owned(),
-        "bsixvztdAkDkFFcfrKTSHfv0lv+Mu7BQCg6IZKwBSBQ=".to_owned(),
+        "bsixvztdAkDkFFcfrKTSHfv0lv+Mu7BQCg6IZKwBSBQ="
+            .to_owned()
+            .into(),
     );
     let mut auth = config();
     if let ConnectorSpecificConfig::Betterpayment { webhook_key, .. } = &mut auth {
@@ -343,7 +351,7 @@ fn form_signature_is_verified_on_original_encoded_bytes() {
     assert!(connector
         .verify_webhook_source(request.clone(), None, Some(auth.clone()))
         .expect("form signature"));
-    request.body = b"id=123&name=John+Doe".to_vec();
+    request.body = b"id=123&name=John+Doe".to_vec().into();
     assert!(!connector
         .verify_webhook_source(request, None, Some(auth))
         .expect("changed encoding invalidates signature"));

@@ -22,14 +22,14 @@ fn incoming_header_names_are_lowercased() {
         details
             .headers
             .get("cko-signature")
-            .map(PeekInterface::peek),
+            .map(|value| value.peek().as_str()),
         Some("sig")
     );
     assert_eq!(
         details
             .headers
             .get("x-already-lower")
-            .map(PeekInterface::peek),
+            .map(|value| value.peek().as_str()),
         Some("v")
     );
     assert!(!details.headers.contains_key("Cko-Signature"));

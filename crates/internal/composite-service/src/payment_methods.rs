@@ -12,6 +12,7 @@ use grpc_api_types::payments::{
     CompositePaymentMethodRechargeResponse,
     MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse,
     PaymentMethodServiceCreateRequest, PaymentMethodServiceEligibilityRequest,
+    PaymentMethodServiceGetAccountDetailsRequest, PaymentMethodServiceGetAccountDetailsResponse,
     PaymentMethodServiceGetRequest, PaymentMethodServiceRechargeRequest,
     PaymentMethodServiceTokenizeRequest,
 };
@@ -23,7 +24,7 @@ use crate::utils::{
     connector_from_composite_authorize_metadata, connector_variant_from_composite_metadata,
 };
 
-fn is_wallet_payload_decrypted_network_token(
+pub(crate) fn is_wallet_payload_decrypted_network_token(
     payment_method: Option<&grpc_api_types::payments::PaymentMethod>,
 ) -> bool {
     match payment_method.and_then(|pm| pm.payment_method.as_ref()) {
@@ -348,6 +349,50 @@ where
         }
     }
 
+    /// Fetch associated account details when enabled; return them separately from Get.
+    async fn get_account_details(
+        &self,
+        connector: &ConnectorVariant,
+        payload: &CompositePaymentMethodGetRequest,
+        tokenize_response: Option<&grpc_api_types::payments::PaymentMethodServiceTokenizeResponse>,
+        metadata: &tonic::metadata::MetadataMap,
+        extensions: &tonic::Extensions,
+    ) -> Result<Option<PaymentMethodServiceGetAccountDetailsResponse>, tonic::Status> {
+        let should_do_get_account_details = match connector {
+            ConnectorVariant::Payment(c) => ConnectorData::<
+                domain_types::payment_method_data::DefaultPCIHolder,
+            >::get_connector_by_name(c)
+            .connector
+            .should_do_get_account_details(),
+            ConnectorVariant::Authenticator(c) => AuthenticatorConnectorData::<
+                domain_types::payment_method_data::DefaultPCIHolder,
+            >::get_connector_by_name(c)
+            .connector
+            .should_do_get_account_details(),
+            _ => false,
+        };
+
+        match should_do_get_account_details {
+            true => {
+                let account_details = PaymentMethodServiceGetAccountDetailsRequest::foreign_from((
+                    payload,
+                    tokenize_response,
+                ));
+                let mut account_details_request = tonic::Request::new(account_details);
+                *account_details_request.metadata_mut() = metadata.clone();
+                *account_details_request.extensions_mut() = extensions.clone();
+
+                Ok(Some(
+                    self.payment_method_service
+                        .get_account_details(account_details_request)
+                        .await?
+                        .into_inner(),
+                ))
+            }
+            false => Ok(None),
+        }
+    }
+
     async fn process_recharge(
         &self,
         request: tonic::Request<CompositePaymentMethodRechargeRequest>,
@@ -433,8 +478,8 @@ where
             tokenize_response.as_ref(),
         ));
         let mut inner_request = tonic::Request::new(inner);
-        *inner_request.metadata_mut() = metadata;
-        *inner_request.extensions_mut() = extensions;
+        *inner_request.metadata_mut() = metadata.clone();
+        *inner_request.extensions_mut() = extensions.clone();
 
         let get_response = self
             .payment_method_service
@@ -442,10 +487,36 @@ where
             .await?
             .into_inner();
 
+        let get_account_details_response = if get_response.error.is_none() {
+            match self
+                .get_account_details(
+                    &connector,
+                    &payload,
+                    tokenize_response.as_ref(),
+                    &metadata,
+                    &extensions,
+                )
+                .await
+            {
+                Ok(response) => response,
+                Err(status) => {
+                    // Avoid logging status messages that may contain connector payloads.
+                    tracing::warn!(
+                        status_code = ?status.code(),
+                        "Optional account-details lookup failed; preserving Get response"
+                    );
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
         Ok(tonic::Response::new(CompositePaymentMethodGetResponse {
             access_token_response,
             get_response: Some(get_response),
             tokenize_response,
+            get_account_details_response,
         }))
     }
 
@@ -551,12 +622,12 @@ where
         &self,
         request: tonic::Request<CompositePaymentMethodGetRequest>,
     ) -> Result<tonic::Response<CompositePaymentMethodGetResponse>, tonic::Status> {
-        crate::utils::composite_grpc_logging_wrapper(
+        Box::pin(crate::utils::composite_grpc_logging_wrapper(
             request,
             "CompositePaymentMethodService",
             common_utils::events::FlowName::GetPaymentMethod,
-            |request| async move { self.process_get(request).await },
-        )
+            |request| async move { Box::pin(self.process_get(request)).await },
+        ))
         .await
     }
 
