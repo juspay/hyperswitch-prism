@@ -5,7 +5,7 @@ import cardPayment from "../test-data/requests/card-payment.json" with { type: "
 import cardRecurringPayment from "../test-data/requests/card-recurring-payment.json" with { type: "json" };
 import refund from "../test-data/requests/refund.json" with { type: "json" };
 import walletPayment from "../test-data/requests/wallet-payment.json" with { type: "json" };
-import type { JsonObject } from "./types.js";
+import type { JsonObject } from "./json.js";
 
 const templates = {
   "cancel.json": cancel,

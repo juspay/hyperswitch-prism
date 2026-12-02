@@ -10,11 +10,11 @@ import {
   createReference,
   testReturnUrl,
 } from "../../../../../../test-data.js";
-import type { Json } from "../../../../../../framework/types.js";
+import type { Json } from "../../../../../../framework/json.js";
 import {
   challengeActionLabel,
   completeThreeDsChallenge,
-} from "../../../../../../framework/three-ds-challenge.js";
+} from "../../../../../../framework/browser/three-ds.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "One-time card — 3DS redirect challenge and automatic capture",
@@ -37,7 +37,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected, page }) => {
+  async ({ connector, merchant, payments, evidence, report, expected, page }) => {
     const challenge = connector.threeDsChallenge;
     if (!challenge) {
       throw new Error(
@@ -275,7 +275,7 @@ test(
     );
 
     await report.step("Verify the recorded completed 3DS payment", async () => {
-      const recorded = await payments.readRecordedPayment(completed.payment_id);
+      const recorded = await evidence.readPayment(completed.payment_id);
       await report.check(
         "Recorded completed 3DS payment",
         {

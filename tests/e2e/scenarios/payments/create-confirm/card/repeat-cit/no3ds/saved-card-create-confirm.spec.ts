@@ -32,7 +32,16 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, customers, payments, report, expected }) => {
+  async ({
+    connector,
+    merchant,
+    customers,
+    payments,
+    paymentMethods,
+    evidence,
+    report,
+    expected,
+  }) => {
     const card = createCard(connector.card);
     const customer = createCustomer();
     const billing = { address: createAddress(), email: customer.email };
@@ -127,7 +136,7 @@ test(
     const paymentToken = await report.step(
       "Read the customer saved payment method",
       async () => {
-        const response = await payments.listCustomerPaymentMethods(
+        const response = await paymentMethods.listSavedForCustomer(
           createdCustomer.customer_id,
         );
         const methods = response.customer_payment_methods;
@@ -218,7 +227,7 @@ test(
     );
 
     for (const payment of [initial, repeated]) {
-      const recorded = await payments.readRecordedPayment(payment.payment_id);
+      const recorded = await evidence.readPayment(payment.payment_id);
       await report.check(
         `Recorded saved-card payment ${payment.payment_id === initial.payment_id ? "initial" : "repeat"}`,
         {

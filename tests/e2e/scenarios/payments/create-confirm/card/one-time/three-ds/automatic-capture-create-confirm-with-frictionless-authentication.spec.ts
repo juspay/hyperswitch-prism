@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "../../../../../../framework/fixtures.js";
 import { request } from "../../../../../../framework/request.js";
-import type { Json } from "../../../../../../framework/types.js";
+import type { Json } from "../../../../../../framework/json.js";
 import { scenarioFromFile } from "../../../../../catalog.js";
 import {
   createAddress,
@@ -30,7 +30,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 });
 
 test.use({ scenario });
-test(scenario.title, async ({ connector, merchant, payments, report }) => {
+test(scenario.title, async ({ connector, merchant, payments, evidence, report }) => {
   const sandboxCard = connector.threeDsFrictionlessCard;
   if (!sandboxCard)
     throw new Error("Frictionless 3DS test card is not configured");
@@ -103,7 +103,7 @@ test(scenario.title, async ({ connector, merchant, payments, report }) => {
   );
 
   await report.step("Verify the recorded UCS payment", async () => {
-    const recorded = await payments.readRecordedPayment(payment.payment_id);
+    const recorded = await evidence.readPayment(payment.payment_id);
     await report.check(
       "Recorded frictionless 3DS payment",
       {

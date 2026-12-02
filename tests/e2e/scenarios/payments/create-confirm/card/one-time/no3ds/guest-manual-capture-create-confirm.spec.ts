@@ -36,7 +36,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, evidence, report, expected }) => {
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const contact = createContact();
@@ -188,7 +188,7 @@ test(
 
     // Read stored facts without triggering connector synchronization.
     await report.step("Verify recorded authorization", async () => {
-      const recorded = await payments.readRecordedPayment(payment.payment_id);
+      const recorded = await evidence.readPayment(payment.payment_id);
       await report.check(
         "Recorded payment outcome",
         {
@@ -249,7 +249,7 @@ test(
     });
 
     await report.step("Verify recorded capture response", async () => {
-      const recorded = await payments.readRecordedPayment(payment.payment_id);
+      const recorded = await evidence.readPayment(payment.payment_id);
       await report.check(
         "Captured attempt",
         {

@@ -1,23 +1,13 @@
-import { test } from "@playwright/test";
-import { HyperswitchClient, stringField } from "./hyperswitch-client.js";
-import type { TestMerchant } from "./merchant-setup.js";
-import type { Json, JsonObject } from "./types.js";
-import {
-  isUnavailableEvidence,
-  optionalDatabaseEvidence,
-} from "./database-evidence.js";
-import {
-  readRecordedMandate,
-  readRecordedNetworkTransactionReference,
-  readRecordedPayment,
-} from "./payment-records.js";
-import type { ScenarioOverrideResolver } from "./scenario-overrides.js";
+import type { ScenarioOverrideResolver } from "../connectors/overrides.js";
+import type { Json, JsonObject } from "../json.js";
+import type { TestMerchant } from "../setup/merchant.js";
+import { HyperswitchClient, stringField } from "./client.js";
 
 export type PaymentResponse = Json & { payment_id: string; status: string };
 
 // Each method performs one named operation; the scenario chooses their order.
 // Apply connector request differences once, then forward to HS for validation.
-export class PaymentOperations {
+export class PaymentsApi {
   constructor(
     private readonly hs: HyperswitchClient,
     private readonly merchant: TestMerchant,
@@ -47,25 +37,6 @@ export class PaymentOperations {
         `/payments/${encodeURIComponent(paymentId)}?force_sync=${request.force_sync}`,
         this.merchant.apiKey,
       ),
-    );
-  }
-
-  async listCustomerPaymentMethods(customerId: string): Promise<Json> {
-    return this.hs.call(
-      "GET",
-      `/customers/${encodeURIComponent(customerId)}/payment_methods`,
-      this.merchant.apiKey,
-    );
-  }
-
-  async listEligiblePaymentMethods(payment: PaymentResponse): Promise<Json> {
-    const query = new URLSearchParams({
-      client_secret: stringField(payment, "client_secret"),
-    });
-    return this.hs.call(
-      "GET",
-      `/account/payment_methods?${query}`,
-      this.merchant.publishableKey,
     );
   }
 
@@ -129,38 +100,6 @@ export class PaymentOperations {
     );
   }
 
-  async readRecordedPayment(paymentId: string) {
-    return test.step("Read recorded payment and active attempt from HS database", () =>
-      optionalDatabaseEvidence(() =>
-        readRecordedPayment(this.merchant.merchantId, paymentId),
-      ));
-  }
-
-  async readRecordedMandate(mandateId: string) {
-    return test.step("Read recorded mandate from HS database", () =>
-      optionalDatabaseEvidence(() =>
-        readRecordedMandate(this.merchant.merchantId, mandateId),
-      ));
-  }
-
-  async readRecordedNetworkTransactionReference(paymentId: string) {
-    return test.step("Read the recorded network transaction reference from HS database", async () => {
-      const evidence = await optionalDatabaseEvidence(() =>
-        readRecordedNetworkTransactionReference(
-          this.merchant.merchantId,
-          paymentId,
-        ),
-      );
-      if (isUnavailableEvidence(evidence)) {
-        test.skip(
-          true,
-          "This scenario requires an HS database network-transaction reference",
-        );
-        throw new Error("Database-dependent scenario did not stop");
-      }
-      return evidence;
-    });
-  }
 }
 
 function paymentResponse(response: Json): PaymentResponse {

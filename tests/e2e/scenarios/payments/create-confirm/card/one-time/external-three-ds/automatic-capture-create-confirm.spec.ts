@@ -30,7 +30,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, evidence, report, expected }) => {
     const customer = createCustomer();
     const response = await report.step(
       "Create and confirm with external 3DS proof",
@@ -109,7 +109,7 @@ test(
       ({ actual, expected }) => expect(actual).toMatchObject(expected),
     );
 
-    const recorded = await payments.readRecordedPayment(response.payment_id);
+    const recorded = await evidence.readPayment(response.payment_id);
     await report.check(
       "Recorded external 3DS outcome",
       {

@@ -1,5 +1,5 @@
 import pg from "pg";
-import { configuration } from "./configuration.js";
+import { configuration } from "../runtime/configuration.js";
 
 export type RecordedPayment = {
   gateway: string | null;

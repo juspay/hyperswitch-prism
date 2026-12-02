@@ -189,7 +189,7 @@ const payment = await report.step("Create and confirm payment", async () => {
 });
 
 await report.step("Verify recorded payment outcome", async () => {
-  const recorded = await payments.readRecordedPayment(payment.payment_id);
+  const recorded = await evidence.readPayment(payment.payment_id);
   await report.check("Recorded payment outcome", {
     actual: recorded,
     expected: {
@@ -202,7 +202,7 @@ await report.step("Verify recorded payment outcome", async () => {
 });
 ```
 
-Responses are ordinary objects. Any returned field can be passed to a later operation using normal TypeScript variables. Requests use HS API field names. Operations apply configured connector request differences before sending; they do not duplicate the full HS API schema or add payment defaults. The shared operations use the provisioned merchant's server API key.
+Responses are ordinary objects. Any returned field can be passed to a later operation using normal TypeScript variables. Requests use HS API field names. Resource adapters apply configured connector request differences before sending; they do not duplicate the full HS API schema or add payment defaults. The shared adapters use the provisioned merchant's server API key.
 
 Use native Playwright `expect` for equality, partial nested objects, arrays, ranges and other assertions. `report.check(name, { actual, expected }, assertion)` runs the supplied assertion and attaches those selected values even if it fails. It does not interpret matchers or define another assertion language. Mutating requests are never retried automatically.
 
@@ -283,7 +283,7 @@ Read the payment and its active attempt from the test HS database
   -> check gateway, attempt status, connector transaction ID presence and customer record existence
 ```
 
-`payments.readRecordedPayment(payment.payment_id)` returns the recorded `gateway`, `attemptStatus`, `connectorTransactionIdPresent`, and `customerRecordExists`. `payments.readRecordedMandate(mandateId)` returns only mandate status/type, connector name, and boolean presence checks for processor and payment-method references. Customer contact data and generated reference values are not read into reports. Status is asserted in the spec rather than used to filter the query. Both queries use a read-only session; an existing stack should also supply SELECT-only credentials through `HS_DATABASE_URL` for least privilege. The local default remains the stack's database account.
+`evidence.readPayment(payment.payment_id)` returns the recorded `gateway`, `attemptStatus`, `connectorTransactionIdPresent`, and `customerRecordExists`. `evidence.readMandate(mandateId)` returns only mandate status/type, connector name, and boolean presence checks for processor and payment-method references. Customer contact data and generated reference values are not read into reports. Status is asserted in the spec rather than used to filter the query. Both queries use a read-only session; an existing stack should also supply SELECT-only credentials through `HS_DATABASE_URL` for least privilege. The local default remains the stack's database account.
 
 The database read does not trigger or prove a fresh processor PSync call. It requires the corresponding HS database schema.
 
@@ -361,7 +361,7 @@ void, and network-token recurring. Wallet decryption modes
 require separate executable scenarios plus approved Google Pay TEST token and
 key material. Planned-file presence does not assert API or connector support.
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md) for the reference pattern, file boundaries, and review checklist. Before implementing connector differences, follow [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md). The supported public fixture API is `test`, `connector`, `scenario`, `merchant` identifiers, `customers`, `payments`, `refunds`, `webhooks`, `expected`, `report`, and Playwright's `page` for browser journeys.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) for the reference pattern, file boundaries, and review checklist. Before implementing connector differences, follow [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md). The supported public fixture API is `test`, `connector`, `scenario`, `merchant` identifiers, `customers`, `payments`, `paymentMethods`, `refunds`, `webhooks`, `evidence`, `expected`, `report`, and Playwright's `page` for browser journeys.
 
 Scenarios belong to the shared superset under `scenarios/`. `scenarios/catalog.ts` contains implemented scenario IDs only; each spec owns the metadata displayed in reports. Playwright runs every implemented scenario for each discovered synthetic merchant variant by default. A variant may exclude a scenario only with a nonempty reason. Keep merchant differences in `connectors/`; do not copy scenarios into connector directories. A variant name such as `merchant_01` is only a synthetic configuration label: setup creates a fresh merchant for every test.
 
@@ -371,7 +371,7 @@ Scenarios belong to the shared superset under `scenarios/`. `scenarios/catalog.t
 - Use the shared sandbox card by default; supply optional `card` field overrides only when required by the connector's sandbox.
 - Exclude an unsupported scenario explicitly with a nonempty reason. Exclusions appear as skipped tests.
 - Add a new shared scenario for a new payment journey. Its function owns the ordered calls and expected results.
-- Add reusable operations or setup helpers when the new journey needs them. Operation helpers perform individual calls; they do not decide the journey.
+- Add a resource-adapter method or setup helper only when the new journey needs it. Resource adapters perform individual calls; they do not decide the journey.
 
 Connector overrides are ordinary data, keyed by shared scenario ID:
 
@@ -396,7 +396,7 @@ overrides: {
 },
 ```
 
-Operations apply request overrides by stable call ID. They omit configured paths first and then recursively patch objects; arrays, scalar values, and `null` replace the shared value. Specs resolve exact-value expectation differences by stable check ID. Unused overrides, duplicate call-ID consumption, bad omit paths, and empty reasons fail the test. Overrides cannot provide executable code or change the journey. See [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md) for the complete contract.
+Resource adapters apply request overrides by stable call ID. They omit configured paths first and then recursively patch objects; arrays, scalar values, and `null` replace the shared value. Specs resolve exact-value expectation differences by stable check ID. Unused overrides, duplicate call-ID consumption, bad omit paths, and empty reasons fail the test. Overrides cannot provide executable code or change the journey. See [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md) for the complete contract.
 
 `create-confirm` means a single create request with `confirm:true`; `create-then-confirm` means separate requests. `automatic` and `manual` describe capture mode. The filename identifies the scenario; its code states the full journey.
 
@@ -414,19 +414,18 @@ Operations apply request overrides by stable call ID. They omit configured paths
 | `scenarios/**/*.planned.ts` | Reserve an agreed scenario name and location without registering executable coverage. |
 | `connectors/<id>/merchant_XX.ts` | Define one automatically discovered synthetic merchant variant using `connectorFromFile`, with optional overrides and reasoned exclusions. All other implemented scenarios run automatically. |
 | `examples/connector.ts` | Compile-checked reference for all supported connector configuration forms; never discovered or executed. |
-| `framework/connector-registry.ts` | Discover connector modules and validate duplicate IDs, scenario references, overrides and exclusions. |
-| `framework/connector.ts` | Derive and brand connector and synthetic merchant variant IDs from the module path. |
-| `framework/types.ts` | Define scenario metadata and data-only connector configuration types, including processor-hosted 3DS challenge data. |
-| `framework/scenario.ts` | Build the catalog-bound resolver that derives a branded scenario ID from the executing spec path. |
-| `framework/fixtures.ts` | Standard Playwright fixtures apply exclusions, provision context, and release resources. Export a typed public API without internal HTTP/keys/polling. No payment sequence. |
-| `framework/payment-operations.ts` | Execute individual payment operations and return responses; expose recorded-payment and mandate reads. |
-| `framework/merchant-setup.ts` | Configure UCS and provision the merchant, API key, profile, connector account, and routing rule. |
-| `framework/hyperswitch-client.ts` | Send authenticated HS HTTP requests and handle transport/HTTP errors. |
-| `framework/ucs-audit.ts` | Correlate and attach UCS's existing masked structured events; never attach raw logs. |
-| `framework/report.ts` | Group API steps, attach selected expected/actual values around native assertions, then attach correlated audit evidence, including on failure. |
-| `framework/payment-records.ts` | Read payment and mandate state from the dedicated test database. Generated references may be returned only for immediate use by a journey; reports must expose presence/equality booleans, never their values. |
-| `framework/connector-credentials.ts` | Load external sandbox credentials. |
-| `framework/configuration.ts` | Resolve runtime URLs and options. |
+| `framework/fixtures.ts` | Compose the supported scenario fixtures and keep raw HTTP, credentials and setup details private. |
+| `framework/connector.ts` | Define connector authoring data and derive connector and synthetic merchant variant IDs from the module path. |
+| `framework/scenario.ts` | Define scenario metadata and derive a catalog-bound scenario ID from the executing spec path. |
+| `framework/request.ts` | Clone a neutral JSON request template and apply explicit scenario values without shared mutation. |
+| `framework/json.ts` | Define shared JSON value and object types. |
+| `framework/api/*.ts` | Make one authenticated HS API call for the named public resource and minimally validate its response. No database reads or journey assertions. |
+| `framework/setup/merchant.ts` | Configure UCS and provision the merchant, API key, profile, connector account, and routing rule. |
+| `framework/connectors/*.ts` | Load external sandbox credentials, discover connector modules, and resolve typed connector overrides. |
+| `framework/evidence/*.ts` | Read optional database facts, correlate masked UCS events, and attach selected report evidence. |
+| `framework/browser/three-ds.ts` | Perform the configured processor-hosted browser challenge interaction; the spec owns navigation and outcome assertions. |
+| `framework/webhooks/replay.ts` | Construct, sign and submit a supported synthetic sandbox webhook event. |
+| `framework/runtime/*.ts` | Resolve runtime configuration, CLI options, target selection and Playwright arguments. |
 | `stack/compose.yml` | Configure local services and readiness dependencies. |
 | `stack/ucs.Dockerfile` | Add the gRPC health-check executable to the published UCS image. |
 | `stack/stack.mjs` | Prepare matching runtime assets and start or stop Compose. |

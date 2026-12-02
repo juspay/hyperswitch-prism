@@ -5,7 +5,7 @@ import {
   playwrightArguments,
   projectsForConnector,
   ucsUrlForHsContainer,
-} from "../e2e-command.js";
+} from "../../runtime/command.js";
 
 const connectors = [
   { id: "adyen", merchantVariant: "merchant_01" },

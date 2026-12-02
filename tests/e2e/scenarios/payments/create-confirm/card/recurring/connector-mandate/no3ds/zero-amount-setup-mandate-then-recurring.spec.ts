@@ -1,5 +1,8 @@
 import { expect } from "@playwright/test";
-import { test } from "../../../../../../../framework/fixtures.js";
+import {
+  test,
+  type ScenarioFixtures,
+} from "../../../../../../../framework/fixtures.js";
 import { scenarioFromFile } from "../../../../../../catalog.js";
 import {
   createAddress,
@@ -36,6 +39,7 @@ for (const captureMethod of ["automatic", "manual"] as const) {
     connector,
     merchant,
     payments,
+    evidence,
     report,
     expected,
   }) => {
@@ -44,6 +48,7 @@ for (const captureMethod of ["automatic", "manual"] as const) {
       connector,
       merchant,
       payments,
+      evidence,
       report,
       expected,
     });
@@ -55,15 +60,17 @@ async function runZeroAmountSetupAndRecurring({
   connector,
   merchant,
   payments,
+  evidence,
   report,
   expected,
 }: {
   captureMethod: "automatic" | "manual";
-  connector: import("../../../../../../../framework/types.js").ConnectorDefinition;
-  merchant: { merchantId: string; profileId: string; merchantConnectorId: string };
-  payments: import("../../../../../../../framework/payment-operations.js").PaymentOperations;
-  report: import("../../../../../../../framework/fixtures.js").ScenarioFixtures["report"];
-  expected: import("../../../../../../../framework/fixtures.js").ScenarioFixtures["expected"];
+  connector: ScenarioFixtures["connector"];
+  merchant: ScenarioFixtures["merchant"];
+  payments: ScenarioFixtures["payments"];
+  evidence: ScenarioFixtures["evidence"];
+  report: ScenarioFixtures["report"];
+  expected: ScenarioFixtures["expected"];
 }): Promise<void> {
   const billingAddress = createAddress();
   const shippingAddress = createAddress({ line1: "2" });
@@ -211,7 +218,7 @@ async function runZeroAmountSetupAndRecurring({
 
   const mandateId = requiredString(setupPayment.mandate_id, "mandate_id");
   await report.step("Verify the recorded zero-value setup payment", async () => {
-    const recorded = await payments.readRecordedPayment(setupPayment.payment_id);
+    const recorded = await evidence.readPayment(setupPayment.payment_id);
     await report.check(
       "Recorded zero-value setup outcome",
       {
@@ -229,7 +236,7 @@ async function runZeroAmountSetupAndRecurring({
   });
 
   await report.step("Verify the active connector mandate", async () => {
-    const recorded = await payments.readRecordedMandate(mandateId);
+    const recorded = await evidence.readMandate(mandateId);
     await report.check(
       "Recorded zero-value setup mandate",
       {
@@ -334,7 +341,7 @@ async function runZeroAmountSetupAndRecurring({
   );
 
   await report.step("Verify the recorded recurring payment", async () => {
-    const recorded = await payments.readRecordedPayment(
+    const recorded = await evidence.readPayment(
       recurringPayment.payment_id,
     );
     await report.check(

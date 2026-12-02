@@ -1,4 +1,4 @@
-import type { ConnectorDefinition } from "../framework/types.js";
+import type { ConnectorDefinition } from "../framework/connector.js";
 import type { ScenarioId } from "../scenarios/catalog.js";
 
 /** Compile-checked reference for connector configuration; never auto-discovered. */

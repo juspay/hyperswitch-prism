@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConnectors } from "../framework/connector-registry.js";
+import { loadConnectors } from "../framework/connectors/registry.js";
 
 const connectors = await loadConnectors();
 

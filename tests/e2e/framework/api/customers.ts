@@ -1,10 +1,10 @@
-import { HyperswitchClient, stringField } from "./hyperswitch-client.js";
-import type { TestMerchant } from "./merchant-setup.js";
-import type { Json, JsonObject } from "./types.js";
+import type { Json, JsonObject } from "../json.js";
+import type { TestMerchant } from "../setup/merchant.js";
+import { HyperswitchClient, stringField } from "./client.js";
 
 type CustomerResponse = Json & { customer_id: string };
 
-export class CustomerOperations {
+export class CustomersApi {
   constructor(
     private readonly hs: HyperswitchClient,
     private readonly merchant: TestMerchant,

@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import { loadConnectors } from "./framework/connector-registry.js";
+import { loadConnectors } from "./framework/connectors/registry.js";
 import type { ScenarioFixtures } from "./framework/fixtures.js";
 
 const connectors = await loadConnectors();

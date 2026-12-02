@@ -24,7 +24,7 @@ Read these files completely:
 4. `tests/e2e/scenarios/payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm.spec.ts` as the reference implementation
 5. The nearest implemented scenario in the same resource and payment-method family
 
-Inspect `tests/e2e/scenarios/catalog.ts`, the relevant request fixtures, operations, connector definition, HS API contract, UCS mapping, and official connector documentation before deciding expected behavior. Existing behavior is evidence, not automatically the correct contract.
+Inspect `tests/e2e/scenarios/catalog.ts`, the relevant request fixtures, resource API adapters, connector definition, HS API contract, UCS mapping, and official connector documentation before deciding expected behavior. Existing behavior is evidence, not automatically the correct contract.
 
 ## The scenario is a merchant journey
 
@@ -108,9 +108,9 @@ The spec owns:
 - values returned from one call and supplied to the next;
 - intermediate and terminal assertions.
 
-Operations perform one API call. Fixtures perform setup and cleanup. JSON request fixtures provide neutral reusable shapes. Test-data factories provide fresh synthetic values. Connector files contain only requirements, request overrides, expected-value differences and reasoned exclusions.
+Resource API adapters perform one API call. Fixtures perform setup and cleanup. Evidence modules perform read-only verification. JSON request fixtures provide neutral reusable shapes. Test-data factories provide fresh synthetic values. Connector files contain only requirements, request overrides, expected-value differences and reasoned exclusions.
 
-Keep framework implementation modules directly under `tests/e2e/framework/` and their unit tests under `tests/e2e/framework/__tests__/`. Merchant journeys belong only under `tests/e2e/scenarios/` as `.spec.ts`; do not mix framework unit tests with executable connector scenarios.
+Keep only the author-facing `fixtures.ts`, `connector.ts`, `scenario.ts`, `request.ts`, and `json.ts` modules directly under `tests/e2e/framework/`. Group internal implementation by its stable boundary: `api/`, `setup/`, `connectors/`, `evidence/`, `browser/`, `webhooks/`, and `runtime/`. Mirror those boundaries under `framework/__tests__/`. Merchant journeys belong only under `tests/e2e/scenarios/` as `.spec.ts`; do not mix framework unit tests with executable connector scenarios.
 
 Do not hide a journey in a runner, fixture, operation, generic polling callback, placeholder interpolation or mutable shared state. A reviewer must understand the complete journey from the spec in seconds.
 
@@ -125,7 +125,7 @@ An ordinary new scenario must not require framework changes. Change framework co
 5. Include all prerequisite calls needed to reach the merchant outcome and consume the artifacts they produce.
 6. Add strict assertions at meaningful checkpoints and the terminal outcome. A pending state is not success unless that state is the documented purpose of the scenario.
 7. Apply connector differences through stable call IDs and typed configuration. Never branch on connector names inside a shared spec.
-8. Run `npm run check`, `npm run list`, and the affected real sandbox journey. Run the full connector suite when shared test data, operations, fixtures or framework behavior changed.
+8. Run `npm run check`, `npm run list`, and the affected real sandbox journey. Run the full connector suite when shared test data, resource adapters, fixtures or framework behavior changed.
 9. Review the published diff as a new testing-team contributor. Remove hidden behavior, duplicated journeys, unproven claims and unnecessary extension points.
 
 ## Final self-review

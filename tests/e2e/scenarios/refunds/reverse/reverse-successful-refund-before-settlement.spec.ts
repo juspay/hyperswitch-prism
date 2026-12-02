@@ -31,7 +31,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, refunds, report, expected }) => {
+  async ({ connector, merchant, payments, refunds, evidence, report, expected }) => {
     const customer = createCustomer();
     const payment = await report.step("Capture the refundable payment", () =>
       payments.createPayment("refund-reversal-payment", {
@@ -117,7 +117,7 @@ test(
       ({ actual, expected }) => expect(actual).toMatchObject(expected),
     );
 
-    const recorded = await refunds.readRecordedRefundReversal(
+    const recorded = await evidence.readRefundReversal(
       refund.refund_id,
       payment.payment_id,
     );

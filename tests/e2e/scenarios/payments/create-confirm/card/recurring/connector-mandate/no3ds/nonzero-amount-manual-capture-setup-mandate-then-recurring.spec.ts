@@ -33,7 +33,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, evidence, report, expected }) => {
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const customer = createCustomer();
@@ -219,7 +219,7 @@ test(
     });
 
     await report.step("Verify the accepted capture state", async () => {
-      const recorded = await payments.readRecordedPayment(
+      const recorded = await evidence.readPayment(
         setupPayment.payment_id,
       );
       await report.check(
@@ -238,7 +238,7 @@ test(
     });
 
     await report.step("Verify the mandate remains active", async () => {
-      const recorded = await payments.readRecordedMandate(mandateId);
+      const recorded = await evidence.readMandate(mandateId);
       await report.check(
         "Recorded connector mandate",
         {
@@ -340,7 +340,7 @@ test(
     );
 
     await report.step("Verify the recorded recurring payment", async () => {
-      const recorded = await payments.readRecordedPayment(
+      const recorded = await evidence.readPayment(
         recurringPayment.payment_id,
       );
       await report.check(

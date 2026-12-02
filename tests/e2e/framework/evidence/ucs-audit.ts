@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { TestInfo } from "@playwright/test";
-import type { CompletedApiCall } from "./hyperswitch-client.js";
+import type { CompletedApiCall } from "../api/client.js";
 
 const execFileAsync = promisify(execFile);
 type AuditEvent = Record<string, unknown> & {

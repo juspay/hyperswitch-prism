@@ -173,7 +173,7 @@ expression scripts.
 
 - Scenarios own sequences, dynamic IDs, dependencies between responses, and base
   expectations.
-- Operations own one HS API call and apply the override identified by the call ID.
+- Resource API adapters own one HS API call and apply the override identified by the call ID.
 - Connector definitions own only minimal sandbox request and exact-value
   expectation differences.
 - Credentials and connector-account metadata stay in the external approved

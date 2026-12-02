@@ -1,10 +1,11 @@
-import { createReference } from "../test-data.js";
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import type { ConnectorDefinition, JsonObject } from "./types.js";
-import { loadConnectorCredentials } from "./connector-credentials.js";
-import { configuration } from "./configuration.js";
-import { HyperswitchClient, stringField } from "./hyperswitch-client.js";
+import { createReference } from "../../test-data.js";
+import { HyperswitchClient, stringField } from "../api/client.js";
+import type { ConnectorDefinition } from "../connector.js";
+import { loadConnectorCredentials } from "../connectors/credentials.js";
+import type { JsonObject } from "../json.js";
+import { configuration } from "../runtime/configuration.js";
 
 export type TestMerchant = {
   merchantId: string;

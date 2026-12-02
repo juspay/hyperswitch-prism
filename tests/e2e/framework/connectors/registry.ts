@@ -1,13 +1,13 @@
 import { readdir } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { scenarioIds, type ScenarioId } from "../scenarios/catalog.js";
-import { isConnector, type Connector } from "./connector.js";
+import { scenarioIds, type ScenarioId } from "../../scenarios/catalog.js";
+import { isConnector, type Connector } from "../connector.js";
 
 export async function loadConnectors(): Promise<Connector<ScenarioId>[]> {
   const connectorsDirectory = join(
     dirname(fileURLToPath(import.meta.url)),
-    "../connectors",
+    "../../connectors",
   );
   const runtimeExtension = extname(fileURLToPath(import.meta.url));
   const directories = (

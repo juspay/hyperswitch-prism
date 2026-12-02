@@ -31,7 +31,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, refunds, report, expected }) => {
+  async ({ connector, merchant, payments, refunds, evidence, report, expected }) => {
     const customer = createCustomer();
     const payment = await report.step("Capture the payment", async () => {
       const response = await payments.createPayment("partial-refund-payment", {
@@ -114,7 +114,7 @@ test(
       return response;
     });
 
-    const recorded = await refunds.readRecordedRefund(
+    const recorded = await evidence.readRefund(
       refund.refund_id,
       payment.payment_id,
     );

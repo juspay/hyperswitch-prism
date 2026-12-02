@@ -1,10 +1,9 @@
 import type {
   ExpectationOverride,
-  JsonObject,
-  JsonValue,
   RequestOverride,
   ScenarioOverrides,
-} from "./types.js";
+} from "../connector.js";
+import type { JsonObject, JsonValue } from "../json.js";
 
 type RequestOperation = keyof NonNullable<ScenarioOverrides["requests"]>;
 

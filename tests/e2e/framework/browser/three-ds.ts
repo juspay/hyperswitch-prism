@@ -1,5 +1,5 @@
 import type { FrameLocator, Page } from "@playwright/test";
-import type { ThreeDsChallenge } from "./types.js";
+import type { ThreeDsChallenge } from "../connector.js";
 
 export function challengeActionLabel(challenge: ThreeDsChallenge): string {
   return challenge.kind === "submit-form"

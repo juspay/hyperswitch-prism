@@ -33,7 +33,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, evidence, report, expected }) => {
     const card = createCard(connector.card);
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
@@ -180,7 +180,7 @@ test(
       setupPayment.network_transaction_id,
       "network_transaction_id",
     );
-    const recordedReference = await payments.readRecordedNetworkTransactionReference(
+    const recordedReference = await evidence.readNetworkTransactionReference(
       setupPayment.payment_id,
     );
     await report.check(
@@ -343,7 +343,7 @@ test(
       },
     );
 
-    const recordedRecurring = await payments.readRecordedPayment(
+    const recordedRecurring = await evidence.readPayment(
       recurringPayment.payment_id,
     );
     await report.check(

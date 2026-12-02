@@ -7,8 +7,8 @@ import {
   playwrightArguments,
   projectsForConnector,
   ucsUrlForHsContainer,
-} from "../framework/e2e-command.js";
-import { loadConnectors } from "../framework/connector-registry.js";
+} from "../framework/runtime/command.js";
+import { loadConnectors } from "../framework/connectors/registry.js";
 
 if (process.env.CI) {
   throw new Error("The local E2E runner is unavailable in CI");

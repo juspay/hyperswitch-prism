@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { CardData } from "./framework/types.js";
+import type { CardData } from "./framework/connector.js";
 
 export const testReturnUrl = "https://example.com";
 

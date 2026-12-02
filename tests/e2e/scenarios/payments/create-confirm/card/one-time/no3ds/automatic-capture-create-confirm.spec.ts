@@ -38,7 +38,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, evidence, report, expected }) => {
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const customer = createCustomer();
@@ -196,7 +196,7 @@ test(
     // 2. Read recorded facts for this payment and its active attempt.
     // This does not trigger or prove a fresh processor PSync call.
     await report.step("Verify recorded automatic payment", async () => {
-      const recorded = await payments.readRecordedPayment(payment.payment_id);
+      const recorded = await evidence.readPayment(payment.payment_id);
       await report.check(
         "Recorded payment outcome",
         {

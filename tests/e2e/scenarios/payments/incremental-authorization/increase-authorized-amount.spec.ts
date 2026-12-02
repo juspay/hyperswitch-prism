@@ -32,7 +32,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, evidence, report, expected }) => {
     const customer = createCustomer();
     const billingAddress = createAddress();
 
@@ -173,7 +173,7 @@ test(
       );
     });
 
-    const recorded = await payments.readRecordedPayment(payment.payment_id);
+    const recorded = await evidence.readPayment(payment.payment_id);
     await report.check(
       "Recorded incremental authorization outcome",
       {

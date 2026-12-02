@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isUnavailableEvidence } from "../database-evidence.js";
+import { isUnavailableEvidence } from "../../evidence/database.js";
 
 test("recognizes only explicit unavailable-evidence values", () => {
   assert.equal(

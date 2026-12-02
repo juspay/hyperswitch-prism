@@ -46,16 +46,18 @@ const payment = await payments.createPayment(
 
 The JSON fixture owns neutral reusable fields. The spec owns the business journey and every choice that changes its meaning. Do not move confirmation, capture, 3DS, mandate or customer decisions into a generic helper. Fixed external protocol samples such as webhook payloads may also use JSON. Synthetic cards, addresses, customers and generated references remain fresh values from `test-data.ts`.
 
+Do not add a generic `test-data/responses/` directory for live API outcomes. Responses are generated runtime state; each spec selects and asserts its stable expected fields at the point where the response is consumed. Store a JSON payload only when it is itself fixed input to an external protocol, such as a synthetic webhook event.
+
 ## What changes for each contribution
 
 | Contribution | Expected change |
 | --- | --- |
-| Another journey using existing operations | One path-matched catalog entry and one shared spec resolved with `scenarioFromFile`. No fixture or operation changes. |
+| Another journey using existing resource adapters | One path-matched catalog entry and one shared spec resolved with `scenarioFromFile`. No fixture or adapter changes. |
 | Another connector | One `connectors/<connector-id>/merchant_01.ts` default export and external sandbox credentials. Discovery registers it automatically. Restart the stack to apply UCS-only routing. |
 | A processor-required request difference | Data in that connector's override for the shared scenario ID. |
 | Unsupported behavior | An exclusion on the connector with a reason; the shared test remains registered and reports skipped. |
-| A genuinely new HS endpoint | Add one small method to its resource's `*-operations.ts` module (`payment-operations.ts` for `/payments`). It forwards API fields, validates the response shape, and returns the full response. It does not call other mutating operations. |
-| A new resource family | Add its resource module and fixture, reusing the HTTP client and assertions: for example, `/refunds` uses `refund-operations.ts` and the `refunds` fixture. Keep its journey in the spec. |
+| A genuinely new HS endpoint | Add one small method to its resource adapter under `framework/api/` (`payments.ts` for `/payments`). It forwards API fields, validates the response shape, and returns the full response. It does not call other mutating operations. |
+| A new resource family | Add its resource adapter and fixture, reusing the HTTP client and assertions: for example, `/refunds` uses `api/refunds.ts` and the `refunds` fixture. Keep its journey in the spec. |
 | Another sandbox 3DS page with an existing interaction | Set the test card and exact frame/control selectors in `threeDsChallenge`. Run the existing redirect-challenge spec for that connector. |
 
 ### 3DS in Playwright
@@ -69,7 +71,7 @@ Use Playwright locators and observable browser conditions. If neither shared
 interaction can model a real sandbox page, discuss that interaction before
 extending the framework. Do not add connector-name branching or fixed sleeps.
 
-New endpoints necessarily need an operation implementation; adding an ordinary scenario must not require editing a dispatcher or connector execution code. Its catalog entry is only the canonical ID; the spec owns metadata, setup requirements and the journey. Do not add an unimplemented operation in anticipation of future coverage.
+New endpoints necessarily need a resource-adapter method; adding an ordinary scenario must not require editing a dispatcher or connector execution code. Its catalog entry is only the canonical ID; the spec owns metadata, setup requirements and the journey. Do not add an unimplemented method in anticipation of future coverage.
 
 ## Connector differences
 
@@ -83,10 +85,10 @@ A scenario ID is the spec's relative path below `scenarios/`, without `.spec.ts`
 
 ## Boundaries
 
-- Specs own call order and expected business outcomes. They use public fixtures and shared operations, not raw HTTP clients, API keys, SQL, or custom reporting.
+- Specs own call order and expected business outcomes. They use public fixtures and shared resource adapters, not raw HTTP clients, API keys, SQL, or custom reporting.
 - Fixtures own setup and cleanup only. The public fixture type excludes raw HTTP, server keys, override internals, and generic polling callbacks.
-- Framework implementation modules live directly under `framework/`; their unit tests live under `framework/__tests__/`. Executable merchant journeys live only under `scenarios/` as `.spec.ts`.
-- Operations own individual API calls. HTTP retries and redirects are disabled. The HTTP client validates that responses are JSON objects; endpoint helpers validate fields needed for their returned types.
+- Only author-facing modules live directly under `framework/`. Internal modules are grouped by responsibility under `api/`, `setup/`, `connectors/`, `evidence/`, `browser/`, `webhooks/`, and `runtime/`; unit tests mirror those boundaries under `framework/__tests__/`. Executable merchant journeys live only under `scenarios/` as `.spec.ts`.
+- Resource adapters under `framework/api/` own individual API calls. They do not read the database, assert business outcomes, poll, or compose journeys. HTTP retries and redirects are disabled. The HTTP client validates that responses are JSON objects; resource adapters validate fields needed for their returned types.
 - Native Playwright assertions in specs own comparisons. `report.check` only groups the assertion and attaches selected expected/actual values. Database helpers return facts; the spec asserts what those facts must be.
 - The audit collector owns masked event correlation and attachments. It receives HTTP response identifiers through the client's response hook and buffers evidence until the report step finishes. The report helper only controls grouping and attachment order; it has no payment journey. Scenarios do not read Docker logs or implement masking. Audit collection is diagnostic; gateway checks remain required, and missing events cannot prove flow execution.
 - Request bodies follow HS's API. The suite accepts additional fields instead of mirroring or inventing a complete request schema.

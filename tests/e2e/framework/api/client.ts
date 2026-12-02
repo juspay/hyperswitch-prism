@@ -4,8 +4,8 @@ import {
   type APIRequestContext,
   type APIResponse,
 } from "@playwright/test";
-import { configuration } from "./configuration.js";
-import type { Json } from "./types.js";
+import type { Json } from "../json.js";
+import { configuration } from "../runtime/configuration.js";
 
 export type CompletedApiCall = {
   method: string;

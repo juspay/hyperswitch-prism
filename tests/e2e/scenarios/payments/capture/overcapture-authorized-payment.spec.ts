@@ -23,7 +23,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 });
 
 test.use({ scenario });
-test(scenario.title, async ({ connector, merchant, payments, report, expected }) => {
+test(scenario.title, async ({ connector, merchant, payments, evidence, report, expected }) => {
   const customer = createCustomer();
   const payment = await report.step("Authorize with overcapture enabled", async () => {
     const response = await payments.createPayment("overcapture-authorization", {
@@ -77,7 +77,7 @@ test(scenario.title, async ({ connector, merchant, payments, report, expected })
     );
   });
 
-  const recorded = await payments.readRecordedPayment(payment.payment_id);
+  const recorded = await evidence.readPayment(payment.payment_id);
   await report.check(
     "Recorded overcapture outcome",
     {

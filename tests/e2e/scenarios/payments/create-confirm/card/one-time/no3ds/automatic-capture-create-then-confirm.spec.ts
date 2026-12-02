@@ -37,7 +37,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, paymentMethods, evidence, report, expected }) => {
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const customer = createCustomer();
@@ -103,7 +103,7 @@ test(
     await report.step(
       "Verify checkout offers credit cards for this payment",
       async () => {
-        const response = await payments.listEligiblePaymentMethods(created);
+        const response = await paymentMethods.listEligibleForPayment(created);
         const methods = response.payment_methods;
         const offersCredit =
           Array.isArray(methods) &&
@@ -263,7 +263,7 @@ test(
 
     // Read stored facts without triggering connector synchronization.
     await report.step("Verify recorded automatic payment", async () => {
-      const recorded = await payments.readRecordedPayment(payment.payment_id);
+      const recorded = await evidence.readPayment(payment.payment_id);
       await report.check(
         "Recorded payment outcome",
         {

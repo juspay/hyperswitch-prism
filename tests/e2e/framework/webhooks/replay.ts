@@ -1,10 +1,10 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { HyperswitchClient, stringField } from "./hyperswitch-client.js";
-import type { TestMerchant } from "./merchant-setup.js";
-import type { PaymentResponse } from "./payment-operations.js";
-import type { ConnectorDefinition } from "./types.js";
+import { HyperswitchClient, stringField } from "../api/client.js";
+import type { PaymentResponse } from "../api/payments.js";
+import type { ConnectorDefinition } from "../connector.js";
+import type { TestMerchant } from "../setup/merchant.js";
 
-export class WebhookOperations {
+export class WebhookReplay {
   constructor(
     private readonly hs: HyperswitchClient,
     private readonly merchant: TestMerchant,

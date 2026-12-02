@@ -1,14 +1,18 @@
 import { test as base, type Page, type TestType } from "@playwright/test";
-import { HyperswitchClient } from "./hyperswitch-client.js";
-import { setupMerchant, type TestMerchant } from "./merchant-setup.js";
-import { PaymentOperations } from "./payment-operations.js";
-import { CustomerOperations } from "./customer-operations.js";
-import { WebhookOperations } from "./webhook-operations.js";
-import { RefundOperations } from "./refund-operations.js";
-import { UcsAudit } from "./ucs-audit.js";
-import { Report } from "./report.js";
-import { ScenarioOverrideResolver } from "./scenario-overrides.js";
-import type { ConnectorDefinition, JsonObject, Scenario } from "./types.js";
+import { HyperswitchClient } from "./api/client.js";
+import { CustomersApi } from "./api/customers.js";
+import { PaymentMethodsApi } from "./api/payment-methods.js";
+import { PaymentsApi } from "./api/payments.js";
+import { RefundsApi } from "./api/refunds.js";
+import type { ConnectorDefinition } from "./connector.js";
+import { ScenarioOverrideResolver } from "./connectors/overrides.js";
+import { DatabaseEvidence } from "./evidence/database.js";
+import { Report } from "./evidence/report.js";
+import { UcsAudit } from "./evidence/ucs-audit.js";
+import type { JsonObject } from "./json.js";
+import type { Scenario } from "./scenario.js";
+import { setupMerchant, type TestMerchant } from "./setup/merchant.js";
+import { WebhookReplay } from "./webhooks/replay.js";
 
 export type ScenarioFixtures = {
   page: Page;
@@ -18,10 +22,12 @@ export type ScenarioFixtures = {
     TestMerchant,
     "merchantId" | "profileId" | "merchantConnectorId"
   >;
-  payments: PaymentOperations;
-  customers: CustomerOperations;
-  webhooks: WebhookOperations;
-  refunds: RefundOperations;
+  payments: PaymentsApi;
+  paymentMethods: PaymentMethodsApi;
+  customers: CustomersApi;
+  webhooks: WebhookReplay;
+  refunds: RefundsApi;
+  evidence: DatabaseEvidence;
   report: Pick<Report, "step" | "check">;
   expected: <T extends JsonObject>(checkId: string, base: T) => T;
 };
@@ -147,16 +153,22 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
     await use(new Report(_audit, info));
   },
   payments: async ({ _hs, _merchant, _overrides }, use) => {
-    await use(new PaymentOperations(_hs, _merchant, _overrides));
+    await use(new PaymentsApi(_hs, _merchant, _overrides));
+  },
+  paymentMethods: async ({ _hs, _merchant }, use) => {
+    await use(new PaymentMethodsApi(_hs, _merchant));
   },
   customers: async ({ _hs, _merchant }, use) => {
-    await use(new CustomerOperations(_hs, _merchant));
+    await use(new CustomersApi(_hs, _merchant));
   },
   webhooks: async ({ _hs, _merchant, connector }, use) => {
-    await use(new WebhookOperations(_hs, _merchant, connector.webhookReplay));
+    await use(new WebhookReplay(_hs, _merchant, connector.webhookReplay));
   },
   refunds: async ({ _hs, _merchant, _overrides }, use) => {
-    await use(new RefundOperations(_hs, _merchant, _overrides));
+    await use(new RefundsApi(_hs, _merchant, _overrides));
+  },
+  evidence: async ({ _merchant }, use) => {
+    await use(new DatabaseEvidence(_merchant.merchantId));
   },
   expected: async ({ _overrides }, use) => {
     await use((checkId, base) => _overrides.expected(checkId, base));
