@@ -17,10 +17,10 @@ use grpc_api_types::payments::{
     PaymentMethodAuthenticationServicePostAuthenticateResponse,
     PaymentMethodAuthenticationServicePreAuthenticateRequest,
     PaymentMethodAuthenticationServicePreAuthenticateResponse, PaymentMethodServiceCreateRequest,
-    PaymentMethodServiceEligibilityRequest, PaymentMethodServiceGetRequest,
-    PaymentMethodServiceRechargeRequest, PaymentMethodServiceTokenizeRequest,
-    PaymentMethodServiceTokenizeResponse, PaymentServiceAuthorizeRequest,
-    PaymentServiceCaptureRequest, PaymentServiceCreateOrderRequest,
+    PaymentMethodServiceEligibilityRequest, PaymentMethodServiceGetAccountDetailsRequest,
+    PaymentMethodServiceGetRequest, PaymentMethodServiceRechargeRequest,
+    PaymentMethodServiceTokenizeRequest, PaymentMethodServiceTokenizeResponse,
+    PaymentServiceAuthorizeRequest, PaymentServiceCaptureRequest, PaymentServiceCreateOrderRequest,
     PaymentServiceCreateOrderResponse, PaymentServiceGetRequest, PaymentServiceRefundRequest,
     PaymentServiceVerifyRedirectResponseResponse, PaymentServiceVoidRequest,
     RefundServiceGetRequest,
@@ -1643,6 +1643,35 @@ impl
             timestamp: item.timestamp,
             state: resolved_state,
             connector_feature_data: item.connector_feature_data.clone(),
+        }
+    }
+}
+
+// Build account details directly from the composite payload, using the same
+// caller-token/tokenize-response precedence as the Get request.
+impl
+    ForeignFrom<(
+        &CompositePaymentMethodGetRequest,
+        Option<&PaymentMethodServiceTokenizeResponse>,
+    )> for PaymentMethodServiceGetAccountDetailsRequest
+{
+    fn foreign_from(
+        (item, tokenize_response): (
+            &CompositePaymentMethodGetRequest,
+            Option<&PaymentMethodServiceTokenizeResponse>,
+        ),
+    ) -> Self {
+        Self {
+            merchant_payment_method_id: item.merchant_payment_method_id.clone(),
+            connector_payment_method_id: item.connector_payment_method_id.clone(),
+            connector_feature_data: item.connector_feature_data.clone(),
+            metadata: item.metadata.clone(),
+            test_mode: item.test_mode,
+            payment_method_type: item.payment_method_type,
+            payment_method_token: get_payment_method_token(
+                item.payment_method_token.clone(),
+                tokenize_response,
+            ),
         }
     }
 }
