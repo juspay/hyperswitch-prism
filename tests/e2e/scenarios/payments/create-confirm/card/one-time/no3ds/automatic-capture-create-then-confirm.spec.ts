@@ -10,6 +10,7 @@ import {
   createReference,
   testReturnUrl,
 } from "../../../../../../test-data.js";
+import { request } from "../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "One-time No3DS card — automatic capture, create then confirm",
@@ -37,7 +38,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, paymentMethods, evidence, report, expected }) => {
+  async ({ connector, merchant, payments, paymentMethods, databaseEvidence, report, expected }) => {
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const customer = createCustomer();
@@ -53,7 +54,7 @@ test(
     const created = await report.step(
       "Create payment without confirmation",
       async () => {
-        const response = await payments.createPayment("initial-payment", {
+        const response = await payments.createPayment("initial-payment", request("card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",
@@ -76,7 +77,7 @@ test(
           merchant_order_reference_id: orderReference,
           order_details: orderDetails,
           return_url: testReturnUrl,
-        });
+        }));
 
         await report.check(
           "Created payment",
@@ -263,7 +264,7 @@ test(
 
     // Read stored facts without triggering connector synchronization.
     await report.step("Verify recorded automatic payment", async () => {
-      const recorded = await evidence.readPayment(payment.payment_id);
+      const recorded = await databaseEvidence.readPayment(payment.payment_id);
       await report.check(
         "Recorded payment outcome",
         {

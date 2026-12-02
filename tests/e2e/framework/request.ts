@@ -4,7 +4,6 @@ import cardMandatePayment from "../test-data/requests/card-mandate-payment.json"
 import cardPayment from "../test-data/requests/card-payment.json" with { type: "json" };
 import cardRecurringPayment from "../test-data/requests/card-recurring-payment.json" with { type: "json" };
 import refund from "../test-data/requests/refund.json" with { type: "json" };
-import walletPayment from "../test-data/requests/wallet-payment.json" with { type: "json" };
 import type { JsonObject } from "./json.js";
 
 const templates = {
@@ -14,7 +13,6 @@ const templates = {
   "card-payment.json": cardPayment,
   "card-recurring-payment.json": cardRecurringPayment,
   "refund.json": refund,
-  "wallet-payment.json": walletPayment,
 } as const;
 
 export type RequestTemplate = keyof typeof templates;

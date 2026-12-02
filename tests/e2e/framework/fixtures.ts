@@ -27,7 +27,7 @@ export type ScenarioFixtures = {
   customers: CustomersApi;
   webhooks: WebhookReplay;
   refunds: RefundsApi;
-  evidence: DatabaseEvidence;
+  databaseEvidence: DatabaseEvidence;
   report: Pick<Report, "step" | "check">;
   expected: <T extends JsonObject>(checkId: string, base: T) => T;
 };
@@ -167,7 +167,7 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
   refunds: async ({ _hs, _merchant, _overrides }, use) => {
     await use(new RefundsApi(_hs, _merchant, _overrides));
   },
-  evidence: async ({ _merchant }, use) => {
+  databaseEvidence: async ({ _merchant }, use) => {
     await use(new DatabaseEvidence(_merchant.merchantId));
   },
   expected: async ({ _overrides }, use) => {

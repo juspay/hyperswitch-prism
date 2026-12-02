@@ -32,7 +32,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, evidence, report, expected }) => {
+  async ({ connector, merchant, payments, databaseEvidence, report, expected }) => {
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const customer = createCustomer();
@@ -99,7 +99,7 @@ test(
     );
 
     await report.step("Verify recorded authorization", async () => {
-      const recorded = await evidence.readPayment(payment.payment_id);
+      const recorded = await databaseEvidence.readPayment(payment.payment_id);
       await report.check(
         "Authorized attempt",
         {
@@ -156,7 +156,7 @@ test(
     });
 
     await report.step("Verify recorded void", async () => {
-      const recorded = await evidence.readPayment(payment.payment_id);
+      const recorded = await databaseEvidence.readPayment(payment.payment_id);
       await report.check(
         "Voided attempt",
         {

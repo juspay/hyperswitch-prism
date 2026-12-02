@@ -46,6 +46,8 @@ const payment = await payments.createPayment(
 
 The JSON fixture owns neutral reusable fields. The spec owns the business journey and every choice that changes its meaning. Do not move confirmation, capture, 3DS, mandate or customer decisions into a generic helper. Fixed external protocol samples such as webhook payloads may also use JSON. Synthetic cards, addresses, customers and generated references remain fresh values from `test-data.ts`.
 
+Judge completeness from the composed request, not JSON line count alone. A request fixture must contain every stable, reusable field for that request family. The spec must visibly add fresh identifiers, payment-method data and choices that define the journey. Do not keep unused speculative templates, bypass an existing request fixture with a duplicate object literal, or copy deprecated and connector-specific fields merely because an older suite sent them.
+
 Do not add a generic `test-data/responses/` directory for live API outcomes. Responses are generated runtime state; each spec selects and asserts its stable expected fields at the point where the response is consumed. Store a JSON payload only when it is itself fixed input to an external protocol, such as a synthetic webhook event.
 
 ## What changes for each contribution

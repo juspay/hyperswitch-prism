@@ -1,3 +1,5 @@
 {
-  "amount_to_capture": 6000
+  "amount_to_capture": 6000,
+  "statement_descriptor_prefix": "SYNTHETIC",
+  "statement_descriptor_suffix": "E2E"
 }

@@ -30,7 +30,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 });
 
 test.use({ scenario });
-test(scenario.title, async ({ connector, merchant, payments, evidence, report }) => {
+test(scenario.title, async ({ connector, merchant, payments, databaseEvidence, report }) => {
   const sandboxCard = connector.threeDsFrictionlessCard;
   if (!sandboxCard)
     throw new Error("Frictionless 3DS test card is not configured");
@@ -103,7 +103,7 @@ test(scenario.title, async ({ connector, merchant, payments, evidence, report })
   );
 
   await report.step("Verify the recorded UCS payment", async () => {
-    const recorded = await evidence.readPayment(payment.payment_id);
+    const recorded = await databaseEvidence.readPayment(payment.payment_id);
     await report.check(
       "Recorded frictionless 3DS payment",
       {

@@ -32,7 +32,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, refunds, evidence, report, expected }) => {
+  async ({ connector, merchant, payments, refunds, databaseEvidence, report, expected }) => {
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const customer = createCustomer();
@@ -139,7 +139,7 @@ test(
     });
 
     await report.step("Verify recorded refund", async () => {
-      const recorded = await evidence.readRefund(
+      const recorded = await databaseEvidence.readRefund(
         refund.refund_id,
         payment.payment_id,
       );

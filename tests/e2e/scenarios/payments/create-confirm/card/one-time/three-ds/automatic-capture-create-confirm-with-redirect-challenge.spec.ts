@@ -15,6 +15,7 @@ import {
   challengeActionLabel,
   completeThreeDsChallenge,
 } from "../../../../../../framework/browser/three-ds.js";
+import { request } from "../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "One-time card — 3DS redirect challenge and automatic capture",
@@ -37,7 +38,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, evidence, report, expected, page }) => {
+  async ({ connector, merchant, payments, databaseEvidence, report, expected, page }) => {
     const challenge = connector.threeDsChallenge;
     if (!challenge) {
       throw new Error(
@@ -60,7 +61,7 @@ test(
     const payment = await report.step(
       "Create and confirm the 3DS payment",
       async () => {
-        const response = await payments.createPayment("three-ds-payment", {
+        const response = await payments.createPayment("three-ds-payment", request("card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",
@@ -89,7 +90,7 @@ test(
           merchant_order_reference_id: orderReference,
           order_details: orderDetails,
           return_url: testReturnUrl,
-        });
+        }));
         const expectedPreChallenge = expected("pre-challenge-fields", {
           status: "requires_customer_action",
           error_code: null,
@@ -275,7 +276,7 @@ test(
     );
 
     await report.step("Verify the recorded completed 3DS payment", async () => {
-      const recorded = await evidence.readPayment(completed.payment_id);
+      const recorded = await databaseEvidence.readPayment(completed.payment_id);
       await report.check(
         "Recorded completed 3DS payment",
         {

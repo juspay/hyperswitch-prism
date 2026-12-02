@@ -10,6 +10,7 @@ import {
   createReference,
   testReturnUrl,
 } from "../../../../../../test-data.js";
+import { request } from "../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "One-time No3DS card — manual capture, create then confirm",
@@ -36,7 +37,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, evidence, report, expected }) => {
+  async ({ connector, merchant, payments, databaseEvidence, report, expected }) => {
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const customer = createCustomer();
@@ -52,7 +53,7 @@ test(
     const created = await report.step(
       "Create payment without confirmation",
       async () => {
-        const response = await payments.createPayment("initial-payment", {
+        const response = await payments.createPayment("initial-payment", request("card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",
@@ -75,7 +76,7 @@ test(
           merchant_order_reference_id: orderReference,
           order_details: orderDetails,
           return_url: testReturnUrl,
-        });
+        }));
 
         await report.check(
           "Created payment",
@@ -228,7 +229,7 @@ test(
 
     // Read stored facts without triggering connector synchronization.
     await report.step("Verify recorded authorization", async () => {
-      const recorded = await evidence.readPayment(payment.payment_id);
+      const recorded = await databaseEvidence.readPayment(payment.payment_id);
       await report.check(
         "Recorded payment outcome",
         {
@@ -248,11 +249,11 @@ test(
       const response = await payments.capturePayment(
         "full-capture",
         payment.payment_id,
-        {
+        request("capture.json", {
           amount_to_capture: 6000,
           statement_descriptor_prefix: "SYNTHETIC",
           statement_descriptor_suffix: "E2E",
-        },
+        }),
       );
       const expectedCapture = expected("capture-fields", {
         status: "succeeded",
@@ -289,7 +290,7 @@ test(
     });
 
     await report.step("Verify recorded capture response", async () => {
-      const recorded = await evidence.readPayment(payment.payment_id);
+      const recorded = await databaseEvidence.readPayment(payment.payment_id);
       await report.check(
         "Captured attempt",
         {

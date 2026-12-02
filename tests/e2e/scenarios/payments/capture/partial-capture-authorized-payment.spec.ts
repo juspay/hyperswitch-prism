@@ -25,7 +25,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 });
 
 test.use({ scenario });
-test(scenario.title, async ({ connector, merchant, payments, evidence, report, expected }) => {
+test(scenario.title, async ({ connector, merchant, payments, databaseEvidence, report, expected }) => {
   const billingAddress = createAddress();
   const shippingAddress = createAddress({ line1: "2" });
   const customer = createCustomer();
@@ -82,7 +82,7 @@ test(scenario.title, async ({ connector, merchant, payments, evidence, report, e
     );
   });
 
-  const recorded = await evidence.readPayment(payment.payment_id);
+  const recorded = await databaseEvidence.readPayment(payment.payment_id);
   await report.check(
     "Recorded partial-capture outcome",
     {

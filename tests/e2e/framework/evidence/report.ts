@@ -17,7 +17,7 @@ export class Report {
     await test.step(name, async () => {
       if (isUnavailableEvidence(comparison.actual)) {
         this.info.annotations.push({
-          type: "Optional DB check unavailable",
+          type: "Optional database check unavailable",
           description: `${name}: ${comparison.actual.reason}`,
         });
         return;

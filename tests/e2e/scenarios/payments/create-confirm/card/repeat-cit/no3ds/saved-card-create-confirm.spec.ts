@@ -10,6 +10,7 @@ import {
   createReference,
   testReturnUrl,
 } from "../../../../../../test-data.js";
+import { request } from "../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Repeat a customer-initiated payment with a saved card",
@@ -38,7 +39,7 @@ test(
     customers,
     payments,
     paymentMethods,
-    evidence,
+    databaseEvidence,
     report,
     expected,
   }) => {
@@ -82,7 +83,7 @@ test(
     });
 
     const initial = await report.step("Pay and save the card", async () => {
-      const response = await payments.createPayment("save-card-payment", {
+      const response = await payments.createPayment("save-card-payment", request("card-payment.json", {
         profile_id: merchant.profileId,
         amount: 6000,
         currency: "USD",
@@ -101,7 +102,7 @@ test(
         metadata: { operation: "save_card" },
         merchant_order_reference_id: createReference("order"),
         return_url: testReturnUrl,
-      });
+      }));
       await report.check(
         "Saved-card initial payment fields",
         {
@@ -166,7 +167,7 @@ test(
     const repeatIntent = await report.step(
       "Create the repeat payment intent",
       () =>
-        payments.createPayment("repeat-payment-intent", {
+        payments.createPayment("repeat-payment-intent", request("card-payment.json", {
           profile_id: merchant.profileId,
           amount: 4000,
           currency: "USD",
@@ -177,7 +178,7 @@ test(
           description: "Synthetic saved-card repeat payment",
           merchant_order_reference_id: createReference("order"),
           return_url: testReturnUrl,
-        }),
+        })),
     );
 
     const repeated = await report.step(
@@ -227,7 +228,7 @@ test(
     );
 
     for (const payment of [initial, repeated]) {
-      const recorded = await evidence.readPayment(payment.payment_id);
+      const recorded = await databaseEvidence.readPayment(payment.payment_id);
       await report.check(
         `Recorded saved-card payment ${payment.payment_id === initial.payment_id ? "initial" : "repeat"}`,
         {

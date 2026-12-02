@@ -9,6 +9,7 @@ import {
   createReference,
   testReturnUrl,
 } from "../../../test-data.js";
+import { request } from "../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Reverse a successful refund before settlement",
@@ -31,10 +32,10 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, refunds, evidence, report, expected }) => {
+  async ({ connector, merchant, payments, refunds, databaseEvidence, report, expected }) => {
     const customer = createCustomer();
     const payment = await report.step("Capture the refundable payment", () =>
-      payments.createPayment("refund-reversal-payment", {
+      payments.createPayment("refund-reversal-payment", request("card-payment.json", {
         profile_id: merchant.profileId,
         amount: 6000,
         currency: "USD",
@@ -50,7 +51,7 @@ test(
         description: "Synthetic refundable payment",
         merchant_order_reference_id: createReference("order"),
         return_url: testReturnUrl,
-      }));
+      })));
     await report.check(
       "Refund-reversal payment fields",
       {
@@ -73,11 +74,11 @@ test(
     );
 
     const refund = await report.step("Create the reversible refund", () =>
-      refunds.createRefund("reversible-refund", {
+      refunds.createRefund("reversible-refund", request("refund.json", {
         payment_id: payment.payment_id,
         amount: 2000,
         reason: "REVERSIBLE TEST REFUND",
-      }));
+      })));
     await report.check(
       "Reversible refund fields",
       {
@@ -117,7 +118,7 @@ test(
       ({ actual, expected }) => expect(actual).toMatchObject(expected),
     );
 
-    const recorded = await evidence.readRefundReversal(
+    const recorded = await databaseEvidence.readRefundReversal(
       refund.refund_id,
       payment.payment_id,
     );

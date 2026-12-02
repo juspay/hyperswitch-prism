@@ -60,11 +60,13 @@ export class UcsAudit {
     const route = call.path.split("?")[0];
     if (!["payments", "refunds"].includes(route.split("/")[1])) return;
     const label = `${call.method} ${route}`;
-    if (process.env.E2E_EXTERNAL_HS) {
+    if (process.env.E2E_EXTERNAL_HS || process.env.E2E_UCS_BASE_URL) {
       this.pending.push({
         label,
         events: [],
-        reason: "UCS audit logs are unavailable for an externally managed HS target",
+        reason: process.env.E2E_EXTERNAL_HS
+          ? "UCS audit logs are unavailable for an externally managed HS target"
+          : "UCS audit logs are unavailable for a developer-run UCS process",
       });
       return;
     }

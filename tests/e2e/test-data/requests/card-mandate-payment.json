@@ -4,5 +4,12 @@
   "payment_method": "card",
   "payment_method_type": "credit",
   "return_url": "https://example.com",
-  "setup_future_usage": "off_session"
+  "setup_future_usage": "off_session",
+  "description": "Synthetic E2E mandate setup",
+  "statement_descriptor_name": "SYNTHETIC",
+  "statement_descriptor_suffix": "E2E",
+  "metadata": {
+    "test_suite": "ucs_e2e",
+    "payment_journey": "mandate_setup"
+  }
 }

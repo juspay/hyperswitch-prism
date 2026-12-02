@@ -189,7 +189,7 @@ const payment = await report.step("Create and confirm payment", async () => {
 });
 
 await report.step("Verify recorded payment outcome", async () => {
-  const recorded = await evidence.readPayment(payment.payment_id);
+  const recorded = await databaseEvidence.readPayment(payment.payment_id);
   await report.check("Recorded payment outcome", {
     actual: recorded,
     expected: {
@@ -283,7 +283,9 @@ Read the payment and its active attempt from the test HS database
   -> check gateway, attempt status, connector transaction ID presence and customer record existence
 ```
 
-`evidence.readPayment(payment.payment_id)` returns the recorded `gateway`, `attemptStatus`, `connectorTransactionIdPresent`, and `customerRecordExists`. `evidence.readMandate(mandateId)` returns only mandate status/type, connector name, and boolean presence checks for processor and payment-method references. Customer contact data and generated reference values are not read into reports. Status is asserted in the spec rather than used to filter the query. Both queries use a read-only session; an existing stack should also supply SELECT-only credentials through `HS_DATABASE_URL` for least privilege. The local default remains the stack's database account.
+`databaseEvidence.readPayment(payment.payment_id)` returns the recorded `gateway`, `attemptStatus`, `connectorTransactionIdPresent`, and `customerRecordExists`. `databaseEvidence.readMandate(mandateId)` returns only mandate status/type, connector name, and boolean presence checks for processor and payment-method references. Customer contact data and generated reference values are not read into reports. Status is asserted in the spec rather than used to filter the query. Both queries use a read-only session.
+
+Database evidence is automatic only when this runner starts the managed HS stack and its PostgreSQL service. Supplying any `--hs` URL, including localhost, selects an externally managed HS target; database checks then become non-blocking unavailable annotations unless the advanced `HS_DATABASE_URL` override is deliberately supplied. Testers do not need to discover or enter a database URL for integration or sandbox runs. A scenario that needs a database value to construct its next request, such as network-transaction-ID recurring, is skipped when that value is unavailable.
 
 The database read does not trigger or prove a fresh processor PSync call. It requires the corresponding HS database schema.
 
@@ -361,7 +363,7 @@ void, and network-token recurring. Wallet decryption modes
 require separate executable scenarios plus approved Google Pay TEST token and
 key material. Planned-file presence does not assert API or connector support.
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md) for the reference pattern, file boundaries, and review checklist. Before implementing connector differences, follow [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md). The supported public fixture API is `test`, `connector`, `scenario`, `merchant` identifiers, `customers`, `payments`, `paymentMethods`, `refunds`, `webhooks`, `evidence`, `expected`, `report`, and Playwright's `page` for browser journeys.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) for the reference pattern, file boundaries, and review checklist. Before implementing connector differences, follow [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md). The supported public fixture API is `test`, `connector`, `scenario`, `merchant` identifiers, `customers`, `payments`, `paymentMethods`, `refunds`, `webhooks`, `databaseEvidence`, `expected`, `report`, and Playwright's `page` for browser journeys.
 
 Scenarios belong to the shared superset under `scenarios/`. `scenarios/catalog.ts` contains implemented scenario IDs only; each spec owns the metadata displayed in reports. Playwright runs every implemented scenario for each discovered synthetic merchant variant by default. A variant may exclude a scenario only with a nonempty reason. Keep merchant differences in `connectors/`; do not copy scenarios into connector directories. A variant name such as `merchant_01` is only a synthetic configuration label: setup creates a fresh merchant for every test.
 
