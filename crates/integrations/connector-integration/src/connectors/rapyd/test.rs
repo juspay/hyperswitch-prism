@@ -819,10 +819,16 @@ fn recurring_requests_forward_optional_payment_details() -> TestResult {
     })?;
     let setup = serde_json::to_value(setup)?;
     let repeat = serde_json::to_value(repeat)?;
+    if setup.get("client_details")
+        != Some(&json!({ "java_enabled": false, "time_zone_offset": -60 }))
+        || repeat.get("client_details").is_some()
+        || repeat.get("complete_payment_url").is_some()
+        || repeat.get("error_payment_url").is_some()
+    {
+        return Err("customer interaction fields must not be sent in repeat payments".into());
+    }
     for wire in [&setup, &repeat] {
-        if wire.get("client_details")
-            != Some(&json!({ "java_enabled": false, "time_zone_offset": -60 }))
-            || wire.get("address") != Some(&json!({ "name": "Test User", "country": "US" }))
+        if wire.get("address") != Some(&json!({ "name": "Test User", "country": "US" }))
             || wire.get("receipt_email") != Some(&json!("guest@example.com"))
         {
             return Err("recurring payment details were not forwarded".into());

@@ -176,9 +176,12 @@ message CompositeAuthorizeRequest {
   // Merchant account context supplied by the caller.
   optional MerchantDetails merchant_details = 71;
 
+  // Merchant's identifier for a previously stored payment method.
+  optional string merchant_payment_method_id = 72;
+
   // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
   // PaymentServiceAuthorizeRequest.
-  optional uint64 payment_expiry = 72;
+  optional uint64 payment_expiry = 73;
 }
 
 // Status of the composite authorize flow — indicates whether the flow is complete or needs a redirect.

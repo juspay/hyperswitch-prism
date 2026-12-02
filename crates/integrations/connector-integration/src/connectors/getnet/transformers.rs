@@ -1993,6 +1993,7 @@ fn build_threeds_authentication_data(response: &GetnetThreeDsResponse) -> Authen
         acs_reference_number: None,
         directory_server_id: None,
         scheme_id: None,
+        authentication_stage: None,
     }
 }
 

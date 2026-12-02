@@ -536,6 +536,21 @@ message ThreeDsSdkInformation {
   optional ThreeDsSdkDeviceDetails device_details = 9;
 }
 
+// Server-selected stage of a connector-managed authentication flow. Forward
+// this value from the previous response; browser callbacks must not set it.
+enum AuthenticationStage {
+  // Call PreAuthenticate to begin connector-managed 3DS.
+  AUTHENTICATION_STAGE_UNSPECIFIED = 0;
+  // Complete browser device-data collection, then call Authenticate.
+  AUTHENTICATION_STAGE_DEVICE_DATA_COLLECTION_PENDING = 1;
+  // Complete the issuer challenge, then call PostAuthenticate.
+  AUTHENTICATION_STAGE_CHALLENGE_PENDING = 2;
+  // Call Authorize with the returned authentication data.
+  AUTHENTICATION_STAGE_READY_TO_AUTHORIZE = 3;
+  // Stop the flow and report authentication failure; do not call Authorize.
+  AUTHENTICATION_STAGE_FAILED = 4;
+}
+
 // Transaction status from authentication/verification process
 enum TransactionStatus {
   TRANSACTION_STATUS_UNSPECIFIED = 0; // Default value
@@ -872,7 +887,8 @@ enum Connector {
   REDDOT = 156;
   PAYHOUND = 157;
   REVPAY = 158;
-  FIRE = 159;
+  KGP = 159;
+  FIRE = 160;
 }
 
 // Payment method types
@@ -1246,6 +1262,9 @@ message AuthenticationData {
   // Card scheme resolved for this authentication (EMVCo schemeId), sent for
   // cobadged cards.
   optional string scheme_id = 22;
+  // Current stage of connector-managed authentication, separate from the
+  // issuer's trans_status. Omitted for external authentication pass-through.
+  optional AuthenticationStage authentication_stage = 23;
 }
 
 // Details of customer acceptance for mandates or terms
@@ -6300,6 +6319,17 @@ message RevpayConfig {
   optional string base_url = 50;
 }
 
+message KgpConfig {
+  // KGP/OMISE secret key (`skey_...`) used for charges, captures, reversals, and refunds.
+  SecretString api_key = 1;
+  // KGP/OMISE public key (`pkey_...`) used only for card tokenization.
+  optional SecretString public_key = 2;
+  // KGP/OMISE API host, normally `https://api.omise.co/`.
+  optional string base_url = 50;
+  // KGP/OMISE vault host used for tokenization, normally `https://vault.omise.co/`.
+  optional string secondary_base_url = 51;
+}
+
 // Fire (fire.com) open banking. Protected API calls use a short-lived Bearer
 // access token obtained from POST /business/v1/apps/accesstokens.
 message FireConfig {
@@ -6688,8 +6718,10 @@ message ConnectorSpecificConfig {
     RevpayConfig revpay = 169;
     // NETCETERA = 50
     NetceteraConfig netcetera = 170;
-    // FIRE = 159
-    FireConfig fire = 171;
+    // KGP = 159
+    KgpConfig kgp = 171;
+    // FIRE = 160
+    FireConfig fire = 172;
   }
 }
 

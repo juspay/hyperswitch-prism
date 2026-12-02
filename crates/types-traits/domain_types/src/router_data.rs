@@ -1225,6 +1225,12 @@ pub enum ConnectorSpecificConfig {
         ican_to: Secret<String>,
         base_url: Option<String>,
     },
+    Kgp {
+        api_key: Secret<String>,
+        public_key: Option<Secret<String>>,
+        base_url: Option<String>,
+        secondary_base_url: Option<String>,
+    },
 }
 
 /// Config-patch key for a `ConnectorSpecificConfig` variant.
@@ -1703,6 +1709,7 @@ impl ConnectorSpecificConfig {
                 ican_to,
                 base_url
             },
+            Kgp { api_key },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
             Paydotcom { api_key },
@@ -1774,6 +1781,9 @@ impl ConnectorSpecificConfig {
                 secondary_base_url, ..
             }
             | Self::Mollie {
+                secondary_base_url, ..
+            }
+            | Self::Kgp {
                 secondary_base_url, ..
             }
             | Self::Truelayer {
@@ -2277,6 +2287,7 @@ impl ConnectorSpecificConfig {
                     ican_to,
                     base_url
                 },
+                Kgp { api_key },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
                 Paydotcom { api_key },
@@ -3147,6 +3158,12 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 refresh_token: fire.refresh_token.ok_or_else(err)?,
                 ican_to: fire.ican_to.ok_or_else(err)?,
                 base_url: fire.base_url,
+            }),
+            AuthType::Kgp(kgp) => Ok(Self::Kgp {
+                api_key: kgp.api_key.ok_or_else(err)?,
+                public_key: kgp.public_key,
+                base_url: kgp.base_url,
+                secondary_base_url: kgp.secondary_base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4674,6 +4691,23 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         refresh_token: api_secret.clone(),
                         ican_to: key2.clone(),
                         base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Kgp => match auth {
+                    // api_key = Omise secret key (api.omise.co)
+                    // key1    = Omise public key (vault.omise.co tokens)
+                    ConnectorAuthType::HeaderKey { api_key } => Ok(Self::Kgp {
+                        api_key: api_key.clone(),
+                        public_key: None,
+                        base_url: None,
+                        secondary_base_url: None,
+                    }),
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Kgp {
+                        api_key: api_key.clone(),
+                        public_key: Some(key1.clone()),
+                        base_url: None,
+                        secondary_base_url: None,
                     }),
                     _ => Err(err().into()),
                 },
