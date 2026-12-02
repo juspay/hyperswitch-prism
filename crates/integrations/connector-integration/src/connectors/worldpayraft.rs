@@ -54,6 +54,11 @@ pub(crate) mod headers {
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
 }
 
+fn normalize_raft_response_bytes(bytes: bytes::Bytes) -> bytes::Bytes {
+    let response = String::from_utf8_lossy(&bytes);
+    bytes::Bytes::copy_from_slice(response.as_bytes())
+}
+
 // =============================================================================
 // CREATE ALL PREREQUISITES
 // =============================================================================
@@ -124,6 +129,19 @@ macros::create_all_prerequisites!(
     ],
     amount_converters: [amount_converter: StringMajorUnit],
     member_functions: {
+        fn preprocess_response_bytes<F, FCD, Req, Res>(
+            &self,
+            _req: &RouterDataV2<F, FCD, Req, Res>,
+            bytes: bytes::Bytes,
+            _status_code: u16,
+        ) -> CustomResult<bytes::Bytes, errors::ConnectorError> {
+            // RAFT may echo UserDefinedData containing invalid UTF-8 even though
+            // the request and the rest of its JSON response are valid. User data
+            // is non-authoritative response data; replace malformed sequences so
+            // they cannot make an otherwise valid payment response undecodable.
+            Ok(normalize_raft_response_bytes(bytes))
+        }
+
         pub fn build_headers<F, FCD, Req, Res>(
             &self,
             req: &RouterDataV2<F, FCD, Req, Res>,
@@ -284,6 +302,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentsAuthorizeData<T>,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -373,6 +392,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentsIncrementalAuthorizationData,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -411,6 +431,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentsCaptureData,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -452,6 +473,7 @@ macros::macro_connector_implementation!(
     flow_request: RefundsData,
     flow_response: RefundsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -493,6 +515,7 @@ macros::macro_connector_implementation!(
     flow_request: RefundVoidPostRefundData,
     flow_response: RefundsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -530,6 +553,7 @@ macros::macro_connector_implementation!(
     flow_request: SetupMandateRequestData<T>,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -568,6 +592,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentVoidData,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -605,6 +630,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentsCancelPostCaptureData,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -656,6 +682,7 @@ macros::macro_connector_implementation!(
     flow_request: RepeatPaymentData<T>,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {

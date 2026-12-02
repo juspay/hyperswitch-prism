@@ -26,7 +26,10 @@ use domain_types::{
         GooglePayDecryptedData, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber,
         WalletData,
     },
-    router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
+    router_data::{
+        AdditionalPaymentMethodConnectorResponse, ConnectorResponseData, ConnectorSpecificConfig,
+        ErrorResponse, FlowStatus,
+    },
     router_data_v2::RouterDataV2,
 };
 use error_stack::ResultExt;
@@ -2104,6 +2107,18 @@ impl<F> TryFrom<ResponseRouterData<responses::JpmorganPaymentsResponse, Self>>
 
         Ok(Self {
             response,
+            resource_common_data: PaymentFlowData {
+                connector_response: item
+                    .response
+                    .payment_method_type
+                    .as_ref()
+                    .and_then(|method| {
+                        method.connector_response(
+                            item.router_data.resource_common_data.payment_method_type,
+                        )
+                    }),
+                ..item.router_data.resource_common_data
+            },
             ..item.router_data
         })
     }
@@ -2174,6 +2189,87 @@ fn map_transaction_state_to_attempt_status(
         | responses::JpmorganTransactionState::Error => AttemptStatus::Failure,
         responses::JpmorganTransactionState::Pending => AttemptStatus::Pending,
         responses::JpmorganTransactionState::Voided => AttemptStatus::Voided,
+    }
+}
+
+impl responses::PaymentMethodType {
+    fn connector_response(
+        &self,
+        payment_method_type: Option<common_enums::PaymentMethodType>,
+    ) -> Option<ConnectorResponseData> {
+        let network = self.network_response()?;
+        let mut payment_checks = serde_json::Map::new();
+        if let Some(code) = &network.address_verification_result_code {
+            payment_checks.insert("avs_result".to_string(), serde_json::json!(code));
+        }
+        if let Some(description) = &network.address_verification_result {
+            payment_checks.insert(
+                "avs_description".to_string(),
+                serde_json::json!(description),
+            );
+        }
+        if let Some(code) = &network.card_verification_result_code {
+            payment_checks.insert(
+                "card_validation_result".to_string(),
+                serde_json::json!(code),
+            );
+        }
+        if let Some(description) = &network.card_verification_result {
+            payment_checks.insert(
+                "card_validation_description".to_string(),
+                serde_json::json!(description),
+            );
+        }
+        if payment_checks.is_empty() {
+            return None;
+        }
+        let payment_checks = Some(serde_json::Value::Object(payment_checks));
+        let additional_payment_method_data = match payment_method_type {
+            Some(common_enums::PaymentMethodType::ApplePay) => {
+                AdditionalPaymentMethodConnectorResponse::ApplePay {
+                    auth_code: None,
+                    payment_checks,
+                    device_pan_bin: None,
+                    card_bin: None,
+                    card_subtype: None,
+                    card_segment_type: None,
+                    funding_source: None,
+                    issuer_name: None,
+                    issuer_country: None,
+                }
+            }
+            Some(common_enums::PaymentMethodType::GooglePay) => {
+                AdditionalPaymentMethodConnectorResponse::GooglePay {
+                    auth_code: None,
+                    payment_checks,
+                    device_pan_bin: None,
+                    card_bin: None,
+                    card_subtype: None,
+                    card_segment_type: None,
+                    funding_source: None,
+                    card_type: None,
+                    issuer_name: None,
+                    issuer_country: None,
+                }
+            }
+            _ => AdditionalPaymentMethodConnectorResponse::Card {
+                authentication_data: None,
+                payment_checks,
+                card_network: None,
+                domestic_network: None,
+                auth_code: None,
+                processor_card_network: None,
+                card_subtype: None,
+                card_segment_type: None,
+                funding_source: None,
+                card_type: None,
+                issuer_name: None,
+                issuer_country: None,
+            },
+        };
+        Some(ConnectorResponseData::with_additional_payment_method_data(
+            additional_payment_method_data,
+        ))
     }
 }
 
@@ -2362,6 +2458,13 @@ impl<T: PaymentMethodDataTypes, F>
     ) -> Result<Self, Self::Error> {
         let status = AttemptStatus::try_from(&item.response)?;
         let response = build_payments_response_result(&item.response, item.http_code, status)?;
+        let connector_response = item
+            .response
+            .payment_method_type
+            .as_ref()
+            .and_then(|method| {
+                method.connector_response(item.router_data.resource_common_data.payment_method_type)
+            });
         let (amount_captured, amount_capturable, amount_authorized) =
             get_partial_authorization_amounts(
                 &item.response,
@@ -2375,6 +2478,7 @@ impl<T: PaymentMethodDataTypes, F>
             response,
             resource_common_data: PaymentFlowData {
                 status,
+                connector_response,
                 captured_money: amount_captured,
                 capturable_money: amount_capturable,
                 authorized_money: amount_authorized,
@@ -2407,6 +2511,18 @@ impl<F> TryFrom<ResponseRouterData<responses::JpmorganPSyncResponse, Self>>
                 )?
             }
             responses::JpmorganPSyncResponse::Verification(_) => (None, None, None),
+        };
+        let connector_response = match &item.response {
+            responses::JpmorganPSyncResponse::Payment(payment) => {
+                payment.payment_method_type.as_ref().and_then(|method| {
+                    method.connector_response(
+                        item.router_data.resource_common_data.payment_method_type,
+                    )
+                })
+            }
+            responses::JpmorganPSyncResponse::Verification(verification) => verification
+                .payment_method_type
+                .connector_response(item.router_data.resource_common_data.payment_method_type),
         };
         let (status, response) = match (resource, item.response) {
             (
@@ -2442,6 +2558,7 @@ impl<F> TryFrom<ResponseRouterData<responses::JpmorganPSyncResponse, Self>>
             response,
             resource_common_data: PaymentFlowData {
                 status,
+                connector_response,
                 captured_money: amount_captured,
                 capturable_money: amount_capturable,
                 authorized_money: amount_authorized,
@@ -2464,11 +2581,19 @@ impl<F> TryFrom<ResponseRouterData<responses::JpmorganPaymentsResponse, Self>>
             status => status,
         };
         let response = build_payments_response_result(&item.response, item.http_code, status)?;
+        let connector_response = item
+            .response
+            .payment_method_type
+            .as_ref()
+            .and_then(|method| {
+                method.connector_response(item.router_data.resource_common_data.payment_method_type)
+            });
 
         Ok(Self {
             response,
             resource_common_data: PaymentFlowData {
                 status,
+                connector_response,
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
@@ -2488,11 +2613,19 @@ impl<F> TryFrom<ResponseRouterData<responses::JpmorganPaymentsResponse, Self>>
             status => status,
         };
         let response = build_payments_response_result(&item.response, item.http_code, status)?;
+        let connector_response = item
+            .response
+            .payment_method_type
+            .as_ref()
+            .and_then(|method| {
+                method.connector_response(item.router_data.resource_common_data.payment_method_type)
+            });
 
         Ok(Self {
             response,
             resource_common_data: PaymentFlowData {
                 status,
+                connector_response,
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
@@ -2872,12 +3005,16 @@ impl<T: PaymentMethodDataTypes>
             ));
         }
         let status = verification.status(item.http_code)?;
+        let connector_response = verification
+            .payment_method_type
+            .connector_response(item.router_data.resource_common_data.payment_method_type);
         let response = verification.into_payment_response(item.http_code)?;
 
         Ok(Self {
             response,
             resource_common_data: PaymentFlowData {
                 status,
+                connector_response,
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
@@ -3236,6 +3373,13 @@ impl<T: PaymentMethodDataTypes>
     ) -> Result<Self, Self::Error> {
         let status = AttemptStatus::try_from(&item.response)?;
         let response = build_payments_response_result(&item.response, item.http_code, status)?;
+        let connector_response = item
+            .response
+            .payment_method_type
+            .as_ref()
+            .and_then(|method| {
+                method.connector_response(item.router_data.resource_common_data.payment_method_type)
+            });
         let (amount_captured, amount_capturable, amount_authorized) =
             get_partial_authorization_amounts(
                 &item.response,
@@ -3249,6 +3393,7 @@ impl<T: PaymentMethodDataTypes>
             response,
             resource_common_data: PaymentFlowData {
                 status,
+                connector_response,
                 captured_money: amount_captured,
                 capturable_money: amount_capturable,
                 authorized_money: amount_authorized,
