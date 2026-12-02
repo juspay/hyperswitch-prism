@@ -4295,11 +4295,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             ),
                         }),
                     ),
-                    common_enums::PaymentMethodType::Venmo => Some(PaymentSourceItem::Venmo(
-                        VenmoRequest::VenmoVaultStruct(VenmoVaultStruct {
-                            vault_id: Secret::new(connector_mandate_id),
-                        }),
-                    )),
+                    common_enums::PaymentMethodType::Venmo => {
+                        PaymentSourceItem::Venmo(VenmoRequest::VenmoVaultStruct(VenmoVaultStruct {
+                            vault_id,
+                        }))
+                    }
                     _ => {
                         return Err(error_stack::report!(IntegrationError::NotSupported {
                             message: format!(
