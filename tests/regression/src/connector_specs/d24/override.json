@@ -377,6 +377,94 @@
         },
         "error.connector_details.message": null
       }
+    },
+    "no3ds_auto_capture_card_redirect_webpay": {
+      "extends": "no3ds_auto_capture_sepa_bank_transfer",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 1000,
+          "currency": "CLP"
+        },
+        "payment_method": {
+          "local_bank_transfer": null,
+          "card_redirect": {
+            "type": "CARD_REDIRECT"
+          }
+        },
+        "customer": {
+          "customer_document_details": {
+            "document_type": "OTHER",
+            "document_number": {
+              "value": "12.345.678-5"
+            }
+          }
+        },
+        "address": {
+          "billing_address": {
+            "first_name": {
+              "value": "Juan"
+            },
+            "last_name": {
+              "value": "Perez"
+            },
+            "line1": {
+              "value": "Av Providencia 1234"
+            },
+            "city": {
+              "value": "Santiago"
+            },
+            "state": {
+              "value": "RM"
+            },
+            "zip_code": {
+              "value": "7500000"
+            },
+            "country_alpha2_code": "CL",
+            "phone_country_code": "+56"
+          },
+          "shipping_address": {
+            "first_name": {
+              "value": "Juan"
+            },
+            "last_name": {
+              "value": "Perez"
+            },
+            "line1": {
+              "value": "Av Providencia 1234"
+            },
+            "city": {
+              "value": "Santiago"
+            },
+            "state": {
+              "value": "RM"
+            },
+            "zip_code": {
+              "value": "7500000"
+            },
+            "country_alpha2_code": "CL",
+            "phone_country_code": "+56"
+          }
+        },
+        "description": "D24 WebPay deposit, Chile, sent as the generic CARD_REDIRECT marker Hyperswitch uses",
+        "locale": "es-CL",
+        "browser_info": {
+          "language": "es-CL",
+          "accept_language": "es-CL"
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
     }
   }
 }
