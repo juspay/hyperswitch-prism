@@ -199,12 +199,12 @@ fn three_ds_server_trans_id_is_read_from_cres() {
         r#"{"threeDSServerTransID":"8a880dc0-d2d2-4067-bcb1-b08d1690b26e","acsTransID":"x","messageType":"CRes","transStatus":"Y"}"#,
     );
     assert_eq!(
-        super::three_ds::get_three_ds_server_trans_id_from_cres(&cres).expect("valid cres"),
+        get_three_ds_server_trans_id_from_cres(&cres).expect("valid cres"),
         "8a880dc0-d2d2-4067-bcb1-b08d1690b26e"
     );
     // ACS implementations differ on padding.
-    assert!(super::three_ds::get_three_ds_server_trans_id_from_cres(&format!("{cres}==")).is_ok());
-    assert!(super::three_ds::get_three_ds_server_trans_id_from_cres("not-a-cres").is_err());
+    assert!(get_three_ds_server_trans_id_from_cres(&format!("{cres}==")).is_ok());
+    assert!(get_three_ds_server_trans_id_from_cres("not-a-cres").is_err());
 }
 
 #[test]
@@ -215,17 +215,17 @@ fn three_ds_legs_refuse_an_empty_efs_token() {
         token_type: Some("Bearer".to_string()),
         expires_in: Some(590),
     };
-    assert!(super::three_ds::get_bearer_token(None).is_err());
-    assert!(super::three_ds::get_bearer_token(Some(&token(""))).is_err());
+    assert!(get_bearer_token(None).is_err());
+    assert!(get_bearer_token(Some(&token(""))).is_err());
     assert_eq!(
-        super::three_ds::get_bearer_token(Some(&token("abc"))).expect("token"),
+        get_bearer_token(Some(&token("abc"))).expect("token"),
         "Bearer abc"
     );
 }
 
 #[test]
 fn three_ds_authenticate_response_parses_frictionless_challenge_and_error() {
-    use super::three_ds::ElavonThreeDsAuthenticateResponse as R;
+    use ElavonThreeDsAuthenticateResponse as R;
     let frictionless: R = serde_json::from_str(
         r#"{"messageId":"m","aRes":{"messageVersion":"2.2.0","threeDSServerTransID":"t","dsTransID":"d","transStatus":"Y","authenticationValue":"cavv","eci":"05"}}"#,
     )

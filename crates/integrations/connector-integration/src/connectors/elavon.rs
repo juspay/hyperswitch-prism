@@ -1,6 +1,5 @@
 #[cfg(test)]
 mod test;
-pub mod three_ds;
 pub mod transformers;
 
 use std::fmt::Debug;
@@ -35,17 +34,15 @@ use interfaces::{
     decode::BodyDecoding, verification::SourceVerification,
 };
 use serde::Serialize;
-use three_ds::{
-    ElavonEfsTokenResponse, ElavonThreeDsAuthenticateRequest, ElavonThreeDsAuthenticateResponse,
-    ElavonThreeDsChallengeResultResponse, XMLEfsTokenRequest,
-};
 use transformers::{
-    self as elavon, ElavonCaptureResponse, ElavonIncrementalAuthorizationResponse,
-    ElavonPSyncResponse, ElavonPaymentsResponse, ElavonRSyncResponse, ElavonRefundResponse,
-    ElavonRepeatPaymentResponse, ElavonSetupMandateResponse, ElavonVoidPCResponse,
-    ElavonVoidResponse, XMLCaptureRequest, XMLElavonRequest, XMLIncrementalAuthorizationRequest,
-    XMLPSyncRequest, XMLRSyncRequest, XMLRefundRequest, XMLRepeatPaymentRequest,
-    XMLSetupMandateRequest, XMLVoidPCRequest, XMLVoidRequest,
+    self as elavon, ElavonCaptureResponse, ElavonEfsTokenResponse,
+    ElavonIncrementalAuthorizationResponse, ElavonPSyncResponse, ElavonPaymentsResponse,
+    ElavonRSyncResponse, ElavonRefundResponse, ElavonRepeatPaymentResponse,
+    ElavonSetupMandateResponse, ElavonThreeDsAuthenticateRequest,
+    ElavonThreeDsAuthenticateResponse, ElavonThreeDsChallengeResultResponse, ElavonVoidPCResponse,
+    ElavonVoidResponse, XMLCaptureRequest, XMLEfsTokenRequest, XMLElavonRequest,
+    XMLIncrementalAuthorizationRequest, XMLPSyncRequest, XMLRSyncRequest, XMLRefundRequest,
+    XMLRepeatPaymentRequest, XMLSetupMandateRequest, XMLVoidPCRequest, XMLVoidRequest,
 };
 
 use super::macros;
@@ -106,7 +103,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     // `should_do_access_token` stays false: only the 3DS legs use the EFSTOKEN bearer, which
     // the caller passes in `state.access_token`, and Converge's own XML flows need none. Turning
     // it on would make every card flow, including captures and voids of wallet payments, demand
-    // a token. The 3DS legs refuse a missing or empty token with a clear error (`three_ds`).
+    // a token. The 3DS legs refuse a missing or empty token with a clear error (`get_bearer_token`).
 
     fn next_authentication_step(
         &self,
@@ -789,7 +786,7 @@ macros::macro_connector_implementation!(
                 (headers::CONTENT_TYPE.to_string(), "application/json".to_string().into()),
                 (
                     headers::AUTHORIZATION.to_string(),
-                    three_ds::get_bearer_token(req.resource_common_data.access_token.as_ref())?
+                    elavon::get_bearer_token(req.resource_common_data.access_token.as_ref())?
                         .into_masked(),
                 ),
             ])
@@ -805,7 +802,7 @@ macros::macro_connector_implementation!(
         ) -> CustomResult<String, IntegrationError> {
             Ok(format!(
                 "{}/3ds2/authenticate",
-                three_ds::get_three_ds_base_url(&req.resource_common_data.connectors)?
+                elavon::get_three_ds_base_url(&req.resource_common_data.connectors)?
             ))
         }
 
@@ -815,7 +812,7 @@ macros::macro_connector_implementation!(
             _event_builder: Option<&mut events::Event>,
             connector_config: &ConnectorSpecificConfig,
         ) -> CustomResult<ErrorResponse, ConnectorError> {
-            Ok(three_ds::build_three_ds_error_response(&res, connector_config))
+            Ok(elavon::build_three_ds_error_response(&res, connector_config))
         }
     }
 );
@@ -838,7 +835,7 @@ macros::macro_connector_implementation!(
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
             Ok(vec![(
                 headers::AUTHORIZATION.to_string(),
-                three_ds::get_bearer_token(req.resource_common_data.access_token.as_ref())?
+                elavon::get_bearer_token(req.resource_common_data.access_token.as_ref())?
                     .into_masked(),
             )])
         }
@@ -853,8 +850,8 @@ macros::macro_connector_implementation!(
         ) -> CustomResult<String, IntegrationError> {
             Ok(format!(
                 "{}/3ds2/challenge_result/{}",
-                three_ds::get_three_ds_base_url(&req.resource_common_data.connectors)?,
-                three_ds::get_three_ds_server_trans_id(&req.request)?
+                elavon::get_three_ds_base_url(&req.resource_common_data.connectors)?,
+                elavon::get_three_ds_server_trans_id(&req.request)?
             ))
         }
 
@@ -864,7 +861,7 @@ macros::macro_connector_implementation!(
             _event_builder: Option<&mut events::Event>,
             connector_config: &ConnectorSpecificConfig,
         ) -> CustomResult<ErrorResponse, ConnectorError> {
-            Ok(three_ds::build_three_ds_error_response(&res, connector_config))
+            Ok(elavon::build_three_ds_error_response(&res, connector_config))
         }
     }
 );
