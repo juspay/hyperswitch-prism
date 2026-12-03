@@ -19,6 +19,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.03.1
+
+### Features
+
+- **connector:** [Datatrans] enhance wallet payment flows ([#2979](https://github.com/juspay/connector-service/pull/2979)) ([`8b84e64`](https://github.com/juspay/connector-service/commit/8b84e641ac9167d02ea2f6a3b719f07a153d88aa))
+
+### Bug Fixes
+
+- **connector:** [Paypal] tolerate malformed network_transaction_reference and recover authorize_id in psync ([#3001](https://github.com/juspay/connector-service/pull/3001)) ([`d592ec2`](https://github.com/juspay/connector-service/commit/d592ec206ad961d3c1de29d95a2b8b076af3742d))
+- **kgp:** Process payment and refund webhooks ([#2998](https://github.com/juspay/connector-service/pull/2998)) ([`79596ce`](https://github.com/juspay/connector-service/commit/79596ceaddf50801ef7323e2e9790580c3e9d36f))
+
+**Full Changelog:** [`2026.12.03.0...2026.12.03.1`](https://github.com/juspay/connector-service/compare/2026.12.03.0...2026.12.03.1)
+
+- - -
+
 ## 2026.12.03.0
 
 ### Features
