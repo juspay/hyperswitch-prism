@@ -2,6 +2,7 @@ use crate::{connectors::zift::ZiftRouterData, types::ResponseRouterData};
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors::CustomResult,
+    pii::Email,
     types::StringMinorUnit,
 };
 use error_stack::{report, Report, ResultExt};
@@ -147,6 +148,7 @@ pub enum ZiftRepeatPaymentsRequest<T: PaymentMethodDataTypes + Serialize + Debug
     ExternalThreeDs(ZiftExternalThreeDsPaymentRequest<T>),
 }
 
+/// API documentation: https://www.postman.com/ziftdev/zift-api/request/ad9u7uo/transaction-charge-sale
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZiftCardPaymentRequest<T: PaymentMethodDataTypes + Serialize + Debug> {
@@ -162,10 +164,14 @@ pub struct ZiftCardPaymentRequest<T: PaymentMethodDataTypes + Serialize + Debug>
     transaction_category_code: TransactionCategoryCode,
     holder_name: Secret<String>,
     holder_type: HolderType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email: Option<Email>,
     amount: StringMinorUnit,
-    //Billing address fields are intentionally not passed to Zift.As confirmed by the Zift connector team, billing-related parameters must not be sent in payment or mandate requests. Passing billing address details was causing transaction failures in production. To ensure successful processing and alignment with Zift’s API expectations, all billing address fields have been removed.
+    // Billing postal address fields are intentionally omitted following Zift team guidance
+    // because they caused production failures.
 }
 // Mandate payment (MIT - Merchant Initiated)
+/// API documentation: https://www.postman.com/ziftdev/zift-api/request/ad9u7uo/transaction-charge-sale
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZiftMandatePaymentRequest {
@@ -180,6 +186,8 @@ pub struct ZiftMandatePaymentRequest {
     transaction_category_code: TransactionCategoryCode,
     holder_name: Secret<String>,
     holder_type: HolderType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email: Option<Email>,
     amount: StringMinorUnit,
     transaction_mode_type: TransactionModeType,
     transaction_code: String,
@@ -187,10 +195,12 @@ pub struct ZiftMandatePaymentRequest {
     // Required for MIT
     transaction_category_type: TransactionCategoryType,
     sequence_number: i32,
-    //Billing address fields are intentionally not passed to Zift.As confirmed by the Zift connector team, billing-related parameters must not be sent in payment or mandate requests. Passing billing address details was causing transaction failures in production. To ensure successful processing and alignment with Zift’s API expectations, all billing address fields have been removed.
+    // Billing postal address fields are intentionally omitted following Zift team guidance
+    // because they caused production failures.
 }
 
 // External 3DS payment request
+/// API documentation: https://www.postman.com/ziftdev/zift-api/request/ad9u7uo/transaction-charge-sale
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZiftExternalThreeDsPaymentRequest<T: PaymentMethodDataTypes + Serialize + Debug> {
@@ -204,6 +214,8 @@ pub struct ZiftExternalThreeDsPaymentRequest<T: PaymentMethodDataTypes + Seriali
     transaction_category_code: TransactionCategoryCode,
     holder_name: Secret<String>,
     holder_type: HolderType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email: Option<Email>,
     transaction_code: String,
     amount: StringMinorUnit,
     // 3DS authentication fields
@@ -550,6 +562,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             amount,
                             account_type: AccountType::PaymentCard,
                             holder_type: HolderType::Personal,
+                            email: item
+                                .router_data
+                                .resource_common_data
+                                .get_optional_billing_email()
+                                .or_else(|| item.router_data.request.email.clone()),
                             authentication_status,
                             authentication_code: auth_data.ds_trans_id.clone().map(Secret::new),
                             authentication_verification_value: auth_data.cavv.clone().ok_or(
@@ -588,6 +605,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             amount,
                             account_type: AccountType::PaymentCard,
                             holder_type: HolderType::Personal,
+                            email: item
+                                .router_data
+                                .resource_common_data
+                                .get_optional_billing_email()
+                                .or_else(|| item.router_data.request.email.clone()),
                             csc: card.card_cvc,
                             transaction_code: item
                                 .router_data
@@ -760,6 +782,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     transaction_category_code: TransactionCategoryCode::Ecommerce,
                     holder_name: card_details.get_cardholder_name()?,
                     holder_type: HolderType::Personal,
+                    email: item
+                        .router_data
+                        .resource_common_data
+                        .get_optional_billing_email()
+                        .or_else(|| item.router_data.request.email.clone()),
                     amount,
                     transaction_mode_type: TransactionModeType::CardNotPresent,
                     transaction_category_type: TransactionCategoryType::Recurring,
