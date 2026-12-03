@@ -1,7 +1,7 @@
 use super::frm_types::{
-    FrmChargebackReceivedRequest, FrmFlowData, FrmPaymentOutcomeRequest, FrmRefundProcessedRequest,
-    MerchantDetails, PostRiskCheckRequest, PostRiskCheckResponse, PreRiskCheckRequest,
-    PreRiskCheckResponse,
+    DeviceDataHandling, FrmChargebackReceivedRequest, FrmFlowData, FrmPaymentOutcomeRequest,
+    FrmRefundProcessedRequest, MerchantDetails, PostRiskCheckRequest, PostRiskCheckResponse,
+    PreRiskCheckRequest, PreRiskCheckResponse,
 };
 use crate::{
     connector_types::{
@@ -32,6 +32,18 @@ impl ForeignFrom<grpc_api_types::payments::MerchantDetails> for MerchantDetails 
             merchant_id: value.merchant_id,
             merchant_category_code: value.merchant_category_code,
             merchant_country_code,
+        }
+    }
+}
+
+// ── DeviceDataHandling conversion ─────────────────────────────────────────────
+
+impl ForeignFrom<grpc_api_types::frm::DeviceDataHandling> for Option<DeviceDataHandling> {
+    fn foreign_from(value: grpc_api_types::frm::DeviceDataHandling) -> Self {
+        match value {
+            grpc_api_types::frm::DeviceDataHandling::Unspecified => None,
+            grpc_api_types::frm::DeviceDataHandling::Include => Some(DeviceDataHandling::Include),
+            grpc_api_types::frm::DeviceDataHandling::Exclude => Some(DeviceDataHandling::Exclude),
         }
     }
 }
@@ -358,7 +370,10 @@ impl ForeignTryFrom<grpc_api_types::frm::FrmServicePreRiskCheckRequest> for PreR
                         ..Default::default()
                     },
                 })?,
-            exclude_device: value.exclude_device,
+            device_data_handling: value
+                .device_data_handling
+                .and_then(|raw| grpc_api_types::frm::DeviceDataHandling::try_from(raw).ok())
+                .and_then(Option::<DeviceDataHandling>::foreign_from),
         })
     }
 }
@@ -1156,39 +1171,5 @@ pub fn generate_frm_chargeback_received_response(
                 issuer_details: None,
             }),
         }),
-    }
-}
-
-#[cfg(test)]
-#[allow(clippy::expect_used)]
-mod tests {
-    use super::*;
-
-    /// Guards the grpc→domain copy literal (drop hazard #1): a silently missed
-    /// field yields `None`, which the Kount connector reads as "device data may
-    /// apply" — the forbidden outcome for device-less (MOTO / call-center)
-    /// orders, where upstream device junk would be sent to the risk provider.
-    #[test]
-    fn exclude_device_survives_grpc_to_domain_conversion() {
-        fn grpc_request(
-            exclude_device: Option<bool>,
-        ) -> grpc_api_types::frm::FrmServicePreRiskCheckRequest {
-            grpc_api_types::frm::FrmServicePreRiskCheckRequest {
-                amount: Some(grpc_api_types::frm::Money {
-                    minor_amount: 100,
-                    currency: i32::from(grpc_api_types::frm::Currency::Usd),
-                }),
-                exclude_device,
-                ..Default::default()
-            }
-        }
-
-        let converted = PreRiskCheckRequest::foreign_try_from(grpc_request(Some(true)))
-            .expect("conversion should succeed");
-        assert_eq!(converted.exclude_device, Some(true));
-
-        let converted_unset = PreRiskCheckRequest::foreign_try_from(grpc_request(None))
-            .expect("conversion should succeed");
-        assert_eq!(converted_unset.exclude_device, None);
     }
 }

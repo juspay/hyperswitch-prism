@@ -19,10 +19,10 @@ use domain_types::{
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     frm::frm_types::{
-        FrmChargebackReceivedRequest, FrmChargebackReceivedResponse, FrmFlowData,
-        FrmPaymentOutcomeRequest, FrmPaymentOutcomeResponse, FrmRefundProcessedRequest,
-        FrmRefundProcessedResponse, PostRiskCheckRequest, PostRiskCheckResponse,
-        PreRiskCheckRequest, PreRiskCheckResponse,
+        DeviceDataHandling, FrmChargebackReceivedRequest, FrmChargebackReceivedResponse,
+        FrmFlowData, FrmPaymentOutcomeRequest, FrmPaymentOutcomeResponse,
+        FrmRefundProcessedRequest, FrmRefundProcessedResponse, PostRiskCheckRequest,
+        PostRiskCheckResponse, PreRiskCheckRequest, PreRiskCheckResponse,
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::PaymentMethodDataTypes,
@@ -559,14 +559,17 @@ macros::macro_connector_implementation!(
             // `?riskInquiry=true` is required for Kount to return a risk decision
             // (omniscore/decision); without it the order is logged but riskInquiry is null.
             // `?excludeDevice=true` declares the order device-less by design (MOTO /
-            // call-center entry — Kount's documented use case for the param) and
-            // must be sent together with device fields omitted from the body.
-            let exclude_device = matches!(req.request.exclude_device, Some(true));
+            // call-center entry — Kount's documented use case for the param); the
+            // request transformer omits the device fields from the body to match.
+            let exclude_device_param = match req.request.device_data_handling.unwrap_or_default() {
+                DeviceDataHandling::Exclude => "&excludeDevice=true",
+                DeviceDataHandling::Include => "",
+            };
             Ok(format!(
                 "{}{}?riskInquiry=true{}",
                 req.resource_common_data.connectors.kount.base_url,
                 KOUNT_ORDERS_PATH,
-                if exclude_device { "&excludeDevice=true" } else { "" }
+                exclude_device_param
             ))
         }
     }

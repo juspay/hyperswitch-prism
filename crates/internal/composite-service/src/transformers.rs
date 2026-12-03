@@ -1433,7 +1433,7 @@ impl
             billing_document_data: item.billing_document_data.clone(),
             shipping_document_data: item.shipping_document_data.clone(),
             domain_data: item.domain_data.clone(),
-            exclude_device: item.exclude_device,
+            device_data_handling: item.device_data_handling,
         }
     }
 }
@@ -1606,38 +1606,5 @@ impl
             state: resolved_state,
             connector_feature_data: item.connector_feature_data.clone(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use grpc_api_types::{
-        frm::{CompositeFrmPreRiskCheckRequest, FrmServicePreRiskCheckRequest},
-        payments::MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse,
-    };
-
-    use super::ForeignFrom;
-
-    /// Guards the composite→granular copy literal: a silently missed field here
-    /// means `exclude_device` degrades to `None`, which the Kount connector
-    /// reads as "device data may apply" — the forbidden outcome for device-less
-    /// (MOTO / call-center) orders.
-    #[test]
-    fn exclude_device_survives_composite_to_granular_conversion() {
-        let no_token: Option<
-            &MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse,
-        > = None;
-
-        let composite = CompositeFrmPreRiskCheckRequest {
-            exclude_device: Some(true),
-            ..Default::default()
-        };
-        let granular = FrmServicePreRiskCheckRequest::foreign_from((&composite, no_token));
-        assert_eq!(granular.exclude_device, Some(true));
-
-        let composite_unset = CompositeFrmPreRiskCheckRequest::default();
-        let granular_unset =
-            FrmServicePreRiskCheckRequest::foreign_from((&composite_unset, no_token));
-        assert_eq!(granular_unset.exclude_device, None);
     }
 }

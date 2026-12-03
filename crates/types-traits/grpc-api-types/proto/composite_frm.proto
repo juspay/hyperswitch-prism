@@ -98,10 +98,10 @@ message CompositeFrmPreRiskCheckRequest {
   // Merchant-provided description.
   optional string order_description = 21;
 
-  // Exclude device: when true, the order is device-less by design (MOTO /
-  // call-center entry). Kount `?excludeDevice=true` and no device fields in
-  // the built order body. Absent/None keeps today's behavior.
-  optional bool exclude_device = 22;
+  // Whether device data is part of the risk evaluation. Absent or UNSPECIFIED
+  // keeps today's behavior (device data included). See DeviceDataHandling in
+  // frm.proto.
+  optional DeviceDataHandling device_data_handling = 22;
 }
 
 // Composite request for PostRiskCheck that includes all fields from
