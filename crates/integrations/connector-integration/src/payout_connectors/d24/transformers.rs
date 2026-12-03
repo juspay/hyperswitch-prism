@@ -114,53 +114,27 @@ impl TryFrom<&ConnectorSpecificConfig> for D24PayoutAuthType {
     type Error = Report<IntegrationError>;
 
     fn try_from(config: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        let (login, pass, signature) = match config {
+        match config {
             ConnectorSpecificConfig::D24 {
-                cashout_login: Some(login),
-                cashout_pass: Some(pass),
-                cashout_signature: Some(signature),
+                api_key,
+                key1,
+                api_secret,
                 ..
-            } => (login, pass, signature),
-            ConnectorSpecificConfig::D24 { .. } => {
-                return Err(IntegrationError::MissingRequiredFields {
-                    field_names: vec![
-                        "cashout_login",
-                        "cashout_pass",
-                        "cashout_signature",
-                    ],
-                    context: IntegrationErrorContext {
-                        additional_context: Some(
-                            "D24 cashout credentials must be configured separately from deposit credentials"
-                                .to_owned(),
-                        ),
-                        suggested_action: Some(
-                            "Configure cashout_login, cashout_pass, and cashout_signature"
-                                .to_owned(),
-                        ),
-                        doc_url: None,
-                    },
-                }
-                .into())
+            } => Ok(Self {
+                login: api_key.clone(),
+                pass: key1.clone(),
+                signature: api_secret.clone(),
+            }),
+            _ => Err(IntegrationError::FailedToObtainAuthType {
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "D24 payout received credentials for a different connector".to_owned(),
+                    ),
+                    ..Default::default()
+                },
             }
-            _ => {
-                return Err(IntegrationError::FailedToObtainAuthType {
-                    context: IntegrationErrorContext {
-                        additional_context: Some(
-                            "D24 payout received credentials for a different connector"
-                                .to_owned(),
-                        ),
-                        ..Default::default()
-                    },
-                }
-                .into())
-            }
-        };
-
-        Ok(Self {
-            login: login.clone(),
-            pass: pass.clone(),
-            signature: signature.clone(),
-        })
+            .into()),
+        }
     }
 }
 

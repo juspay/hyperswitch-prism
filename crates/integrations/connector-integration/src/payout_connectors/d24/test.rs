@@ -3,7 +3,7 @@
 use common_enums::{CountryAlpha2, Currency, PayoutStatus};
 use common_utils::types::FloatMajorUnit;
 use domain_types::router_data::ConnectorSpecificConfig;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 
 use super::transformers::{
     json_value_to_string, map_cashout_status, validate_cancel_status, validator_signature_message,
@@ -56,20 +56,21 @@ fn parses_nested_status_error() {
 }
 
 #[test]
-fn cashout_credentials_are_required_separately() {
+fn cashout_credentials_use_existing_d24_auth_fields() {
     let config = ConnectorSpecificConfig::D24 {
-        api_key: Secret::new("deposit-key".to_owned()),
-        key1: Secret::new("read-only-key".to_owned()),
-        api_secret: Secret::new("deposit-signature".to_owned()),
-        cashout_login: None,
-        cashout_pass: None,
-        cashout_signature: None,
+        api_key: Secret::new("cashout-login".to_owned()),
+        key1: Secret::new("cashout-pass".to_owned()),
+        api_secret: Secret::new("cashout-signature".to_owned()),
         validator_login: None,
         validator_signature: None,
         base_url: None,
     };
 
-    assert!(D24PayoutAuthType::try_from(&config).is_err());
+    let auth =
+        D24PayoutAuthType::try_from(&config).expect("D24 auth fields should map to cashouts");
+    assert_eq!(auth.login.peek(), "cashout-login");
+    assert_eq!(auth.pass.peek(), "cashout-pass");
+    assert_eq!(auth.signature.peek(), "cashout-signature");
 }
 
 #[test]
