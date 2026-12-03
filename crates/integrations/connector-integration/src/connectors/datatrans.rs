@@ -26,7 +26,7 @@ use domain_types::{
     },
     errors,
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
-    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes},
+    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, WalletData},
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
@@ -157,21 +157,26 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Body
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ValidationTrait for Datatrans<T>
 {
-    /// Google Pay payments are tokenized into a Datatrans alias
-    /// (`POST /v1/aliases/tokenize`) before Authorize / SetupMandate. Charging or
-    /// registering the alias as an `ALIAS` card is the Datatrans path that supports a
-    /// native 3DS challenge for Google Pay (the raw `PAY` payload cannot be
-    /// 3DS-authenticated).
     fn should_do_payment_method_token(
         &self,
         payment_method: PaymentMethod,
         payment_method_type: Option<PaymentMethodType>,
         _is_wallet_decrypted_network_token: bool,
+        payment_method_data: Option<
+            &PaymentMethodData<domain_types::payment_method_data::DefaultPCIHolder>,
+        >,
     ) -> bool {
-        matches!(
-            (payment_method, payment_method_type),
-            (PaymentMethod::Wallet, Some(PaymentMethodType::GooglePay))
-        )
+        match (payment_method, payment_method_type, payment_method_data) {
+            (
+                PaymentMethod::Wallet,
+                Some(PaymentMethodType::GooglePay),
+                Some(PaymentMethodData::Wallet(WalletData::GooglePay(wallet))),
+            ) => matches!(
+                datatrans::DatatransGooglePayRoute::datatrans_google_pay_route_for_wallet(wallet),
+                datatrans::DatatransGooglePayRoute::Tokenize
+            ),
+            _ => false,
+        }
     }
 }
 
@@ -698,9 +703,17 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
         ) -> CustomResult<String, IntegrationError> {
-            // Zero-auth CIT alias creation uses the redirect-capable `/v1/transactions`
+            // Raw wallet zero-auth mandate setup (Apple Pay / eligible Google Pay DPAN)
+            // uses the wallet-validation endpoint `POST /v1/transactions/validate`.
+            // Card / alias registration keeps the redirect-capable `/v1/transactions`
             // endpoint (createAlias + native 3DS), never the split authorize endpoint.
-            Ok(format!("{}/v1/transactions", self.connector_base_url_payments(req)))
+            let base_url = self.connector_base_url_payments(req);
+            let path = if datatrans::uses_wallet_validate(&req.request.payment_method_data) {
+                "/v1/transactions/validate"
+            } else {
+                "/v1/transactions"
+            };
+            Ok(format!("{}{path}", base_url.trim_end_matches('/')))
         }
     }
 );
