@@ -44,12 +44,33 @@ impl TryFrom<&ConnectorSpecificConfig> for PayhereAuthType {
                 app_secret,
                 merchant_secret,
                 ..
-            } => Ok(Self {
-                app_id: app_id.clone(),
-                app_secret: app_secret.clone(),
-                merchant_id: merchant_id.clone(),
-                merchant_secret: merchant_secret.clone(),
-            }),
+            } => {
+                if merchant_secret.peek().is_empty() {
+                    return Err(error_stack::report!(IntegrationError::MissingRequiredField {
+                        field_name: "merchant_secret",
+                        context: IntegrationErrorContext {
+                            suggested_action: Some(
+                                "Provide a non-empty merchant_secret in the PayHere connector config"
+                                    .to_string(),
+                            ),
+                            doc_url: Some(
+                                "https://support.payhere.lk/api-&-mobile-sdk/merchant-api"
+                                    .to_string(),
+                            ),
+                            additional_context: Some(
+                                "payhere: merchant_secret must not be empty".to_string(),
+                            ),
+                        },
+                    }));
+                }
+
+                Ok(Self {
+                    app_id: app_id.clone(),
+                    app_secret: app_secret.clone(),
+                    merchant_id: merchant_id.clone(),
+                    merchant_secret: merchant_secret.clone(),
+                })
+            }
             _ => Err(error_stack::report!(
                 IntegrationError::FailedToObtainAuthType {
                     context: IntegrationErrorContext {
@@ -143,7 +164,7 @@ impl TryFrom<ResponseRouterData<PayhereServerAuthenticationTokenResponse, Self>>
 /// Signed field set for PayHere's hosted checkout (`POST {base_url}/pay/checkout`),
 /// generated locally — see the connector doc comment: the checkout session must
 /// belong to the payer's browser, so Authorize returns these fields as a
-/// `RedirectForm::Form` rather than posting them itself. `hash`
+/// `RedirectForm::Form` rather than posting it itself. `hash`
 /// (`upper(md5(merchant_id + order_id + amount + currency + upper(md5(merchant_secret))))`)
 /// is PayHere's request signature.
 #[derive(Debug, Serialize)]
