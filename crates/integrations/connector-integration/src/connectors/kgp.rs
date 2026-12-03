@@ -426,15 +426,21 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
 
         let key = event.key.unwrap_or_default();
-        let status = event.data.as_ref().and_then(|d| d.status.as_deref());
+        let status = event.data.as_ref().and_then(|data| data.status.as_ref());
 
         // Omise keys: charge.create | charge.complete | charge.capture |
         // charge.expire | charge.fail | refund.create | refund.close | refund.fail.
         if key.starts_with("charge.create") || key.starts_with("charge.complete") {
             match status {
-                Some("successful") => Ok(EventType::PaymentIntentSuccess),
-                Some("failed") | Some("expired") => Ok(EventType::PaymentIntentFailure),
-                Some("reversed") => Ok(EventType::PaymentIntentCancelled),
+                Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Successful)) => {
+                    Ok(EventType::PaymentIntentSuccess)
+                }
+                Some(kgp::KgpWebhookStatus::Known(
+                    kgp::KgpWebhookKnownStatus::Failed | kgp::KgpWebhookKnownStatus::Expired,
+                )) => Ok(EventType::PaymentIntentFailure),
+                Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Reversed)) => {
+                    Ok(EventType::PaymentIntentCancelled)
+                }
                 _ => Ok(EventType::PaymentIntentProcessing),
             }
         } else if key.starts_with("charge.capture") {
@@ -475,11 +481,23 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let data = event
             .data
             .ok_or_else(|| error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed))?;
-        let status = match data.status.as_deref() {
-            Some("successful") if data.paid.unwrap_or(false) => AttemptStatus::Charged,
-            Some("successful") if data.authorized.unwrap_or(false) => AttemptStatus::Authorized,
-            Some("failed" | "expired") => AttemptStatus::Failure,
-            Some("reversed") => AttemptStatus::Voided,
+        let status = match data.status {
+            Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Successful))
+                if data.paid.unwrap_or(false) =>
+            {
+                AttemptStatus::Charged
+            }
+            Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Successful))
+                if data.authorized.unwrap_or(false) =>
+            {
+                AttemptStatus::Authorized
+            }
+            Some(kgp::KgpWebhookStatus::Known(
+                kgp::KgpWebhookKnownStatus::Failed | kgp::KgpWebhookKnownStatus::Expired,
+            )) => AttemptStatus::Failure,
+            Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Reversed)) => {
+                AttemptStatus::Voided
+            }
             _ => AttemptStatus::Pending,
         };
         let money = data
@@ -538,9 +556,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let data = event
             .data
             .ok_or_else(|| error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed))?;
-        let status = match data.status.as_deref() {
-            Some("closed") => RefundStatus::Success,
-            Some("failed") => RefundStatus::Failure,
+        let status = match data.status {
+            Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Closed)) => {
+                RefundStatus::Success
+            }
+            Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Failed)) => {
+                RefundStatus::Failure
+            }
             _ => RefundStatus::Pending,
         };
 
@@ -550,7 +572,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             merchant_transaction_id: data
                 .metadata
                 .as_ref()
-                .and_then(|metadata| metadata.get("txn_id").cloned()),
+                .and_then(|metadata| metadata.get("refund_id").cloned()),
             status,
             connector_response_reference_id: data.charge,
             error_code: data.failure_code,

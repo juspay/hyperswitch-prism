@@ -92,7 +92,9 @@ fn webhook_reference_uses_refund_and_charge_ids() {
         data: Some(KgpWebhookData {
             id: Some("rfnd_test".to_string()),
             object: Some("refund".to_string()),
-            status: Some("closed".to_string()),
+            status: Some(super::transformers::KgpWebhookStatus::Known(
+                super::transformers::KgpWebhookKnownStatus::Closed,
+            )),
             amount: None,
             currency: None,
             authorized: None,
@@ -163,7 +165,8 @@ fn refund_webhook_returns_refund_details() {
         "data":{
             "id":"rfnd_test_123",
             "status":"closed",
-            "charge":"chrg_test_123"
+            "charge":"chrg_test_123",
+            "metadata":{"refund_id":"merchant_refund_123"}
         }
     }"#
     .to_vec();
@@ -188,6 +191,32 @@ fn refund_webhook_returns_refund_details() {
         response.connector_response_reference_id.as_deref(),
         Some("chrg_test_123")
     );
+    assert_eq!(
+        response.merchant_transaction_id.as_deref(),
+        Some("merchant_refund_123")
+    );
+}
+
+#[test]
+fn unknown_webhook_status_remains_pending() {
+    let body = br#"{
+        "key":"charge.create",
+        "data":{"id":"chrg_test_123","status":"new_omise_status"}
+    }"#
+    .to_vec();
+    let request = RequestDetails {
+        method: HttpMethod::Post,
+        uri: None,
+        headers: HashMap::new(),
+        body,
+        query_params: None,
+    };
+
+    let response = Kgp::<DefaultPCIHolder>::new()
+        .process_payment_webhook(request, None, None, None)
+        .expect("unknown status is accepted");
+
+    assert_eq!(response.status, AttemptStatus::Pending);
 }
 
 #[test]
