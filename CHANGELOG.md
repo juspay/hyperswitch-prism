@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.11.25.1-hotfix1
+
+### Bug Fixes
+
+- **connector:** [Paypal] tolerate malformed network_transaction_reference and recover authorize_id in psync ([#3003](https://github.com/juspay/connector-service/pull/3003)) ([`ee26f59`](https://github.com/juspay/connector-service/commit/ee26f598d1e3f7e2234c83bf8bc6c7a09465b85d))
+
+**Full Changelog:** [`2026.11.25.1...2026.11.25.1-hotfix1`](https://github.com/juspay/connector-service/compare/2026.11.25.1...2026.11.25.1-hotfix1)
+
+- - -
+
 ## 2026.11.25.1
 
 ### Features
