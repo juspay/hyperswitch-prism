@@ -33,7 +33,7 @@ use domain_types::{
     types::Connectors,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::Maskable;
+use hyperswitch_masking::{Maskable, PeekInterface};
 use interfaces::{
     api::ConnectorCommon,
     connector_integration_v2::ConnectorIntegrationV2,
@@ -143,13 +143,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // Parse "sha512=<hex>". The algorithm prefix is matched case-insensitively
         // (techspec "Webhook Authentication & Signature Verification" step 1; the
         // Hyperswitch connector lower-cases the header and splits at the first '=').
-        let signature_hex = match signature_header.split_once('=') {
+        let signature_hex = match signature_header.peek().split_once('=') {
             Some((algorithm, hex)) if algorithm.eq_ignore_ascii_case("sha512") => hex,
             Some(_) | None => {
                 tracing::warn!(
                     target: "authorizedotnet_webhook",
                     "Invalid signature format in X-ANET-Signature header, expected 'sha512=<hex>' but got: '{}' - verification failed but continuing processing",
-                    signature_header
+                    signature_header.peek()
                 );
                 return Ok(false); // Invalid format -> verification fails but continue processing
             }
@@ -171,7 +171,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         // HMAC-SHA512 over the raw request body bytes, keyed with the Signature Key as
         // stored. `verify_signature` does the comparison in constant time.
-        match HmacSha512.verify_signature(&webhook_secret, &expected_signature, &request.body) {
+        match HmacSha512.verify_signature(
+            webhook_secret.peek(),
+            &expected_signature,
+            request.body.peek(),
+        ) {
             Ok(verified) => Ok(verified),
             Err(crypto_error) => {
                 tracing::error!(
@@ -194,12 +198,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<EventType, error_stack::Report<WebhookError>> {
         // An empty body is the endpoint check, not an event (techspec "IncomingWebhook",
         // "Expected result (empty body)").
-        if request.body.is_empty() {
+        if request.body.peek().is_empty() {
             return Ok(EventType::EndpointVerification);
         }
 
         let webhook_body: AuthorizedotnetWebhookObjectId = request
             .body
+            .peek()
             .parse_struct("AuthorizedotnetWebhookObjectId")
             .change_context(WebhookError::WebhookBodyDecodingFailed)
             .attach_printable_lazy(|| {
@@ -222,12 +227,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         request: RequestDetails,
     ) -> Result<Option<WebhookResourceReference>, error_stack::Report<WebhookError>> {
         // Endpoint verification carries no resource.
-        if request.body.is_empty() {
+        if request.body.peek().is_empty() {
             return Ok(None);
         }
 
         let webhook_body: AuthorizedotnetWebhookObjectId = request
             .body
+            .peek()
             .parse_struct("AuthorizedotnetWebhookObjectId")
             .change_context(WebhookError::WebhookBodyDecodingFailed)
             .attach_printable_lazy(|| {
@@ -293,9 +299,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         _connector_account_details: Option<ConnectorSpecificConfig>,
         _event_context: Option<EventContext>,
     ) -> Result<WebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        let request_body_copy = request.body.clone();
+        let request_body_copy = request.body.peek().clone();
         let webhook_body: AuthorizedotnetWebhookObjectId = request
             .body
+            .peek()
             .parse_struct("AuthorizedotnetWebhookObjectId")
             .change_context(WebhookError::WebhookBodyDecodingFailed)
             .attach_printable_lazy(|| {
@@ -351,9 +358,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
         _connector_account_details: Option<ConnectorSpecificConfig>,
     ) -> Result<RefundWebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        let request_body_copy = request.body.clone();
+        let request_body_copy = request.body.peek().clone();
         let webhook_body: AuthorizedotnetWebhookObjectId = request
             .body
+            .peek()
             .parse_struct("AuthorizedotnetWebhookObjectId")
             .change_context(WebhookError::WebhookBodyDecodingFailed)
             .attach_printable_lazy(|| {

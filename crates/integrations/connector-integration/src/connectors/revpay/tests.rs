@@ -779,7 +779,8 @@ fn webhook_response_exposes_amount_and_only_successful_capture() {
             headers: Default::default(),
             body: webhook_form_body("52.40", "1", WEBHOOK_DOC_SIGNATURE)
                 .replace("Response_Code=00", &format!("Response_Code={code}"))
-                .into_bytes(),
+                .into_bytes()
+                .into(),
             query_params: None,
         };
         let response = connector
@@ -814,8 +815,8 @@ fn redirect_response_processes_json_query_and_preserves_merchant_reference() {
         method: HttpMethod::Get,
         uri: None,
         headers: Default::default(),
-        body: vec![],
-        query_params: Some(query.to_string()),
+        body: vec![].into(),
+        query_params: Some(query.to_string().into()),
     };
     let connector = crate::connectors::revpay::Revpay::<DefaultPCIHolder>::new();
     let response = connector
@@ -848,7 +849,7 @@ fn redirect_response_signature_verification_rejects_tampering() {
     let secrets = || {
         Some(ConnectorSourceVerificationSecrets::RedirectResponseSecret(
             ConnectorRedirectResponseSecrets {
-                secret: b"1OoL87PmJQ".to_vec(),
+                secret: b"1OoL87PmJQ".to_vec().into(),
                 additional_secret: None,
             },
         ))
@@ -857,8 +858,8 @@ fn redirect_response_signature_verification_rejects_tampering() {
         method: HttpMethod::Get,
         uri: None,
         headers: Default::default(),
-        body: vec![],
-        query_params: Some(webhook_form_body(amount, "1", WEBHOOK_DOC_SIGNATURE)),
+        body: vec![].into(),
+        query_params: Some(webhook_form_body(amount, "1", WEBHOOK_DOC_SIGNATURE).into()),
     };
 
     assert!(connector
@@ -882,8 +883,8 @@ fn redirect_response_rejects_malformed_json_instead_of_treating_it_as_form_data(
         method: HttpMethod::Get,
         uri: None,
         headers: Default::default(),
-        body: vec![],
-        query_params: Some(r#"{"Reference_Number":"RF201774111""#.to_string()),
+        body: vec![].into(),
+        query_params: Some(r#"{"Reference_Number":"RF201774111""#.to_string().into()),
     };
 
     assert!(connector.process_redirect_response(&request, None).is_err());

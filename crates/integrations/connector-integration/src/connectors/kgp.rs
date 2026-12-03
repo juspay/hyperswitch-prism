@@ -382,7 +382,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .headers
             .iter()
             .find(|(name, _)| name.eq_ignore_ascii_case(headers::OMISE_SIGNATURE))
-            .map(|(_, value)| value.as_str())
+            .map(|(_, value)| value.peek().as_str())
             .and_then(kgp::parse_kgp_signatures)
             .ok_or_else(|| error_stack::report!(errors::WebhookError::WebhookSignatureNotFound))?;
 
@@ -390,7 +390,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .headers
             .iter()
             .find(|(name, _)| name.eq_ignore_ascii_case(headers::OMISE_SIGNATURE_TIMESTAMP))
-            .map(|(_, value)| value.as_str())
+            .map(|(_, value)| value.peek().as_str())
             .ok_or_else(|| error_stack::report!(errors::WebhookError::WebhookSignatureNotFound))?;
         let timestamp_secs = timestamp
             .parse::<i64>()
@@ -401,11 +401,15 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         }
 
         // Omise signs "{timestamp}.{raw body}" with HMAC-SHA256, hex-encoded.
-        let message =
-            format!("{}.{}", timestamp, String::from_utf8_lossy(&request.body)).into_bytes();
+        let message = format!(
+            "{}.{}",
+            timestamp,
+            String::from_utf8_lossy(request.body.peek())
+        )
+        .into_bytes();
 
         let decoded_secret = BASE64_ENGINE
-            .decode(&secrets.secret)
+            .decode(secrets.secret.peek())
             .change_context(errors::WebhookError::WebhookVerificationSecretInvalid)?;
         let signed = common_utils::crypto::HmacSha256
             .sign_message(&decoded_secret, &message)
@@ -420,7 +424,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         &self,
         request: RequestDetails,
     ) -> Result<EventType, error_stack::Report<errors::WebhookError>> {
-        let event: kgp::KgpWebhookEvent = serde_json::from_slice(&request.body)
+        let event: kgp::KgpWebhookEvent = serde_json::from_slice(request.body.peek())
             .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
 
         let key = event.key.unwrap_or_default();
@@ -456,7 +460,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         &self,
         request: RequestDetails,
     ) -> Result<Option<WebhookResourceReference>, error_stack::Report<errors::WebhookError>> {
-        let event: kgp::KgpWebhookEvent = serde_json::from_slice(&request.body)
+        let event: kgp::KgpWebhookEvent = serde_json::from_slice(request.body.peek())
             .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
         Ok(kgp::kgp_webhook_reference(&event))
     }
@@ -471,7 +475,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         _secrets: Option<interfaces::verification::ConnectorSourceVerificationSecrets>,
     ) -> CustomResult<Vec<u8>, IntegrationError> {
         // Omise returns the browser to return_uri without an encoded or signed body.
-        Ok(request.body.clone())
+        Ok(request.body.peek().clone())
     }
 
     fn verify_redirect_response_source(
@@ -491,10 +495,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // Omise does not guarantee a structured payload when it returns the browser to
         // `return_uri`. Preserve any callback body or query string for diagnostics; the charge
         // ID saved during authorization remains the authoritative PSync lookup key.
-        let raw_connector_response = if request.body.is_empty() {
-            request.query_params.clone()
+        let raw_connector_response = if request.body.peek().is_empty() {
+            request
+                .query_params
+                .as_ref()
+                .map(|query_params| query_params.peek().clone())
         } else {
-            Some(String::from_utf8_lossy(&request.body).into_owned())
+            Some(String::from_utf8_lossy(request.body.peek()).into_owned())
         };
         Ok(RedirectDetailsResponse {
             resource_id: None,

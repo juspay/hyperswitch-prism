@@ -26,7 +26,7 @@ use domain_types::{
     types::Connectors,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::Maskable;
+use hyperswitch_masking::{Maskable, PeekInterface};
 use interfaces::{
     api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2, connector_types,
     decode::BodyDecoding,
@@ -210,12 +210,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let message = format!(
             "{}:{}",
             signature_header.timestamp,
-            String::from_utf8_lossy(&request.body)
+            String::from_utf8_lossy(request.body.peek())
         )
         .into_bytes();
 
         crypto::HmacSha256
-            .verify_signature(&connector_webhook_secrets.secret, &signature, &message)
+            .verify_signature(
+                connector_webhook_secrets.secret.peek(),
+                &signature,
+                &message,
+            )
             .change_context(WebhookError::WebhookSourceVerificationFailed)
             .attach_printable("failed to verify the HMAC-SHA256 over the Finix webhook message")
     }
@@ -226,10 +230,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<EventType, error_stack::Report<WebhookError>> {
         // HS: an empty body or a body that trims to `{}` is Finix's
         // endpoint-verification probe (get_webhook_event_type).
-        if finix::is_endpoint_verification_body(&request.body) {
+        if finix::is_endpoint_verification_body(request.body.peek()) {
             return Ok(EventType::EndpointVerification);
         }
-        let webhook_body = finix::parse_finix_webhook_body(&request.body)?;
+        let webhook_body = finix::parse_finix_webhook_body(request.body.peek())?;
         finix::get_finix_webhook_event_type(&webhook_body)
     }
 
@@ -240,10 +244,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // Endpoint-verification probes carry no resource; HS's Direct gateway
         // also resolves no reference for them (`get_webhook_object_reference_id`
         // fails to parse `{}` and the router `.ok()`s it away).
-        if finix::is_endpoint_verification_body(&request.body) {
+        if finix::is_endpoint_verification_body(request.body.peek()) {
             return Ok(None);
         }
-        let webhook_body = finix::parse_finix_webhook_body(&request.body)?;
+        let webhook_body = finix::parse_finix_webhook_body(request.body.peek())?;
         finix::get_finix_webhook_reference(&webhook_body)
     }
 
@@ -254,8 +258,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         _connector_account_details: Option<ConnectorSpecificConfig>,
         _event_context: Option<EventContext>,
     ) -> Result<WebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        let webhook_body = finix::parse_finix_webhook_body(&request.body)?;
-        finix::build_finix_payment_webhook_response(self, &webhook_body, &request.body)
+        let webhook_body = finix::parse_finix_webhook_body(request.body.peek())?;
+        finix::build_finix_payment_webhook_response(self, &webhook_body, request.body.peek())
     }
 
     fn process_refund_webhook(
@@ -264,8 +268,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
         _connector_account_details: Option<ConnectorSpecificConfig>,
     ) -> Result<RefundWebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        let webhook_body = finix::parse_finix_webhook_body(&request.body)?;
-        finix::build_finix_refund_webhook_response(&webhook_body, &request.body)
+        let webhook_body = finix::parse_finix_webhook_body(request.body.peek())?;
+        finix::build_finix_refund_webhook_response(&webhook_body, request.body.peek())
     }
 
     fn process_dispute_webhook(
@@ -274,8 +278,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
         _connector_account_details: Option<ConnectorSpecificConfig>,
     ) -> Result<DisputeWebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        let webhook_body = finix::parse_finix_webhook_body(&request.body)?;
-        finix::build_finix_dispute_webhook_response(&webhook_body, &request.body)
+        let webhook_body = finix::parse_finix_webhook_body(request.body.peek())?;
+        finix::build_finix_dispute_webhook_response(&webhook_body, request.body.peek())
     }
 
     fn get_webhook_resource_object(
@@ -283,7 +287,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         request: RequestDetails,
     ) -> Result<Box<dyn hyperswitch_masking::ErasedMaskSerialize>, error_stack::Report<WebhookError>>
     {
-        let webhook_body = finix::parse_finix_webhook_body(&request.body)?;
+        let webhook_body = finix::parse_finix_webhook_body(request.body.peek())?;
         Ok(Box::new(webhook_body))
     }
 

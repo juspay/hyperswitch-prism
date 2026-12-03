@@ -61,19 +61,19 @@ fn webhook_verification_decodes_secret_and_checks_each_signature() {
     let mut headers = HashMap::new();
     headers.insert(
         "Omise-Signature".to_string(),
-        format!("{},{}", "00".repeat(32), hex::encode(signature)),
+        format!("{},{}", "00".repeat(32), hex::encode(signature)).into(),
     );
-    headers.insert("Omise-Signature-Timestamp".to_string(), timestamp);
+    headers.insert("Omise-Signature-Timestamp".to_string(), timestamp.into());
 
     let request = RequestDetails {
         method: HttpMethod::Post,
         uri: None,
         headers,
-        body,
+        body: body.into(),
         query_params: None,
     };
     let secrets = ConnectorWebhookSecrets {
-        secret: BASE64_ENGINE.encode(secret).into_bytes(),
+        secret: BASE64_ENGINE.encode(secret).into_bytes().into(),
         additional_secret: None,
     };
 
