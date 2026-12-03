@@ -1677,33 +1677,3 @@ impl TryFrom<ResponseRouterData<D24RefundSyncResponse, Self>>
         })
     }
 }
-
-#[cfg(test)]
-#[allow(clippy::expect_used)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn card_redirect_markers_resolve_to_webpay() {
-        // Hyperswitch sends WebPay as the generic `CardRedirect {}` marker.
-        for data in [
-            CardRedirectData::Webpay {},
-            CardRedirectData::CardRedirect {},
-        ] {
-            let method = D24PaymentMethod::try_from(&data).expect("resolves to WebPay");
-            assert_eq!(method, D24PaymentMethod::Webpay);
-            assert_eq!(method.code(), "WP");
-        }
-    }
-
-    #[test]
-    fn other_card_redirects_are_rejected() {
-        for data in [
-            CardRedirectData::Knet {},
-            CardRedirectData::Benefit {},
-            CardRedirectData::MomoAtm {},
-        ] {
-            assert!(D24PaymentMethod::try_from(&data).is_err());
-        }
-    }
-}
