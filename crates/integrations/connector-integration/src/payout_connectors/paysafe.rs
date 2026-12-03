@@ -37,10 +37,12 @@ use interfaces::{
 use serde::Serialize;
 
 use super::super::connectors::macros;
-use crate::connectors::paysafe::responses::PaysafeErrorResponse;
-use crate::connectors::paysafe::transformers::PaysafeAuthType;
-use crate::connectors::paysafe::BASE64_ENGINE;
-use crate::types::ResponseRouterData;
+use crate::{
+    connectors::paysafe::{
+        responses::PaysafeErrorResponse, transformers::PaysafeAuthType, BASE64_ENGINE,
+    },
+    types::ResponseRouterData,
+};
 use transformers::{
     PaysafePaymentHandleRequest, PaysafePaymentHandleResponse, PaysafeStandaloneCreditRequest,
     PaysafeStandaloneCreditResponse,
