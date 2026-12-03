@@ -1073,8 +1073,9 @@ pub struct KgpWebhookData {
     pub metadata: Option<HashMap<String, String>>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(from = "String", into = "String")]
+#[derive(Debug, Clone, Deserialize, Serialize, strum::Display, strum::EnumString)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case", ascii_case_insensitive)]
 pub enum KgpWebhookStatus {
     Successful,
     Failed,
@@ -1082,35 +1083,10 @@ pub enum KgpWebhookStatus {
     Reversed,
     Closed,
     Pending,
+    #[serde(untagged)]
+    #[strum(default)]
+    #[strum(to_string = "{0}")]
     Unknown(String),
-}
-
-impl From<String> for KgpWebhookStatus {
-    fn from(status: String) -> Self {
-        match status.as_str() {
-            "successful" => Self::Successful,
-            "failed" => Self::Failed,
-            "expired" => Self::Expired,
-            "reversed" => Self::Reversed,
-            "closed" => Self::Closed,
-            "pending" => Self::Pending,
-            _ => Self::Unknown(status),
-        }
-    }
-}
-
-impl From<KgpWebhookStatus> for String {
-    fn from(status: KgpWebhookStatus) -> Self {
-        match status {
-            KgpWebhookStatus::Successful => "successful".to_string(),
-            KgpWebhookStatus::Failed => "failed".to_string(),
-            KgpWebhookStatus::Expired => "expired".to_string(),
-            KgpWebhookStatus::Reversed => "reversed".to_string(),
-            KgpWebhookStatus::Closed => "closed".to_string(),
-            KgpWebhookStatus::Pending => "pending".to_string(),
-            KgpWebhookStatus::Unknown(status) => status,
-        }
-    }
 }
 
 /// Build the typed webhook reference Omise's payload maps onto.
