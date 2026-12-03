@@ -153,10 +153,11 @@ fn authorize_data() -> AuthorizeData {
     data.resource_common_data.auth_type = AuthenticationType::ThreeDs;
     data.resource_common_data.connector_request_reference_id = "order-1".into();
     data.request.currency = Currency::BRL;
-    data.request.money = common_utils::types::Money::from_minor_unit(
-        common_utils::MinorUnit::new(100),
-        Currency::BRL,
-    );
+    data.request.money = serde_json::from_value(json!({
+        "amount": 100,
+        "currency": Currency::BRL,
+    }))
+    .unwrap();
     data.request.capture_method = Some(CaptureMethod::Automatic);
     data.request.router_return_url = Some("https://merchant.example/return".into());
     data.request.payment_method_data = PaymentMethodData::Card(Card {
@@ -373,10 +374,7 @@ fn sync_distinguishes_authorization_capture_and_authentication_only() {
             connector_config: initial.connector_config,
             request: PaymentsSyncData {
                 capture_method: Some(capture_method),
-                money: common_utils::types::Money::from_minor_unit(
-                    common_utils::MinorUnit::new(100),
-                    Currency::BRL,
-                ),
+                money: initial.request.money,
                 ..Default::default()
             },
             response: Err(ErrorResponse::default()),
@@ -434,9 +432,9 @@ fn zero_value_card_validation_does_not_capture() {
         data.request.currency = Currency::USD;
         data.request.capture_method = capture_method;
         let payload = serde_json::to_value(request(data).unwrap()).unwrap();
-        assert_eq!(payload["amount"], json!(0));
-        assert_eq!(payload["capture"], json!(false));
-        assert_eq!(payload["currency"], json!("USD"));
+        assert_eq!(payload.get("amount"), Some(&json!(0)));
+        assert_eq!(payload.get("capture"), Some(&json!(false)));
+        assert_eq!(payload.get("currency"), Some(&json!("USD")));
     }
 }
 
@@ -495,7 +493,7 @@ fn nonzero_capture_intent_is_preserved() {
         let mut data = authorize_data();
         data.request.capture_method = Some(method);
         let payload = serde_json::to_value(request(data).unwrap()).unwrap();
-        assert_eq!(payload["amount"], json!(100));
-        assert_eq!(payload["capture"], json!(capture));
+        assert_eq!(payload.get("amount"), Some(&json!(100)));
+        assert_eq!(payload.get("capture"), Some(&json!(capture)));
     }
 }
