@@ -5,9 +5,9 @@
 // Datatrans — all integration scenarios and flows in one file.
 // Run a scenario:  npx tsx datatrans.ts checkout_autocapture
 
-import { PaymentClient, MerchantAuthenticationClient, RecurringPaymentClient, RefundClient, types } from 'hyperswitch-prism';
-const { Environment, AuthenticationType, CaptureMethod, CardNetwork, Currency, PaymentMethodType } = types;
-export const SUPPORTED_FLOWS = ["authorize", "capture", "create_client_authentication_token", "get", "proxy_authorize", "recurring_charge", "refund", "refund_get", "reverse", "token_authorize", "void"];
+import { PaymentClient, MerchantAuthenticationClient, EventClient, RecurringPaymentClient, RefundClient, types } from 'hyperswitch-prism';
+const { Environment, AuthenticationType, CaptureMethod, CardNetwork, Currency, HttpMethod, PaymentMethodType } = types;
+export const SUPPORTED_FLOWS = ["authorize", "capture", "create_client_authentication_token", "get", "parse_event", "proxy_authorize", "recurring_charge", "refund", "refund_get", "reverse", "token_authorize", "void"];
 
 const _defaultConfig: types.IConnectorConfig = {
     options: {
@@ -80,6 +80,31 @@ function _buildGetRequest(connectorTransactionId: string): types.IPaymentService
         "amount": {  // Amount Information.
             "minorAmount": 1000,
             "currency": Currency.USD
+        }
+    };
+}
+
+function _buildHandleEventRequest(): types.IEventServiceHandleRequest {
+    return {
+        "merchantEventId": "probe_event_001",
+        "requestDetails": {
+            "method": HttpMethod.HTTP_METHOD_POST,  // HTTP method of the request (e.g., GET, POST).
+            "uri": "https://example.com/webhook",  // URI of the request.
+            "headers": {  // Headers of the HTTP request.
+            },
+            "body": new Uint8Array(Buffer.from("{\"transactionId\":\"271230071053486664\",\"merchantId\":\"1234523456\",\"type\":\"payment\",\"status\":\"settled\",\"currency\":\"USD\",\"refno\":\"pay_YHCQAjnO4Gsq9sEv1kis_1\",\"paymentMethod\":\"VIS\",\"detail\":{\"authorize\":{\"amount\":6000,\"acquirerAuthorizationCode\":\"050103\"},\"settle\":{\"amount\":6000}},\"card\":{\"masked\":\"411111xxxxxx1111\",\"expiryMonth\":\"06\",\"expiryYear\":\"28\",\"info\":{\"brand\":\"VISA\",\"type\":\"debit\",\"usage\":\"consumer\",\"country\":\"US\",\"issuer\":\"\"}},\"history\":[{\"action\":\"authorize\",\"autoSettle\":true,\"amount\":6000,\"source\":\"api\",\"date\":\"2026-11-19T04:10:53Z\",\"success\":true,\"ip\":\"69.36.10.169\"}]}", "utf-8"))  // Body of the HTTP request.
+        }
+    };
+}
+
+function _buildParseEventRequest(): types.IEventServiceParseRequest {
+    return {
+        "requestDetails": {
+            "method": HttpMethod.HTTP_METHOD_POST,  // HTTP method of the request (e.g., GET, POST).
+            "uri": "https://example.com/webhook",  // URI of the request.
+            "headers": {  // Headers of the HTTP request.
+            },
+            "body": new Uint8Array(Buffer.from("{\"transactionId\":\"271230071053486664\",\"merchantId\":\"1234523456\",\"type\":\"payment\",\"status\":\"settled\",\"currency\":\"USD\",\"refno\":\"pay_YHCQAjnO4Gsq9sEv1kis_1\",\"paymentMethod\":\"VIS\",\"detail\":{\"authorize\":{\"amount\":6000,\"acquirerAuthorizationCode\":\"050103\"},\"settle\":{\"amount\":6000}},\"card\":{\"masked\":\"411111xxxxxx1111\",\"expiryMonth\":\"06\",\"expiryYear\":\"28\",\"info\":{\"brand\":\"VISA\",\"type\":\"debit\",\"usage\":\"consumer\",\"country\":\"US\",\"issuer\":\"\"}},\"history\":[{\"action\":\"authorize\",\"autoSettle\":true,\"amount\":6000,\"source\":\"api\",\"date\":\"2026-11-19T04:10:53Z\",\"success\":true,\"ip\":\"69.36.10.169\"}]}", "utf-8"))  // Body of the HTTP request.
         }
     };
 }
@@ -336,6 +361,24 @@ async function get(merchantTransactionId: string, config: types.IConnectorConfig
     return getResponse;
 }
 
+// Flow: EventService.HandleEvent
+async function handleEvent(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
+    const eventClient = new EventClient(config);
+
+    const handleResponse = await eventClient.handleEvent(_buildHandleEventRequest());
+
+    return handleResponse;
+}
+
+// Flow: EventService.ParseEvent
+async function parseEvent(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
+    const eventClient = new EventClient(config);
+
+    const parseResponse = await eventClient.parseEvent(_buildParseEventRequest());
+
+    return parseResponse;
+}
+
 // Flow: PaymentService.ProxyAuthorize
 async function proxyAuthorize(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
@@ -402,7 +445,7 @@ async function voidPayment(merchantTransactionId: string, config: types.IConnect
 
 // Export all process* functions for the smoke test
 export {
-    processCheckoutAutocapture, processCheckoutCard, processRefund, processVoidPayment, processGetPayment, authorize, capture, createClientAuthenticationToken, get, proxyAuthorize, recurringCharge, refund, refundGet, reverse, tokenAuthorize, voidPayment, _buildAuthorizeRequest, _buildCaptureRequest, _buildCreateClientAuthenticationTokenRequest, _buildGetRequest, _buildProxyAuthorizeRequest, _buildRecurringChargeRequest, _buildRefundRequest, _buildRefundGetRequest, _buildReverseRequest, _buildTokenAuthorizeRequest, _buildVoidRequest
+    processCheckoutAutocapture, processCheckoutCard, processRefund, processVoidPayment, processGetPayment, authorize, capture, createClientAuthenticationToken, get, handleEvent, parseEvent, proxyAuthorize, recurringCharge, refund, refundGet, reverse, tokenAuthorize, voidPayment, _buildAuthorizeRequest, _buildCaptureRequest, _buildCreateClientAuthenticationTokenRequest, _buildGetRequest, _buildHandleEventRequest, _buildParseEventRequest, _buildProxyAuthorizeRequest, _buildRecurringChargeRequest, _buildRefundRequest, _buildRefundGetRequest, _buildReverseRequest, _buildTokenAuthorizeRequest, _buildVoidRequest
 };
 
 // CLI runner

@@ -12,12 +12,14 @@ import types.Events.*
 import types.PaymentMethods.*
 import payments.PaymentClient
 import payments.MerchantAuthenticationClient
+import payments.EventClient
 import payments.RecurringPaymentClient
 import payments.RefundClient
 import payments.AuthenticationType
 import payments.CaptureMethod
 import payments.CardNetwork
 import payments.Currency
+import payments.HttpMethod
 import payments.PaymentMethodType
 import payments.ConnectorConfig
 import payments.SdkOptions
@@ -26,7 +28,7 @@ import payments.ConnectorSpecificConfig
 import types.Payment.DatatransConfig
 import payments.SecretString
 
-val SUPPORTED_FLOWS = listOf<String>("authorize", "capture", "create_client_authentication_token", "get", "proxy_authorize", "recurring_charge", "refund", "refund_get", "reverse", "token_authorize", "void")
+val SUPPORTED_FLOWS = listOf<String>("authorize", "capture", "create_client_authentication_token", "get", "parse_event", "proxy_authorize", "recurring_charge", "refund", "refund_get", "reverse", "token_authorize", "void")
 
 val _defaultConfig: ConnectorConfig = ConnectorConfig.newBuilder()
     .setOptions(SdkOptions.newBuilder().setEnvironment(Environment.SANDBOX).build())
@@ -263,6 +265,37 @@ fun get(txnId: String, config: ConnectorConfig = _defaultConfig) {
     println("Status: ${response.status.name}")
 }
 
+// Flow: EventService.HandleEvent
+fun handleEvent(txnId: String, config: ConnectorConfig = _defaultConfig) {
+    val client = EventClient(config)
+    val request = EventServiceHandleRequest.newBuilder().apply {
+        merchantEventId = "probe_event_001"
+        requestDetailsBuilder.apply {
+            method = HttpMethod.HTTP_METHOD_POST  // HTTP method of the request (e.g., GET, POST).
+            uri = "https://example.com/webhook"  // URI of the request.
+            putAllHeaders(mapOf())  // Headers of the HTTP request.
+            body = com.google.protobuf.ByteString.copyFromUtf8("{\"transactionId\":\"271230071053486664\",\"merchantId\":\"1234523456\",\"type\":\"payment\",\"status\":\"settled\",\"currency\":\"USD\",\"refno\":\"pay_YHCQAjnO4Gsq9sEv1kis_1\",\"paymentMethod\":\"VIS\",\"detail\":{\"authorize\":{\"amount\":6000,\"acquirerAuthorizationCode\":\"050103\"},\"settle\":{\"amount\":6000}},\"card\":{\"masked\":\"411111xxxxxx1111\",\"expiryMonth\":\"06\",\"expiryYear\":\"28\",\"info\":{\"brand\":\"VISA\",\"type\":\"debit\",\"usage\":\"consumer\",\"country\":\"US\",\"issuer\":\"\"}},\"history\":[{\"action\":\"authorize\",\"autoSettle\":true,\"amount\":6000,\"source\":\"api\",\"date\":\"2026-11-19T04:10:53Z\",\"success\":true,\"ip\":\"69.36.10.169\"}]}")  // Body of the HTTP request.
+        }
+    }.build()
+    val response = client.handle_event(request)
+    println("Webhook: type=${response.eventType.name} verified=${response.sourceVerified}")
+}
+
+// Flow: EventService.ParseEvent
+fun parseEvent(txnId: String, config: ConnectorConfig = _defaultConfig) {
+    val client = EventClient(config)
+    val request = EventServiceParseRequest.newBuilder().apply {
+        requestDetailsBuilder.apply {
+            method = HttpMethod.HTTP_METHOD_POST  // HTTP method of the request (e.g., GET, POST).
+            uri = "https://example.com/webhook"  // URI of the request.
+            putAllHeaders(mapOf())  // Headers of the HTTP request.
+            body = com.google.protobuf.ByteString.copyFromUtf8("{\"transactionId\":\"271230071053486664\",\"merchantId\":\"1234523456\",\"type\":\"payment\",\"status\":\"settled\",\"currency\":\"USD\",\"refno\":\"pay_YHCQAjnO4Gsq9sEv1kis_1\",\"paymentMethod\":\"VIS\",\"detail\":{\"authorize\":{\"amount\":6000,\"acquirerAuthorizationCode\":\"050103\"},\"settle\":{\"amount\":6000}},\"card\":{\"masked\":\"411111xxxxxx1111\",\"expiryMonth\":\"06\",\"expiryYear\":\"28\",\"info\":{\"brand\":\"VISA\",\"type\":\"debit\",\"usage\":\"consumer\",\"country\":\"US\",\"issuer\":\"\"}},\"history\":[{\"action\":\"authorize\",\"autoSettle\":true,\"amount\":6000,\"source\":\"api\",\"date\":\"2026-11-19T04:10:53Z\",\"success\":true,\"ip\":\"69.36.10.169\"}]}")  // Body of the HTTP request.
+        }
+    }.build()
+    val response = client.parse_event(request)
+    println("Webhook parsed: type=${response.eventType.name}")
+}
+
 // Flow: PaymentService.ProxyAuthorize
 fun proxyAuthorize(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val client = PaymentClient(config)
@@ -404,6 +437,8 @@ fun main(args: Array<String>) {
         "capture" -> capture(txnId)
         "createClientAuthenticationToken" -> createClientAuthenticationToken(txnId)
         "get" -> get(txnId)
+        "handleEvent" -> handleEvent(txnId)
+        "parseEvent" -> parseEvent(txnId)
         "proxyAuthorize" -> proxyAuthorize(txnId)
         "recurringCharge" -> recurringCharge(txnId)
         "refund" -> refund(txnId)
@@ -411,6 +446,6 @@ fun main(args: Array<String>) {
         "reverse" -> reverse(txnId)
         "tokenAuthorize" -> tokenAuthorize(txnId)
         "void" -> void(txnId)
-        else -> System.err.println("Unknown flow: $flow. Available: processCheckoutAutocapture, processCheckoutCard, processRefund, processVoidPayment, processGetPayment, authorize, capture, createClientAuthenticationToken, get, proxyAuthorize, recurringCharge, refund, refundGet, reverse, tokenAuthorize, void")
+        else -> System.err.println("Unknown flow: $flow. Available: processCheckoutAutocapture, processCheckoutCard, processRefund, processVoidPayment, processGetPayment, authorize, capture, createClientAuthenticationToken, get, handleEvent, parseEvent, proxyAuthorize, recurringCharge, refund, refundGet, reverse, tokenAuthorize, void")
     }
 }
