@@ -235,7 +235,7 @@ connector_id: datatrans
 doc: docs/connectors/datatrans.md
 scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
 payment_methods: ApplePay, Card, GooglePay
-flows: authorize, capture, create_client_authentication_token, get, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, refund_get, reverse, setup_recurring, token_authorize, token_setup_recurring, tokenize, void
+flows: authorize, capture, create_client_authentication_token, get, handle_event, parse_event, proxy_authorize, recurring_charge, refund, refund_get, reverse, token_authorize, tokenize, void
 examples_python: examples/datatrans/datatrans.py
 
 ## Deutschebank
@@ -515,7 +515,7 @@ connector_id: kgp
 doc: docs/connectors/kgp.md
 scenarios: none
 payment_methods: Card
-flows: capture, get, parse_event, refund, refund_get, token_authorize, tokenize, verify_redirect, void
+flows: capture, get, handle_event, parse_event, refund, refund_get, token_authorize, tokenize, verify_redirect, void
 examples_python: none
 
 ## Kount
@@ -715,7 +715,7 @@ connector_id: paysafe
 doc: docs/connectors/paysafe.md
 scenarios: none
 payment_methods: Card, GooglePay, GooglePayDecrypted, PaySafeCard
-flows: authenticate, authorize, capture, customer_create, get, pre_authenticate, refund, refund_get, token_authorize, tokenize, void
+flows: authenticate, authorize, capture, customer_create, get, handle_event, parse_event, pre_authenticate, refund, refund_get, token_authorize, tokenize, void
 examples_python: none
 
 ## Paytm

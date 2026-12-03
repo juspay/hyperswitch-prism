@@ -376,6 +376,18 @@ message Passthrough {
   optional SecretString psp_customer_id = 3;
 }
 
+message GiftCardPayoutData {
+  // The brand of gift card the payout targets
+  oneof gift_card_type {
+    PaysafeCardData paysafe_card = 1;
+  }
+}
+
+message PaysafeCardData {
+  // Paysafecard account ID, used to identify the consumer's account for payout.
+  optional SecretString paysafecard_account_id = 1;
+}
+
 // PayoutMethod represents a payout instrument used to process a payout
 // It contains a oneof field with all possible payout method
 message PayoutMethod {
@@ -410,7 +422,7 @@ message PayoutMethod {
     PixEmvBankTransferPayout pix_emv = 13;
     OpenBankingPayout open_banking = 14;
     TrustlyBankTransferPayout trustly = 15;
-    LocalBankTransferPayout local_bank_transfer = 22;
+    LocalBankTransferPayout local_bank_transfer = 23;
 
     PayshapBankTransferPayout payshap = 16;
     PayshapProxyBankTransferPayout payshap_proxy = 17;
@@ -421,6 +433,9 @@ message PayoutMethod {
     // Populated by the orchestrator with opaque external-vault aliases; UCS injects the resolved card data.
     CardProxyPayout card_proxy = 20;
     GooglePayDecrypt google_pay_decrypt = 21;
+
+    // GIFT CARDS
+    GiftCardPayoutData gift_card = 22;
   }
 }
 
@@ -743,6 +758,8 @@ message PayoutServiceCreateRecipientRequest {
   optional string merchant_request_id = 8;
   // Vendor (business) and individual (KYC) onboarding details, e.g. Stripe Connect
   optional PayoutVendorAccountDetails vendor_account_details = 9;
+  // Funding party supplied on the payout, for connectors that consume sender identity directly
+  optional SenderDetails sender_details = 10;
 }
 
 // Vendor account details required to onboard a recipient with a connector
