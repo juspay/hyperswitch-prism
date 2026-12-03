@@ -191,3 +191,54 @@ fn cvv_indicator_serializes_as_converge_code() {
         "0"
     );
 }
+
+#[test]
+fn three_ds_server_trans_id_is_read_from_cres() {
+    use base64::Engine;
+    let cres = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(
+        r#"{"threeDSServerTransID":"8a880dc0-d2d2-4067-bcb1-b08d1690b26e","acsTransID":"x","messageType":"CRes","transStatus":"Y"}"#,
+    );
+    assert_eq!(
+        super::three_ds::get_three_ds_server_trans_id_from_cres(&cres).expect("valid cres"),
+        "8a880dc0-d2d2-4067-bcb1-b08d1690b26e"
+    );
+    // ACS implementations differ on padding.
+    assert!(super::three_ds::get_three_ds_server_trans_id_from_cres(&format!("{cres}==")).is_ok());
+    assert!(super::three_ds::get_three_ds_server_trans_id_from_cres("not-a-cres").is_err());
+}
+
+#[test]
+fn three_ds_legs_refuse_an_empty_efs_token() {
+    use domain_types::connector_types::ServerAuthenticationTokenResponseData;
+    let token = |value: &str| ServerAuthenticationTokenResponseData {
+        access_token: Secret::new(value.to_string()),
+        token_type: Some("Bearer".to_string()),
+        expires_in: Some(590),
+    };
+    assert!(super::three_ds::get_bearer_token(None).is_err());
+    assert!(super::three_ds::get_bearer_token(Some(&token(""))).is_err());
+    assert_eq!(
+        super::three_ds::get_bearer_token(Some(&token("abc"))).expect("token"),
+        "Bearer abc"
+    );
+}
+
+#[test]
+fn three_ds_authenticate_response_parses_frictionless_challenge_and_error() {
+    use super::three_ds::ElavonThreeDsAuthenticateResponse as R;
+    let frictionless: R = serde_json::from_str(
+        r#"{"messageId":"m","aRes":{"messageVersion":"2.2.0","threeDSServerTransID":"t","dsTransID":"d","transStatus":"Y","authenticationValue":"cavv","eci":"05"}}"#,
+    )
+    .expect("ARes");
+    assert!(matches!(frictionless, R::Result { creq: None, .. }));
+    let challenge: R = serde_json::from_str(
+        r#"{"messageId":"m","aRes":{"threeDSServerTransID":"t","transStatus":"C","acsURL":"https://acs"},"creq":"abc"}"#,
+    )
+    .expect("challenge");
+    assert!(matches!(challenge, R::Result { creq: Some(_), .. }));
+    let error: R = serde_json::from_str(
+        r#"{"messageId":"m","error":{"errorCode":"201","errorDescription":"Missing required data element","threeDSServerTransID":"t"}}"#,
+    )
+    .expect("error");
+    assert!(matches!(error, R::Error { .. }));
+}

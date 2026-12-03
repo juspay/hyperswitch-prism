@@ -178,7 +178,7 @@ const INVOICE_NUMBER_MAX_LENGTH: usize = 25;
 const CUSTOMER_CODE_MAX_LENGTH: usize = 17;
 
 /// Serializes a request as Converge's `<txn>` XML and wraps it in the `xmldata` form field.
-fn to_xmldata<R: Serialize>(
+pub(super) fn to_xmldata<R: Serialize>(
     request: &R,
     flow: &str,
 ) -> Result<HashMap<String, Secret<String, WithoutType>>, error_stack::Report<IntegrationError>> {
