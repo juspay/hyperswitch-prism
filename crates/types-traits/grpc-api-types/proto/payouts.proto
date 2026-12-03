@@ -253,7 +253,7 @@ message TedBankTransferPayout {
 message LocalBankTransferPayout {
   // ISO Alpha-2 country of the beneficiary bank.
   optional CountryAlpha2 bank_country_code = 1;
-  // D24 country-specific bank code. Preserve leading zeroes.
+  // Country-specific bank code. Preserve leading zeroes.
   optional string bank_code = 2;
   // Bank account number or the selected Pix key for Brazil.
   optional SecretString bank_account_number = 3;
@@ -267,7 +267,7 @@ message LocalBankTransferPayout {
   optional SecretString beneficiary_lastname = 7;
   // Beneficiary identity document.
   optional SecretString document_id = 8;
-  // D24 document type, when required by the country.
+  // Document type, when required by the country.
   optional string document_type = 9;
 }
 
@@ -451,6 +451,7 @@ message SourceBankData {
     PayshapProxyBankTransferPayout payshap_proxy = 8;
     TrustlyBankTransferPayout trustly = 9;
     TedBankTransferPayout ted = 10;
+    LocalBankTransferPayout local_bank_transfer = 11;
  }
 }
 // ============================================================================

@@ -1454,11 +1454,6 @@ impl ForeignTryFrom<grpc_api_types::payouts::PayoutMethod>
                     payouts::payout_method_data::TedBankTransfer::foreign_try_from(ted)?,
                 )))
             }
-            grpc_api_types::payouts::payout_method::PayoutMethodData::LocalBankTransfer(local) => {
-                Ok(Self::LocalBankTransfer(
-                    payouts::payout_method_data::LocalBankTransferPayout::foreign_try_from(local)?,
-                ))
-            }
             grpc_api_types::payouts::payout_method::PayoutMethodData::Trustly(trustly) => {
                 Ok(Self::Bank(payouts::payout_method_data::Bank::Trustly(
                     payouts::payout_method_data::TrustlyBankTransfer::foreign_try_from(trustly)?,
@@ -1555,6 +1550,15 @@ impl ForeignTryFrom<grpc_api_types::payouts::PayoutMethod>
                     )),
                 }
             }
+            grpc_api_types::payouts::payout_method::PayoutMethodData::LocalBankTransfer(
+                local_bank_transfer,
+            ) => Ok(Self::Bank(
+                payouts::payout_method_data::Bank::LocalBankTransfer(
+                    payouts::payout_method_data::LocalBankTransferPayout::foreign_try_from(
+                        local_bank_transfer,
+                    )?,
+                ),
+            )),
         }
     }
 }
@@ -1619,6 +1623,13 @@ impl ForeignTryFrom<grpc_api_types::payouts::SourceBankData> for payouts::payout
             }
             grpc_api_types::payouts::source_bank_data::SourceBankData::Ted(ted) => Ok(Self::Ted(
                 payouts::payout_method_data::TedBankTransfer::foreign_try_from(ted)?,
+            )),
+            grpc_api_types::payouts::source_bank_data::SourceBankData::LocalBankTransfer(
+                local_bank_transfer,
+            ) => Ok(Self::LocalBankTransfer(
+                payouts::payout_method_data::LocalBankTransferPayout::foreign_try_from(
+                    local_bank_transfer,
+                )?,
             )),
         }
     }

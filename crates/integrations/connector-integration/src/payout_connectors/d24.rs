@@ -20,7 +20,7 @@ use domain_types::{
     connector_flow::{PayoutEligibility, PayoutGet, PayoutTransfer, PayoutVoid},
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::PaymentMethodDataTypes,
-    payouts::payout_method_data::PayoutMethodData,
+    payouts::payout_method_data::{Bank, PayoutMethodData},
     payouts::payouts_types::{
         PayoutEligibilityRequest, PayoutEligibilityResponse, PayoutFlowData, PayoutGetRequest,
         PayoutGetResponse, PayoutTransferRequest, PayoutTransferResponse, PayoutVoidRequest,
@@ -333,7 +333,7 @@ macros::macro_connector_implementation!(
         ) -> CustomResult<String, IntegrationError> {
             let is_pix_key = matches!(
                 req.request.payout_method_data.as_ref(),
-                Some(PayoutMethodData::LocalBankTransfer(bank))
+                Some(PayoutMethodData::Bank(Bank::LocalBankTransfer(bank)))
                     if bank.bank_code.as_deref().and_then(|code| code.parse::<u32>().ok()).is_some_and(|code| (10000..=10003).contains(&code))
             );
             let path = if is_pix_key {

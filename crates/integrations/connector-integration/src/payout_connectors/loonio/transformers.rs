@@ -220,7 +220,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
             | Some(PayoutMethodData::BankRedirect(_))
             | Some(PayoutMethodData::Passthrough(_))
             | Some(PayoutMethodData::GiftCard(_))
-            | Some(PayoutMethodData::LocalBankTransfer(_))
             | None => Err(error_stack::report!(IntegrationError::NotSupported {
                 message: "Payment Method Not Supported".to_string(),
                 connector: "Loonio",

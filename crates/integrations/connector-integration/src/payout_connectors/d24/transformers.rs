@@ -10,7 +10,7 @@ use domain_types::{
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::PaymentMethodDataTypes,
     payouts::{
-        payout_method_data::{LocalBankTransferPayout, PayoutMethodData},
+        payout_method_data::{Bank, LocalBankTransferPayout, PayoutMethodData},
         payouts_types::{
             PayoutEligibilityRequest, PayoutEligibilityResponse, PayoutFlowData, PayoutGetRequest,
             PayoutGetResponse, PayoutTransferRequest, PayoutTransferResponse, PayoutVoidRequest,
@@ -447,7 +447,7 @@ fn local_bank_data<T: PaymentMethodDataTypes>(
     request: &PayoutTransferRequest<T>,
 ) -> Result<&LocalBankTransferPayout, Report<IntegrationError>> {
     match request.payout_method_data.as_ref() {
-        Some(PayoutMethodData::LocalBankTransfer(data)) => Ok(data),
+        Some(PayoutMethodData::Bank(Bank::LocalBankTransfer(data))) => Ok(data),
         Some(_) => Err(IntegrationError::NotSupported {
             message: "the selected payout method".to_owned(),
             connector: "d24",
@@ -495,7 +495,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .into());
         }
         let bank = match request.payout_method_data.as_ref() {
-            Some(PayoutMethodData::LocalBankTransfer(bank)) => bank,
+            Some(PayoutMethodData::Bank(Bank::LocalBankTransfer(bank))) => bank,
             _ => {
                 return Err(IntegrationError::NotSupported {
                     message: "the selected payout method".to_owned(),
