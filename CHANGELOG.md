@@ -19,6 +19,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.03.0
+
+### Features
+
+- **connector:**
+  - Add RAFT PSync flow to recover payment status after timeouts ([#2910](https://github.com/juspay/connector-service/pull/2910)) ([`c9d6707`](https://github.com/juspay/connector-service/commit/c9d670739cf9a7d14f6c4eae4a3d069aaba8c7b1))
+  - [Fire] add Fire open banking connector ([#2954](https://github.com/juspay/connector-service/pull/2954)) ([`38d38e0`](https://github.com/juspay/connector-service/commit/38d38e0b6350eedf0bae6fd26b0ce95007fcca6f))
+  - [Paysafe] Add Paysafe Payout Flow ([#2349](https://github.com/juspay/connector-service/pull/2349)) ([`0f15f5f`](https://github.com/juspay/connector-service/commit/0f15f5fbceb8eeb4b9caa59ab705c5aa01a84f85))
+
+### Bug Fixes
+
+- **cards:** Support 19-digit PANs in network detection ([#2951](https://github.com/juspay/connector-service/pull/2951)) ([`0c99e1d`](https://github.com/juspay/connector-service/commit/0c99e1d3ed4155928fa4a82ae8788efb6b9813ad))
+- **payhere:** Reject empty merchant_secret ([#2997](https://github.com/juspay/connector-service/pull/2997)) ([`cef82df`](https://github.com/juspay/connector-service/commit/cef82dfbd0adbb5f39dea4047c32af87fbb7f61c))
+- **webhooks:** Accept Worldpay authorisation without context ([#2990](https://github.com/juspay/connector-service/pull/2990)) ([`43f6127`](https://github.com/juspay/connector-service/commit/43f612748c260f850fcbcd0001a8eac21fb9dc7b))
+
+**Full Changelog:** [`2026.12.02.1...2026.12.03.0`](https://github.com/juspay/connector-service/compare/2026.12.02.1...2026.12.03.0)
+
+- - -
+
 ## 2026.12.02.1
 
 ### Features
