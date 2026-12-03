@@ -147,9 +147,9 @@ pub struct PaysafeCustomerProfileDetails {
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct CustomerDateOfBirth {
-    day: u8,
-    month: u8,
-    year: i32,
+    day: Secret<u8>,
+    month: Secret<u8>,
+    year: Secret<i32>,
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -272,9 +272,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 })?,
             email,
             date_of_birth: CustomerDateOfBirth {
-                day: date_of_birth.day(),
-                month: u8::from(date_of_birth.month()),
-                year: date_of_birth.year(),
+                day: Secret::new(date_of_birth.day()),
+                month: Secret::new(u8::from(date_of_birth.month())),
+                year: Secret::new(date_of_birth.year()),
             },
         };
 

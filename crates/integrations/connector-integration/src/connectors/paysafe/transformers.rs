@@ -2986,14 +2986,13 @@ pub fn get_paysafe_payout_webhook_status(
         PaysafeWebhookEventType::PaymentHandleInitiated
         | PaysafeWebhookEventType::PaymentHandleProcessing => enums::PayoutStatus::Initiated,
 
-        PaysafeWebhookEventType::PaymentHandlePayable
-        | PaysafeWebhookEventType::PaymentHandleCompleted => {
-            enums::PayoutStatus::RequiresFulfillment
-        }
+        PaysafeWebhookEventType::PaymentHandlePayable => enums::PayoutStatus::RequiresFulfillment,
 
         PaysafeWebhookEventType::PaymentHandleExpired
         | PaysafeWebhookEventType::PaymentHandleErrored
-        | PaysafeWebhookEventType::PaymentHandleFailed => enums::PayoutStatus::Failure,
+        | PaysafeWebhookEventType::PaymentHandleFailed
+        | PaysafeWebhookEventType::SaCreditFailed
+        | PaysafeWebhookEventType::SaCreditErrored => enums::PayoutStatus::Failure,
 
         PaysafeWebhookEventType::SaCreditReceived
         | PaysafeWebhookEventType::SaCreditPending
@@ -3002,11 +3001,8 @@ pub fn get_paysafe_payout_webhook_status(
 
         PaysafeWebhookEventType::SaCreditCancelled => enums::PayoutStatus::Cancelled,
 
-        PaysafeWebhookEventType::SaCreditCompleted => enums::PayoutStatus::Success,
-
-        PaysafeWebhookEventType::SaCreditFailed | PaysafeWebhookEventType::SaCreditErrored => {
-            enums::PayoutStatus::Failure
-        }
+        PaysafeWebhookEventType::PaymentHandleCompleted
+        | PaysafeWebhookEventType::SaCreditCompleted => enums::PayoutStatus::Success,
 
         PaysafeWebhookEventType::Unknown => enums::PayoutStatus::Pending,
     }
