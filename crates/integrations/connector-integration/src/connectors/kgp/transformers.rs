@@ -1063,13 +1063,14 @@ pub struct KgpWebhookData {
     pub id: Option<String>,
     pub object: Option<String>,
     pub status: Option<String>,
-    pub amount: Option<i64>,
-    pub currency: Option<String>,
+    pub amount: Option<MinorUnit>,
+    pub currency: Option<Currency>,
     pub authorized: Option<bool>,
     pub paid: Option<bool>,
     pub failure_code: Option<String>,
     pub failure_message: Option<String>,
     pub charge: Option<String>,
+    pub metadata: Option<HashMap<String, String>>,
 }
 
 /// Build the typed webhook reference Omise's payload maps onto.

@@ -4,11 +4,11 @@
 use std::collections::HashMap;
 
 use base64::Engine;
-use common_enums::AttemptStatus;
+use common_enums::{AttemptStatus, RefundStatus};
 use common_utils::crypto::{HmacSha256, SignMessage};
 use domain_types::{
     connector_types::{
-        ConnectorWebhookSecrets, HttpMethod, RequestDetails, WebhookResourceReference,
+        ConnectorWebhookSecrets, HttpMethod, RequestDetails, ResponseId, WebhookResourceReference,
     },
     payment_method_data::DefaultPCIHolder,
 };
@@ -100,6 +100,7 @@ fn webhook_reference_uses_refund_and_charge_ids() {
             failure_code: None,
             failure_message: None,
             charge: Some("chrg_test".to_string()),
+            metadata: None,
         }),
     };
 
@@ -113,6 +114,80 @@ fn webhook_reference_uses_refund_and_charge_ids() {
         }
         reference => panic!("expected refund reference, got {reference:?}"),
     }
+}
+
+#[test]
+fn payment_webhook_returns_charge_details() {
+    let body = br#"{
+        "key":"charge.create",
+        "data":{
+            "id":"chrg_test_123",
+            "status":"successful",
+            "amount":100,
+            "currency":"USD",
+            "authorized":true,
+            "paid":true,
+            "metadata":{"txn_id":"merchant_txn_123"}
+        }
+    }"#
+    .to_vec();
+    let request = RequestDetails {
+        method: HttpMethod::Post,
+        uri: None,
+        headers: HashMap::new(),
+        body,
+        query_params: None,
+    };
+
+    let response = Kgp::<DefaultPCIHolder>::new()
+        .process_payment_webhook(request, None, None, None)
+        .expect("payment webhook is processed");
+
+    assert_eq!(response.status, AttemptStatus::Charged);
+    match response.resource_id {
+        Some(ResponseId::ConnectorTransactionId(id)) => assert_eq!(id, "chrg_test_123"),
+        resource_id => panic!("expected connector transaction ID, got {resource_id:?}"),
+    }
+    assert_eq!(
+        response.connector_request_reference_id.as_deref(),
+        Some("merchant_txn_123")
+    );
+    assert!(response.amount.is_some());
+    assert!(response.captured_money.is_some());
+}
+
+#[test]
+fn refund_webhook_returns_refund_details() {
+    let body = br#"{
+        "key":"refund.close",
+        "data":{
+            "id":"rfnd_test_123",
+            "status":"closed",
+            "charge":"chrg_test_123"
+        }
+    }"#
+    .to_vec();
+    let request = RequestDetails {
+        method: HttpMethod::Post,
+        uri: None,
+        headers: HashMap::new(),
+        body,
+        query_params: None,
+    };
+
+    let response = Kgp::<DefaultPCIHolder>::new()
+        .process_refund_webhook(request, None, None)
+        .expect("refund webhook is processed");
+
+    assert_eq!(response.status, RefundStatus::Success);
+    assert_eq!(
+        response.connector_refund_id.as_deref(),
+        Some("rfnd_test_123")
+    );
+    assert_eq!(
+        response.connector_response_reference_id.as_deref(),
+        Some("chrg_test_123")
+    );
 }
 
 #[test]
