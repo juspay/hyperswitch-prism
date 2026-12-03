@@ -25,6 +25,23 @@ use hyperswitch_masking::Secret;
 use interfaces::connector_integration_v2::ConnectorIntegrationV2;
 use serde_json::json;
 
+fn payment_request(
+    router: &RouterDataV2<
+        Authorize,
+        PaymentFlowData,
+        PaymentsAuthorizeData<DefaultPCIHolder>,
+        PaymentsResponseData,
+    >,
+) -> Result<
+    MultisafepayPaymentsRequest<DefaultPCIHolder>,
+    error_stack::Report<domain_types::errors::IntegrationError>,
+> {
+    MultisafepayPaymentsRequest::try_from(super::MultisafepayRouterData {
+        connector: (*super::Multisafepay::<DefaultPCIHolder>::new()).clone(),
+        router_data: router.clone(),
+    })
+}
+
 const GOOGLE_PAY_TEST_TOKEN: &str = r#"{"protocolVersion":"ECv2","signature":"test-signature","signedMessage":"test-encrypted-message"}"#;
 
 #[test]
@@ -32,13 +49,9 @@ fn browser_schema_is_identical_for_direct_cards_and_google_pay() {
     let card = card_router();
     let mut google_pay = google_pay_router();
     google_pay.request.browser_info = card.request.browser_info.clone();
-    let card_body =
-        serde_json::to_value(MultisafepayPaymentsRequest::try_from(&card).expect("card"))
-            .expect("JSON");
-    let wallet_body = serde_json::to_value(
-        MultisafepayPaymentsRequest::try_from(&google_pay).expect("Google Pay"),
-    )
-    .expect("JSON");
+    let card_body = serde_json::to_value(payment_request(&card).expect("card")).expect("JSON");
+    let wallet_body =
+        serde_json::to_value(payment_request(&google_pay).expect("Google Pay")).expect("JSON");
     let expected = json!({
         "ip_address": "192.0.2.1", "javascript_enabled": 1, "java_enabled": 0,
         "language": "en-GB", "screen_color_depth": "24", "screen_height": "1080",
@@ -57,9 +70,7 @@ fn browser_optional_google_pay_fields_are_not_invented() {
         language: Some("en".into()),
         ..Default::default()
     });
-    let body =
-        serde_json::to_value(MultisafepayPaymentsRequest::try_from(&router).expect("Google Pay"))
-            .expect("JSON");
+    let body = serde_json::to_value(payment_request(&router).expect("Google Pay")).expect("JSON");
     assert_eq!(
         body["customer"]["browser"],
         json!({"javascript_enabled": 0, "language": "en"})
@@ -78,7 +89,7 @@ fn google_pay_router() -> AuthorizeRouter {
 
 #[test]
 fn google_pay_direct_forwards_opaque_token_without_customer_details() {
-    let request = MultisafepayPaymentsRequest::try_from(&google_pay_router()).expect("Google Pay");
+    let request = payment_request(&google_pay_router()).expect("Google Pay");
     let body = serde_json::to_value(&request).expect("JSON");
     assert_eq!(body["type"], "direct");
     assert_eq!(body["gateway"], "GOOGLEPAY");
@@ -97,9 +108,7 @@ fn google_pay_browser_uses_wallet_schema_even_without_email_or_three_ds_preferen
     let mut router = google_pay_router();
     router.request.browser_info = card_router().request.browser_info;
     router.request.capture_method = Some(common_enums::CaptureMethod::Manual);
-    let body =
-        serde_json::to_value(MultisafepayPaymentsRequest::try_from(&router).expect("Google Pay"))
-            .expect("JSON");
+    let body = serde_json::to_value(payment_request(&router).expect("Google Pay")).expect("JSON");
     let browser = &body["customer"]["browser"];
     assert_eq!(browser["javascript_enabled"], 1);
     assert_eq!(browser["java_enabled"], 0);
@@ -119,7 +128,7 @@ fn google_pay_browser_uses_wallet_schema_even_without_email_or_three_ds_preferen
 fn google_pay_requested_three_ds_requires_complete_browser_data() {
     let mut router = google_pay_router();
     router.resource_common_data.auth_type = common_enums::AuthenticationType::ThreeDs;
-    let error = MultisafepayPaymentsRequest::try_from(&router).expect_err("browser required");
+    let error = payment_request(&router).expect_err("browser required");
     assert!(matches!(
         error.current_context(),
         domain_types::errors::IntegrationError::MissingRequiredField {
@@ -128,9 +137,9 @@ fn google_pay_requested_three_ds_requires_complete_browser_data() {
         }
     ));
     router.request.browser_info = Some(BrowserInformation::default());
-    assert!(MultisafepayPaymentsRequest::try_from(&router).is_err());
+    assert!(payment_request(&router).is_err());
     router.request.browser_info = card_router().request.browser_info;
-    assert!(MultisafepayPaymentsRequest::try_from(&router).is_ok());
+    assert!(payment_request(&router).is_ok());
 }
 
 #[test]
@@ -152,7 +161,7 @@ fn google_pay_rejects_missing_or_incompatible_tokens() {
                 data.token_type = token_type.into();
             }
         }
-        let error = MultisafepayPaymentsRequest::try_from(&router).expect_err("invalid token");
+        let error = payment_request(&router).expect_err("invalid token");
         assert!(matches!(
             error.current_context(),
             domain_types::errors::IntegrationError::InvalidWalletToken { .. }
@@ -170,7 +179,7 @@ fn google_pay_rejects_missing_or_incompatible_tokens() {
             eci_indicator: None,
         });
     }
-    assert!(MultisafepayPaymentsRequest::try_from(&router).is_err());
+    assert!(payment_request(&router).is_err());
 }
 
 #[test]
@@ -221,8 +230,7 @@ fn google_pay_redirect_is_not_supported() {
         Box::new(GooglePayRedirectData {}),
     ));
     router.request.browser_info = None;
-    let error = MultisafepayPaymentsRequest::try_from(&router)
-        .expect_err("Google Pay redirect is unsupported");
+    let error = payment_request(&router).expect_err("Google Pay redirect is unsupported");
     assert!(matches!(
         error.current_context(),
         domain_types::errors::IntegrationError::NotImplemented(..)
@@ -232,9 +240,7 @@ fn google_pay_redirect_is_not_supported() {
 #[test]
 fn email_is_optional_and_supplied_email_is_forwarded() {
     let mut router = card_router();
-    let body =
-        serde_json::to_value(MultisafepayPaymentsRequest::try_from(&router).expect("card request"))
-            .expect("JSON");
+    let body = serde_json::to_value(payment_request(&router).expect("card request")).expect("JSON");
     assert_eq!(body["customer"]["browser"]["javascript_enabled"], 1);
     assert_eq!(body["customer"]["browser"]["screen_width"], "1920");
     assert_eq!(body["customer"]["email"], "shopper@example.com");
@@ -244,10 +250,8 @@ fn email_is_optional_and_supplied_email_is_forwarded() {
         google_pay_router(),
         authorize_router(json!({"paypal_redirect": {}})),
     ] {
-        let body = serde_json::to_value(
-            MultisafepayPaymentsRequest::try_from(&request).expect("email is optional"),
-        )
-        .expect("JSON");
+        let body = serde_json::to_value(payment_request(&request).expect("email is optional"))
+            .expect("JSON");
         assert!(body["customer"].get("email").is_none());
     }
 }
@@ -744,7 +748,7 @@ fn card_router() -> AuthorizeRouter {
 #[test]
 fn direct_card_request_contains_card_and_browser_details() {
     let router = card_router();
-    let request = MultisafepayPaymentsRequest::try_from(&router).expect("direct request");
+    let request = payment_request(&router).expect("direct request");
     let body = serde_json::to_value(&request).expect("JSON");
     assert_eq!(body["type"], "direct");
     assert_eq!(body["gateway"], "VISA");
@@ -786,7 +790,7 @@ fn card_authentication_type_controls_flexible_3d_and_term_url() {
     ] {
         let mut router = card_router();
         router.resource_common_data.auth_type = auth_type;
-        let request = MultisafepayPaymentsRequest::try_from(&router).expect("card request");
+        let request = payment_request(&router).expect("card request");
         let body = serde_json::to_value(request).expect("JSON");
         assert_eq!(body["gateway_info"]["flexible_3d"], expected_three_ds);
         assert_eq!(body["gateway_info"]["moto"], false);
@@ -820,7 +824,7 @@ fn card_payment_channel_is_serialized_as_moto() {
         if expected {
             router.request.browser_info = None;
         }
-        let request = MultisafepayPaymentsRequest::try_from(&router).expect("card request");
+        let request = payment_request(&router).expect("card request");
         let body = serde_json::to_value(request).expect("JSON");
         assert_eq!(body["gateway_info"]["moto"], expected);
         assert_eq!(body["customer"].get("browser").is_none(), expected);
@@ -831,7 +835,7 @@ fn card_payment_channel_is_serialized_as_moto() {
 fn direct_card_requires_browser_data() {
     let mut router = card_router();
     router.request.browser_info = None;
-    let error = MultisafepayPaymentsRequest::try_from(&router).expect_err("browser required");
+    let error = payment_request(&router).expect_err("browser required");
     assert!(matches!(
         error.current_context(),
         domain_types::errors::IntegrationError::MissingRequiredField {
@@ -840,7 +844,7 @@ fn direct_card_requires_browser_data() {
         }
     ));
     router.request.browser_info = Some(BrowserInformation::default());
-    assert!(MultisafepayPaymentsRequest::try_from(&router).is_err());
+    assert!(payment_request(&router).is_err());
 }
 
 #[test]
@@ -851,8 +855,7 @@ fn unsupported_capture_methods_are_rejected() {
     ] {
         let mut router = card_router();
         router.request.capture_method = Some(method);
-        let error =
-            MultisafepayPaymentsRequest::try_from(&router).expect_err("capture unsupported");
+        let error = payment_request(&router).expect_err("capture unsupported");
         assert!(matches!(
             error.current_context(),
             domain_types::errors::IntegrationError::CaptureMethodNotSupported { .. }
@@ -877,9 +880,7 @@ fn billing_and_shipping_are_sent_to_their_respective_objects() {
         None,
         None,
     );
-    let body =
-        serde_json::to_value(MultisafepayPaymentsRequest::try_from(&router).expect("request"))
-            .expect("JSON");
+    let body = serde_json::to_value(payment_request(&router).expect("request")).expect("JSON");
     assert_eq!(body["customer"]["city"], "Billing city");
     assert_eq!(body["delivery"]["city"], "Shipping city");
 }
@@ -1080,7 +1081,7 @@ fn response_variant_is_selected_by_success_without_requiring_an_error_code() {
         };
         assert!(error.error_code.is_none());
         assert_eq!(
-            serde_json::to_value(&MultisafepayPaymentsResponse::Error(error)).expect("JSON")
+            serde_json::to_value(MultisafepayPaymentsResponse::Error(error)).expect("JSON")
                 ["success"],
             false
         );
@@ -1139,7 +1140,7 @@ fn malformed_success_is_not_reinterpreted_as_a_decline() {
 fn redirect_wallet_still_works_without_card_browser_information() {
     let mut router = authorize_router(json!({"paypal_redirect": {}}));
     router.request.email = Some("shopper@example.com".parse().expect("email"));
-    let request = MultisafepayPaymentsRequest::try_from(&router).expect("redirect request");
+    let request = payment_request(&router).expect("redirect request");
     let body = serde_json::to_value(&request).expect("JSON");
     assert_eq!(body["type"], "redirect");
     assert_eq!(body["gateway"], "PAYPAL");
@@ -1151,10 +1152,8 @@ fn redirect_wallet_still_works_without_card_browser_information() {
 fn manual_capture_is_sent_and_authorization_is_not_reported_as_charged() {
     let mut router = card_router();
     router.request.capture_method = Some(common_enums::CaptureMethod::Manual);
-    let body = serde_json::to_value(
-        MultisafepayPaymentsRequest::try_from(&router).expect("manual request"),
-    )
-    .expect("JSON");
+    let body =
+        serde_json::to_value(payment_request(&router).expect("manual request")).expect("JSON");
     assert_eq!(body["capture"], "manual");
     for (financial_status, expected) in [
         ("initialized", common_enums::AttemptStatus::Authorized),
@@ -1212,7 +1211,7 @@ fn all_customer_fields_are_mapped_and_sensitive_details_are_masked() {
         .as_mut()
         .expect("browser")
         .referer = Some("https://merchant.example/checkout".into());
-    let request = MultisafepayPaymentsRequest::try_from(&router).expect("customer request");
+    let request = payment_request(&router).expect("customer request");
     let body = serde_json::to_value(&request).expect("JSON");
     let customer = &body["customer"];
     for (field, expected) in [
@@ -1260,10 +1259,8 @@ fn customer_address_is_forwarded_without_truncation() {
             None,
             None,
         );
-        let body = serde_json::to_value(
-            MultisafepayPaymentsRequest::try_from(&router).expect("customer request"),
-        )
-        .expect("JSON");
+        let body = serde_json::to_value(payment_request(&router).expect("customer request"))
+            .expect("JSON");
         assert_eq!(body["customer"]["address2"], address_line);
     }
 }

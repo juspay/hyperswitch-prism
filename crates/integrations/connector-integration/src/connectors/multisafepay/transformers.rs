@@ -86,7 +86,7 @@ pub enum Gateway {
 /// Determines the order type based on payment method
 /// Cards and certain payment methods use direct flow, others use redirect flow
 fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
-    payment_method_data: &domain_types::payment_method_data::PaymentMethodData<T>,
+    payment_method_data: &PaymentMethodData<T>,
 ) -> Result<Type, error_stack::Report<IntegrationError>> {
     let payment_type = match payment_method_data {
         PaymentMethodData::Card(_) => Type::Direct,
@@ -257,7 +257,7 @@ fn card_issuer_to_gateway(issuer: domain_types::utils::CardIssuer) -> Option<Gat
 /// Maps payment method data to MultiSafepay gateway identifier
 /// Uses three-tier detection for cards: card_network metadata -> card number analysis -> CREDITCARD fallback
 fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
-    payment_method_data: &domain_types::payment_method_data::PaymentMethodData<T>,
+    payment_method_data: &PaymentMethodData<T>,
 ) -> Result<Gateway, error_stack::Report<IntegrationError>> {
     let gateway = match payment_method_data {
         PaymentMethodData::Card(card_data) => {
@@ -438,7 +438,7 @@ fn get_card_number_string<T: PaymentMethodDataTypes>(
 /// For SEPA direct debit: populates IBAN and account holder name
 fn build_gateway_info<T: PaymentMethodDataTypes>(
     order_type: &Type,
-    payment_method_data: &domain_types::payment_method_data::PaymentMethodData<T>,
+    payment_method_data: &PaymentMethodData<T>,
     moto: bool,
     is_three_ds: bool,
     return_url: Option<&str>,
@@ -868,8 +868,6 @@ pub struct MultisafepayPaymentsRequest<T: PaymentMethodDataTypes> {
     pub seconds_active: Option<i32>,
 }
 
-// The connector macro constructs `MultisafepayRouterData`; keep this adapter
-// so the generated request path can reuse the canonical `&RouterDataV2` mapper.
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
         multisafepay::MultisafepayRouterData<
@@ -943,15 +941,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let is_google_pay_direct = matches!(
             item.request.payment_method_data,
-            domain_types::payment_method_data::PaymentMethodData::Wallet(
-                domain_types::payment_method_data::WalletData::GooglePay(_)
-            )
+            PaymentMethodData::Wallet(WalletData::GooglePay(_))
         );
-        let requires_browser = (matches!(
-            item.request.payment_method_data,
-            domain_types::payment_method_data::PaymentMethodData::Card(_)
-        ) && !moto)
-            || (is_google_pay_direct && item.resource_common_data.is_three_ds());
+        let requires_browser =
+            (matches!(item.request.payment_method_data, PaymentMethodData::Card(_)) && !moto)
+                || (is_google_pay_direct && item.resource_common_data.is_three_ds());
         let browser = if requires_browser {
             Some(CustomerBrowserInfo::for_authentication(
                 item.request.browser_info.as_ref().ok_or(
