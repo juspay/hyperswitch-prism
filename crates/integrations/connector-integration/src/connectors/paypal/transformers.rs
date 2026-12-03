@@ -2125,7 +2125,7 @@ pub enum PaypalIncrementalStatus {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PaypalNetworkTransactionReference {
-    id: String,
+    id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -2648,7 +2648,7 @@ where
         let network_txn_id = payment_collection_item
             .network_transaction_reference
             .as_ref()
-            .map(|reference| reference.id.clone());
+            .and_then(|reference| reference.id.clone());
 
         match utils::is_payment_failure(status) {
             true => {
