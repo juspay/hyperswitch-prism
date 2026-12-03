@@ -14,8 +14,11 @@ use domain_types::{
         RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
         ResponseId as DomainResponseId, SetupMandateRequestData,
     },
-    payment_address::PaymentAddress,
-    payment_method_data::{Card, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber},
+    payment_address::{AddressDetails, PaymentAddress},
+    payment_method_data::{
+        Card, GpayTokenizationData, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber,
+        WalletData,
+    },
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
     router_request_types::AuthenticationData,
@@ -282,7 +285,7 @@ pub struct CardPaymentRequest<
     pub ssl_card_number: RawCardNumber<T>,
     pub ssl_exp_date: Secret<String>,
     pub ssl_cvv2cvc2: Option<Secret<String>>,
-    pub ssl_cvv2cvc2_indicator: Option<i32>,
+    pub ssl_cvv2cvc2_indicator: Option<CvvIndicator>,
     pub ssl_first_name: Option<Secret<String>>,
     pub ssl_last_name: Option<Secret<String>>,
     pub ssl_email: Option<common_utils::pii::Email>,
@@ -305,12 +308,199 @@ pub struct CardPaymentRequest<
     pub three_ds: Option<ElavonThreeDsFields>,
 }
 
+/// `ccsale` or `ccauthonly` carrying an encrypted Google Pay payload, which Converge decrypts
+/// itself.
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct WalletPaymentRequest {
+    pub ssl_transaction_type: TransactionType,
+    pub ssl_account_id: Secret<String>,
+    pub ssl_user_id: Secret<String>,
+    pub ssl_pin: Secret<String>,
+    pub ssl_vendor_id: Option<Secret<String>>,
+    pub ssl_amount: StringMajorUnit,
+    pub ssl_transaction_source: &'static str,
+    /// Google Pay `paymentData` JSON; `tokenizationData.token` stays a JSON string.
+    pub ssl_google_pay: Secret<String>,
+    pub ssl_email: Option<common_utils::pii::Email>,
+    pub ssl_first_name: Option<Secret<String>>,
+    pub ssl_last_name: Option<Secret<String>>,
+    pub ssl_avs_address: Option<Secret<String>>,
+    pub ssl_avs_zip: Option<Secret<String>>,
+    pub ssl_customer_code: Option<String>,
+    pub ssl_invoice_number: Option<String>,
+    pub ssl_add_token: Option<&'static str>,
+    pub ssl_get_token: Option<&'static str>,
+    pub ssl_cit_mit_cof_indicator: Option<CofIndicator>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum ElavonPaymentsRequest<
     T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
 > {
     Card(CardPaymentRequest<T>),
+    Wallet(WalletPaymentRequest),
+}
+
+/// Elavon's wallet samples send `X_HPP`; the Google Pay schema requires a value.
+/// `ssl_cvv2cvc2_indicator`: whether a card security code is sent.
+/// <https://developer.elavon.com/products/xml-api/v1/supported-transaction-input-fields>
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CvvIndicator {
+    Bypassed,
+    Present,
+}
+
+impl CvvIndicator {
+    fn from_card<T: PaymentMethodDataTypes>(card: &Card<T>) -> Self {
+        if card.card_cvc.peek().is_empty() {
+            Self::Bypassed
+        } else {
+            Self::Present
+        }
+    }
+}
+
+impl Serialize for CvvIndicator {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(match self {
+            Self::Bypassed => 0,
+            Self::Present => 1,
+        })
+    }
+}
+
+const WALLET_TRANSACTION_SOURCE: &str = "X_HPP";
+
+fn elavon_wallet_not_supported(
+    message: &str,
+    reason: &str,
+) -> error_stack::Report<IntegrationError> {
+    report!(IntegrationError::NotSupported {
+        message: message.to_string(),
+        connector: "Elavon",
+        context: IntegrationErrorContext {
+            additional_context: Some(reason.to_string()),
+            ..Default::default()
+        },
+    })
+}
+
+/// The Google Pay `PaymentData` object Converge reads from `ssl_google_pay`.
+/// <https://developer.elavon.com/products/xml-api/v1/wallets>
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ElavonGooglePayPaymentData<'a> {
+    api_version_minor: u8,
+    api_version: u8,
+    payment_method_data: ElavonGooglePayPaymentMethodData<'a>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ElavonGooglePayPaymentMethodData<'a> {
+    description: &'a str,
+    #[serde(rename = "type")]
+    pm_type: &'a str,
+    info: ElavonGooglePayCardInfo<'a>,
+    tokenization_data: ElavonGooglePayTokenizationData<'a>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ElavonGooglePayCardInfo<'a> {
+    card_network: &'a str,
+    card_details: &'a str,
+    billing_address: Option<ElavonGooglePayBillingAddress>,
+}
+
+#[derive(Debug, Serialize)]
+struct ElavonGooglePayTokenizationData<'a> {
+    #[serde(rename = "type")]
+    token_type: &'static str,
+    token: &'a str,
+}
+
+/// Google Pay's `Address` object. Converge reads a Google Pay payment's address only from
+/// here, not from `ssl_avs_address`/`ssl_avs_zip`: without `countryCode` it rejects the payment
+/// with a bare `GooglePay` error, and AVS terminals also need `address1` and `postalCode`.
+/// Hyperswitch moves Google's billing address into the payment's billing address, so it is
+/// rebuilt from that. `sortingCode` is left out: Converge approves without it.
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ElavonGooglePayBillingAddress {
+    name: Option<Secret<String>>,
+    address1: Option<Secret<String>>,
+    address2: Option<Secret<String>>,
+    address3: Option<Secret<String>>,
+    locality: Option<Secret<String>>,
+    administrative_area: Option<Secret<String>>,
+    country_code: Option<common_enums::CountryAlpha2>,
+    postal_code: Option<Secret<String>>,
+}
+
+impl From<&AddressDetails> for ElavonGooglePayBillingAddress {
+    fn from(billing: &AddressDetails) -> Self {
+        Self {
+            name: billing.get_optional_full_name(),
+            address1: billing.get_optional_line1(),
+            address2: billing.get_optional_line2(),
+            address3: billing.line3.clone(),
+            locality: billing.get_optional_city(),
+            administrative_area: billing.get_optional_state(),
+            country_code: billing.get_optional_country(),
+            postal_code: billing.get_optional_zip(),
+        }
+    }
+}
+
+/// Returns the `ssl_google_pay` payload. Converge decrypts Google Pay itself and has no field
+/// for a pre-decrypted DPAN and cryptogram, so only the encrypted token passes.
+pub(super) fn get_google_pay_payload(
+    wallet: &WalletData,
+    billing: Option<&AddressDetails>,
+) -> Result<Secret<String>, error_stack::Report<IntegrationError>> {
+    match wallet {
+        WalletData::GooglePay(google_pay) => match &google_pay.tokenization_data {
+            GpayTokenizationData::Encrypted(encrypted) => {
+                let payment_data = ElavonGooglePayPaymentData {
+                    api_version_minor: 0,
+                    api_version: 2,
+                    payment_method_data: ElavonGooglePayPaymentMethodData {
+                        description: &google_pay.description,
+                        pm_type: &google_pay.pm_type,
+                        info: ElavonGooglePayCardInfo {
+                            card_network: &google_pay.info.card_network,
+                            card_details: &google_pay.info.card_details,
+                            billing_address: billing.map(ElavonGooglePayBillingAddress::from),
+                        },
+                        tokenization_data: ElavonGooglePayTokenizationData {
+                            token_type: "PAYMENT_GATEWAY",
+                            token: &encrypted.token,
+                        },
+                    },
+                };
+                serde_json::to_string(&payment_data)
+                    .map(Secret::new)
+                    .change_context(IntegrationError::RequestEncodingFailed {
+                        context: Default::default(),
+                    })
+            }
+            GpayTokenizationData::Decrypted(_) => Err(elavon_wallet_not_supported(
+                "Pre-decrypted Google Pay",
+                "Converge decrypts Google Pay itself from `ssl_google_pay` and has no field \
+                 for a pre-decrypted DPAN and cryptogram. Send the encrypted \
+                 PAYMENT_GATEWAY token.",
+            )),
+        },
+        _ => Err(report!(IntegrationError::NotImplemented(
+            crate::utils::get_unimplemented_payment_method_error_message("Elavon"),
+            Default::default()
+        ))),
+    }
 }
 
 fn get_avs_details_from_payment_address(
@@ -415,11 +605,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     &router_data.resource_common_data.address,
                 ));
 
-                let cvv_indicator = if card.card_cvc.peek().is_empty() {
-                    Some(0)
-                } else {
-                    Some(1)
-                };
+                let cvv_indicator = Some(CvvIndicator::from_card(card));
 
                 let customer_id_str = request_data
                     .customer_id
@@ -492,6 +678,89 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 };
                 tracing::debug!(?card_req, "Elavon Card Payment Request");
                 Ok(Self::Card(card_req))
+            }
+            PaymentMethodData::Wallet(ref wallet) => {
+                let router_data = &item.router_data;
+                let request_data = &router_data.request;
+                let billing = router_data
+                    .resource_common_data
+                    .address
+                    .get_payment_billing()
+                    .as_ref()
+                    .and_then(|billing| billing.address.as_ref());
+                let google_pay = get_google_pay_payload(wallet, billing)?;
+
+                let transaction_type = match request_data.capture_method {
+                    Some(CaptureMethod::Automatic) | None => TransactionType::CcSale,
+                    Some(CaptureMethod::Manual) => TransactionType::CcAuthOnly,
+                    Some(other_capture_method) => {
+                        Err(report!(IntegrationError::FlowNotSupported {
+                            flow: format!("Capture method: {other_capture_method:?}"),
+                            connector: "Elavon".to_string(),
+                            context: IntegrationErrorContext {
+                                additional_context: Some(
+                                    "Elavon Google Pay payments support Automatic (ccsale) \
+                                     and Manual (ccauthonly) capture"
+                                        .to_string(),
+                                ),
+                                ..Default::default()
+                            },
+                        }))?
+                    }
+                };
+                let save_card = matches!(
+                    request_data.setup_future_usage,
+                    Some(FutureUsage::OnSession | FutureUsage::OffSession)
+                );
+                let save_flag = save_card.then_some("Y");
+
+                let auth_type = ElavonAuthType::try_from(&router_data.connector_config)?;
+                let common = &router_data.resource_common_data;
+                let (avs_address, avs_zip) =
+                    get_avs_details_from_payment_address(Some(&common.address));
+                let amount = item
+                    .connector
+                    .amount_converter
+                    .convert(&request_data.money)
+                    .change_context(IntegrationError::AmountConversionFailed {
+                        context: IntegrationErrorContext {
+                            additional_context: Some(format!(
+                                "Failed to convert minor amount {} {} to major unit \
+                                 for Elavon Authorize request",
+                                request_data.money.amount(),
+                                request_data.currency
+                            )),
+                            ..Default::default()
+                        },
+                    })?;
+
+                // Never log this request: it carries the wallet payload.
+                Ok(Self::Wallet(WalletPaymentRequest {
+                    ssl_transaction_type: transaction_type,
+                    ssl_account_id: auth_type.ssl_merchant_id,
+                    ssl_user_id: auth_type.ssl_user_id,
+                    ssl_pin: auth_type.ssl_pin,
+                    ssl_vendor_id: auth_type.ssl_vendor_id,
+                    ssl_amount: amount,
+                    ssl_transaction_source: WALLET_TRANSACTION_SOURCE,
+                    ssl_google_pay: google_pay,
+                    ssl_email: request_data.email.clone(),
+                    ssl_first_name: common.get_optional_billing_first_name(),
+                    ssl_last_name: common.get_optional_billing_last_name(),
+                    ssl_avs_address: avs_address,
+                    ssl_avs_zip: avs_zip,
+                    ssl_customer_code: request_data
+                        .customer_id
+                        .as_ref()
+                        .map(|c| fit_to_length(c.get_string_repr(), CUSTOMER_CODE_MAX_LENGTH)),
+                    ssl_invoice_number: Some(fit_to_length(
+                        &common.connector_request_reference_id,
+                        INVOICE_NUMBER_MAX_LENGTH,
+                    )),
+                    ssl_add_token: save_flag,
+                    ssl_get_token: save_flag,
+                    ssl_cit_mit_cof_indicator: save_card.then_some(CofIndicator::ConsumerAdHoc),
+                }))
             }
             _ => Err(report!(IntegrationError::NotImplemented(
                 "Only card payments are supported for Elavon".to_string(),
@@ -2171,10 +2440,12 @@ pub struct ElavonSetupMandateRequest<
     pub ssl_user_id: Secret<String>,
     pub ssl_pin: Secret<String>,
     pub ssl_vendor_id: Option<Secret<String>>,
-    pub ssl_card_number: RawCardNumber<T>,
-    pub ssl_exp_date: Secret<String>,
-    pub ssl_cvv2cvc2: Secret<String>,
-    pub ssl_cvv2cvc2_indicator: i32,
+    pub ssl_card_number: Option<RawCardNumber<T>>,
+    pub ssl_exp_date: Option<Secret<String>>,
+    pub ssl_cvv2cvc2: Option<Secret<String>>,
+    pub ssl_cvv2cvc2_indicator: Option<CvvIndicator>,
+    pub ssl_transaction_source: Option<&'static str>,
+    pub ssl_google_pay: Option<Secret<String>>,
     pub ssl_avs_address: Option<Secret<String>>,
     pub ssl_avs_zip: Option<Secret<String>>,
     pub ssl_first_name: Option<Secret<String>>,
@@ -2237,15 +2508,28 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }));
         }
 
-        let card = match &request_data.payment_method_data {
-            PaymentMethodData::Card(card) => card,
+        let auth_type = ElavonAuthType::try_from(&router_data.connector_config)?;
+        let common = &router_data.resource_common_data;
+        let (avs_address, avs_zip) = get_avs_details_from_payment_address(Some(&common.address));
+
+        // ccgettoken verifies and saves a raw card or a Google Pay card (Converge decrypts it).
+        let (card, google_pay) = match &request_data.payment_method_data {
+            PaymentMethodData::Card(card) => (Some(card), None),
+            PaymentMethodData::Wallet(wallet @ WalletData::GooglePay(_)) => {
+                let billing = common
+                    .address
+                    .get_payment_billing()
+                    .as_ref()
+                    .and_then(|billing| billing.address.as_ref());
+                (None, Some(get_google_pay_payload(wallet, billing)?))
+            }
             _ => {
                 return Err(report!(IntegrationError::NotImplemented(
-                    "Only card payments are supported for Elavon SetupMandate".to_string(),
+                    "Only cards and Google Pay are supported for Elavon SetupMandate".to_string(),
                     IntegrationErrorContext {
                         additional_context: Some(
-                            "Elavon SetupMandate (ccgettoken) verifies and saves a raw card; \
-                             other payment methods cannot be saved this way"
+                            "Elavon SetupMandate (ccgettoken) verifies and saves a raw card or \
+                             a Google Pay card; other payment methods cannot be saved this way"
                                 .to_string(),
                         ),
                         ..Default::default()
@@ -2253,11 +2537,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )))
             }
         };
-
-        let auth_type = ElavonAuthType::try_from(&router_data.connector_config)?;
-        let common = &router_data.resource_common_data;
-        let (avs_address, avs_zip) = get_avs_details_from_payment_address(Some(&common.address));
-        let (first_name, last_name) = get_first_and_last_name(common, card);
+        let (first_name, last_name) = match card {
+            Some(card) => get_first_and_last_name(common, card),
+            None => (
+                common.get_optional_billing_first_name(),
+                common.get_optional_billing_last_name(),
+            ),
+        };
 
         Ok(Self {
             ssl_transaction_type: TransactionType::CcGetToken,
@@ -2265,10 +2551,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             ssl_user_id: auth_type.ssl_user_id,
             ssl_pin: auth_type.ssl_pin,
             ssl_vendor_id: auth_type.ssl_vendor_id,
-            ssl_card_number: card.card_number.clone(),
-            ssl_exp_date: get_card_exp_date(card),
-            ssl_cvv2cvc2: card.card_cvc.clone(),
-            ssl_cvv2cvc2_indicator: 1,
+            ssl_card_number: card.map(|card| card.card_number.clone()),
+            ssl_exp_date: card.map(get_card_exp_date),
+            ssl_cvv2cvc2: card.map(|card| card.card_cvc.clone()),
+            ssl_cvv2cvc2_indicator: card.map(CvvIndicator::from_card),
+            ssl_transaction_source: google_pay.is_some().then_some(WALLET_TRANSACTION_SOURCE),
+            ssl_google_pay: google_pay,
             ssl_avs_address: avs_address,
             ssl_avs_zip: avs_zip,
             ssl_first_name: first_name,

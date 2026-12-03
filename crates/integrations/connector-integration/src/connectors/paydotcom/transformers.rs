@@ -665,6 +665,7 @@ pub fn resource_id_authentication_data(resource_id: &str) -> AuthenticationData 
         acs_reference_number: None,
         directory_server_id: None,
         scheme_id: None,
+        authentication_stage: None,
     }
 }
 
