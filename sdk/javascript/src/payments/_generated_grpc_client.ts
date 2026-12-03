@@ -365,7 +365,7 @@ const _SECRET_STRING_FIELDS: Record<string, readonly string[]> = {
   JpmorganOrbitalConfig: ["username", "password", "merchantId"],
   SaferpayConfig: ["apiKey", "key1", "apiSecret", "key2"],
   TravelhubConfig: ["username", "password", "merchantId"],
-  D24Config: ["apiKey", "key1", "apiSecret", "cashoutLogin", "cashoutPass", "cashoutSignature"],
+  D24Config: ["apiKey", "key1", "apiSecret", "cashoutLogin", "cashoutPass", "cashoutSignature", "validatorLogin", "validatorSignature"],
   PaydotcomConfig: ["apiKey"],
   PayhereConfig: ["appId", "merchantId", "appSecret", "merchantSecret"],
   NetceteraConfig: ["certificate", "privateKey"],

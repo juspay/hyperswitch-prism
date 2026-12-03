@@ -23,6 +23,8 @@ _default_config = sdk_config_pb2.ConnectorConfig(
             cashout_login=payment_methods_pb2.SecretString(value="YOUR_CASHOUT_LOGIN"),
             cashout_pass=payment_methods_pb2.SecretString(value="YOUR_CASHOUT_PASS"),
             cashout_signature=payment_methods_pb2.SecretString(value="YOUR_CASHOUT_SIGNATURE"),
+            validator_login=payment_methods_pb2.SecretString(value="YOUR_VALIDATOR_LOGIN"),
+            validator_signature=payment_methods_pb2.SecretString(value="YOUR_VALIDATOR_SIGNATURE"),
             base_url="YOUR_BASE_URL",
         ),
     ),
