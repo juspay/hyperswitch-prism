@@ -234,8 +234,8 @@ examples_python: examples/d24/d24.py
 connector_id: datatrans
 doc: docs/connectors/datatrans.md
 scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
-payment_methods: ApplePay, Card
-flows: authorize, capture, create_client_authentication_token, get, proxy_authorize, refund, refund_get, reverse, token_authorize, void
+payment_methods: ApplePay, Card, GooglePay
+flows: authorize, capture, create_client_authentication_token, get, proxy_authorize, recurring_charge, refund, refund_get, reverse, token_authorize, tokenize, void
 examples_python: examples/datatrans/datatrans.py
 
 ## Deutschebank
