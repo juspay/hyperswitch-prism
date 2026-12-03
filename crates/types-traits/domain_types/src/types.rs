@@ -9400,6 +9400,11 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceGetRequest> for Paym
         // Read before any field of `value` is moved out below.
         let payment_method_type =
             <Option<PaymentMethodType>>::foreign_try_from(value.payment_method_type())?;
+        let card_type = match value.payment_method_type() {
+            grpc_payment_types::PaymentMethodType::Credit => Some(common_enums::CardType::Credit),
+            grpc_payment_types::PaymentMethodType::Debit => Some(common_enums::CardType::Debit),
+            _ => None,
+        };
         let amount = value.amount.ok_or(IntegrationError::MissingRequiredField {
             field_name: "amount",
             context: IntegrationErrorContext::default(),
@@ -9441,6 +9446,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceGetRequest> for Paym
 
         Ok(Self {
             connector_transaction_id,
+            card_type,
             encoded_data: value.encoded_data,
             capture_method,
             connector_feature_data,
@@ -13352,6 +13358,21 @@ impl ForeignTryFrom<grpc_api_types::payments::DisputeServiceSubmitEvidenceReques
 pub fn generate_refund_response(
     router_data_v2: RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
 ) -> Result<RefundResponse, error_stack::Report<ConnectorError>> {
+    let refund_metadata = router_data_v2
+        .request
+        .refund_connector_metadata
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .change_context(ConnectorError::ResponseHandlingFailed {
+            context: ResponseTransformationErrorContext {
+                http_status_code: None,
+                additional_context: Some(
+                    "Refund: failed to serialise connector refund metadata".to_string(),
+                ),
+            },
+        })?
+        .map(Secret::new);
     let refund_response = router_data_v2.response;
     let raw_connector_response = router_data_v2
         .resource_common_data
@@ -13423,7 +13444,7 @@ pub fn generate_refund_response(
                 raw_connector_response,
                 typed_connector_response,
                 metadata: None,
-                refund_metadata: None,
+                refund_metadata: refund_metadata.clone(),
                 status_code: response.status_code as u32,
                 response_headers: router_data_v2
                     .resource_common_data
@@ -13478,7 +13499,7 @@ pub fn generate_refund_response(
                 typed_connector_response,
                 merchant_order_id: None,
                 metadata: None,
-                refund_metadata: None,
+                refund_metadata,
                 status_code: e.status_code as u32,
                 response_headers: router_data_v2
                     .resource_common_data
