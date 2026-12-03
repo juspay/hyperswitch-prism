@@ -2417,7 +2417,24 @@ pub struct PaymentsCollectionItem {
     final_capture: Option<bool>,
     status: PaypalPaymentStatus,
     processor_response: Option<ProcessorResponse>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_lenient_network_transaction_reference"
+    )]
     network_transaction_reference: Option<PaypalNetworkTransactionReference>,
+}
+
+/// The network transaction reference is best-effort data: a malformed one must not fail the
+/// whole order parse, which would make `PaypalAuthResponse` silently fall through to the redirect
+/// variant and drop the authorize/capture ids.
+fn deserialize_lenient_network_transaction_reference<'de, D>(
+    deserializer: D,
+) -> Result<Option<PaypalNetworkTransactionReference>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<serde_json::Value>::deserialize(deserializer)?
+        .and_then(|value| serde_json::from_value(value).ok()))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
