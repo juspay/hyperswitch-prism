@@ -2955,8 +2955,7 @@ pub fn get_paysafe_webhook_event(event_type: &PaysafeWebhookEventType) -> EventT
     match event_type {
         PaysafeWebhookEventType::PaymentHandleInitiated
         | PaysafeWebhookEventType::PaymentHandleProcessing
-        | PaysafeWebhookEventType::PaymentHandlePayable
-        | PaysafeWebhookEventType::PaymentHandleCompleted => EventType::PayoutCreated,
+        | PaysafeWebhookEventType::PaymentHandlePayable => EventType::PayoutCreated,
 
         PaysafeWebhookEventType::PaymentHandleExpired
         | PaysafeWebhookEventType::PaymentHandleErrored
@@ -2969,7 +2968,8 @@ pub fn get_paysafe_webhook_event(event_type: &PaysafeWebhookEventType) -> EventT
 
         PaysafeWebhookEventType::SaCreditCancelled => EventType::PayoutCancelled,
 
-        PaysafeWebhookEventType::SaCreditCompleted => EventType::PayoutSuccess,
+        PaysafeWebhookEventType::PaymentHandleCompleted
+        | PaysafeWebhookEventType::SaCreditCompleted => EventType::PayoutSuccess,
 
         PaysafeWebhookEventType::SaCreditFailed | PaysafeWebhookEventType::SaCreditErrored => {
             EventType::PayoutFailure
