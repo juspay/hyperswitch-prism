@@ -2217,7 +2217,7 @@ pub enum PaypalIncrementalStatus {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PaypalNetworkTransactionReference {
-    id: String,
+    id: Option<String>,
     date: Option<String>,
     network: Option<String>,
 }
@@ -2225,15 +2225,14 @@ pub struct PaypalNetworkTransactionReference {
 impl PaypalNetworkTransactionReference {
     /// PayPal returns a Mastercard reference as separate `id` and MMDD `date`; join them into
     /// the standard trace id so the NTI carries the date a later MIT needs.
-    fn network_transaction_id(&self) -> String {
-        match (self.network.as_deref(), &self.date) {
-            (Some("MASTERCARD"), Some(date))
-                if self.id.len() == MASTERCARD_BANKNET_REFERENCE_LEN =>
-            {
-                format!("{}{date}", self.id)
+    fn network_transaction_id(&self) -> Option<String> {
+        let id = self.id.as_ref()?;
+        Some(match (self.network.as_deref(), &self.date) {
+            (Some("MASTERCARD"), Some(date)) if id.len() == MASTERCARD_BANKNET_REFERENCE_LEN => {
+                format!("{id}{date}")
             }
-            _ => self.id.clone(),
-        }
+            _ => id.clone(),
+        })
     }
 }
 
@@ -2417,24 +2416,7 @@ pub struct PaymentsCollectionItem {
     final_capture: Option<bool>,
     status: PaypalPaymentStatus,
     processor_response: Option<ProcessorResponse>,
-    #[serde(
-        default,
-        deserialize_with = "deserialize_lenient_network_transaction_reference"
-    )]
     network_transaction_reference: Option<PaypalNetworkTransactionReference>,
-}
-
-/// The network transaction reference is best-effort data: a malformed one must not fail the
-/// whole order parse, which would make `PaypalAuthResponse` silently fall through to the redirect
-/// variant and drop the authorize/capture ids.
-fn deserialize_lenient_network_transaction_reference<'de, D>(
-    deserializer: D,
-) -> Result<Option<PaypalNetworkTransactionReference>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<serde_json::Value>::deserialize(deserializer)?
-        .and_then(|value| serde_json::from_value(value).ok()))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2791,7 +2773,7 @@ where
         let network_txn_id = payment_collection_item
             .network_transaction_reference
             .as_ref()
-            .map(PaypalNetworkTransactionReference::network_transaction_id);
+            .and_then(PaypalNetworkTransactionReference::network_transaction_id);
 
         match utils::is_payment_failure(status) {
             true => {
