@@ -92,9 +92,7 @@ fn webhook_reference_uses_refund_and_charge_ids() {
         data: Some(KgpWebhookData {
             id: Some("rfnd_test".to_string()),
             object: Some("refund".to_string()),
-            status: Some(super::transformers::KgpWebhookStatus::Known(
-                super::transformers::KgpWebhookKnownStatus::Closed,
-            )),
+            status: Some(super::transformers::KgpWebhookStatus::Closed),
             amount: None,
             currency: None,
             authorized: None,

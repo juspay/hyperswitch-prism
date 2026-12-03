@@ -432,16 +432,17 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // charge.expire | charge.fail | refund.create | refund.close | refund.fail.
         if key.starts_with("charge.create") || key.starts_with("charge.complete") {
             match status {
-                Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Successful)) => {
-                    Ok(EventType::PaymentIntentSuccess)
+                Some(kgp::KgpWebhookStatus::Successful) => Ok(EventType::PaymentIntentSuccess),
+                Some(kgp::KgpWebhookStatus::Failed | kgp::KgpWebhookStatus::Expired) => {
+                    Ok(EventType::PaymentIntentFailure)
                 }
-                Some(kgp::KgpWebhookStatus::Known(
-                    kgp::KgpWebhookKnownStatus::Failed | kgp::KgpWebhookKnownStatus::Expired,
-                )) => Ok(EventType::PaymentIntentFailure),
-                Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Reversed)) => {
-                    Ok(EventType::PaymentIntentCancelled)
-                }
-                _ => Ok(EventType::PaymentIntentProcessing),
+                Some(kgp::KgpWebhookStatus::Reversed) => Ok(EventType::PaymentIntentCancelled),
+                Some(
+                    kgp::KgpWebhookStatus::Closed
+                    | kgp::KgpWebhookStatus::Pending
+                    | kgp::KgpWebhookStatus::Unknown(_),
+                )
+                | None => Ok(EventType::PaymentIntentProcessing),
             }
         } else if key.starts_with("charge.capture") {
             Ok(EventType::PaymentIntentCaptureSuccess)
@@ -482,23 +483,23 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .data
             .ok_or_else(|| error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed))?;
         let status = match data.status {
-            Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Successful))
-                if data.paid.unwrap_or(false) =>
-            {
+            Some(kgp::KgpWebhookStatus::Successful) if data.paid.unwrap_or(false) => {
                 AttemptStatus::Charged
             }
-            Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Successful))
-                if data.authorized.unwrap_or(false) =>
-            {
+            Some(kgp::KgpWebhookStatus::Successful) if data.authorized.unwrap_or(false) => {
                 AttemptStatus::Authorized
             }
-            Some(kgp::KgpWebhookStatus::Known(
-                kgp::KgpWebhookKnownStatus::Failed | kgp::KgpWebhookKnownStatus::Expired,
-            )) => AttemptStatus::Failure,
-            Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Reversed)) => {
-                AttemptStatus::Voided
+            Some(kgp::KgpWebhookStatus::Failed | kgp::KgpWebhookStatus::Expired) => {
+                AttemptStatus::Failure
             }
-            _ => AttemptStatus::Pending,
+            Some(kgp::KgpWebhookStatus::Reversed) => AttemptStatus::Voided,
+            Some(
+                kgp::KgpWebhookStatus::Successful
+                | kgp::KgpWebhookStatus::Closed
+                | kgp::KgpWebhookStatus::Pending
+                | kgp::KgpWebhookStatus::Unknown(_),
+            )
+            | None => AttemptStatus::Pending,
         };
         let money = data
             .amount
@@ -557,13 +558,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .data
             .ok_or_else(|| error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed))?;
         let status = match data.status {
-            Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Closed)) => {
-                RefundStatus::Success
-            }
-            Some(kgp::KgpWebhookStatus::Known(kgp::KgpWebhookKnownStatus::Failed)) => {
-                RefundStatus::Failure
-            }
-            _ => RefundStatus::Pending,
+            Some(kgp::KgpWebhookStatus::Closed) => RefundStatus::Success,
+            Some(kgp::KgpWebhookStatus::Failed) => RefundStatus::Failure,
+            Some(
+                kgp::KgpWebhookStatus::Successful
+                | kgp::KgpWebhookStatus::Expired
+                | kgp::KgpWebhookStatus::Reversed
+                | kgp::KgpWebhookStatus::Pending
+                | kgp::KgpWebhookStatus::Unknown(_),
+            )
+            | None => RefundStatus::Pending,
         };
 
         Ok(RefundWebhookDetailsResponse {
