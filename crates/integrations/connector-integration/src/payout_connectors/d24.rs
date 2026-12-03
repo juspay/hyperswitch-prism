@@ -17,12 +17,14 @@ use common_utils::{
     types::FloatMajorUnit,
 };
 use domain_types::{
-    connector_flow::{PayoutGet, PayoutTransfer},
+    connector_flow::{PayoutEligibility, PayoutGet, PayoutTransfer, PayoutVoid},
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::PaymentMethodDataTypes,
+    payouts::payout_method_data::PayoutMethodData,
     payouts::payouts_types::{
-        PayoutFlowData, PayoutGetRequest, PayoutGetResponse, PayoutTransferRequest,
-        PayoutTransferResponse,
+        PayoutEligibilityRequest, PayoutEligibilityResponse, PayoutFlowData, PayoutGetRequest,
+        PayoutGetResponse, PayoutTransferRequest, PayoutTransferResponse, PayoutVoidRequest,
+        PayoutVoidResponse,
     },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
@@ -34,14 +36,17 @@ use hyperswitch_masking::{Mask, Maskable, PeekInterface};
 use interfaces::{
     api::ConnectorCommon,
     connector_integration_v2::ConnectorIntegrationV2,
-    connector_types::{PayoutGetV2, PayoutServiceTrait, PayoutTransferV2},
+    connector_types::{
+        PayoutEligibilityV2, PayoutGetV2, PayoutServiceTrait, PayoutTransferV2, PayoutVoidV2,
+    },
 };
 use serde::Serialize;
 
 use crate::{connectors::macros, types::ResponseRouterData, with_error_response_body};
 use transformers::{
-    D24PayoutErrorResponse, D24PayoutGetResponse, D24PayoutRequest, D24PayoutResponse,
-    D24PayoutStatusRequest,
+    D24EligibilityRequest, D24EligibilityResponse, D24PayoutErrorResponse, D24PayoutGetResponse,
+    D24PayoutRequest, D24PayoutResponse, D24PayoutStatusRequest, D24PayoutVoidRequest,
+    D24PayoutVoidResponse, D24ValidatorAuthType,
 };
 
 pub(crate) mod headers {
@@ -67,6 +72,18 @@ macros::create_all_prerequisites!(
             request_body: D24PayoutStatusRequest,
             response_body: D24PayoutGetResponse,
             router_data: RouterDataV2<PayoutGet, PayoutFlowData, PayoutGetRequest, PayoutGetResponse>,
+        ),
+        (
+            flow: PayoutVoid,
+            request_body: D24PayoutVoidRequest,
+            response_body: D24PayoutVoidResponse,
+            router_data: RouterDataV2<PayoutVoid, PayoutFlowData, PayoutVoidRequest, PayoutVoidResponse>,
+        ),
+        (
+            flow: PayoutEligibility,
+            request_body: D24EligibilityRequest,
+            response_body: D24EligibilityResponse,
+            router_data: RouterDataV2<PayoutEligibility, PayoutFlowData, PayoutEligibilityRequest<T>, PayoutEligibilityResponse>,
         )
     ],
     amount_converters: [amount_converter: FloatMajorUnit],
@@ -136,6 +153,50 @@ macros::create_all_prerequisites!(
                     hex::encode(signature).into_masked(),
                 ),
                 (headers::USER_AGENT.to_owned(), "HyperSwitchPrism".to_owned().into()),
+            ])
+        }
+
+        pub fn build_validator_headers<F, Req, Res>(
+            &self,
+            req: &RouterDataV2<F, PayoutFlowData, Req, Res>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError>
+        where
+            Self: ConnectorIntegrationV2<F, PayoutFlowData, Req, Res>,
+        {
+            let auth = D24ValidatorAuthType::try_from(&req.connector_config)?;
+            let body = self.get_request_body(req)?.ok_or_else(|| IntegrationError::RequestEncodingFailed {
+                context: IntegrationErrorContext {
+                    additional_context: Some("D24 eligibility body was unavailable while signing the request".to_owned()),
+                    suggested_action: Some("Ensure the local bank eligibility request can be serialized".to_owned()),
+                    doc_url: None,
+                },
+            })?;
+            let date = common_utils::date_time::now().assume_utc().format(time::macros::format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]Z")).change_context(IntegrationError::RequestEncodingFailed {
+                context: IntegrationErrorContext { additional_context: Some("D24 eligibility timestamp formatting failed".to_owned()), ..Default::default() },
+            })?;
+            let payload = body.content.get_inner_value();
+            let message = transformers::validator_signature_message(
+                &date,
+                auth.login.peek(),
+                payload.peek(),
+            );
+            let signature = crypto::HmacSha256::sign_message(
+                &crypto::HmacSha256,
+                auth.signature.peek().as_bytes(),
+                message.as_bytes(),
+            ).change_context(IntegrationError::RequestEncodingFailed {
+                context: IntegrationErrorContext {
+                    additional_context: Some("D24 eligibility request signature generation failed".to_owned()),
+                    suggested_action: Some("Verify D24 validator credentials and payload serialization".to_owned()),
+                    doc_url: Some("https://docs.d24.com/api-reference/cashouts-api/validate-bank-accounts/security-aspects/calculating-the-signature".to_owned()),
+                },
+            })?;
+            Ok(vec![
+                (headers::CONTENT_TYPE.to_owned(), self.common_get_content_type().to_owned().into()),
+                (headers::ACCEPT.to_owned(), "*/*".to_owned().into()),
+                ("X-Date".to_owned(), date.into()),
+                ("X-Login".to_owned(), auth.login.peek().clone().into_masked()),
+                (headers::AUTHORIZATION.to_owned(), format!("D24 {}", hex::encode(signature)).into_masked()),
             ])
         }
     }
@@ -243,6 +304,56 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Payo
 {
 }
 
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> PayoutVoidV2
+    for D24Payouts<T>
+{
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> PayoutEligibilityV2<T>
+    for D24Payouts<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: D24Payouts,
+    curl_request: Json(D24EligibilityRequest),
+    curl_response: D24EligibilityResponse,
+    flow_name: PayoutEligibility,
+    resource_common_data: PayoutFlowData,
+    flow_request: PayoutEligibilityRequest<T>,
+    flow_response: PayoutEligibilityResponse,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_url(
+            &self,
+            req: &RouterDataV2<PayoutEligibility, PayoutFlowData, PayoutEligibilityRequest<T>, PayoutEligibilityResponse>,
+        ) -> CustomResult<String, IntegrationError> {
+            let is_pix_key = matches!(
+                req.request.payout_method_data.as_ref(),
+                Some(PayoutMethodData::LocalBankTransfer(bank))
+                    if bank.bank_code.as_deref().and_then(|code| code.parse::<u32>().ok()).is_some_and(|code| (10000..=10003).contains(&code))
+            );
+            let path = if is_pix_key {
+                "/v5/account/pix_key/validate"
+            } else {
+                "/v5/account/validate"
+            };
+            Ok(format!("{}{path}", self.base_url(&req.resource_common_data.connectors).trim_end_matches('/')))
+        }
+
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<PayoutEligibility, PayoutFlowData, PayoutEligibilityRequest<T>, PayoutEligibilityResponse>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            self.build_validator_headers(req)
+        }
+
+    }
+);
+
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
     connector: D24Payouts,
@@ -300,6 +411,39 @@ macros::macro_connector_implementation!(
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
     connector: D24Payouts,
+    curl_request: Json(D24PayoutVoidRequest),
+    curl_response: D24PayoutVoidResponse,
+    flow_name: PayoutVoid,
+    resource_common_data: PayoutFlowData,
+    flow_request: PayoutVoidRequest,
+    flow_response: PayoutVoidResponse,
+    http_method: Delete,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_url(
+            &self,
+            req: &RouterDataV2<PayoutVoid, PayoutFlowData, PayoutVoidRequest, PayoutVoidResponse>,
+        ) -> CustomResult<String, IntegrationError> {
+            Ok(format!(
+                "{}/v3/cashout/cancel",
+                self.base_url(&req.resource_common_data.connectors)
+                    .trim_end_matches('/')
+            ))
+        }
+
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<PayoutVoid, PayoutFlowData, PayoutVoidRequest, PayoutVoidResponse>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            self.build_headers(req)
+        }
+    }
+);
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: D24Payouts,
     curl_request: Json(D24PayoutStatusRequest),
     curl_response: D24PayoutGetResponse,
     flow_name: PayoutGet,
@@ -336,12 +480,10 @@ macros::macro_connector_payout_implementation!(
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     payout_flows: [
         PayoutCreate,
-        PayoutVoid,
         PayoutStage,
         PayoutCreateLink,
         PayoutCreateRecipient,
-        PayoutEnrollDisburseAccount,
-        PayoutEligibility
+        PayoutEnrollDisburseAccount
     ]
 );
 

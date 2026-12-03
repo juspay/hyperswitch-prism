@@ -6249,6 +6249,10 @@ message D24Config {
   optional SecretString cashout_pass = 5;
   // Directa24 Cashouts API payload-signature key.
   optional SecretString cashout_signature = 6;
+  // Directa24 v5 account validator login.
+  optional SecretString validator_login = 7;
+  // Directa24 v5 account validator HMAC key.
+  optional SecretString validator_signature = 8;
   optional string base_url = 50;
 }
 

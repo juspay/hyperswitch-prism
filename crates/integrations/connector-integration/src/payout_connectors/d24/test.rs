@@ -6,9 +6,11 @@ use domain_types::router_data::ConnectorSpecificConfig;
 use hyperswitch_masking::Secret;
 
 use super::transformers::{
-    json_value_to_string, map_cashout_status, D24PayoutAuthType, D24PayoutErrorBody,
-    D24PayoutErrorResponse, D24PayoutGetResponse, D24PayoutRequest, D24PayoutResponse,
-    D24PayoutStatusRequest,
+    json_value_to_string, map_cashout_status, validate_cancel_status, validator_signature_message,
+    D24BankAccountEligibilityRequest, D24EligibilityBankAccount, D24EligibilityRequest,
+    D24EligibilityResponse, D24PayoutAuthType, D24PayoutErrorBody, D24PayoutErrorResponse,
+    D24PayoutGetResponse, D24PayoutRequest, D24PayoutResponse, D24PayoutStatusRequest,
+    D24PayoutVoidRequest, D24PayoutVoidResponse,
 };
 
 #[test]
@@ -62,6 +64,8 @@ fn cashout_credentials_are_required_separately() {
         cashout_login: None,
         cashout_pass: None,
         cashout_signature: None,
+        validator_login: None,
+        validator_signature: None,
         base_url: None,
     };
 
@@ -191,4 +195,122 @@ fn status_request_serializes_numeric_cashout_id_without_secrets() {
         body.get("external_id").and_then(serde_json::Value::as_str),
         Some("merchant-payout-123")
     );
+}
+
+#[test]
+fn cancellation_request_includes_both_required_identifiers() {
+    let request = D24PayoutVoidRequest {
+        login: Secret::new("cashout-login".to_owned()),
+        pass: Secret::new("cashout-pass".to_owned()),
+        cashout_id: 8405147,
+        external_id: "merchant-payout-123".to_owned(),
+    };
+
+    let debug = format!("{request:?}");
+    assert!(!debug.contains("cashout-login"));
+    assert!(!debug.contains("cashout-pass"));
+    let body = serde_json::to_value(request).expect("void request should serialize");
+    assert_eq!(
+        body.get("cashout_id").and_then(serde_json::Value::as_u64),
+        Some(8405147)
+    );
+    assert_eq!(
+        body.get("external_id").and_then(serde_json::Value::as_str),
+        Some("merchant-payout-123")
+    );
+}
+
+#[test]
+fn cancellation_accepts_success_and_rejects_non_cancelled_response_status() {
+    let cancelled: D24PayoutVoidResponse = serde_json::from_value(serde_json::json!({
+        "cashout_status": 2,
+        "cashout_status_description": "Canceled"
+    }))
+    .expect("documented cancellation response should parse");
+    assert!(validate_cancel_status(&cancelled, 200).is_ok());
+
+    let still_pending: D24PayoutVoidResponse = serde_json::from_value(serde_json::json!({
+        "cashout_status": 0,
+        "cashout_status_description": "Pending"
+    }))
+    .expect("status response should parse");
+    let error = validate_cancel_status(&still_pending, 200)
+        .expect_err("successful cancellation must not return pending");
+    assert!(error
+        .current_context()
+        .additional_context()
+        .is_some_and(|message| message.contains("instead of CANCELLED")));
+
+    let omitted_status: D24PayoutVoidResponse =
+        serde_json::from_value(serde_json::json!({})).expect("optional status should parse");
+    assert!(validate_cancel_status(&omitted_status, 200).is_ok());
+}
+
+#[test]
+fn validator_signature_message_uses_date_login_then_exact_payload() {
+    assert_eq!(
+        validator_signature_message("2026-12-03T10:20:30Z", "merchant", "{\"a\":1}"),
+        "2026-12-03T10:20:30Zmerchant{\"a\":1}"
+    );
+}
+
+#[test]
+fn eligibility_request_uses_d24_bank_account_wire_names() {
+    let request = D24EligibilityRequest::BankAccount(D24BankAccountEligibilityRequest {
+        country: CountryAlpha2::BR,
+        document: Secret::new("cpf".to_owned()),
+        document_type: "CPF".to_owned(),
+        first_name: None,
+        last_name: Some(Secret::new("Silva".to_owned())),
+        bank_account: D24EligibilityBankAccount {
+            bank_code: Some(123),
+            account: Secret::new("account".to_owned()),
+            branch: None,
+            account_type: Some("C".to_owned()),
+        },
+        amount: None,
+        currency: None,
+    });
+    let value = serde_json::json!(request);
+    assert_eq!(value.get("country"), Some(&serde_json::json!("BR")));
+    assert_eq!(value.get("document_type"), Some(&serde_json::json!("CPF")));
+    assert_eq!(
+        value
+            .get("bank_account")
+            .and_then(|account| account.get("bank_code")),
+        Some(&serde_json::json!(123))
+    );
+    assert_eq!(
+        value
+            .get("bank_account")
+            .and_then(|account| account.get("account_type")),
+        Some(&serde_json::json!("C"))
+    );
+
+    let pix =
+        D24EligibilityRequest::PixKey(vec![super::transformers::D24PixKeyEligibilityRequest {
+            pix: Secret::new("key@example.com".to_owned()),
+        }]);
+    assert_eq!(
+        serde_json::json!(pix),
+        serde_json::json!([{ "pix": "key@example.com" }])
+    );
+}
+
+#[test]
+fn validator_empty_204_body_deserializes_as_empty_response() {
+    assert!(serde_json::from_str::<D24EligibilityResponse>("{}").is_ok());
+}
+
+#[test]
+fn pix_validator_response_preserves_validity_and_invalid_keys() {
+    let response = serde_json::from_str::<D24EligibilityResponse>(
+        r#"[{"pix":"key@example.com","valid":false}]"#,
+    )
+    .expect("Pix response should parse");
+    assert!(matches!(
+        response,
+        D24EligibilityResponse::PixKey(results)
+            if results.first().is_some_and(|result| result.valid == Some(false))
+    ));
 }

@@ -6,14 +6,15 @@ use std::fmt::Debug;
 use common_enums::{CountryAlpha2, Currency, PayoutStatus};
 use common_utils::types::{FloatMajorUnit, FloatMajorUnitForConnector};
 use domain_types::{
-    connector_flow::{PayoutGet, PayoutTransfer},
+    connector_flow::{PayoutEligibility, PayoutGet, PayoutTransfer, PayoutVoid},
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::PaymentMethodDataTypes,
     payouts::{
         payout_method_data::{LocalBankTransferPayout, PayoutMethodData},
         payouts_types::{
-            PayoutFlowData, PayoutGetRequest, PayoutGetResponse, PayoutTransferRequest,
-            PayoutTransferResponse,
+            PayoutEligibilityRequest, PayoutEligibilityResponse, PayoutFlowData, PayoutGetRequest,
+            PayoutGetResponse, PayoutTransferRequest, PayoutTransferResponse, PayoutVoidRequest,
+            PayoutVoidResponse,
         },
     },
     router_data::ConnectorSpecificConfig,
@@ -54,6 +55,7 @@ pub struct D24PayoutErrorBody {
     pub reason: Option<String>,
     pub reason_code: Option<Value>,
     pub details: Option<Value>,
+    #[serde(flatten)]
     pub additional: BTreeMap<String, Value>,
 }
 
@@ -68,10 +70,44 @@ pub fn json_value_to_string(value: &Value) -> Option<String> {
     }
 }
 
+pub(crate) fn validator_signature_message(date: &str, login: &str, payload: &str) -> String {
+    format!("{date}{login}{payload}")
+}
+
 pub struct D24PayoutAuthType {
     pub login: Secret<String>,
     pub pass: Secret<String>,
     pub signature: Secret<String>,
+}
+
+pub struct D24ValidatorAuthType {
+    pub login: Secret<String>,
+    pub signature: Secret<String>,
+}
+
+impl TryFrom<&ConnectorSpecificConfig> for D24ValidatorAuthType {
+    type Error = Report<IntegrationError>;
+
+    fn try_from(config: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
+        match config {
+            ConnectorSpecificConfig::D24 {
+                validator_login: Some(login),
+                validator_signature: Some(signature),
+                ..
+            } => Ok(Self { login: login.clone(), signature: signature.clone() }),
+            ConnectorSpecificConfig::D24 { .. } => Err(IntegrationError::MissingRequiredFields {
+                field_names: vec!["validator_login", "validator_signature"],
+                context: IntegrationErrorContext {
+                    additional_context: Some("D24 v5 account-validator credentials are configured separately from cashout credentials".to_owned()),
+                    suggested_action: Some("Configure validator_login and validator_signature".to_owned()),
+                    doc_url: Some("https://docs.d24.com/api-reference/cashouts-api/validate-bank-accounts/security-aspects".to_owned()),
+                },
+            }.into()),
+            _ => Err(IntegrationError::FailedToObtainAuthType {
+                context: IntegrationErrorContext { additional_context: Some("D24 eligibility received credentials for a different connector".to_owned()), ..Default::default() },
+            }.into()),
+        }
+    }
 }
 
 impl TryFrom<&ConnectorSpecificConfig> for D24PayoutAuthType {
@@ -175,6 +211,20 @@ pub struct D24PayoutStatusRequest {
     pub external_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct D24PayoutVoidRequest {
+    pub login: Secret<String>,
+    pub pass: Secret<String>,
+    pub cashout_id: u64,
+    pub external_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct D24PayoutVoidResponse {
+    pub cashout_status: Option<Value>,
+    pub cashout_status_description: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct D24PayoutGetResponse {
     pub cashout_status: Option<Value>,
@@ -185,10 +235,73 @@ pub struct D24PayoutGetResponse {
     pub bank: Option<Value>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum D24EligibilityRequest {
+    BankAccount(D24BankAccountEligibilityRequest),
+    PixKey(Vec<D24PixKeyEligibilityRequest>),
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct D24BankAccountEligibilityRequest {
+    pub country: CountryAlpha2,
+    pub document: Secret<String>,
+    pub document_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<Secret<String>>,
+    pub bank_account: D24EligibilityBankAccount,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amount: Option<FloatMajorUnit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Currency>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct D24PixKeyEligibilityRequest {
+    pub pix: Secret<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct D24EligibilityBankAccount {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bank_code: Option<u32>,
+    pub account: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_type: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum D24EligibilityResponse {
+    BankAccount(D24EmptyEligibilityResponse),
+    PixKey(Vec<D24PixKeyEligibilityResponse>),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct D24EmptyEligibilityResponse {}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct D24PixKeyEligibilityResponse {
+    pub pix: Option<String>,
+    pub valid: Option<bool>,
+}
+
 type D24PayoutRouterData<T> =
     RouterDataV2<PayoutTransfer, PayoutFlowData, PayoutTransferRequest<T>, PayoutTransferResponse>;
 type D24PayoutGetRouterData =
     RouterDataV2<PayoutGet, PayoutFlowData, PayoutGetRequest, PayoutGetResponse>;
+type D24PayoutVoidRouterData =
+    RouterDataV2<PayoutVoid, PayoutFlowData, PayoutVoidRequest, PayoutVoidResponse>;
+type D24PayoutEligibilityRouterData<T> = RouterDataV2<
+    PayoutEligibility,
+    PayoutFlowData,
+    PayoutEligibilityRequest<T>,
+    PayoutEligibilityResponse,
+>;
 
 fn missing(field_name: &'static str) -> Report<IntegrationError> {
     IntegrationError::MissingRequiredField {
@@ -243,6 +356,26 @@ fn json_value_to_i64(value: &Value) -> Option<i64> {
         Value::String(value) => value.trim().parse().ok(),
         _ => None,
     }
+}
+
+pub(crate) fn validate_cancel_status(
+    response: &D24PayoutVoidResponse,
+    http_code: u16,
+) -> Result<(), Report<ConnectorError>> {
+    if let Some(status) = response.cashout_status.as_ref().and_then(json_value_to_i64) {
+        if status != 2 {
+            return Err(Report::new(
+                ConnectorError::response_handling_failed_with_context(
+                    http_code,
+                    Some(format!(
+                        "D24 cancellation returned cashout_status `{status}` instead of CANCELLED"
+                    )),
+                ),
+            ));
+        }
+    }
+
+    Ok(())
 }
 
 pub(crate) fn map_cashout_status(
@@ -358,6 +491,220 @@ fn local_bank_data<T: PaymentMethodDataTypes>(
         }
         .into()),
         None => Err(missing("payout_method_data")),
+    }
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    TryFrom<D24PayoutsRouterData<D24PayoutEligibilityRouterData<T>, T>> for D24EligibilityRequest
+{
+    type Error = Report<IntegrationError>;
+
+    fn try_from(
+        item: D24PayoutsRouterData<D24PayoutEligibilityRouterData<T>, T>,
+    ) -> Result<Self, Self::Error> {
+        let request = &item.router_data.request;
+        if request.destination_currency != request.money.currency() {
+            return Err(IntegrationError::NotSupported {
+                message: "cross-currency D24 account validation".to_owned(),
+                connector: "d24",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "D24's account validator checks a single withdrawal currency and this integration does not have an FX quote"
+                            .to_owned(),
+                    ),
+                    suggested_action: Some(
+                        "Use the same source and destination currency for this payout".to_owned(),
+                    ),
+                    doc_url: None,
+                },
+            }
+            .into());
+        }
+        let bank = match request.payout_method_data.as_ref() {
+            Some(PayoutMethodData::LocalBankTransfer(bank)) => bank,
+            _ => {
+                return Err(IntegrationError::NotSupported {
+                    message: "the selected payout method".to_owned(),
+                    connector: "d24",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "D24 eligibility supports local bank account data".to_owned(),
+                        ),
+                        ..Default::default()
+                    },
+                }
+                .into())
+            }
+        };
+        let country = bank
+            .bank_country_code
+            .ok_or_else(|| missing("payout_method_data.local_bank_transfer.bank_country_code"))?;
+        if !matches!(
+            country,
+            CountryAlpha2::CL | CountryAlpha2::MX | CountryAlpha2::BR
+        ) {
+            return Err(unsupported_country(country));
+        }
+        let bank_code = bank
+            .bank_code
+            .as_deref()
+            .map(|code| {
+                code.parse::<u32>()
+                    .map_err(|_| IntegrationError::InvalidDataFormat {
+                        field_name: "payout_method_data.local_bank_transfer.bank_code",
+                        context: IntegrationErrorContext {
+                            additional_context: Some(
+                                "D24 account validation requires a numeric bank code".to_owned(),
+                            ),
+                            ..Default::default()
+                        },
+                    })
+            })
+            .transpose()?;
+        if let Some(pix_type @ 10000..=10003) = bank_code {
+            if country != CountryAlpha2::BR {
+                return Err(IntegrationError::InvalidDataFormat {
+                    field_name: "payout_method_data.local_bank_transfer.bank_code",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "D24 Pix key bank codes are only valid for Brazilian payouts"
+                                .to_owned(),
+                        ),
+                        ..Default::default()
+                    },
+                }
+                .into());
+            }
+            let pix = match pix_type {
+                10000 => request
+                    .customer
+                    .as_ref()
+                    .and_then(|customer| customer.phone_number.clone()),
+                10001 => request.customer.as_ref().and_then(|customer| {
+                    customer
+                        .email
+                        .as_ref()
+                        .map(|email| Secret::new(email.clone().expose().expose()))
+                }),
+                10002 => bank.document_id.clone(),
+                10003 => bank.bank_account_number.clone(),
+                _ => None,
+            }
+            .filter(|value| !value.peek().trim().is_empty())
+            .ok_or_else(|| missing("payout_method_data.local_bank_transfer.selected_pix_key"))?;
+
+            return Ok(Self::PixKey(vec![D24PixKeyEligibilityRequest { pix }]));
+        }
+        let document = bank
+            .document_id
+            .clone()
+            .filter(|value| !value.peek().trim().is_empty())
+            .ok_or_else(|| missing("payout_method_data.local_bank_transfer.document_id"))?;
+        let document_type = bank
+            .document_type
+            .clone()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| missing("payout_method_data.local_bank_transfer.document_type"))?;
+        let account = bank
+            .bank_account_number
+            .clone()
+            .filter(|value| !value.peek().trim().is_empty())
+            .ok_or_else(|| missing("payout_method_data.local_bank_transfer.bank_account_number"))?;
+        let first_name = bank
+            .account_holder_name
+            .clone()
+            .filter(|value| !value.peek().trim().is_empty());
+        let account_type = account_type_code(bank.bank_account_type)?;
+        Ok(Self::BankAccount(D24BankAccountEligibilityRequest {
+            country,
+            document,
+            document_type,
+            first_name,
+            last_name: bank.beneficiary_lastname.clone(),
+            bank_account: D24EligibilityBankAccount {
+                bank_code,
+                account,
+                branch: bank.bank_branch.clone(),
+                account_type,
+            },
+            amount: Some(utils::convert_amount(
+                &FloatMajorUnitForConnector,
+                &request.money,
+            )?),
+            currency: Some(request.destination_currency),
+        }))
+    }
+}
+
+impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<D24EligibilityResponse, Self>>
+    for D24PayoutEligibilityRouterData<T>
+{
+    type Error = Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<D24EligibilityResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let (payout_eligible, payout_status, connector_metadata) = match &item.response {
+            D24EligibilityResponse::BankAccount(_) if item.http_code == 204 => {
+                (true, PayoutStatus::RequiresFulfillment, None)
+            }
+            D24EligibilityResponse::PixKey(results) if item.http_code == 200 => {
+                let is_valid =
+                    results
+                        .first()
+                        .and_then(|result| result.valid)
+                        .ok_or_else(|| {
+                            ConnectorError::response_handling_failed_with_context(
+                                item.http_code,
+                                Some(
+                                    "D24 Pix validator response did not contain a validity result"
+                                        .to_owned(),
+                                ),
+                            )
+                        })?;
+                let metadata = Some(Secret::new(serde_json::json!({
+                    "validation_scope": "pix_key_exists_only"
+                })));
+                if is_valid {
+                    (true, PayoutStatus::RequiresFulfillment, metadata)
+                } else {
+                    (false, PayoutStatus::Ineligible, metadata)
+                }
+            }
+            D24EligibilityResponse::BankAccount(_) => {
+                return Err(ConnectorError::response_handling_failed_with_context(
+                    item.http_code,
+                    Some(format!(
+                        "D24 account validator returned HTTP {}, expected 204 No Content",
+                        item.http_code
+                    )),
+                )
+                .into());
+            }
+            D24EligibilityResponse::PixKey(_) => {
+                return Err(ConnectorError::response_handling_failed_with_context(
+                    item.http_code,
+                    Some(format!(
+                        "D24 Pix validator returned HTTP {}, expected 200 OK",
+                        item.http_code
+                    )),
+                )
+                .into());
+            }
+        };
+
+        Ok(Self {
+            response: Ok(PayoutEligibilityResponse {
+                merchant_payout_id: item.router_data.request.merchant_payout_id.clone(),
+                payout_status,
+                connector_payout_id: None,
+                payout_eligible: Some(payout_eligible),
+                status_code: item.http_code,
+                connector_metadata,
+                connector_eligibility_reference_id: None,
+            }),
+            ..item.router_data
+        })
     }
 }
 
@@ -559,6 +906,74 @@ impl TryFrom<ResponseRouterData<D24PayoutGetResponse, Self>> for D24PayoutGetRou
             response: Ok(PayoutGetResponse {
                 merchant_payout_id: item.router_data.request.merchant_payout_id.clone(),
                 payout_status,
+                connector_payout_id: item.router_data.request.connector_payout_id.clone(),
+                status_code: item.http_code,
+            }),
+            ..item.router_data
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    TryFrom<D24PayoutsRouterData<D24PayoutVoidRouterData, T>> for D24PayoutVoidRequest
+{
+    type Error = Report<IntegrationError>;
+
+    fn try_from(
+        item: D24PayoutsRouterData<D24PayoutVoidRouterData, T>,
+    ) -> Result<Self, Self::Error> {
+        let data = &item.router_data;
+        let auth = D24PayoutAuthType::try_from(&data.connector_config)?;
+        let connector_id = data
+            .request
+            .connector_payout_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| missing("connector_payout_id"))?;
+        let cashout_id = connector_id.parse::<u64>().map_err(|_| {
+            IntegrationError::InvalidDataFormat {
+                field_name: "connector_payout_id",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "D24 cancellation requires the numeric cashout_id returned by D24"
+                            .to_owned(),
+                    ),
+                    suggested_action: Some(
+                        "Use the numeric cashout_id from the D24 create response".to_owned(),
+                    ),
+                    doc_url: Some(
+                        "https://docs.d24.com/api-reference/cashouts-api/manage-cashouts/cancel-a-cashout"
+                            .to_owned(),
+                    ),
+                },
+            }
+        })?;
+        let external_id =
+            required_external_id(data.resource_common_data.merchant_request_id.clone())?;
+
+        Ok(Self {
+            login: auth.login,
+            pass: auth.pass,
+            cashout_id,
+            external_id,
+        })
+    }
+}
+
+impl TryFrom<ResponseRouterData<D24PayoutVoidResponse, Self>> for D24PayoutVoidRouterData {
+    type Error = Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<D24PayoutVoidResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        validate_cancel_status(&item.response, item.http_code)?;
+
+        Ok(Self {
+            response: Ok(PayoutVoidResponse {
+                merchant_payout_id: item.router_data.request.merchant_payout_id.clone(),
+                // A successful D24 cancel call means the payout is cancelled.
+                payout_status: PayoutStatus::Cancelled,
                 connector_payout_id: item.router_data.request.connector_payout_id.clone(),
                 status_code: item.http_code,
             }),

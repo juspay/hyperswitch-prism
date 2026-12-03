@@ -908,6 +908,8 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             cashout_login: None,
             cashout_pass: None,
             cashout_signature: None,
+            validator_login: None,
+            validator_signature: None,
             base_url: None,
         },
         ConnectorEnum::Payhere => ConnectorSpecificConfig::Payhere {
