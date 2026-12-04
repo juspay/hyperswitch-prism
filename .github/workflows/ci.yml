@@ -768,7 +768,7 @@ jobs:
           # connector-service report pipeline reads. Both consumers now expect
           # it: the harness loader, and the grpc-server tests via
           # credential_utils, which forward it as x-connector-config.
-          S3_SOURCE_FILE_NAME: "0910bf43-c469-4b36-b1f2-38b5c98a632f.json.gpg"
+          S3_SOURCE_FILE_NAME: "73560411-6be8-403d-b88c-cad06854faa5.json.gpg"
         shell: bash
         run: |
           mkdir -p ".github/secrets" ".github/test"
