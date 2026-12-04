@@ -13,6 +13,11 @@ pub enum PayloadPaymentStatus {
     Processing,
     Rejected,
     Voided,
+    /// Any status Payload documents outside the set above (e.g. v2 `adjusted`,
+    /// https://docs.payload.com/v2/api-reference/transaction). Never terminal:
+    /// the payment keeps its previous attempt status.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +65,11 @@ pub enum RefundStatus {
     #[default]
     Processing,
     Rejected,
+    /// Any refund status outside the documented set
+    /// (https://docs.payload.com/v2/api-reference/transaction). Never terminal: maps to
+    /// `RefundStatus::Pending`.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
@@ -121,18 +131,53 @@ pub enum PayloadWebhooksTrigger {
     TransactionOperation,
     #[serde(rename = "transaction:operation:clear")]
     TransactionOperationClear,
+    /// Any trigger outside the set above (e.g. `adjusted`, `payout`, `withdraw`,
+    /// `intent:status`; https://docs.payload.com/apis/webhooks/triggers/). An undocumented
+    /// trigger must not fail body decoding; it maps to an unspecified event.
+    #[serde(other)]
+    Unknown,
 }
 
-// Webhook response structures
+impl PayloadWebhooksTrigger {
+    /// Wire spelling of the trigger, reported as the raw connector status.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Payment => "payment",
+            Self::Processed => "processed",
+            Self::Authorized => "authorized",
+            Self::Credit => "credit",
+            Self::Refund => "refund",
+            Self::Reversal => "reversal",
+            Self::Void => "void",
+            Self::AutomaticPayment => "automatic_payment",
+            Self::Decline => "decline",
+            Self::Deposit => "deposit",
+            Self::Reject => "reject",
+            Self::PaymentActivationStatus => "payment_activation:status",
+            Self::PaymentLinkStatus => "payment_link:status",
+            Self::ProcessingStatus => "processing_status",
+            Self::BankAccountReject => "bank_account_reject",
+            Self::Chargeback => "chargeback",
+            Self::ChargebackReversal => "chargeback_reversal",
+            Self::TransactionOperation => "transaction:operation",
+            Self::TransactionOperationClear => "transaction:operation:clear",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+// Webhook body: {object, event_id, trigger, triggered_on{id, object, value}}
+// (https://docs.payload.com/v2/orchestrate/webhooks). `webhook_id`, `triggered_at` and `url`
+// are not in the documented body (the Hyperswitch reference reads them), so they are optional.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PayloadWebhookEvent {
-    pub object: String, // Added to match actual webhook structure
+    pub object: String,
+    pub event_id: Option<String>,
     pub trigger: PayloadWebhooksTrigger,
-    pub webhook_id: String,
-    pub triggered_at: String, // Added to match actual webhook structure
-    // Webhooks Payload
+    pub webhook_id: Option<String>,
+    pub triggered_at: Option<String>,
     pub triggered_on: PayloadEventDetails,
-    pub url: String,
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

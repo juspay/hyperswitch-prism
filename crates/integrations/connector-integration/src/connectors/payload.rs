@@ -5,7 +5,11 @@ pub mod transformers;
 use base64::Engine;
 use common_enums::CurrencyUnit;
 use common_utils::{
-    crypto::VerifySignature, errors::CustomResult, events, ext_traits::ByteSliceExt,
+    consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
+    crypto::VerifySignature,
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
 };
 use domain_types::{
     connector_flow::{
@@ -35,11 +39,12 @@ use serde::Serialize;
 use std::fmt::Debug;
 use transformers::{
     self as payload, PayloadAuthorizeResponse, PayloadCaptureRequest, PayloadCaptureResponse,
-    PayloadCardsRequestData, PayloadClientAuthRequest, PayloadClientAuthResponse,
-    PayloadCustomerRequest, PayloadCustomerResponse, PayloadErrorResponse, PayloadPSyncResponse,
-    PayloadPaymentsRequest, PayloadRSyncResponse, PayloadRefundRequest, PayloadRefundResponse,
-    PayloadRepeatPaymentRequest, PayloadRepeatPaymentResponse, PayloadSetupMandateResponse,
-    PayloadVoidRequest, PayloadVoidResponse,
+    PayloadCardsRequestData, PayloadCardsResponseData, PayloadClientAuthRequest,
+    PayloadClientAuthResponse, PayloadCustomerRequest, PayloadCustomerResponse,
+    PayloadErrorResponse, PayloadPSyncResponse, PayloadPaymentsRequest, PayloadRSyncResponse,
+    PayloadRefundRequest, PayloadRefundResponse, PayloadRepeatPaymentRequest,
+    PayloadRepeatPaymentResponse, PayloadSetupMandateResponse, PayloadVoidRequest,
+    PayloadVoidResponse,
 };
 
 use super::macros;
@@ -297,14 +302,51 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         event_builder: Option<&mut events::Event>,
         _connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, ConnectorError> {
-        let response: PayloadErrorResponse = res
+        let response: PayloadErrorResponse = match res
             .response
-            .parse_struct("PayloadErrorResponse")
-            .change_context(
-                crate::utils::response_deserialization_fail(
-                    res.status_code,
-                "payload: response body did not match the expected format; confirm API version and connector documentation."),
-            )?;
+            .parse_struct::<PayloadErrorResponse>("PayloadErrorResponse")
+        {
+            Ok(response) => response,
+            Err(_) => {
+                // A declined payment returns HTTP 400 whose body is the transaction
+                // object (`status: "declined"`, `status_code`, `status_message`), not
+                // the error object: https://docs.payload.com/apis/payments/declines/
+                let decline: PayloadCardsResponseData = res
+                    .response
+                    .parse_struct("PayloadCardsResponseData")
+                    .change_context(
+                        crate::utils::response_deserialization_fail(
+                            res.status_code,
+                        "payload: response body did not match the expected format; confirm API version and connector documentation."),
+                    )?;
+
+                with_error_response_body!(event_builder, decline);
+
+                let typed =
+                    macros::serialize_typed_connector_payload(&decline, "typed_connector_response");
+                return Ok(ErrorResponse {
+                    status_code: res.status_code,
+                    code: decline
+                        .status_code
+                        .clone()
+                        .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+                    message: decline
+                        .status_message
+                        .clone()
+                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+                    reason: decline.status_message,
+                    attempt_status: None,
+                    connector_transaction_id: Some(decline.transaction_id),
+                    network_advice_code: None,
+                    network_decline_code: None,
+                    network_error_message: None,
+                    typed_connector_response: typed,
+                    raw_connector_response: None,
+                    raw_connector_request: None,
+                    typed_connector_request: None,
+                });
+            }
+        };
 
         with_error_response_body!(event_builder, response);
 
@@ -683,13 +725,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         request: &domain_types::connector_types::RequestDetails,
         _connector_webhook_secret: &domain_types::connector_types::ConnectorWebhookSecrets,
     ) -> Result<Vec<u8>, error_stack::Report<WebhookError>> {
-        let signature = request
+        // X-Payload-Signature = lowercase hex HMAC-SHA256 of the raw body
+        // (https://docs.payload.com/v2/orchestrate/signature-verification). The docs show a
+        // bare hex digest; the Hyperswitch reference expects a `sha256=` prefix — accept both.
+        let header_value = request
             .headers
             .get(headers::X_PAYLOAD_SIGNATURE)
-            .map(|header_value| header_value.as_bytes().to_vec())
             .ok_or_else(|| report!(WebhookError::WebhookSignatureNotFound))?;
+        let hex_signature = header_value
+            .strip_prefix("sha256=")
+            .unwrap_or(header_value.as_str());
 
-        Ok(signature)
+        hex::decode(hex_signature)
+            .change_context(WebhookError::WebhookSignatureNotFound)
+            .attach_printable("X-Payload-Signature is not a hex digest")
     }
 
     fn get_webhook_source_verification_message(
@@ -706,8 +755,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         connector_webhook_secret: Option<domain_types::connector_types::ConnectorWebhookSecrets>,
         _connector_account_details: Option<ConnectorSpecificConfig>,
     ) -> Result<bool, error_stack::Report<WebhookError>> {
-        let algorithm = common_utils::crypto::Sha256;
+        // HMAC-SHA256 keyed with the webhook sender_secret over the raw request body.
+        let algorithm = common_utils::crypto::HmacSha256;
 
+        // No secret configured: the source cannot be verified (never reported as verified).
         let connector_webhook_secrets = match connector_webhook_secret {
             Some(secrets) => secrets,
             None => {
@@ -727,21 +778,191 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     }
 
     fn sample_webhook_body(&self) -> &'static [u8] {
-        br#"{"object":"transaction","trigger":"payment","webhook_id":"probe_wh_001","triggered_at":"2024-01-01T00:00:00Z","triggered_on":{"id":"probe_txn_001","object":"transaction"},"url":"https://example.com/webhook"}"#
+        br#"{"object":"webhook_trigger","event_id":"evt_probe_001","trigger":"processed","triggered_on":{"id":"txn_probe_001","object":"transaction","value":"processed"}}"#
     }
 
     fn get_event_type(
         &self,
         request: domain_types::connector_types::RequestDetails,
     ) -> Result<domain_types::connector_types::EventType, error_stack::Report<WebhookError>> {
+        if request.body.is_empty() {
+            return Ok(domain_types::connector_types::EventType::IncomingWebhookEventUnspecified);
+        }
         let webhook_body: transformers::PayloadWebhookEvent = request
             .body
             .parse_struct("PayloadWebhookEvent")
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
-        Ok(transformers::get_event_type_from_trigger(
-            webhook_body.trigger,
-        ))
+        Ok(transformers::get_event_type_from_trigger(&webhook_body))
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: domain_types::connector_types::RequestDetails,
+    ) -> Result<
+        Option<domain_types::connector_types::WebhookResourceReference>,
+        error_stack::Report<WebhookError>,
+    > {
+        use domain_types::connector_types::{
+            PaymentWebhookReference, RefundWebhookReference, WebhookResourceReference,
+        };
+        use transformers::PayloadWebhooksTrigger as Trigger;
+
+        let webhook_body: transformers::PayloadWebhookEvent = request
+            .body
+            .parse_struct("PayloadWebhookEvent")
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+
+        // triggered_on.id is the transaction that fired the trigger: the payment, or the
+        // refund transaction for `refund` (https://docs.payload.com/v2/pay/webhooks).
+        let transaction_id = || {
+            webhook_body
+                .triggered_on
+                .transaction_id
+                .clone()
+                .ok_or_else(|| report!(WebhookError::WebhookReferenceIdNotFound))
+        };
+
+        match webhook_body.trigger {
+            Trigger::Refund => Ok(Some(WebhookResourceReference::Refund(
+                RefundWebhookReference {
+                    connector_refund_id: Some(transaction_id()?),
+                    merchant_refund_id: None,
+                    connector_transaction_id: None,
+                    merchant_transaction_id: None,
+                },
+            ))),
+            Trigger::Payment
+            | Trigger::Processed
+            | Trigger::Authorized
+            | Trigger::AutomaticPayment
+            | Trigger::Decline
+            | Trigger::Reject
+            | Trigger::BankAccountReject
+            | Trigger::Void
+            | Trigger::Reversal
+            | Trigger::Chargeback
+            | Trigger::Credit
+            | Trigger::Deposit
+            | Trigger::ProcessingStatus => Ok(Some(WebhookResourceReference::Payment(
+                PaymentWebhookReference {
+                    connector_transaction_id: Some(transaction_id()?),
+                    merchant_transaction_id: None,
+                    connector_preprocessing_id: None,
+                },
+            ))),
+            Trigger::ChargebackReversal
+            | Trigger::TransactionOperation
+            | Trigger::TransactionOperationClear
+            | Trigger::PaymentActivationStatus
+            | Trigger::PaymentLinkStatus
+            | Trigger::Unknown => Ok(None),
+        }
+    }
+
+    fn process_payment_webhook(
+        &self,
+        request: domain_types::connector_types::RequestDetails,
+        _connector_webhook_secret: Option<domain_types::connector_types::ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+        _event_context: Option<domain_types::connector_types::EventContext>,
+    ) -> Result<
+        domain_types::connector_types::WebhookDetailsResponse,
+        error_stack::Report<WebhookError>,
+    > {
+        let webhook_body: transformers::PayloadWebhookEvent = request
+            .body
+            .parse_struct("PayloadWebhookEvent")
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+
+        let payload_status = responses::PayloadPaymentStatus::try_from(&webhook_body.trigger)?;
+        let status = transformers::get_attempt_status(payload_status)
+            .ok_or_else(|| report!(WebhookError::WebhookEventTypeNotFound))?;
+        let connector_transaction_id = webhook_body
+            .triggered_on
+            .transaction_id
+            .clone()
+            .ok_or_else(|| report!(WebhookError::WebhookReferenceIdNotFound))?;
+
+        Ok(domain_types::connector_types::WebhookDetailsResponse {
+            raw_connector_status: Some(domain_types::connector_types::RawConnectorStatus {
+                code: Some(webhook_body.trigger.as_str().to_string()),
+                message: None,
+                reason: None,
+            }),
+            amount: None,
+            resource_id: Some(
+                domain_types::connector_types::ResponseId::ConnectorTransactionId(
+                    connector_transaction_id,
+                ),
+            ),
+            status,
+            connector_response_reference_id: None,
+            connector_request_reference_id: None,
+            mandate_reference: None,
+            error_code: None,
+            error_message: None,
+            error_reason: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
+            status_code: 200,
+            response_headers: None,
+            captured_money: None,
+            network_txn_id: None,
+            payment_method_update: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+        })
+    }
+
+    fn process_refund_webhook(
+        &self,
+        request: domain_types::connector_types::RequestDetails,
+        _connector_webhook_secret: Option<domain_types::connector_types::ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<
+        domain_types::connector_types::RefundWebhookDetailsResponse,
+        error_stack::Report<WebhookError>,
+    > {
+        let webhook_body: transformers::PayloadWebhookEvent = request
+            .body
+            .parse_struct("PayloadWebhookEvent")
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+
+        if webhook_body.trigger != transformers::PayloadWebhooksTrigger::Refund {
+            return Err(report!(WebhookError::WebhookEventTypeNotFound));
+        }
+
+        let connector_refund_id = webhook_body
+            .triggered_on
+            .transaction_id
+            .clone()
+            .ok_or_else(|| report!(WebhookError::WebhookReferenceIdNotFound))?;
+        let refund_status = transformers::get_refund_webhook_status(&webhook_body.triggered_on);
+        let raw_status = webhook_body
+            .triggered_on
+            .value
+            .as_ref()
+            .and_then(|value| value.as_str())
+            .map(|value| domain_types::connector_types::RawConnectorStatus {
+                code: Some(value.to_string()),
+                message: None,
+                reason: None,
+            });
+
+        Ok(
+            domain_types::connector_types::RefundWebhookDetailsResponse {
+                raw_connector_status: raw_status,
+                connector_refund_id: Some(connector_refund_id),
+                merchant_transaction_id: None,
+                status: common_enums::RefundStatus::from(refund_status),
+                connector_response_reference_id: None,
+                error_code: None,
+                error_message: None,
+                raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
+                status_code: 200,
+                response_headers: None,
+            },
+        )
     }
 
     fn get_webhook_resource_object(

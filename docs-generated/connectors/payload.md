@@ -119,7 +119,7 @@ Simple payment that authorizes and captures in one call. Use for immediate charg
 | `PENDING` | Payment processing — await webhook for final status before fulfilling |
 | `FAILED` | Payment declined — surface error to customer, do not retry without new details |
 
-**Examples:** [Python](../../examples/payload/payload.py#L347) · [JavaScript](../../examples/payload/payload.js) · [Kotlin](../../examples/payload/payload.kt#L159) · [Rust](../../examples/payload/payload.rs#L409)
+**Examples:** [Python](../../examples/payload/payload.py#L347) · [JavaScript](../../examples/payload/payload.js) · [Kotlin](../../examples/payload/payload.kt#L159) · [Rust](../../examples/payload/payload.rs#L424)
 
 ### Card Payment (Authorize + Capture)
 
@@ -133,25 +133,25 @@ Two-step card payment. First authorize, then capture. Use when you need to verif
 | `PENDING` | Awaiting async confirmation — wait for webhook before capturing |
 | `FAILED` | Payment declined — surface error to customer, do not retry without new details |
 
-**Examples:** [Python](../../examples/payload/payload.py#L366) · [JavaScript](../../examples/payload/payload.js) · [Kotlin](../../examples/payload/payload.kt#L175) · [Rust](../../examples/payload/payload.rs#L425)
+**Examples:** [Python](../../examples/payload/payload.py#L366) · [JavaScript](../../examples/payload/payload.js) · [Kotlin](../../examples/payload/payload.kt#L175) · [Rust](../../examples/payload/payload.rs#L440)
 
 ### Refund
 
 Return funds to the customer for a completed payment.
 
-**Examples:** [Python](../../examples/payload/payload.py#L391) · [JavaScript](../../examples/payload/payload.js) · [Kotlin](../../examples/payload/payload.kt#L197) · [Rust](../../examples/payload/payload.rs#L448)
+**Examples:** [Python](../../examples/payload/payload.py#L391) · [JavaScript](../../examples/payload/payload.js) · [Kotlin](../../examples/payload/payload.kt#L197) · [Rust](../../examples/payload/payload.rs#L463)
 
 ### Void Payment
 
 Cancel an authorized but not-yet-captured payment.
 
-**Examples:** [Python](../../examples/payload/payload.py#L416) · [JavaScript](../../examples/payload/payload.js) · [Kotlin](../../examples/payload/payload.kt#L219) · [Rust](../../examples/payload/payload.rs#L471)
+**Examples:** [Python](../../examples/payload/payload.py#L416) · [JavaScript](../../examples/payload/payload.js) · [Kotlin](../../examples/payload/payload.kt#L219) · [Rust](../../examples/payload/payload.rs#L486)
 
 ### Get Payment Status
 
 Retrieve current payment status from the connector.
 
-**Examples:** [Python](../../examples/payload/payload.py#L438) · [JavaScript](../../examples/payload/payload.js) · [Kotlin](../../examples/payload/payload.kt#L238) · [Rust](../../examples/payload/payload.rs#L490)
+**Examples:** [Python](../../examples/payload/payload.py#L438) · [JavaScript](../../examples/payload/payload.js) · [Kotlin](../../examples/payload/payload.kt#L238) · [Rust](../../examples/payload/payload.rs#L505)
 
 ## API Reference
 
@@ -162,6 +162,7 @@ Retrieve current payment status from the connector.
 | [MerchantAuthenticationService.CreateClientAuthenticationToken](#merchantauthenticationservicecreateclientauthenticationtoken) | Authentication | `MerchantAuthenticationServiceCreateClientAuthenticationTokenRequest` |
 | [CustomerService.Create](#customerservicecreate) | Customers | `CustomerServiceCreateRequest` |
 | [PaymentService.Get](#paymentserviceget) | Payments | `PaymentServiceGetRequest` |
+| [EventService.HandleEvent](#eventservicehandleevent) | Events | `EventServiceHandleRequest` |
 | [EventService.ParseEvent](#eventserviceparseevent) | Events | `EventServiceParseRequest` |
 | [PaymentService.ProxyAuthorize](#paymentserviceproxyauthorize) | Payments | `PaymentServiceProxyAuthorizeRequest` |
 | [PaymentService.ProxySetupRecurring](#paymentserviceproxysetuprecurring) | Payments | `PaymentServiceProxySetupRecurringRequest` |
@@ -189,11 +190,11 @@ Authorize a payment amount on a payment method. This reserves funds without capt
 |----------------|:---------:|
 | Card | ✓ |
 | Bancontact | x |
-| Apple Pay | ⚠ |
-| Apple Pay Dec | ⚠ |
+| Apple Pay | x |
+| Apple Pay Dec | x |
 | Apple Pay SDK | x |
-| Google Pay | ⚠ |
-| Google Pay Dec | ⚠ |
+| Google Pay | x |
+| Google Pay Dec | x |
 | Google Pay SDK | x |
 | PayPal SDK | x |
 | Amazon Pay | x |
@@ -317,7 +318,7 @@ Authorize a payment amount on a payment method. This reserves funds without capt
 }
 ```
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L471) · [Kotlin](../../examples/payload/payload.kt#L256) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L484) · [Kotlin](../../examples/payload/payload.kt#L256) · [Rust](../../examples/payload/payload.rs)
 
 #### PaymentService.Capture
 
@@ -328,7 +329,7 @@ Finalize an authorized payment by transferring funds. Captures the authorized am
 | **Request** | `PaymentServiceCaptureRequest` |
 | **Response** | `PaymentServiceCaptureResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L480) · [Kotlin](../../examples/payload/payload.kt#L268) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L493) · [Kotlin](../../examples/payload/payload.kt#L268) · [Rust](../../examples/payload/payload.rs)
 
 #### PaymentService.Get
 
@@ -339,7 +340,7 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L507) · [Kotlin](../../examples/payload/payload.kt#L308) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L520) · [Kotlin](../../examples/payload/payload.kt#L308) · [Rust](../../examples/payload/payload.rs)
 
 #### PaymentService.ProxyAuthorize
 
@@ -350,7 +351,7 @@ Authorize using vault-aliased card data. Proxy substitutes before connector.
 | **Request** | `PaymentServiceProxyAuthorizeRequest` |
 | **Response** | `PaymentServiceAuthorizeResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L525) · [Kotlin](../../examples/payload/payload.kt#L331) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L547) · [Kotlin](../../examples/payload/payload.kt#L347) · [Rust](../../examples/payload/payload.rs)
 
 #### PaymentService.ProxySetupRecurring
 
@@ -361,7 +362,7 @@ Setup recurring mandate using vault-aliased card data.
 | **Request** | `PaymentServiceProxySetupRecurringRequest` |
 | **Response** | `PaymentServiceSetupRecurringResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L534) · [Kotlin](../../examples/payload/payload.kt#L372) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L556) · [Kotlin](../../examples/payload/payload.kt#L388) · [Rust](../../examples/payload/payload.rs)
 
 #### PaymentService.Refund
 
@@ -372,7 +373,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L552) · [Kotlin](../../examples/payload/payload.kt#L454) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L574) · [Kotlin](../../examples/payload/payload.kt#L470) · [Rust](../../examples/payload/payload.rs)
 
 #### PaymentService.SetupRecurring
 
@@ -383,7 +384,7 @@ Configure a payment method for recurring billing. Sets up the mandate and paymen
 | **Request** | `PaymentServiceSetupRecurringRequest` |
 | **Response** | `PaymentServiceSetupRecurringResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L570) · [Kotlin](../../examples/payload/payload.kt#L483) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L592) · [Kotlin](../../examples/payload/payload.kt#L499) · [Rust](../../examples/payload/payload.rs)
 
 #### PaymentService.TokenAuthorize
 
@@ -394,7 +395,7 @@ Authorize using a connector-issued payment method token.
 | **Request** | `PaymentServiceTokenAuthorizeRequest` |
 | **Response** | `PaymentServiceAuthorizeResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L579) · [Kotlin](../../examples/payload/payload.kt#L534) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L601) · [Kotlin](../../examples/payload/payload.kt#L550) · [Rust](../../examples/payload/payload.rs)
 
 #### PaymentService.Void
 
@@ -405,7 +406,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts) · [Kotlin](../../examples/payload/payload.kt#L562) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts) · [Kotlin](../../examples/payload/payload.kt#L578) · [Rust](../../examples/payload/payload.rs)
 
 ### Refunds
 
@@ -418,7 +419,7 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L561) · [Kotlin](../../examples/payload/payload.kt#L464) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L583) · [Kotlin](../../examples/payload/payload.kt#L480) · [Rust](../../examples/payload/payload.rs)
 
 ### Mandates
 
@@ -431,7 +432,7 @@ Charge using an existing stored recurring payment instruction. Processes repeat 
 | **Request** | `RecurringPaymentServiceChargeRequest` |
 | **Response** | `RecurringPaymentServiceChargeResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L543) · [Kotlin](../../examples/payload/payload.kt#L416) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L565) · [Kotlin](../../examples/payload/payload.kt#L432) · [Rust](../../examples/payload/payload.rs)
 
 ### Customers
 
@@ -444,7 +445,7 @@ Create customer record in the payment processor system. Stores customer details 
 | **Request** | `CustomerServiceCreateRequest` |
 | **Response** | `CustomerServiceCreateResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L498) · [Kotlin](../../examples/payload/payload.kt#L295) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L511) · [Kotlin](../../examples/payload/payload.kt#L295) · [Rust](../../examples/payload/payload.rs)
 
 ### Authentication
 
@@ -457,4 +458,4 @@ Initialize client-facing SDK sessions for wallets, device fingerprinting, etc. R
 | **Request** | `MerchantAuthenticationServiceCreateClientAuthenticationTokenRequest` |
 | **Response** | `MerchantAuthenticationServiceCreateClientAuthenticationTokenResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L489) · [Kotlin](../../examples/payload/payload.kt#L278) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L502) · [Kotlin](../../examples/payload/payload.kt#L278) · [Rust](../../examples/payload/payload.rs)
