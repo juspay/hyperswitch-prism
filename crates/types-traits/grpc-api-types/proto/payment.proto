@@ -6390,7 +6390,7 @@ message FireConfig {
 }
 
 message IpayConfig {
-  // iPay merchant API username, issued by Banca Transilvania.
+  // iPay merchant API username, issued by Banca Transylvania.
   // Sent with the password as HTTP Basic auth on every request.
   SecretString username = 1;
   // iPay merchant API password, paired with the username for HTTP Basic auth.
