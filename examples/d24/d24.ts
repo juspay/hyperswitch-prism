@@ -19,6 +19,8 @@ const _defaultConfig: types.IConnectorConfig = {
             apiKey: { value: 'YOUR_API_KEY' },
             key1: { value: 'YOUR_KEY1' },
             apiSecret: { value: 'YOUR_API_SECRET' },
+            validatorLogin: { value: 'YOUR_VALIDATOR_LOGIN' },
+            validatorSignature: { value: 'YOUR_VALIDATOR_SIGNATURE' },
             baseUrl: 'YOUR_BASE_URL',
         }
     },

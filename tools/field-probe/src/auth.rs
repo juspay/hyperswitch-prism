@@ -905,6 +905,8 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             api_key: k(),
             key1: k(),
             api_secret: k(),
+            validator_login: None,
+            validator_signature: None,
             base_url: None,
         },
         ConnectorEnum::Payhere => ConnectorSpecificConfig::Payhere {

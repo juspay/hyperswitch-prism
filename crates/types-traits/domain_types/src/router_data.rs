@@ -1145,6 +1145,8 @@ pub enum ConnectorSpecificConfig {
         api_key: Secret<String>,
         key1: Secret<String>,
         api_secret: Secret<String>,
+        validator_login: Option<Secret<String>>,
+        validator_signature: Option<Secret<String>>,
         base_url: Option<String>,
     },
     /// Global Payments Ecommerce XML API (legacy Realex). Not the GP-API `Globalpay` product.
@@ -3074,6 +3076,8 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 api_key: d24.api_key.ok_or_else(err)?,
                 key1: d24.key1.ok_or_else(err)?,
                 api_secret: d24.api_secret.ok_or_else(err)?,
+                validator_login: d24.validator_login,
+                validator_signature: d24.validator_signature,
                 base_url: d24.base_url,
             }),
             AuthType::ElavonPg(elavon_pg) => Ok(Self::ElavonPg {
@@ -4583,6 +4587,8 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         api_key: api_key.clone(),
                         key1: key1.clone(),
                         api_secret: api_secret.clone(),
+                        validator_login: None,
+                        validator_signature: None,
                         base_url: None,
                     }),
                     _ => Err(err().into()),
@@ -4865,6 +4871,21 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                 }
             }
             connector_types::ConnectorVariant::Payout(connector_enum) => match connector_enum {
+                PayoutConnectorEnum::D24 => match auth {
+                    ConnectorAuthType::SignatureKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                    } => Ok(Self::D24 {
+                        api_key: api_key.clone(),
+                        key1: key1.clone(),
+                        api_secret: api_secret.clone(),
+                        validator_login: None,
+                        validator_signature: None,
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
                 PayoutConnectorEnum::Checkout => match auth {
                     ConnectorAuthType::SignatureKey {
                         api_key,

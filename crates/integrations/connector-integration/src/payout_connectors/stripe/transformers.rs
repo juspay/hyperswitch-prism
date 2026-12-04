@@ -847,6 +847,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             PayoutMethodData::BankRedirect(_) => Err(unsupported_enroll_rail("bank redirect")),
             PayoutMethodData::Passthrough(_) => Err(unsupported_enroll_rail("passthrough")),
             PayoutMethodData::GiftCard(_) => Err(unsupported_enroll_rail("gift card")),
+            PayoutMethodData::Bank(Bank::LocalBankTransfer(_)) => {
+                Err(unsupported_enroll_rail("local bank transfer"))
+            }
         }
     }
 }
