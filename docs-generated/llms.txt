@@ -1,5 +1,5 @@
 # Connector Service — LLM Navigation Index
-# Connectors: 126
+# Connectors: 127
 #
 # This file helps AI coding assistants navigate connector-service documentation.
 # Each connector block lists: doc path, scenarios, supported payment methods,
@@ -8,7 +8,7 @@
 # Usage: fetch this file first, then fetch the specific connector doc or example.
 
 overview:
-  total_connectors: 126
+  total_connectors: 127
   docs_root: docs-generated/connectors/
   examples_root: examples/
   all_connectors_matrix: docs-generated/all_connector.md
@@ -235,7 +235,7 @@ connector_id: datatrans
 doc: docs/connectors/datatrans.md
 scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
 payment_methods: ApplePay, Card, GooglePay
-flows: authorize, capture, create_client_authentication_token, get, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, refund_get, reverse, setup_recurring, token_authorize, token_setup_recurring, tokenize, void
+flows: authorize, capture, create_client_authentication_token, get, handle_event, parse_event, proxy_authorize, recurring_charge, refund, refund_get, reverse, token_authorize, tokenize, void
 examples_python: examples/datatrans/datatrans.py
 
 ## Deutschebank
@@ -300,6 +300,14 @@ doc: docs/connectors/finix.md
 scenarios: none
 payment_methods: none
 flows: capture, customer_create, get, handle_event, parse_event, proxy_setup_recurring, recurring_charge, refund, refund_get, setup_recurring, token_authorize, void
+examples_python: none
+
+## Fire
+connector_id: fire
+doc: docs/connectors/fire.md
+scenarios: none
+payment_methods: none
+flows: create_server_authentication_token, handle_event, parse_event, verify_redirect
 examples_python: none
 
 ## Fiserv
@@ -507,7 +515,7 @@ connector_id: kgp
 doc: docs/connectors/kgp.md
 scenarios: none
 payment_methods: Card
-flows: capture, get, parse_event, refund, refund_get, token_authorize, tokenize, verify_redirect, void
+flows: capture, get, handle_event, parse_event, refund, refund_get, token_authorize, tokenize, verify_redirect, void
 examples_python: none
 
 ## Kount
@@ -707,7 +715,7 @@ connector_id: paysafe
 doc: docs/connectors/paysafe.md
 scenarios: none
 payment_methods: Card, GooglePay, GooglePayDecrypted, PaySafeCard
-flows: authenticate, authorize, capture, customer_create, get, pre_authenticate, refund, refund_get, token_authorize, tokenize, void
+flows: authenticate, authorize, capture, customer_create, get, handle_event, parse_event, pre_authenticate, refund, refund_get, token_authorize, tokenize, void
 examples_python: none
 
 ## Paytm
@@ -993,9 +1001,9 @@ examples_python: examples/worldpay/worldpay.py
 ## Worldpayraft
 connector_id: worldpayraft
 doc: docs/connectors/worldpayraft.md
-scenarios: checkout_autocapture, checkout_card, refund, void_payment
+scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
 payment_methods: ApplePayDecrypted, Card, GooglePayDecrypted
-flows: authorize, capture, incremental_authorization, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, reverse, setup_recurring, void
+flows: authorize, capture, get, incremental_authorization, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, reverse, setup_recurring, void
 examples_python: examples/worldpayraft/worldpayraft.py
 
 ## Worldpayvantiv

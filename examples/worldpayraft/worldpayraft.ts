@@ -7,7 +7,7 @@
 
 import { PaymentClient, RecurringPaymentClient, types } from 'hyperswitch-prism';
 const { Environment, AcceptanceType, AuthenticationType, CaptureMethod, CardNetwork, Currency, FutureUsage, PaymentMethodType } = types;
-export const SUPPORTED_FLOWS = ["authorize", "capture", "incremental_authorization", "proxy_authorize", "proxy_setup_recurring", "recurring_charge", "refund", "reverse", "setup_recurring", "void"];
+export const SUPPORTED_FLOWS = ["authorize", "capture", "get", "incremental_authorization", "proxy_authorize", "proxy_setup_recurring", "recurring_charge", "refund", "reverse", "setup_recurring", "void"];
 
 const _defaultConfig: types.IConnectorConfig = {
     options: {
@@ -56,15 +56,27 @@ function _buildCaptureRequest(connectorTransactionId: string): types.IPaymentSer
         "amountToCapture": {  // Capture Details.
             "minorAmount": 1000,
             "currency": Currency.USD
+        }
+    };
+}
+
+function _buildGetRequest(connectorTransactionId: string): types.IPaymentServiceGetRequest {
+    return {
+        "merchantTransactionId": "probe_merchant_txn_001",  // Identification.
+        "connectorTransactionId": connectorTransactionId,
+        "captureMethod": CaptureMethod.MANUAL,  // Capture Settings.
+        "amount": {  // Amount Information.
+            "minorAmount": 1000,
+            "currency": Currency.USD
         },
-        "connectorFeatureData": {"value": "{\"api_transaction_id\":\"0000000000000001\"}"}  // Connector-specific metadata for the transaction.
+        "paymentMethodType": PaymentMethodType.CREDIT  // Payment method type, supplied by the caller so connectors that need it on sync (e.g. Adyen, to build connector_response) can populate it.
     };
 }
 
 function _buildIncrementalAuthorizationRequest(): types.IPaymentServiceIncrementalAuthorizationRequest {
     return {
         "merchantAuthorizationId": "probe_auth_001",  // Identification.
-        "connectorTransactionId": "C|123456|123456789012|000001",
+        "connectorTransactionId": "19260723171214000233",
         "amount": {  // New total authorized amount, including this increase.
             "minorAmount": 1100,
             "currency": Currency.USD
@@ -82,7 +94,7 @@ function _buildIncrementalAuthorizationRequest(): types.IPaymentServiceIncrement
                 "cardNetwork": CardNetwork.VISA
             }
         },
-        "connectorFeatureData": {"value": "{\"api_transaction_id\":\"probe_auth_001\",\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}}}"}
+        "connectorFeatureData": {"value": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}}}"}
     };
 }
 
@@ -240,8 +252,7 @@ function _buildVoidRequest(connectorTransactionId: string): types.IPaymentServic
         "amount": {  // Amount Information.
             "minorAmount": 1000,
             "currency": Currency.USD
-        },
-        "connectorFeatureData": {"value": "{\"api_transaction_id\":\"0000000000000001\"}"}  // Connector-specific metadata for the transaction.
+        }
     };
 }
 
@@ -340,6 +351,28 @@ async function processVoidPayment(merchantTransactionId: string, config: types.I
     return { status: voidResponse.status, transactionId: authorizeResponse.connectorTransactionId!, error: voidResponse.error } as any;
 }
 
+// Get Payment Status
+// Retrieve current payment status from the connector.
+async function processGetPayment(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
+    const paymentClient = new PaymentClient(config);
+
+    // Step 1: Authorize — reserve funds on the payment method
+    const authorizeResponse = await paymentClient.authorize(_buildAuthorizeRequest(CaptureMethod.MANUAL));
+
+    if (authorizeResponse.status === types.PaymentStatus.FAILURE) {
+        throw new Error(`Payment failed: ${JSON.stringify(authorizeResponse.error)}`);
+    }
+    if (authorizeResponse.status === types.PaymentStatus.PENDING) {
+        // Awaiting async confirmation — handle via webhook
+        return { status: 'pending', connectorTransactionId: authorizeResponse.connectorTransactionId };
+    }
+
+    // Step 2: Get — retrieve current payment status from the connector
+    const getResponse = await paymentClient.get(_buildGetRequest(authorizeResponse.connectorTransactionId!));
+
+    return { status: getResponse.status, transactionId: getResponse.connectorTransactionId!, error: getResponse.error } as any;
+}
+
 // Flow: PaymentService.Authorize (Card)
 async function authorize(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
@@ -353,9 +386,18 @@ async function authorize(merchantTransactionId: string, config: types.IConnector
 async function capture(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
 
-    const captureResponse = await paymentClient.capture(_buildCaptureRequest('C|123456|123456789012|000001'));
+    const captureResponse = await paymentClient.capture(_buildCaptureRequest('19260723171214000233'));
 
     return captureResponse;
+}
+
+// Flow: PaymentService.Get
+async function get(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
+    const paymentClient = new PaymentClient(config);
+
+    const getResponse = await paymentClient.get(_buildGetRequest('probe_connector_txn_001'));
+
+    return getResponse;
 }
 
 // Flow: PaymentService.IncrementalAuthorization
@@ -398,7 +440,7 @@ async function recurringCharge(merchantTransactionId: string, config: types.ICon
 async function refund(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
 
-    const refundResponse = await paymentClient.refund(_buildRefundRequest('C|123456|123456789012|000001'));
+    const refundResponse = await paymentClient.refund(_buildRefundRequest('19260723171214000233'));
 
     return refundResponse;
 }
@@ -407,7 +449,7 @@ async function refund(merchantTransactionId: string, config: types.IConnectorCon
 async function reverse(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
 
-    const reverseResponse = await paymentClient.reverse(_buildReverseRequest('C|123456|123456789012|000001'));
+    const reverseResponse = await paymentClient.reverse(_buildReverseRequest('19260723171214000233'));
 
     return reverseResponse;
 }
@@ -425,7 +467,7 @@ async function setupRecurring(merchantTransactionId: string, config: types.IConn
 async function voidPayment(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
 
-    const voidResponse = await paymentClient.void(_buildVoidRequest('C|123456|123456789012|000001'));
+    const voidResponse = await paymentClient.void(_buildVoidRequest('19260723171214000233'));
 
     return voidResponse;
 }
@@ -433,7 +475,7 @@ async function voidPayment(merchantTransactionId: string, config: types.IConnect
 
 // Export all process* functions for the smoke test
 export {
-    processCheckoutAutocapture, processCheckoutCard, processRefund, processVoidPayment, authorize, capture, incrementalAuthorization, proxyAuthorize, proxySetupRecurring, recurringCharge, refund, reverse, setupRecurring, voidPayment, _buildAuthorizeRequest, _buildCaptureRequest, _buildIncrementalAuthorizationRequest, _buildProxyAuthorizeRequest, _buildProxySetupRecurringRequest, _buildRecurringChargeRequest, _buildRefundRequest, _buildReverseRequest, _buildSetupRecurringRequest, _buildVoidRequest
+    processCheckoutAutocapture, processCheckoutCard, processRefund, processVoidPayment, processGetPayment, authorize, capture, get, incrementalAuthorization, proxyAuthorize, proxySetupRecurring, recurringCharge, refund, reverse, setupRecurring, voidPayment, _buildAuthorizeRequest, _buildCaptureRequest, _buildGetRequest, _buildIncrementalAuthorizationRequest, _buildProxyAuthorizeRequest, _buildProxySetupRecurringRequest, _buildRecurringChargeRequest, _buildRefundRequest, _buildReverseRequest, _buildSetupRecurringRequest, _buildVoidRequest
 };
 
 // CLI runner
