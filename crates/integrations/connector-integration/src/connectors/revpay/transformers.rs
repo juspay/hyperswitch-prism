@@ -748,27 +748,19 @@ impl<T: PaymentMethodDataTypes> RevpayPaymentsRequest<T> {
 
                 let customer_email = item
                     .request
-                    .email
-                    .clone()
-                    .or_else(|| item.resource_common_data.get_optional_billing_email());
-                // revPAY wants "+<cc><number>". Euler forwards the phone number
-                // without a country code (UCSTransforms.hs maps
-                // phoneCountryCode = Nothing), and get_number_with_country_code
-                // errors without one — so fall back to the raw number rather
-                // than reporting the phone as missing.
-                let customer_contact = item
-                    .resource_common_data
-                    .get_billing_phone_number()
-                    .ok()
-                    .or_else(|| {
-                        item.resource_common_data
-                            .get_optional_billing_phone_number()
-                    });
+                    .customer
+                    .as_ref()
+                    .and_then(|customer| customer.customer_email.clone());
+                let customer_contact = item.request.customer.as_ref().and_then(|customer| {
+                    customer
+                        .get_e123_phone_number()
+                        .or_else(|| customer.customer_phone_number.clone())
+                });
 
                 if payment_id == CARD_PAYMENT_ID {
                     if customer_email.is_none() {
                         return Err(error_stack::report!(IntegrationError::MissingRequiredField {
-                            field_name: "email",
+                            field_name: "customer.email",
                             context: IntegrationErrorContext {
                                 additional_context: Some(
                                     "revPAY marks Customer_Email mandatory for Payment_ID = 2 (Visa/Mastercard rail)"
@@ -780,7 +772,7 @@ impl<T: PaymentMethodDataTypes> RevpayPaymentsRequest<T> {
                     }
                     if customer_contact.is_none() {
                         return Err(error_stack::report!(IntegrationError::MissingRequiredField {
-                            field_name: "billing.phone",
+                            field_name: "customer.phone_number",
                             context: IntegrationErrorContext {
                                 additional_context: Some(
                                     "revPAY marks Customer_Contact mandatory for Payment_ID = 2 (Visa/Mastercard rail)"
