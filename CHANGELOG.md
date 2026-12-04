@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.11.25.1-hotfix2
+
+### Miscellaneous Tasks
+
+- **deps:** Dep bumps on main ([#3007](https://github.com/juspay/connector-service/pull/3007)) ([`2492d4a`](https://github.com/juspay/connector-service/commit/2492d4a170364441bc6afd591571c9ecbd9061e2))
+
+**Full Changelog:** [`2026.11.25.1-hotfix1...2026.11.25.1-hotfix2`](https://github.com/juspay/connector-service/compare/2026.11.25.1-hotfix1...2026.11.25.1-hotfix2)
+
+- - -
+
 ## 2026.11.25.1-hotfix1
 
 ### Bug Fixes
