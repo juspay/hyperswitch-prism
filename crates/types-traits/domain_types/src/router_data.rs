@@ -5102,7 +5102,7 @@ pub struct ErrorResponse {
     pub network_decline_code: Option<String>,
     pub network_advice_code: Option<String>,
     pub network_error_message: Option<String>,
-    pub typed_connector_response: Option<String>,
+    pub typed_connector_response: Option<common_utils::events::TypedConnectorResponse>,
     pub raw_connector_response: Option<Secret<String>>,
     pub raw_connector_request: Option<Secret<String>>,
     pub typed_connector_request: Option<String>,
