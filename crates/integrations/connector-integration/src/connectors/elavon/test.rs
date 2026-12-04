@@ -242,3 +242,57 @@ fn three_ds_authenticate_response_parses_frictionless_challenge_and_error() {
     .expect("error");
     assert!(matches!(error, R::Error { .. }));
 }
+
+#[test]
+fn google_pay_request_carries_external_three_ds_results_only_when_given() {
+    let request = |three_ds| WalletPaymentRequest {
+        ssl_transaction_type: TransactionType::CcSale,
+        ssl_account_id: Secret::new("account".to_string()),
+        ssl_user_id: Secret::new("user".to_string()),
+        ssl_pin: Secret::new("pin".to_string()),
+        ssl_vendor_id: None,
+        ssl_amount: serde_json::from_str("\"1.00\"").expect("amount"),
+        ssl_transaction_source: "X_HPP",
+        ssl_google_pay: Secret::new("{}".to_string()),
+        ssl_email: None,
+        ssl_first_name: None,
+        ssl_last_name: None,
+        ssl_avs_address: None,
+        ssl_avs_zip: None,
+        ssl_customer_code: None,
+        ssl_invoice_number: None,
+        ssl_add_token: None,
+        ssl_get_token: None,
+        ssl_cit_mit_cof_indicator: None,
+        three_ds,
+    };
+    let xml = |request: &WalletPaymentRequest| {
+        quick_xml::se::to_string_with_root("txn", request).expect("Converge XML")
+    };
+
+    let with_results = xml(&request(Some(ElavonThreeDsFields {
+        ssl_eci_ind: 5,
+        ssl_3dsecure_value: Some(Secret::new("cavv".to_string())),
+        ssl_program_protocol: Some(2),
+        ssl_dir_server_tran_id: Some("ds-id".to_string()),
+        ssl_3ds_server_trans_id: Some("server-id".to_string()),
+        ssl_3ds_message_version: Some("2.2.0".to_string()),
+        ssl_3ds_trans_status: Some(common_enums::TransactionStatus::Success),
+    })));
+    for field in [
+        "<ssl_eci_ind>5</ssl_eci_ind>",
+        "<ssl_3dsecure_value>cavv</ssl_3dsecure_value>",
+        "<ssl_program_protocol>2</ssl_program_protocol>",
+        "<ssl_dir_server_tran_id>ds-id</ssl_dir_server_tran_id>",
+        "<ssl_3ds_server_trans_id>server-id</ssl_3ds_server_trans_id>",
+        "<ssl_3ds_message_version>2.2.0</ssl_3ds_message_version>",
+        "<ssl_3ds_trans_status>Y</ssl_3ds_trans_status>",
+    ] {
+        assert!(
+            with_results.contains(field),
+            "{field} missing from {with_results}"
+        );
+    }
+
+    assert!(!xml(&request(None)).contains("ssl_eci_ind"));
+}

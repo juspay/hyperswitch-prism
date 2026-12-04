@@ -342,6 +342,9 @@ pub struct WalletPaymentRequest {
     pub ssl_add_token: Option<&'static str>,
     pub ssl_get_token: Option<&'static str>,
     pub ssl_cit_mit_cof_indicator: Option<CofIndicator>,
+    /// 3DS results run elsewhere, which Elavon recommends for `PAN_ONLY` Google Pay.
+    #[serde(flatten)]
+    pub three_ds: Option<ElavonThreeDsFields>,
 }
 
 #[derive(Debug, Serialize)]
@@ -770,6 +773,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     ssl_add_token: save_flag,
                     ssl_get_token: save_flag,
                     ssl_cit_mit_cof_indicator: save_card.then_some(CofIndicator::ConsumerAdHoc),
+                    // Sent when the caller supplies results; not required for three_ds, because
+                    // Converge decrypts the token and the PAN never reaches a 3DS leg here.
+                    three_ds: get_three_ds_fields(
+                        request_data.authentication_data.as_ref(),
+                        false,
+                    )?,
                 }))
             }
             _ => Err(report!(IntegrationError::NotImplemented(
