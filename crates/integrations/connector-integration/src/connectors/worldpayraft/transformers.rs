@@ -24,8 +24,8 @@ use domain_types::{
     errors,
     payment_method_data::{
         ApplePayPaymentData, Card, CardDetailsForNetworkTransactionId, CardWithNoCvc,
-        DefaultPCIHolder, GpayTokenizationData, NetworkTokenData, PaymentMethodData,
-        PaymentMethodDataTypes, RawCardNumber, WalletData,
+        DecryptedWalletTokenDetailsForNetworkTransactionId, DefaultPCIHolder, GpayTokenizationData,
+        NetworkTokenData, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, WalletData,
     },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
@@ -689,6 +689,23 @@ impl WorldpayraftPosData {
         }
     }
 
+    fn for_initial_wallet_cof(
+        wallet: &WorldpayraftWalletData,
+        amount: MinorUnit,
+        category: Option<&MitCategory>,
+        kind: WorldpayraftPaymentKind,
+    ) -> Self {
+        let mut pos = Self::for_credit(amount, Some(&wallet.network), category, kind, false, true);
+        // Initial wallet COF still uses the fresh, single-use wallet cryptogram. The
+        // recurring COF indicator and POS environment come from `for_credit` above.
+        pos.ecommerce_data = Some(WorldpayraftEcommerceData {
+            ecommerce_indicator: WorldpayraftEcommerceIndicator::Cryptogram(
+                wallet.ecommerce_indicator.clone(),
+            ),
+        });
+        pos
+    }
+
     fn for_credit(
         amount: MinorUnit,
         network: Option<&CardNetwork>,
@@ -1232,6 +1249,9 @@ impl<T: PaymentMethodDataTypes> From<&PaymentMethodData<T>> for WorldpayraftCard
                 resolve_card_network(card.card_network.clone(), card.card_number.peek())
             }
             PaymentMethodData::NetworkToken(token) => token.card_network.clone(),
+            PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(token) => {
+                resolve_card_network(token.card_network.clone(), token.decrypted_token.peek())
+            }
             _ => None,
         })
     }
@@ -1794,6 +1814,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             PaymentMethodData::CardWithNoCvc(card) => Self::try_from(card),
             PaymentMethodData::CardDetailsForNetworkTransactionId(card) => Self::try_from(card),
             PaymentMethodData::NetworkToken(token) => Self::try_from(token),
+            PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(token) => {
+                Self::try_from(token)
+            }
             _ => Err(error_stack::report!(
                 errors::IntegrationError::NotImplemented(
                     "Only card and network token payment methods are supported for Worldpay RAFT"
@@ -1914,6 +1937,28 @@ impl<T: PaymentMethodDataTypes> TryFrom<&NetworkTokenData> for CardFields<T> {
     }
 }
 
+impl<T: PaymentMethodDataTypes> TryFrom<&DecryptedWalletTokenDetailsForNetworkTransactionId>
+    for CardFields<T>
+{
+    type Error = error_stack::Report<errors::IntegrationError>;
+
+    fn try_from(
+        token: &DecryptedWalletTokenDetailsForNetworkTransactionId,
+    ) -> Result<Self, Self::Error> {
+        let expiration_date = token.get_expiry_date_as_yymm()?;
+        let pan = token.decrypted_token.clone();
+        let network = resolve_card_network(token.card_network.clone(), pan.peek());
+
+        Ok(Self {
+            pan: WorldpayraftAuthorizePan::NetworkToken(pan),
+            expiration_date,
+            // Decrypted wallet tokens are DPANs and follow the credit COF path.
+            is_debit: false,
+            network,
+        })
+    }
+}
+
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
         WorldpayraftRouterData<
@@ -2028,6 +2073,48 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             request,
             request.is_stored_credential.unwrap_or(false),
         );
+        let is_decrypted_wallet_token = matches!(
+            &request.payment_method_data,
+            PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+        );
+        if is_decrypted_wallet_token && kind != WorldpayraftPaymentKind::Mit {
+            return Err(errors::IntegrationError::InvalidDataFormat {
+                field_name: "payment_method_data.decrypted_wallet_token_details_for_network_transaction_id",
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "Decrypted wallet token details without a cryptogram are supported only for a Worldpay RAFT MIT".to_string(),
+                    ),
+                    suggested_action: Some(
+                        "Use the decrypted Apple Pay or Google Pay wallet with its fresh cryptogram for the initial CIT".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            }
+            .into());
+        }
+        if is_decrypted_wallet_token
+            && !matches!(mandate, Some(MandateReferenceId::NetworkMandateId(_)))
+        {
+            return Err(errors::IntegrationError::InvalidDataFormat {
+                field_name: "mandate_reference",
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "Decrypted Apple Pay and Google Pay network tokens require a network mandate reference with the original network transaction ID".to_string(),
+                    ),
+                    suggested_action: Some(
+                        "Provide the network_transaction_id from the original CIT or zero-authorization transaction".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            }
+            .into());
+        }
+        if is_decrypted_wallet_token && network_transaction_id.is_none_or(|id| id.trim().is_empty())
+        {
+            return Err(missing_field_err(
+                "mandate_reference.network_transaction_id",
+            )());
+        }
         let network_token_cryptogram = match (network_token, kind) {
             (Some(_), WorldpayraftPaymentKind::Mit) => {
                 if !matches!(mandate, Some(MandateReferenceId::NetworkTokenWithNTI(_))) {
@@ -2059,16 +2146,24 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         {
             return Err(missing_field_err("payment_method_data.network_token")());
         }
-        if wallet.is_some() && kind != WorldpayraftPaymentKind::OneOff {
+        if wallet.is_some()
+            && !matches!(
+                kind,
+                WorldpayraftPaymentKind::OneOff | WorldpayraftPaymentKind::InitialStoredCredential
+            )
+        {
             return Err(errors::IntegrationError::NotSupported {
                 message:
-                    "Stored-credential payments with Apple Pay or Google Pay are not supported"
+                    "This stored-credential Apple Pay or Google Pay flow is not supported"
                         .to_string(),
                 connector: "worldpayraft",
                 context: errors::IntegrationErrorContext {
                     additional_context: Some(
-                        "Use a fresh decrypted wallet cryptogram for a one-off authorization"
+                        "Worldpay RAFT supports Apple Pay and Google Pay for one-off payments and initial COF setup; subsequent MITs must use the decrypted DPAN and expiry without a cryptogram"
                             .to_string(),
+                    ),
+                    suggested_action: Some(
+                        "For MITs, send DecryptedWalletTokenDetailsForNetworkTransactionId with the original network transaction ID".to_string(),
                     ),
                     ..Default::default()
                 },
@@ -2088,7 +2183,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         };
         let network = card.network;
         let mut pos = if let Some(wallet) = &wallet {
-            WorldpayraftPosData::for_wallet(wallet)
+            if kind == WorldpayraftPaymentKind::InitialStoredCredential {
+                WorldpayraftPosData::for_initial_wallet_cof(
+                    wallet,
+                    request.money.amount(),
+                    request.mit_category.as_ref(),
+                    kind,
+                )
+            } else {
+                WorldpayraftPosData::for_wallet(wallet)
+            }
         } else if is_debit {
             WorldpayraftPosData::for_debit(is_auto_capture)
         } else {
@@ -3779,6 +3883,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             &request.payment_method_data,
             PaymentMethodData::NetworkToken(_)
         );
+        let is_decrypted_wallet_token = matches!(
+            &request.payment_method_data,
+            PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+        );
         if is_network_token
             != matches!(
                 &request.mandate_reference,
@@ -3796,11 +3904,34 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
             .into());
         }
+        if is_decrypted_wallet_token
+            && !matches!(
+                &request.mandate_reference,
+                MandateReferenceId::NetworkMandateId(_)
+            )
+        {
+            return Err(errors::IntegrationError::InvalidDataFormat {
+                field_name: "mandate_reference",
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "Decrypted Apple Pay and Google Pay network tokens require a network mandate reference with the original network transaction ID".to_string(),
+                    ),
+                    suggested_action: Some(
+                        "Provide the network_transaction_id from the original CIT or zero-authorization transaction".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            }
+            .into());
+        }
         let card = match &request.payment_method_data {
             PaymentMethodData::Card(_)
             | PaymentMethodData::CardWithNoCvc(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
                 Some(CardFields::try_from(&request.payment_method_data)?)
+            }
+            PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(token) => {
+                Some(CardFields::try_from(token)?)
             }
             PaymentMethodData::NetworkToken(token) => Some(CardFields::try_from(token)?),
             _ => None,
@@ -3878,7 +4009,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )
             }
         };
-        if is_network_token && network_transaction_id.is_none_or(|id| id.trim().is_empty()) {
+        if (is_network_token || is_decrypted_wallet_token)
+            && network_transaction_id.is_none_or(|id| id.trim().is_empty())
+        {
             return Err(missing_field_err(
                 "mandate_reference.network_transaction_id",
             )());
