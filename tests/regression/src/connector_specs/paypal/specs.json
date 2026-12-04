@@ -22,6 +22,10 @@
       "incremental_auth_basic": "PayPal reauthorize is only allowed once from day 4 to day 29 of the authorization (REAUTHORIZATION_TOO_SOON before that), so a same-run sandbox increase cannot succeed; see paypal_incremental_auth_too_soon.",
       "incremental_auth_with_tip": "PayPal reauthorize is only allowed once from day 4 to day 29 of the authorization (REAUTHORIZATION_TOO_SOON before that), so a same-run sandbox increase cannot succeed; see paypal_incremental_auth_too_soon.",
       "incremental_auth_multiple_increase": "PayPal reauthorize is only allowed once from day 4 to day 29 of the authorization (REAUTHORIZATION_TOO_SOON before that), so a same-run sandbox increase cannot succeed; see paypal_incremental_auth_too_soon."
+    },
+    "PaymentService/Authorize": {
+      "paypal_no3ds_auto_capture_apple_pay_encrypted": "CONNECTOR_API_LACKS: https://developer.paypal.com/api/orders/v2/definitions/apple_pay_request, https://developer.paypal.com/limited-release/alternative-payment-methods/applepayapi/ — PayPal Orders v2 accepts only a merchant-decrypted Apple Pay decrypted_token; no server-side encrypted-token field (BLOCKED_BY_CONNECTOR)",
+      "no3ds_auto_capture_google_pay_encrypted": "SANDBOX_NOT_PROVISIONED: https://developer.paypal.com/limited-release/alternative-payment-methods/googlepayapi/ — no PayPal-decryptable Google Pay ECv2 token (gateway paypalppcp, merchant gatewayMerchantId) is provisioned for the test harness (GPAY_HOSTED_URL unset); the placeholder token is rejected 422 INVALID_GOOGLE_PAY_TOKEN (see paypal_no3ds_auto_capture_google_pay_encrypted_invalid_token and paypal_no3ds_auto_capture_google_pay_encrypted_token_passthrough). Test-credential gap, not a connector block; operator open item: provide a GPay ECv2 token source to turn this into PASS and drop the waiver."
     }
   },
   "suite_dependencies": {

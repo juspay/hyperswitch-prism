@@ -168,7 +168,133 @@
       "extends": "no3ds_auto_capture_credit_card",
       "grpc_req": {
         "is_stored_credential": true,
+        "off_session": false,
+        "setup_future_usage": "ON_SESSION",
         "shipping_cost": null
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED"
+          ]
+        },
+        "raw_connector_request.value": {
+          "contains": "\"stored_credential\":{\"payment_initiator\":\"CUSTOMER\",\"payment_type\":\"ONE_TIME\",\"usage\":\"SUBSEQUENT\"}"
+        }
+      }
+    },
+    "paypal_no3ds_manual_capture_saved_card_customer_initiated": {
+      "extends": "no3ds_manual_capture_credit_card",
+      "grpc_req": {
+        "is_stored_credential": true,
+        "off_session": false,
+        "setup_future_usage": "ON_SESSION",
+        "shipping_cost": null
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHORIZED"
+          ]
+        },
+        "raw_connector_request.value": {
+          "contains": "\"stored_credential\":{\"payment_initiator\":\"CUSTOMER\",\"payment_type\":\"ONE_TIME\",\"usage\":\"SUBSEQUENT\"}"
+        }
+      }
+    },
+    "paypal_no3ds_auto_capture_google_pay_encrypted_invalid_token": {
+      "extends": "no3ds_auto_capture_google_pay_encrypted",
+      "grpc_req": {
+        "shipping_cost": 100
+      },
+      "assert": {
+        "status": null,
+        "connector_transaction_id": null,
+        "error": {
+          "must_exist": true
+        },
+        "error.connector_details.code": {
+          "equals": "INVALID_GOOGLE_PAY_TOKEN"
+        }
+      }
+    },
+    "paypal_no3ds_auto_capture_google_pay_encrypted_token_passthrough": {
+      "extends": "no3ds_auto_capture_google_pay_encrypted",
+      "grpc_req": {
+        "shipping_cost": 100
+      },
+      "assert": {
+        "status": null,
+        "connector_transaction_id": null,
+        "error": {
+          "must_exist": true
+        },
+        "error.connector_details.code": {
+          "equals": "INVALID_GOOGLE_PAY_TOKEN"
+        },
+        "raw_connector_request.value": {
+          "contains": "\"payment_source\":{\"google_pay\":{\"token\":"
+        }
+      }
+    },
+    "paypal_no3ds_auto_capture_google_pay_decrypted_message_expiration": {
+      "extends": "no3ds_auto_capture_google_pay_decrypted",
+      "grpc_req": {},
+      "assert": {
+        "status": {
+          "equals": "CHARGED"
+        },
+        "raw_connector_request.value": {
+          "contains": "\"message_expiration\":\"9999999999999\""
+        }
+      }
+    },
+    "paypal_no3ds_auto_capture_apple_pay_decrypted_wire_shape": {
+      "extends": "no3ds_auto_capture_apple_pay_decrypted",
+      "grpc_req": {},
+      "assert": {
+        "status": {
+          "equals": "CHARGED"
+        },
+        "raw_connector_request.value": {
+          "contains": "\"payment_source\":{\"apple_pay\":{\"id\":"
+        }
+      }
+    },
+    "paypal_no3ds_auto_capture_apple_pay_encrypted": {
+      "extends": "no3ds_auto_capture_apple_pay_decrypted",
+      "grpc_req": {
+        "payment_method": {
+          "apple_pay_sdk": {
+            "payment_data": {
+              "decrypted_data": null,
+              "encrypted_data": "eyJkYXRhIjoiZW5jcnlwdGVkIiwidmVyc2lvbiI6IkVDX3YxIn0="
+            }
+          }
+        }
+      }
+    },
+    "paypal_apple_pay_encrypted_refused_not_supported": {
+      "extends": "no3ds_auto_capture_apple_pay_decrypted",
+      "grpc_req": {
+        "payment_method": {
+          "apple_pay_sdk": {
+            "payment_data": {
+              "decrypted_data": null,
+              "encrypted_data": "eyJkYXRhIjoiZW5jcnlwdGVkIiwidmVyc2lvbiI6IkVDX3YxIn0="
+            }
+          }
+        }
+      },
+      "assert": {
+        "status": null,
+        "connector_transaction_id": null,
+        "error": {
+          "must_exist": true
+        },
+        "error.error_code": {
+          "equals": "NOT_SUPPORTED"
+        }
       }
     }
   },
@@ -272,6 +398,138 @@
           }
         }
       }
+    },
+    "paypal_recurring_charge_google_pay_dpan_network_transaction_id": {
+      "extends": "recurring_charge",
+      "grpc_req": {
+        "payment_method_type": "GOOGLE_PAY",
+        "connector_recurring_payment_id": {
+          "connector_mandate_id": null,
+          "network_mandate_id": {
+            "network_transaction_id": "279246242181739"
+          }
+        },
+        "payment_method": {
+          "decrypted_wallet_token_details_for_network_transaction_id": {
+            "decrypted_token": {
+              "value": "4556871409493313"
+            },
+            "token_exp_month": {
+              "value": "12"
+            },
+            "token_exp_year": {
+              "value": "2030"
+            },
+            "card_holder_name": {
+              "value": "John Doe"
+            },
+            "token_source": "GOOGLEPAY",
+            "card_network": "VISA"
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "off_session": true,
+        "mit_category": "UNSCHEDULED_MIT"
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "paypal_recurring_charge_apple_pay_dpan_network_transaction_id": {
+      "extends": "recurring_charge",
+      "grpc_req": {
+        "payment_method_type": "APPLE_PAY",
+        "connector_recurring_payment_id": {
+          "connector_mandate_id": null,
+          "network_mandate_id": {
+            "network_transaction_id": "279246242181739"
+          }
+        },
+        "payment_method": {
+          "decrypted_wallet_token_details_for_network_transaction_id": {
+            "decrypted_token": {
+              "value": "379015087078375"
+            },
+            "token_exp_month": {
+              "value": "12"
+            },
+            "token_exp_year": {
+              "value": "2030"
+            },
+            "card_holder_name": {
+              "value": "John Doe"
+            },
+            "token_source": "APPLEPAY",
+            "card_network": "AMEX"
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "off_session": true,
+        "mit_category": "UNSCHEDULED_MIT"
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "paypal_recurring_charge_google_pay_dpan_decline": {
+      "extends": "recurring_charge",
+      "grpc_req": {
+        "payment_method_type": "GOOGLE_PAY",
+        "connector_recurring_payment_id": {
+          "connector_mandate_id": null,
+          "network_mandate_id": {
+            "network_transaction_id": "279246242181739"
+          }
+        },
+        "payment_method": {
+          "decrypted_wallet_token_details_for_network_transaction_id": {
+            "decrypted_token": {
+              "value": "4556871409493313"
+            },
+            "token_exp_month": {
+              "value": "12"
+            },
+            "token_exp_year": {
+              "value": "2030"
+            },
+            "card_holder_name": {
+              "value": "CCREJECT-REFUSED"
+            },
+            "token_source": "GOOGLEPAY",
+            "card_network": "VISA"
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "off_session": true,
+        "mit_category": "UNSCHEDULED_MIT"
+      },
+      "assert": {
+        "status": null,
+        "connector_transaction_id": null,
+        "error": {
+          "must_exist": true
+        }
+      }
     }
   },
   "EventService/HandleEvent": {
@@ -372,6 +630,421 @@
         },
         "connector_feature_data": {
           "must_exist": true
+        }
+      }
+    },
+    "paypal_setup_recurring_google_pay_zero_amount_auto_capture": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0,
+          "currency": "USD"
+        },
+        "payment_method": {
+          "card": null,
+          "google_pay_sdk": {
+            "type": "CARD",
+            "description": "Visa 3175",
+            "info": {
+              "card_network": "VISA",
+              "card_details": "3175"
+            },
+            "tokenization_data": {
+              "decrypted_data": {
+                "card_exp_month": {
+                  "value": "12"
+                },
+                "card_exp_year": {
+                  "value": "2030"
+                },
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "cryptogram": {
+                  "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                },
+                "eci_indicator": "07"
+              }
+            }
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "mit_category": "RECURRING_MIT"
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED"
+          ]
+        },
+        "mandate_reference.connector_mandate_id.connector_mandate_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "paypal_setup_recurring_google_pay_zero_amount_manual_capture": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0,
+          "currency": "USD"
+        },
+        "payment_method": {
+          "card": null,
+          "google_pay_sdk": {
+            "type": "CARD",
+            "description": "Visa 3175",
+            "info": {
+              "card_network": "VISA",
+              "card_details": "3175"
+            },
+            "tokenization_data": {
+              "decrypted_data": {
+                "card_exp_month": {
+                  "value": "12"
+                },
+                "card_exp_year": {
+                  "value": "2030"
+                },
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "cryptogram": {
+                  "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                },
+                "eci_indicator": "07"
+              }
+            }
+          }
+        },
+        "capture_method": "MANUAL",
+        "mit_category": "RECURRING_MIT"
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED"
+          ]
+        },
+        "mandate_reference.connector_mandate_id.connector_mandate_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "paypal_setup_recurring_apple_pay_zero_amount_auto_capture": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0,
+          "currency": "USD"
+        },
+        "payment_method": {
+          "card": null,
+          "apple_pay_sdk": {
+            "payment_data": {
+              "decrypted_data": {
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "application_expiration_month": {
+                  "value": "12"
+                },
+                "application_expiration_year": {
+                  "value": "2030"
+                },
+                "payment_data": {
+                  "online_payment_cryptogram": {
+                    "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                  },
+                  "eci_indicator": "07"
+                }
+              }
+            },
+            "payment_method": {
+              "display_name": "Visa 3175",
+              "network": "Visa",
+              "type": "debit"
+            },
+            "transaction_identifier": "3130323334353637383930313233343536"
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "mit_category": "RECURRING_MIT"
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED"
+          ]
+        },
+        "mandate_reference.connector_mandate_id.connector_mandate_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "paypal_setup_recurring_apple_pay_zero_amount_manual_capture": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0,
+          "currency": "USD"
+        },
+        "payment_method": {
+          "card": null,
+          "apple_pay_sdk": {
+            "payment_data": {
+              "decrypted_data": {
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "application_expiration_month": {
+                  "value": "12"
+                },
+                "application_expiration_year": {
+                  "value": "2030"
+                },
+                "payment_data": {
+                  "online_payment_cryptogram": {
+                    "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                  },
+                  "eci_indicator": "07"
+                }
+              }
+            },
+            "payment_method": {
+              "display_name": "Visa 3175",
+              "network": "Visa",
+              "type": "debit"
+            },
+            "transaction_identifier": "3130323334353637383930313233343536"
+          }
+        },
+        "capture_method": "MANUAL",
+        "mit_category": "RECURRING_MIT"
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED"
+          ]
+        },
+        "mandate_reference.connector_mandate_id.connector_mandate_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "paypal_setup_recurring_google_pay_zero_amount_decline": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0,
+          "currency": "USD"
+        },
+        "payment_method": {
+          "card": null,
+          "google_pay_sdk": {
+            "type": "CARD",
+            "description": "Visa 3175",
+            "info": {
+              "card_network": "VISA",
+              "card_details": "3175"
+            },
+            "tokenization_data": {
+              "decrypted_data": {
+                "card_exp_month": {
+                  "value": "12"
+                },
+                "card_exp_year": {
+                  "value": "2030"
+                },
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "cryptogram": {
+                  "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                },
+                "eci_indicator": "07"
+              }
+            }
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "mit_category": "RECURRING_MIT",
+        "address": {
+          "billing_address": {
+            "first_name": {
+              "value": "CCREJECT-REFUSED"
+            },
+            "last_name": null
+          }
+        }
+      },
+      "assert": {
+        "status": null,
+        "mandate_reference.connector_mandate_id.connector_mandate_id": null,
+        "error": {
+          "must_exist": true
+        }
+      }
+    },
+    "paypal_setup_recurring_google_pay_zero_amount_missing_billing_address": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0,
+          "currency": "USD"
+        },
+        "payment_method": {
+          "card": null,
+          "google_pay_sdk": {
+            "type": "CARD",
+            "description": "Visa 3175",
+            "info": {
+              "card_network": "VISA",
+              "card_details": "3175"
+            },
+            "tokenization_data": {
+              "decrypted_data": {
+                "card_exp_month": {
+                  "value": "12"
+                },
+                "card_exp_year": {
+                  "value": "2030"
+                },
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "cryptogram": {
+                  "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                },
+                "eci_indicator": "07"
+              }
+            }
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "mit_category": "RECURRING_MIT",
+        "address": {
+          "billing_address": null
+        }
+      },
+      "assert": {
+        "status": null,
+        "mandate_reference.connector_mandate_id.connector_mandate_id": null,
+        "error.error_code": {
+          "equals": "MISSING_REQUIRED_FIELD"
+        },
+        "connector_transaction_id": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "paypal_setup_recurring_google_pay_zero_amount_mastercard_auto_capture": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0,
+          "currency": "USD"
+        },
+        "payment_method": {
+          "card": null,
+          "google_pay_sdk": {
+            "type": "CARD",
+            "description": "Mastercard 6601",
+            "info": {
+              "card_network": "MASTERCARD",
+              "card_details": "6601"
+            },
+            "tokenization_data": {
+              "decrypted_data": {
+                "card_exp_month": {
+                  "value": "12"
+                },
+                "card_exp_year": {
+                  "value": "2030"
+                },
+                "application_primary_account_number": {
+                  "value": "5530238208956601"
+                },
+                "cryptogram": {
+                  "value": "ApIPtIgAMyrMgTx1RSnAMAACAAA="
+                },
+                "eci_indicator": "07"
+              }
+            }
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "mit_category": "RECURRING_MIT"
+      },
+      "assert": {
+        "status": null,
+        "mandate_reference.connector_mandate_id.connector_mandate_id": null,
+        "error": null,
+        "raw_connector_request.value": {
+          "contains": "\"brand\":\"MASTERCARD\""
+        }
+      }
+    },
+    "paypal_setup_recurring_google_pay_zero_amount_three_ds_not_supported": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0,
+          "currency": "USD"
+        },
+        "payment_method": {
+          "card": null,
+          "google_pay_sdk": {
+            "type": "CARD",
+            "description": "Visa 3175",
+            "info": {
+              "card_network": "VISA",
+              "card_details": "3175"
+            },
+            "tokenization_data": {
+              "decrypted_data": {
+                "card_exp_month": {
+                  "value": "12"
+                },
+                "card_exp_year": {
+                  "value": "2030"
+                },
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "cryptogram": {
+                  "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                },
+                "eci_indicator": "07"
+              }
+            }
+          }
+        },
+        "capture_method": "AUTOMATIC",
+        "mit_category": "RECURRING_MIT",
+        "auth_type": "THREE_DS"
+      },
+      "assert": {
+        "status": null,
+        "mandate_reference.connector_mandate_id.connector_mandate_id": null,
+        "error.error_code": {
+          "equals": "NOT_SUPPORTED"
+        },
+        "connector_transaction_id": {
+          "must_not_exist": true
         }
       }
     }
