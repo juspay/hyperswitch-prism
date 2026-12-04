@@ -79,12 +79,12 @@
         "error": "Wallet is not supported by Payload"
       },
       "ApplePay": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: Payment method"
+        "status": "not_supported",
+        "error": "Apple Pay server-side token is not supported by Payload. Payload's server API has no field for a Apple Pay token (encrypted or decrypted); payment_method.type is card | bank_account | synthetic"
       },
       "ApplePayDecrypted": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: Payment method"
+        "status": "not_supported",
+        "error": "Apple Pay server-side token is not supported by Payload. Payload's server API has no field for a Apple Pay token (encrypted or decrypted); payment_method.type is card | bank_account | synthetic"
       },
       "ApplePayThirdPartySdk": {
         "status": "not_supported",
@@ -259,12 +259,12 @@
         "error": "Wallet is not supported by Payload"
       },
       "GooglePay": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: Payment method"
+        "status": "not_supported",
+        "error": "Google Pay server-side token is not supported by Payload. Payload's server API has no field for a Google Pay token (encrypted or decrypted); payment_method.type is card | bank_account | synthetic"
       },
       "GooglePayDecrypted": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: Payment method"
+        "status": "not_supported",
+        "error": "Google Pay server-side token is not supported by Payload. Payload's server API has no field for a Google Pay token (encrypted or decrypted); payment_method.type is card | bank_account | synthetic"
       },
       "GooglePayThirdPartySdk": {
         "status": "not_supported",
@@ -701,7 +701,22 @@
     },
     "handle_event": {
       "default": {
-        "status": "not_implemented"
+        "status": "supported",
+        "proto_request": {
+          "merchant_event_id": "probe_event_001",
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{\"object\":\"webhook_trigger\",\"event_id\":\"evt_probe_001\",\"trigger\":\"processed\",\"triggered_on\":{\"id\":\"txn_probe_001\",\"object\":\"transaction\",\"value\":\"processed\"}}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{\"object\":\"webhook_trigger\",\"event_id\":\"evt_probe_001\",\"trigger\":\"processed\",\"triggered_on\":{\"id\":\"txn_probe_001\",\"object\":\"transaction\",\"value\":\"processed\"}}"
+        }
       }
     },
     "incremental_authorization": {
@@ -718,14 +733,14 @@
             "method": "HTTP_METHOD_POST",
             "uri": "https://example.com/webhook",
             "headers": {},
-            "body": "{\"object\":\"transaction\",\"trigger\":\"payment\",\"webhook_id\":\"probe_wh_001\",\"triggered_at\":\"2024-01-01T00:00:00Z\",\"triggered_on\":{\"id\":\"probe_txn_001\",\"object\":\"transaction\"},\"url\":\"https://example.com/webhook\"}"
+            "body": "{\"object\":\"webhook_trigger\",\"event_id\":\"evt_probe_001\",\"trigger\":\"processed\",\"triggered_on\":{\"id\":\"txn_probe_001\",\"object\":\"transaction\",\"value\":\"processed\"}}"
           }
         },
         "sample": {
           "url": "",
           "method": "Post",
           "headers": {},
-          "body": "{\"object\":\"transaction\",\"trigger\":\"payment\",\"webhook_id\":\"probe_wh_001\",\"triggered_at\":\"2024-01-01T00:00:00Z\",\"triggered_on\":{\"id\":\"probe_txn_001\",\"object\":\"transaction\"},\"url\":\"https://example.com/webhook\"}"
+          "body": "{\"object\":\"webhook_trigger\",\"event_id\":\"evt_probe_001\",\"trigger\":\"processed\",\"triggered_on\":{\"id\":\"txn_probe_001\",\"object\":\"transaction\",\"value\":\"processed\"}}"
         }
       }
     },
