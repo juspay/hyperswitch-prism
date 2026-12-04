@@ -1,7 +1,10 @@
 use crate::{connectors::multisafepay, types::ResponseRouterData, utils};
 use common_enums::{AttemptStatus, RefundStatus};
 use common_utils::consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE};
-use common_utils::{pii::Email, types::MinorUnit};
+use common_utils::{
+    pii::{Email, IpAddress},
+    types::MinorUnit,
+};
 use domain_types::errors::{ConnectorError, IntegrationError};
 use domain_types::{
     connector_flow::{
@@ -717,7 +720,7 @@ pub struct CustomerInfo {
 #[derive(Debug, Serialize)]
 pub struct CustomerBrowserInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ip_address: Option<String>,
+    pub ip_address: Option<Secret<String, IpAddress>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub javascript_enabled: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -741,7 +744,7 @@ pub struct CustomerBrowserInfo {
 impl From<&domain_types::router_request_types::BrowserInformation> for CustomerBrowserInfo {
     fn from(browser: &domain_types::router_request_types::BrowserInformation) -> Self {
         Self {
-            ip_address: browser.ip_address.map(|ip| ip.to_string()),
+            ip_address: browser.ip_address.map(|ip| Secret::new(ip.to_string())),
             javascript_enabled: browser.java_script_enabled.map(u8::from),
             java_enabled: browser.java_enabled.map(u8::from),
             language: browser.language.clone(),
