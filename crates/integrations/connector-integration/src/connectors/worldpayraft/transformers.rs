@@ -2073,48 +2073,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             request,
             request.is_stored_credential.unwrap_or(false),
         );
-        let is_decrypted_wallet_token = matches!(
-            &request.payment_method_data,
-            PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
-        );
-        if is_decrypted_wallet_token && kind != WorldpayraftPaymentKind::Mit {
-            return Err(errors::IntegrationError::InvalidDataFormat {
-                field_name: "payment_method_data.decrypted_wallet_token_details_for_network_transaction_id",
-                context: errors::IntegrationErrorContext {
-                    additional_context: Some(
-                        "Decrypted wallet token details without a cryptogram are supported only for a Worldpay RAFT MIT".to_string(),
-                    ),
-                    suggested_action: Some(
-                        "Use the decrypted Apple Pay or Google Pay wallet with its fresh cryptogram for the initial CIT".to_string(),
-                    ),
-                    ..Default::default()
-                },
-            }
-            .into());
-        }
-        if is_decrypted_wallet_token
-            && !matches!(mandate, Some(MandateReferenceId::NetworkMandateId(_)))
-        {
-            return Err(errors::IntegrationError::InvalidDataFormat {
-                field_name: "mandate_reference",
-                context: errors::IntegrationErrorContext {
-                    additional_context: Some(
-                        "Decrypted Apple Pay and Google Pay network tokens require a network mandate reference with the original network transaction ID".to_string(),
-                    ),
-                    suggested_action: Some(
-                        "Provide the network_transaction_id from the original CIT or zero-authorization transaction".to_string(),
-                    ),
-                    ..Default::default()
-                },
-            }
-            .into());
-        }
-        if is_decrypted_wallet_token && network_transaction_id.is_none_or(|id| id.trim().is_empty())
-        {
-            return Err(missing_field_err(
-                "mandate_reference.network_transaction_id",
-            )());
-        }
         let network_token_cryptogram = match (network_token, kind) {
             (Some(_), WorldpayraftPaymentKind::Mit) => {
                 if !matches!(mandate, Some(MandateReferenceId::NetworkTokenWithNTI(_))) {
