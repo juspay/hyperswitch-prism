@@ -117,31 +117,19 @@ macros::create_all_prerequisites!(
         /// Request construction is deterministic (no nonces, no timestamps in
         /// the body), which is what makes this safe.
         ///
-        /// `read_only_login` selects which credential feeds `X-Login` **and**
-        /// the signed message. Directa24 issues two API Keys: the deposit
-        /// (write) key used on `POST /v3/deposits`, and a read-only key used on
-        /// the read-only `GET` endpoints. Both are signed with the single API
-        /// Signature (`api_secret`), which is the only HMAC key D24 issues.
+        /// `X-Login` is always the merchant API Key — on the `GET` status
+        /// endpoints too. See [`d24::D24AuthType`] for why the read-only key
+        /// (`key1`) is not used.
         pub fn build_headers<F, FCD, Req, Res>(
             &self,
             req: &RouterDataV2<F, FCD, Req, Res>,
-            read_only_login: bool,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError>
         where
             Self: ConnectorIntegrationV2<F, FCD, Req, Res>,
         {
             let auth = d24::D24AuthType::try_from(&req.connector_config)?;
             let x_date = d24_x_date();
-
-            // `key1` is the read-only API Key. Merchants that were provisioned
-            // with a single credential leave it empty — fall back to `api_key`
-            // rather than signing with an empty login, which D24 rejects with
-            // `Invalid Signature`.
-            let x_login = if read_only_login && !auth.key1.peek().is_empty() {
-                auth.key1.clone()
-            } else {
-                auth.api_key.clone()
-            };
+            let x_login = auth.api_key;
 
             // GET endpoints sign the empty string, not `null`. A flow declared
             // without `request_body` yields `Ok(None)` here.
@@ -306,8 +294,7 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            // Deposit creation is a write call — the deposit (write) API Key.
-            self.build_headers(req, false)
+            self.build_headers(req)
         }
         fn get_url(
             &self,
@@ -351,8 +338,7 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            // Deposit status is a read-only endpoint — the read-only API Key.
-            self.build_headers(req, true)
+            self.build_headers(req)
         }
         fn get_url(
             &self,
@@ -418,8 +404,7 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            // Creating a refund is a write call — the deposit (write) API Key.
-            self.build_headers(req, false)
+            self.build_headers(req)
         }
         fn get_url(
             &self,
@@ -456,8 +441,7 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            // Refund status is a read-only endpoint — the read-only API Key.
-            self.build_headers(req, true)
+            self.build_headers(req)
         }
         fn get_url(
             &self,

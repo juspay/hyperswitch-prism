@@ -35,7 +35,8 @@ use crate::{connectors::d24::D24RouterData, types::ResponseRouterData};
 /// published on its coverage page — but that is not what this enum models. It
 /// models only the codes *this connector emits*, which is a closed set:
 ///
-/// * WebPay (Transbank, Chile) — `PaymentMethodData::CardRedirect(Webpay {})`.
+/// * WebPay (Transbank, Chile) — `PaymentMethodData::CardRedirect(Webpay {})`,
+///   or the generic `CardRedirect(CardRedirect {})` that Hyperswitch sends.
 /// * The Mexican and Brazilian methods whose Directa24 payment type is
 ///   `BANK_TRANSFER` **and** that need no `reported_info` —
 ///   `PaymentMethodData::BankTransfer(LocalBankTransfer { .. })`. Tech spec
@@ -234,13 +235,20 @@ impl TryFrom<&CardRedirectData> for D24PaymentMethod {
 
     fn try_from(card_redirect_data: &CardRedirectData) -> Result<Self, Self::Error> {
         match card_redirect_data {
-            CardRedirectData::Webpay {} => Ok(Self::Webpay),
+            // WebPay is the only card-redirect product Directa24 offers, so the
+            // generic `CardRedirect {}` marker resolves to it unambiguously.
+            // Hyperswitch has no `Webpay` card-redirect variant: its D24
+            // configuration enables `card_redirect` / `card_redirect`, which
+            // reaches UCS as `CardRedirect {}`. Rejecting it would make WebPay
+            // unreachable from Hyperswitch. Guard 2 still pins the payment to a
+            // Chilean billing address and CLP/USD.
+            CardRedirectData::Webpay {} | CardRedirectData::CardRedirect {} => Ok(Self::Webpay),
             CardRedirectData::Knet {}
             | CardRedirectData::Benefit {}
-            | CardRedirectData::MomoAtm {}
-            | CardRedirectData::CardRedirect {} => {
+            | CardRedirectData::MomoAtm {} => {
                 Err(error_stack::report!(IntegrationError::NotImplemented(
-                    "Directa24 only supports PaymentMethodData::CardRedirect(Webpay {})"
+                    "Directa24 only supports PaymentMethodData::CardRedirect(Webpay {}) or \
+                     the generic CardRedirect {} (both sent as WebPay)"
                         .to_string(),
                     IntegrationErrorContext::default(),
                 )))
@@ -275,16 +283,21 @@ pub enum D24DocumentType {
 
 /// Directa24 Deposits v3 credentials.
 ///
-/// * `api_key`    — the deposit (write) **API Key**. Sent verbatim as `X-Login`
-///   on `POST /v3/deposits` and is the second component of the signed string.
-/// * `key1`       — the **read-only API Key**. `X-Login` on the read-only `GET`
-///   endpoints (PSync).
+/// * `api_key`    — the merchant **API Key**. Sent verbatim as `X-Login` on
+///   every call — `POST /v3/deposits`, `GET /v3/deposits/{id}`,
+///   `POST /v3/refunds` and `GET /v3/refunds/{id}` — and is the second
+///   component of the signed string.
 /// * `api_secret` — the **API Signature**. HMAC-SHA256 key; never transmitted.
-///   D24 issues a single signature that covers both API Keys.
+///
+/// `ConnectorSpecificConfig::D24::key1` (the read-only API Key) is
+/// deliberately not read. Directa24's read-only key is a `Bearer` token for
+/// endpoints such as `/v3/exchange_rates`; the deposit and refund status
+/// endpoints reject it as `X-Login` with `401 {code: 100, INVALID_CREDENTIALS}`
+/// whatever it is signed with. Their documentation names the merchant
+/// "X-Login API Key" for both status endpoints.
 #[derive(Debug, Clone)]
 pub struct D24AuthType {
     pub api_key: Secret<String>,
-    pub key1: Secret<String>,
     pub api_secret: Secret<String>,
 }
 
@@ -295,12 +308,10 @@ impl TryFrom<&ConnectorSpecificConfig> for D24AuthType {
         match auth_type {
             ConnectorSpecificConfig::D24 {
                 api_key,
-                key1,
                 api_secret,
                 ..
             } => Ok(Self {
                 api_key: api_key.to_owned(),
-                key1: key1.to_owned(),
                 api_secret: api_secret.to_owned(),
             }),
             _ => Err(error_stack::report!(
@@ -678,9 +689,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // --- Guard 1: payment method -----------------------------------------
         // WebPay is a hosted redirect — Transbank collects the card details on
         // its own page, so the only representable domain shape is the empty
-        // `Webpay` marker. No card data may reach this endpoint. The generic
-        // `CardRedirect {}` marker is deliberately *not* accepted: the wire code
-        // is chosen from the domain variant, so an unnamed redirect has no code.
+        // `Webpay` marker (or the generic `CardRedirect {}` marker, which is
+        // how Hyperswitch sends it). No card data may reach this endpoint.
         //
         // A local bank transfer carries no country and at most a `bank_code`,
         // so its Directa24 code is resolved together with the billing country.
