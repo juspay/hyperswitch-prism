@@ -935,11 +935,58 @@ impl common_utils::crypto::SignatureValue for RevpayAmount {
     }
 }
 
+fn deserialize_optional_u16_from_string_or_number<'de, D>(
+    deserializer: D,
+) -> Result<Option<u16>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StringOrNumber {
+        String(String),
+        Number(u16),
+    }
+
+    Option::<StringOrNumber>::deserialize(deserializer)?
+        .map(|value| match value {
+            StringOrNumber::String(value) => value.parse().map_err(serde::de::Error::custom),
+            StringOrNumber::Number(value) => Ok(value),
+        })
+        .transpose()
+}
+
+fn deserialize_optional_i64_from_string_or_number<'de, D>(
+    deserializer: D,
+) -> Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StringOrNumber {
+        String(String),
+        Number(i64),
+    }
+
+    Option::<StringOrNumber>::deserialize(deserializer)?
+        .map(|value| match value {
+            StringOrNumber::String(value) => value.parse().map_err(serde::de::Error::custom),
+            StringOrNumber::Number(value) => Ok(value),
+        })
+        .transpose()
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct RevpayPaymentsResponse {
     #[serde(rename = "Revpay_Merchant_ID", skip_serializing_if = "Option::is_none")]
     pub revpay_merchant_id: Option<String>,
-    #[serde(rename = "Payment_ID", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "Payment_ID",
+        default,
+        deserialize_with = "deserialize_optional_u16_from_string_or_number",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub payment_id: Option<u16>,
     #[serde(rename = "Transaction_ID", skip_serializing_if = "Option::is_none")]
     pub transaction_id: Option<String>,
@@ -955,7 +1002,12 @@ pub struct RevpayPaymentsResponse {
     pub error_description: Option<String>,
     #[serde(rename = "Bank_Redirect_URL", skip_serializing_if = "Option::is_none")]
     pub bank_redirect_url: Option<String>,
-    #[serde(rename = "Key_Index", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "Key_Index",
+        default,
+        deserialize_with = "deserialize_optional_i64_from_string_or_number",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub key_index: Option<i64>,
     // PSync verifies signed inquiry responses using sha512(key + mid +
     // Transaction_ID + Response_Code + Reference_Number + Amount + Currency).

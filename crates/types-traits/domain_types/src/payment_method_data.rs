@@ -147,6 +147,10 @@ pub struct Card<T: PaymentMethodDataTypes> {
 pub trait PaymentMethodDataTypes: Clone {
     type Inner: Default + Debug + Send + Eq + PartialEq + Serialize + DeserializeOwned + Clone;
 
+    /// Whether the card number is a vault alias rather than a validated PAN.
+    /// Describes the data representation, not the vault's transport capabilities.
+    const IS_VAULT_TOKEN: bool;
+
     fn peek_inner(inner: &Self::Inner) -> &str;
     fn is_cobadged_inner(inner: &Self::Inner) -> Result<bool, IntegrationError>;
 
@@ -198,6 +202,8 @@ impl<T: PaymentMethodDataTypes> RawCardNumber<T> {
 impl PaymentMethodDataTypes for DefaultPCIHolder {
     type Inner = cards::CardNumber;
 
+    const IS_VAULT_TOKEN: bool = false;
+
     fn peek_inner(inner: &Self::Inner) -> &str {
         inner.peek()
     }
@@ -228,6 +234,8 @@ impl PaymentMethodDataTypes for DefaultPCIHolder {
 
 impl PaymentMethodDataTypes for VaultTokenHolder {
     type Inner = Secret<String>; //Token
+
+    const IS_VAULT_TOKEN: bool = true;
 
     fn peek_inner(inner: &Self::Inner) -> &str {
         inner.peek()
@@ -2248,6 +2256,8 @@ pub struct BankAccount {
     pub available_balance_money: Option<common_utils::types::Money>,
     pub account_details: Option<BankAccountRoutingDetails>,
     pub bank_name: Option<String>,
+    #[serde(default)]
+    pub account_holder_names: Vec<Secret<String>>,
 }
 
 /// A collection of bank accounts returned by a bank-linking flow (matches proto `BankAccountDetails`)

@@ -444,7 +444,7 @@ AuthenticatorConnectorEnum::Plaid => Box::new(authenticator_connectors::Plaid::<
 1. Confirm you are in this category and not one of the three auth mechanisms in [`README.md`](./README.md). Account linking → here. Cardholder 3DS → `pattern_preauthenticate.md`. Merchant OAuth → `pattern_server_authentication_token.md`.
 2. Scaffold with `add_connector.sh --kind authenticator`; do not scaffold as a payment connector.
 3. Read `authenticator_connectors/plaid.rs` end to end (about 400 lines) plus `plaid/transformers.rs`.
-4. Create or complete `authenticator_connectors/foo.rs`, `foo/transformers.rs`, and `foo/test.rs` (declare it as `#[cfg(test)] mod test;` on line 1, as `plaid.rs` does).
+4. Create or complete `authenticator_connectors/foo.rs` and `foo/transformers.rs`. Do not add a `test.rs` or `#[cfg(test)]` module.
 5. In `transformers.rs`: `FooAuthType` + `impl TryFrom<&ConnectorSpecificConfig>`, the three request/response pairs, and `FooErrorResponse`.
 6. In `foo.rs`, follow the eight steps under "Common Implementation Patterns".
 7. Put `impl AuthenticatorServiceTrait<T> for Foo<T> {}` last so the compiler enumerates the missing supertraits.
@@ -494,9 +494,9 @@ AuthenticatorConnectorEnum::Plaid => Box::new(authenticator_connectors::Plaid::<
 
 ## Testing & Certification Notes
 
-- **Unit tests** in `authenticator_connectors/foo/test.rs` — this is the only category-wide automated coverage available. `plaid/test.rs` is the model.
-- **What to cover**: `FooAuthType::try_from` on the wrong `ConnectorSpecificConfig` variant → `FailedToObtainAuthType`; link-token request shape including inlined credentials; token-exchange response → `PaymentMethodTokenResponse { token, connector_payment_method_id, status_code }`; account-fetch response → `GetPaymentMethodResponseData`; error-body parsing with both a present and an absent `display_message`.
-- **No certification gate.** No `connector_specs/` directory is created for this category, so `verify-new-connectors.sh` does not gate the PR. Compensate with tests and a documented manual run of all three legs.
+- **No Rust tests.** GRACE does not add `test.rs` files or `#[cfg(test)]` modules (`plaid/test.rs` predates this rule); coverage comes from the manual run below.
+- **What to check**: link-token request shape including inlined credentials; token-exchange response → `PaymentMethodTokenResponse { token, connector_payment_method_id, status_code }`; account-fetch response → `GetPaymentMethodResponseData`; error-body parsing with both a present and an absent `display_message`.
+- **No certification gate.** No `connector_specs/` directory is created for this category, so `verify-new-connectors.sh` does not gate the PR. Compensate with a documented manual run of all three legs.
 - **Manual scenarios**: create link token; exchange a public token; fetch account details for the exchanged item; exchange an already-consumed public token (expect the connector's error mapped through `build_error_response`); malformed 2xx body → `ConnectorError::ResponseDeserializationFailed`.
 
 ## Cross-References

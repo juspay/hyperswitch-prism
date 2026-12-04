@@ -992,10 +992,20 @@ macros::macro_connector_implementation!(
             )),
             _ => {
                 let psync_url = match paypal_meta.psync_flow {
-                    transformers::PaypalPaymentIntent::Authorize => {
-                        let authorize_id = paypal_meta.authorize_id.ok_or(IntegrationError::RequestEncodingFailed { context: Default::default() })?;
-                        format!("v2/payments/authorizations/{authorize_id}")
-                    }
+                    transformers::PaypalPaymentIntent::Authorize => match paypal_meta.authorize_id {
+                        Some(authorize_id) => format!("v2/payments/authorizations/{authorize_id}"),
+                        // authorize_id is lost when the order response could not be parsed as an
+                        // orders response; sync the order instead so its response restores the id.
+                        None => format!(
+                            "v2/checkout/orders/{}",
+                            req.request
+                                .connector_transaction_id
+                                .get_connector_transaction_id()
+                                .change_context(
+                                    IntegrationError::MissingConnectorTransactionID { context: Default::default() }
+                                )?
+                        ),
+                    },
                     transformers::PaypalPaymentIntent::Capture => {
                         let capture_id = paypal_meta.capture_id.ok_or(IntegrationError::RequestEncodingFailed { context: Default::default() })?;
                         format!("v2/payments/captures/{capture_id}")

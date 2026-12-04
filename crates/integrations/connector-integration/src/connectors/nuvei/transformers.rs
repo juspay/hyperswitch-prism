@@ -5002,6 +5002,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 challenge_code_reason: None,
                 message_extension: None,
                 authentication_type: None,
+                acs_signed_content: None,
+                acs_reference_number: None,
+                directory_server_id: None,
+                scheme_id: None,
+                authentication_stage: None,
             });
 
         // Frictionless Sale/Auth (or external 3DS): this leg charged, so it
@@ -5386,12 +5391,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .resource_common_data
             .connector_request_reference_id
             .clone();
-        // clientUniqueId is String(45): refuse longer references before building
-        let client_unique_id = get_valid_client_unique_id(
-            &router_data
-                .resource_common_data
-                .connector_request_reference_id,
-        )?;
+        // Euler supplies the original payment txn ID in connector_order_id.
+        let payment_txn_id = router_data
+            .request
+            .connector_order_id
+            .as_deref()
+            .filter(|id| !id.trim().is_empty())
+            .ok_or_else(|| {
+                nuvei_missing_field(
+                    "connector_order_id",
+                    "Send the original merchant payment transaction ID as connector_order_id",
+                )
+            })?;
+        let client_unique_id = get_valid_client_unique_id(payment_txn_id)?;
 
         // Txns supplies the Sale ID or the capture ID selected by its existing
         // capture-update configuration. Validate missing IDs here in Prism.
@@ -7591,6 +7603,14 @@ impl PaymentDmnNotification {
             })
             .cloned()
     }
+    pub(super) fn refund_merchant_references(&self) -> (Option<String>, Option<String>) {
+        let refund_id = self
+            .client_request_id
+            .clone()
+            .filter(|id| !id.trim().is_empty());
+        (self.merchant_reference(), refund_id)
+    }
+
     /// DMN -> getTransactionDetails shape (hyperswitch
     /// `From<PaymentDmnNotification> for NuveiTransactionSyncResponse`), so the
     /// shared status and error helpers apply unchanged.
@@ -7779,12 +7799,14 @@ pub fn build_refund_webhook_details(
         .clone()
         .ok_or(WebhookError::WebhookReferenceIdNotFound)?;
 
+    let (merchant_transaction_id, merchant_refund_id) = notification.refund_merchant_references();
+
     Ok(RefundWebhookDetailsResponse {
         raw_connector_status: Some(notification.raw_connector_status()),
         connector_refund_id: Some(connector_refund_id),
-        merchant_transaction_id: None,
+        merchant_transaction_id,
         status,
-        connector_response_reference_id: None,
+        connector_response_reference_id: merchant_refund_id,
         error_code: error.as_ref().map(|error| error.code.clone()),
         error_message: error.map(|error| error.message),
         raw_connector_response: Some(normalized_nuvei_dmn_response(notification, raw_body)?),

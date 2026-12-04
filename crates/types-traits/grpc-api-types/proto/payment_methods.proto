@@ -2154,6 +2154,11 @@ enum BankNames {
   NordeaDirect = 704;
   SantanderUk = 705;
   SwedbankSparbankerna = 706;
+  BankOfIrelandUkBusiness = 707;
+  AlliedIrishBankNi = 708;
+  AlliedIrishBankNiCorporate = 709;
+  FireBusiness = 710;
+  FirePersonal = 711;
 }
 
 // ============================================================================

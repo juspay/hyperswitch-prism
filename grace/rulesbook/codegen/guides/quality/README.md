@@ -401,7 +401,7 @@ Examples:
 **Missing or inadequate tests**
 
 Examples:
-- No unit tests for transformers
+- Implemented flow missing from `supported_suites` in `connector_specs/{connector}/specs.json`
 - Missing integration tests
 - Uncovered error scenarios
 

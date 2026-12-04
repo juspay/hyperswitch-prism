@@ -60,8 +60,8 @@ pub(crate) fn validate_xml_structure(xml_str: &str) -> Result<(), String> {
     use quick_xml::{events::Event, Reader};
 
     let mut reader = Reader::from_str(xml_str);
-    reader.trim_text(true);
-    reader.check_end_names(true); // Verify open/close tags match
+    reader.config_mut().trim_text(true);
+    reader.config_mut().check_end_names = true; // Verify open/close tags match
 
     let mut buf = Vec::new();
     loop {
@@ -2517,6 +2517,17 @@ macro_rules! expand_flow_status_impl {
             flow_common_data: ::domain_types::connector_types::PaymentFlowData,
             request: ::domain_types::connector_types::GetPaymentMethodData,
             response: ::domain_types::connector_types::GetPaymentMethodResponseData,
+        );
+    };
+    (connector: $c:ident, flow: GetPaymentMethodAccountDetails, status: $st:ident, generic_type: $g:tt, [$($b:tt)*]) => {
+        impl<$g: $($b)*> ::interfaces::connector_types::GetPaymentMethodAccountDetailsV2 for $c<$g> {}
+        $crate::connectors::macros::flow_status_emit!(
+            connector: $c, status: $st, generic_type: $g, [$($b)*],
+            flow: ::domain_types::connector_flow::GetPaymentMethodAccountDetails,
+            flow_name: "get_payment_method_account_details",
+            flow_common_data: ::domain_types::connector_types::PaymentFlowData,
+            request: ::domain_types::connector_types::GetPaymentMethodAccountDetailsData,
+            response: ::domain_types::connector_types::GetPaymentMethodAccountDetailsResponseData,
         );
     };
     (connector: $c:ident, flow: PreAuthenticate, status: $st:ident, generic_type: $g:tt, [$($b:tt)*]) => {

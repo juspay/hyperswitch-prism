@@ -116,9 +116,28 @@
     }
   },
   "PaymentService/SetupRecurring": {
+    "PaymentService/SetupRecurring": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0,
+          "currency": "CAD"
+        },
+        "payment_method": {
+          "card": {
+            "card_number": {
+              "value": "4000000000002701"
+            },
+            "card_exp_month": { "value": "01" },
+            "card_exp_year": { "value": "2029" },
+            "card_cvc": { "value": "123" }
+          }
+        }
+      }
+    },
     "setup_recurring": {
       "grpc_req": {
         "amount": {
+          "minor_amount": 0,
           "currency": "CAD"
         },
         "payment_method": {
@@ -136,6 +155,7 @@
     "setup_recurring_with_order_context": {
       "grpc_req": {
         "amount": {
+          "minor_amount": 0,
           "currency": "CAD"
         },
         "payment_method": {
@@ -153,6 +173,7 @@
     "setup_recurring_with_webhook": {
       "grpc_req": {
         "amount": {
+          "minor_amount": 0,
           "currency": "CAD"
         },
         "payment_method": {

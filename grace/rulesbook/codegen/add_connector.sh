@@ -217,6 +217,7 @@ flow_to_suite() {
         PSync)                            echo "PaymentService/Get" ;;
         Capture)                          echo "PaymentService/Capture" ;;
         Void)                             echo "PaymentService/Void" ;;
+        VoidPostRefund)                   echo "RefundService/VoidPostRefund" ;;
         Refund)                           echo "PaymentService/Refund" ;;
         RSync)                            echo "RefundService/Get" ;;
         # Recurring/mandate flows
@@ -273,7 +274,7 @@ is_out_of_scope_flow() {
         PayoutEnrollDisburseAccount|PayoutCreateRecipient|PayoutCreateLink) return 0 ;;
         # Implemented today with no suite to map to. Coverage gaps, NOT decisions -
         # build these when the connector supports them; the suite catches up.
-        VoidPC|VerifyWebhookSource|VoidPostRefund|Recharge) return 0 ;;
+        VoidPC|VerifyWebhookSource|Recharge) return 0 ;;
         CreatePaymentMethod|GetPaymentMethod|RefreshPaymentMethod) return 0 ;;
         PreRiskCheck|PostRiskCheck) return 0 ;;
         FrmPaymentOutcome|FrmRefundProcessed|FrmChargebackReceived) return 0 ;;
@@ -1093,6 +1094,12 @@ create_backup() {
         log_debug "Backed up: connector_specs/$NAME_SNAKE/specs.json"
     fi
 
+    # write_alpha_entry() adds a key to this shared file for a new connector.
+    if [[ -f "$CONNECTOR_SPECS_ROOT/alpha_connectors.json" ]]; then
+        cp "$CONNECTOR_SPECS_ROOT/alpha_connectors.json" "$BACKUP_DIR/alpha_connectors.json"
+        log_debug "Backed up: connector_specs/alpha_connectors.json"
+    fi
+
     log_success "Backup created at: $BACKUP_DIR"
 }
 
@@ -1828,6 +1835,9 @@ generate_dynamic_implementations() {
 //   2. Add a manual marker-trait impl, e.g.
 //        impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 //            connector_types::PaymentAuthorizeV2<T> for ${NAME_PASCAL}<T> {}
+//      PaymentSyncV2 is the exception: it has a required
+//      \`validate_psync_reference_id\` method (usually
+//      \`connector_types::validate_psync_connector_transaction_id(data)\`).
 //   3. Add a \`macros::macro_connector_implementation!(...)\` block with the
 //      flow's request/response types, HTTP method, and \`get_url\`/\`get_headers\`.
 //      For a flow with NO outbound HTTP call (everything decided locally), use
@@ -1964,7 +1974,6 @@ PYEOF
 # Which edits apply depends on --kind:
 #
 #   payment       -> ConnectorEnum variant
-#                   + grpc_api_types::payments::Connector -> ConnectorEnum mapping
 #                   + ConnectorVariant arm  Ok(Self::Payment(ConnectorEnum::X))
 #   frm           -> FrmConnectorEnum variant
 #                   + ForeignTryFrom<AuthType> for FrmConnectorEnum arm
@@ -1981,8 +1990,10 @@ PYEOF
 #   sed -n '/pub enum ConnectorEnum {/,/^}/p' \
 #     crates/types-traits/domain_types/src/connector_types.rs | grep -c Plaid   # -> 0
 #
-# The proto Connector -> ConnectorEnum match already ends in `_ => Err(...)`, so
-# skipping that mapping for the non-payment kinds still compiles.
+# There is no proto `Connector` -> `ConnectorEnum` mapping to extend: that
+# ForeignTryFrom impl was removed (#2903), and ConnectorEnum is reached only via
+# AuthType -> ConnectorVariant. Verify (expect no output):
+#   grep -rn 'ForeignTryFrom<grpc_api_types::payments::Connector>' crates/
 update_domain_types() {
     log_step "Updating domain types ($KIND_ENUM, --kind $CONNECTOR_KIND)"
 
@@ -2022,15 +2033,8 @@ enum_open = content.index("{", enum_start)
 enum_close = find_matching_brace(content, enum_open)
 content = content[:enum_close] + "    %s,\n" % name + content[enum_close:]
 
-if in_connector_enum:
-    # 2a) Payment kinds only: proto Connector -> ConnectorEnum.
-    grpc_anchor = "            grpc_api_types::payments::Connector::Unspecified =>"
-    grpc_entry = "            grpc_api_types::payments::Connector::%s => Ok(Self::%s),\n" % (name, name)
-    if grpc_anchor not in content:
-        raise SystemExit("Connector enum gRPC mapping anchor not found")
-    content = content.replace(grpc_anchor, grpc_entry + grpc_anchor, 1)
-else:
-    # 2b) Non-payment kinds: ForeignTryFrom<AuthType> for <KindEnum>. That match
+if not in_connector_enum:
+    # 2) Non-payment kinds: ForeignTryFrom<AuthType> for <KindEnum>. That match
     # ends in `_ => Err(error_stack::Report::new(`; insert above the fallback.
     impl_start = content.index("impl ForeignTryFrom<AuthType> for %s {" % kind_enum)
     impl_close = find_matching_brace(content, content.index("{", impl_start))
@@ -3063,16 +3067,83 @@ PYEOF
     log_warning "    declared suite against the live sandbox."
     log_warning "  - run 'cargo run --bin check_connector_specs' and expect 'All checks passed'."
 
-    # alpha_connectors.json is deliberately NOT touched. See the note below.
-    log_info "NOT modified by this script: $CONNECTOR_SPECS_ROOT/alpha_connectors.json"
-    log_info "  Add \"$NAME_SNAKE\": { \"reason\": \"...\" } under its top-level \"connectors\""
-    log_info "  object BY HAND when there are no CI"
-    log_info "  sandbox credentials - verify-new-connectors.sh exits 1 on a bare {} entry,"
-    log_info "  it requires a non-empty reason, and it posts a public"
-    log_info "  'merging without live sandbox proof' comment on the PR."
-    log_info "  Left alone on purpose: CI reads REMOVAL of a name from that file as a"
-    log_info "  promotion and pulls the connector into the certification sweep, so editing"
-    log_info "  it has consequences well beyond scaffolding."
+    write_alpha_entry
+}
+
+# A NEW connector (its connector_specs/<name>/ did not exist before this run,
+# which is how ci.yml "Detect newly added connectors" defines new) gets an
+# alpha_connectors.json entry with a non-empty reason.
+#
+# .github/scripts/verify-new-connectors.sh fails a new connector that is neither
+# listed there with a reason nor a top-level key of the CI credentials file
+# (`jq -e --arg c <name> 'has($c)' "$CONNECTOR_AUTH_FILE_PATH"`). That file is a
+# repo secret decrypted inside CI; a scaffold or GRACE run can neither read nor
+# add to it, so for a brand-new connector the entry is the default. Whoever adds
+# the CI credentials later removes the entry in that PR, which is what promotes
+# the connector into certification (ci.yml reads removal as a promotion).
+#
+# An existing entry is never rewritten, and an existing connector is never added.
+write_alpha_entry() {
+    local alpha_file="$CONNECTOR_SPECS_ROOT/alpha_connectors.json"
+
+    if [[ "$SPECS_DIR_CREATED" != "true" ]]; then
+        log_info "Not a new connector (connector_specs/$NAME_SNAKE/ already existed) -"
+        log_info "  $alpha_file left untouched"
+        return 0
+    fi
+    if [[ ! -f "$alpha_file" ]]; then
+        log_warning "$alpha_file not found - add the alpha entry by hand"
+        return 0
+    fi
+
+    local reason="$NAME_PASCAL sandbox credentials are not configured in CI, so live certification of the declared suites cannot run. Remove this entry once CI credentials are added so certification runs."
+
+    local result
+    result=$(python3 - "$NAME_SNAKE" "$alpha_file" "$reason" <<'PYEOF'
+import json
+import sys
+
+name, path, reason = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(path) as fh:
+    data = json.load(fh)
+connectors = data.get("connectors")
+if not isinstance(connectors, dict):
+    print("MALFORMED")
+    raise SystemExit(0)
+if name in connectors:
+    print("PRESENT")
+    raise SystemExit(0)
+
+# Insert before the first key that sorts after it, keeping every existing key in
+# its current position (the file is alphabetical, with a few historical slips).
+items = list(connectors.items())
+at = next((i for i, (k, _) in enumerate(items) if k > name), len(items))
+items.insert(at, (name, {"reason": reason}))
+data["connectors"] = dict(items)
+
+# indent=2 with the default ensure_ascii reproduces the committed file byte for byte.
+with open(path, "w") as fh:
+    json.dump(data, fh, indent=2)
+    fh.write("\n")
+print("ADDED")
+PYEOF
+)
+
+    case "$result" in
+        ADDED)
+            log_success "Added \"$NAME_SNAKE\" to $alpha_file with a reason (no CI credentials for a new connector)"
+            log_info "  Edit the reason if more is known (e.g. what was verified instead of CI)."
+            log_info "  No merchant names, account ids or secrets in it - it is posted on the PR."
+            ;;
+        PRESENT)
+            log_info "\"$NAME_SNAKE\" already listed in $alpha_file - left as is."
+            log_info "  verify-new-connectors.sh exits 1 if its \"reason\" is empty."
+            ;;
+        *)
+            log_warning "Could not update $alpha_file ($result) - add the entry by hand:"
+            log_warning "  \"$NAME_SNAKE\": { \"reason\": \"$reason\" }"
+            ;;
+    esac
 }
 
 # =============================================================================
@@ -3184,6 +3255,9 @@ emergency_rollback() {
                     "connector_specs_specs.json")
                         mkdir -p "$CONNECTOR_SPECS_ROOT/$NAME_SNAKE"
                         cp "$backup_file" "$CONNECTOR_SPECS_ROOT/$NAME_SNAKE/specs.json"
+                        ;;
+                    "alpha_connectors.json")
+                        cp "$backup_file" "$CONNECTOR_SPECS_ROOT/alpha_connectors.json"
                         ;;
                 esac
             fi
@@ -3394,8 +3468,8 @@ show_next_steps() {
         echo "3️⃣  Certification Manifest (MERGE-BLOCKING since 2026-08-31, commit 75079740f):"
         echo "   📁 Edit: tests/regression/src/connector_specs/$NAME_SNAKE/specs.json"
         echo "      • Trim supported_suites to what the connector actually implements"
-        echo "      • Add an alpha_connectors.json entry with a non-empty \"reason\" by hand"
-        echo "        if there are no CI sandbox credentials for this connector"
+        echo "      • alpha_connectors.json: this script added \"$NAME_SNAKE\" with a reason (new"
+        echo "        connectors have no CI credentials); refine the reason, never empty it"
         echo
         echo "      .github/scripts/verify-new-connectors.sh fires for ANY connector whose spec"
         echo "      directory did not exist at the merge base, and HARD-FAILS on:"

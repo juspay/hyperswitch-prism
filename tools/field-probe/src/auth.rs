@@ -82,9 +82,6 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             api_key: k(),
             base_url: None,
         },
-        // Netcetera is an authentication-only (3DS) connector without a
-        // dedicated auth config variant yet; probe with no credentials.
-        ConnectorEnum::Netcetera => ConnectorSpecificConfig::NoKey,
         ConnectorEnum::Nexixpay => ConnectorSpecificConfig::Nexixpay {
             api_key: k(),
             base_url: None,
@@ -941,6 +938,19 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             project_id: Secret::new("12345".to_string()),
             secret_key: k(),
             base_url: None,
+        },
+        ConnectorEnum::Fire => ConnectorSpecificConfig::Fire {
+            client_id: k(),
+            client_key: k(),
+            refresh_token: k(),
+            ican_to: k(),
+            base_url: None,
+        },
+        ConnectorEnum::Kgp => ConnectorSpecificConfig::Kgp {
+            api_key: k(),
+            public_key: Some(k()),
+            base_url: None,
+            secondary_base_url: None,
         },
         ConnectorEnum::Ipay => ConnectorSpecificConfig::Ipay {
             username: u(),
