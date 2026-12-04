@@ -941,6 +941,7 @@ default_impl_get_payment_method_v2!(
 );
 default_impl_get_payment_method_account_details_v2!(
     Fire,
+    Ipay,
     Qwikcilver,
     Maya,
     Revpay,
