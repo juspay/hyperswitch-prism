@@ -9,7 +9,7 @@ use common_utils::{
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
-    request::{Method, Request, RequestBuilder, RequestContent},
+    request::{Method, ProxyTransformation, Request, RequestBuilder, RequestContent},
     FloatMajorUnit,
 };
 use domain_types::{
@@ -529,6 +529,17 @@ macros::create_all_prerequisites!(
             )
         }
 
+        /// Headers for a request the vault proxy encrypts and signs.
+        pub fn build_vault_proxy_headers(
+            &self,
+            connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            let auth = fiservcommercehub::FiservcommercehubAuthType::try_from(connector_config)
+                .change_context(errors::IntegrationError::FailedToObtainAuthType { context: Default::default() })?;
+
+            Ok(auth.build_vault_proxy_headers(self.common_get_content_type()))
+        }
+
         /// Builds the HMAC-authenticated headers for the SetupMandate endpoint.
         pub fn build_setup_mandate_headers(
             &self,
@@ -992,6 +1003,22 @@ macros::macro_connector_implementation!(
             Ok(format!("{base_url}payments/v1/charges"))
         }
 
+        fn get_vault_proxy_transformation(
+            &self,
+            req: &RouterDataV2<
+                Authorize,
+                PaymentFlowData,
+                PaymentsAuthorizeData<T>,
+                PaymentsResponseData,
+            >,
+        ) -> CustomResult<Option<ProxyTransformation>, errors::IntegrationError> {
+            fiservcommercehub::vault_proxy_transformation(
+                &req.request.payment_method_data,
+                &req.resource_common_data,
+                &req.connector_config,
+            )
+        }
+
         fn build_request_v2(
             &self,
             req: &RouterDataV2<
@@ -1010,7 +1037,12 @@ macros::macro_connector_implementation!(
             let request_body_str = serde_json::to_string(&request_body)
                 .change_context(errors::IntegrationError::RequestEncodingFailed { context: Default::default() })?;
 
-            let headers = self.build_authorize_headers(req, &request_body_str)?;
+            let transformation = self.get_vault_proxy_transformation(req)?;
+            // The vault proxy signs the request after encrypting the card block.
+            let headers = match transformation {
+                Some(_) => self.build_vault_proxy_headers(&req.connector_config)?,
+                None => self.build_authorize_headers(req, &request_body_str)?,
+            };
 
             let url = self.get_url(req)?;
             let request_content = RequestContent::Json(Box::new(request_body));
@@ -1022,6 +1054,7 @@ macros::macro_connector_implementation!(
                     .attach_default_headers()
                     .headers(headers)
                     .set_optional_body(Some(request_content))
+                    .set_transformation(transformation)
                     .build(),
             ))
         }
@@ -1326,6 +1359,22 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_vault_proxy_transformation(
+            &self,
+            req: &RouterDataV2<
+                SetupMandate,
+                PaymentFlowData,
+                SetupMandateRequestData<T>,
+                PaymentsResponseData,
+            >,
+        ) -> CustomResult<Option<ProxyTransformation>, errors::IntegrationError> {
+            fiservcommercehub::vault_proxy_transformation(
+                &req.request.payment_method_data,
+                &req.resource_common_data,
+                &req.connector_config,
+            )
+        }
+
           fn build_request_v2(
             &self,
             req: &RouterDataV2<
@@ -1344,7 +1393,12 @@ macros::macro_connector_implementation!(
             let request_body_str = serde_json::to_string(&request_body)
                 .change_context(errors::IntegrationError::RequestEncodingFailed { context: Default::default() })?;
 
-            let headers = self.build_setup_mandate_headers(req, &request_body_str)?;
+            let transformation = self.get_vault_proxy_transformation(req)?;
+            // The vault proxy signs the request after encrypting the card block.
+            let headers = match transformation {
+                Some(_) => self.build_vault_proxy_headers(&req.connector_config)?,
+                None => self.build_setup_mandate_headers(req, &request_body_str)?,
+            };
 
             let url = self.get_url(req)?;
             let request_content = RequestContent::Json(Box::new(request_body));
@@ -1356,6 +1410,7 @@ macros::macro_connector_implementation!(
                     .attach_default_headers()
                     .headers(headers)
                     .set_optional_body(Some(request_content))
+                    .set_transformation(transformation)
                     .build(),
             ))
         }

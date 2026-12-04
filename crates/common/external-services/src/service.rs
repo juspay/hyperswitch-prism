@@ -8,7 +8,11 @@ use common_utils::events::{apply_log_fields, ConnectorResponseForLogging};
 use common_utils::{
     consts::{X_API_TAG, X_API_URL, X_SESSION_ID},
     events::{maskable_headers_to_json, EventStage, MaskedSerdeValue},
-    request::TransportType,
+    fp_utils::when,
+    request::{
+        ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
+        ProxyTransformInstruction, ProxyTransformation, TransportType,
+    },
 };
 use common_utils::{
     events::{record_json_fields_on_declaring_span, record_on_declaring_span, CompiledLogFields},
@@ -30,6 +34,7 @@ use domain_types::{
     errors::{
         report_common_api_client_to_flow, report_connector_request_to_flow,
         report_connector_response_to_flow, report_kafka_client_to_flow, ConnectorFlowError,
+        IntegrationErrorContext,
     },
     IntegrationError,
 };
@@ -1121,6 +1126,10 @@ where
                                 .or(proxy.effective_http_url(proxy_name))
                                 .map(|url| Secret::new(url.to_string())),
                             vault_headers,
+                            request
+                                .transformation
+                                .clone()
+                                .map(to_injector_transformation),
                         );
 
                         // The Hyperswitch vault proxy wraps the connector response in an envelope
@@ -1166,6 +1175,25 @@ where
                             status_code: connector_response.status_code, // Use actual status code from connector
                         }))
                     } else {
+                        // Only the Hyperswitch vault proxy runs transformation steps; sent
+                        // directly, the card block would go out unencrypted and unsigned.
+                        when(request.transformation.is_some(), || {
+                            Err(ConnectorFlowError::from(
+                                IntegrationError::RequestEncodingFailed {
+                                    context: IntegrationErrorContext {
+                                        additional_context: Some(
+                                            "This request must be sent through the Hyperswitch vault proxy"
+                                                .to_owned(),
+                                        ),
+                                        suggested_action: Some(
+                                            "Send this payment with the Hyperswitch vault"
+                                                .to_owned(),
+                                        ),
+                                        doc_url: None,
+                                    },
+                                },
+                            ))
+                        })?;
                         let test_mode = test_context.is_some();
                         external_call_attempted = true;
                         call_connector_api(
@@ -2297,6 +2325,7 @@ fn apply_vault_config_to_injector(
 /// proxy metadata (VGS proxy_url/ca_cert, or HyperswitchVault endpoint/auth) if the
 /// `x-external-vault-metadata` header is present in vault headers.
 #[cfg(feature = "injector-client")]
+#[allow(clippy::too_many_arguments)]
 fn build_injector_request(
     endpoint: Url,
     http_method: HttpMethod,
@@ -2305,6 +2334,7 @@ fn build_injector_request(
     headers: HashMap<String, Secret<String>>,
     backup_proxy_url: Option<Secret<String>>,
     vault_headers: Option<&HashMap<String, Secret<String>>>,
+    transformation: Option<injector::ProxyTransformation>,
 ) -> injector::InjectorRequest {
     let mut injector_request = injector::InjectorRequest::new(
         endpoint,
@@ -2318,11 +2348,76 @@ fn build_injector_request(
         None,
     );
 
+    injector_request.connection_config.transformation = transformation;
+
     if let Some(vault_cfg) = parse_external_vault_config(vault_headers) {
         apply_vault_config_to_injector(&mut injector_request, vault_cfg);
     }
 
     injector_request
+}
+
+/// The connector's transformation as the injector's type, which has the same shape.
+#[cfg(feature = "injector-client")]
+fn to_injector_transformation(
+    transformation: ProxyTransformation,
+) -> injector::ProxyTransformation {
+    let encoding = |encoding| match encoding {
+        ProxyEncoding::Base64 => injector::ProxyEncoding::Base64,
+    };
+    injector::ProxyTransformation {
+        steps: transformation
+            .steps
+            .into_iter()
+            .map(|step| match step {
+                ProxyTransformInstruction::Encrypt {
+                    field,
+                    scheme,
+                    key,
+                    encoding: ciphertext_encoding,
+                } => injector::ProxyTransformInstruction::Encrypt {
+                    field,
+                    scheme: match scheme {
+                        ProxyEncryptScheme::RsaOaepSha256 => {
+                            injector::ProxyEncryptScheme::RsaOaepSha256
+                        }
+                    },
+                    key,
+                    encoding: encoding(ciphertext_encoding),
+                },
+                ProxyTransformInstruction::Serialize { format } => {
+                    injector::ProxyTransformInstruction::Serialize {
+                        format: match format {
+                            ProxySerializeFormat::Json => injector::ProxySerializeFormat::Json,
+                        },
+                    }
+                }
+                ProxyTransformInstruction::Sign {
+                    message,
+                    scheme,
+                    key,
+                    encoding: signature_encoding,
+                    header,
+                } => injector::ProxyTransformInstruction::Sign {
+                    message: message
+                        .into_iter()
+                        .map(|part| match part {
+                            ProxyMessagePart::Header(name) => {
+                                injector::ProxyMessagePart::Header(name)
+                            }
+                            ProxyMessagePart::Body => injector::ProxyMessagePart::Body,
+                        })
+                        .collect(),
+                    scheme: match scheme {
+                        ProxySignScheme::HmacSha256 => injector::ProxySignScheme::HmacSha256,
+                    },
+                    key,
+                    encoding: encoding(signature_encoding),
+                    header,
+                },
+            })
+            .collect(),
+    }
 }
 
 #[derive(Debug, Default, serde::Deserialize, Clone, strum::EnumString)]
