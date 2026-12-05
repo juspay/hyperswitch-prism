@@ -298,7 +298,7 @@ fn additional_rails_map_empty_account_and_selected_key() {
         ..Default::default()
     };
     let (account, branch) = build_cashout_account_fields(CountryAlpha2::CO, &bank, None, None)
-        .expect("Bre-B random key should map");
+        .expect("Colombian random key should map");
     assert_eq!(account.peek(), "random-key");
     assert_eq!(branch.as_ref().map(|value| value.peek().as_str()), Some(""));
     let bank = LocalBankTransferPayout {
