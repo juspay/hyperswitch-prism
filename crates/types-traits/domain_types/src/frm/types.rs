@@ -957,7 +957,7 @@ pub fn generate_pre_risk_check_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();
@@ -1039,7 +1039,7 @@ pub fn generate_post_risk_check_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();

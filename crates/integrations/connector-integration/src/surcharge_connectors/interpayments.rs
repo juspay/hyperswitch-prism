@@ -578,6 +578,9 @@ impl
         use domain_types::connector_types::RawConnectorRequestResponse;
         let masked =
             events::MaskedSerdeValue::from_masked_optional(&response, "connector_response");
+        let typed_response = masked.clone().and_then(|msv| {
+            events::TypedConnectorResponse::from_masked(msv, &response, "typed_connector_response")
+        });
         if let Some(ref msv) = masked {
             if let Some(evt) = event_builder {
                 evt.response_data = Some(msv.clone());
@@ -591,7 +594,7 @@ impl
         let mut data = data.clone();
         data.response = Ok(response_data);
         data.resource_common_data
-            .set_typed_connector_response(masked.as_ref().map(|m| m.inner().to_string()));
+            .set_typed_connector_response(typed_response);
         Ok(data)
     }
 
@@ -739,6 +742,9 @@ impl
         use domain_types::connector_types::RawConnectorRequestResponse;
         let masked =
             events::MaskedSerdeValue::from_masked_optional(&response, "connector_response");
+        let typed_response = masked.clone().and_then(|msv| {
+            events::TypedConnectorResponse::from_masked(msv, &response, "typed_connector_response")
+        });
         if let Some(ref msv) = masked {
             if let Some(evt) = event_builder {
                 evt.response_data = Some(msv.clone());
@@ -752,7 +758,7 @@ impl
         let mut data = data.clone();
         data.response = Ok(response_data);
         data.resource_common_data
-            .set_typed_connector_response(masked.as_ref().map(|m| m.inner().to_string()));
+            .set_typed_connector_response(typed_response);
         Ok(data)
     }
 

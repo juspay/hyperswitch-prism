@@ -4588,7 +4588,11 @@ impl Gp3ds2ErrorResponse {
             || self.message_type.is_some()
     }
 
-    pub fn into_error_response(self, status_code: u16, typed: Option<String>) -> ErrorResponse {
+    pub fn into_error_response(
+        self,
+        status_code: u16,
+        typed: Option<common_utils::events::TypedConnectorResponse>,
+    ) -> ErrorResponse {
         ErrorResponse {
             status_code,
             code: self

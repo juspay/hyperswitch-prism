@@ -1,6 +1,6 @@
 //! Exercise real config loading, payment handlers, connector HTTP calls and JSON logging.
 //! No connector credentials, Kafka or external services are needed.
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::{
     collections::{HashMap, HashSet},
@@ -399,4 +399,94 @@ fn log_transformation_override_recompiles_fields_without_changing_base_config() 
     assert!(config.log_fields.enabled);
     assert!(!config.log_fields.incoming.is_empty());
     assert!(!config.log_fields.outgoing.is_empty());
+}
+
+/// Unmasked `typed_connector_response` as returned to the API caller, parsed as JSON.
+fn api_typed_connector_response(response: &PaymentServiceGetResponse) -> Value {
+    use hyperswitch_masking::PeekInterface;
+    let typed = response
+        .typed_connector_response
+        .as_ref()
+        .expect("typed_connector_response must be returned");
+    serde_json::from_str(typed.peek()).expect("typed_connector_response is JSON")
+}
+
+/// The connector-call event, as logged by the event publisher.
+fn connector_call_event(records: &[Value]) -> Value {
+    let events: Vec<Value> = records
+        .iter()
+        .filter_map(|record| record["message"].as_str()?.split_once("Event JSON: "))
+        .map(|(_, event)| serde_json::from_str::<Value>(event).expect("event is JSON"))
+        .filter(|event| event["stage"] == "ConnectorCall")
+        .collect();
+    assert_eq!(events.len(), 1, "expected one ConnectorCall event log");
+    events.into_iter().next().unwrap()
+}
+
+#[tokio::test]
+// Verifies the API caller receives the unmasked typed connector response, while no log line
+// leaks the secret and the connector event still logs the readable, field-masked response.
+async fn typed_connector_response_is_unmasked_in_api_and_masked_in_logs() {
+    let mock = MockConnector::start(
+        StatusCode::OK,
+        json!({
+            "id": "pi_log_regression", "object": "payment_intent",
+            "amount": 1000, "currency": "usd", "status": "succeeded",
+            "client_secret": "private_client_secret"
+        }),
+    )
+    .await;
+    for log_transformations in [false, true] {
+        let (response, records) = payment_sync(&mock, log_transformations, None).await;
+
+        let api = api_typed_connector_response(&response);
+        assert_eq!(api["id"], "pi_log_regression");
+        assert_eq!(api["status"], "succeeded");
+        assert_eq!(api["client_secret"], "private_client_secret");
+
+        let all_logs = Value::Array(records.clone()).to_string();
+        assert!(
+            !all_logs.contains("private_client_secret"),
+            "secret leaked into logs"
+        );
+
+        let logged = &connector_call_event(&records)["response_data"];
+        assert_eq!(logged["id"], "pi_log_regression");
+        assert_eq!(logged["status"], "succeeded");
+        assert!(logged["client_secret"]
+            .as_str()
+            .is_some_and(|masked| masked.contains("***")));
+    }
+}
+
+#[tokio::test]
+// Verifies the error path: the connector event's error log keeps the typed connector response
+// as readable masked JSON rather than an opaque `***`.
+async fn typed_connector_error_response_stays_readable_in_logs() {
+    let mock = MockConnector::start(
+        StatusCode::NOT_FOUND,
+        json!({"error": {
+            "code": "resource_missing", "type": "invalid_request_error",
+            "message": "No such payment_intent: pi_log_regression", "param": "id"
+        }}),
+    )
+    .await;
+    let (response, records) = payment_sync(&mock, true, None).await;
+    assert_eq!(response.status_code, 404);
+
+    // The event logs the masked ErrorResponse as a JSON string; inside it,
+    // typed_connector_response is itself a JSON string.
+    let parse = |text: &str| serde_json::from_str::<Value>(text).expect("logged value is JSON");
+    let logged_error = parse(
+        connector_call_event(&records)["error"]
+            .as_str()
+            .expect("error event must log the ErrorResponse"),
+    );
+    let logged = parse(
+        logged_error["typed_connector_response"]
+            .as_str()
+            .expect("error event must log typed_connector_response"),
+    );
+    assert_eq!(logged["error"]["code"], "resource_missing");
+    assert_eq!(logged["error"]["param"], "id");
 }
