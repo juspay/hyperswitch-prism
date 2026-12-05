@@ -26,7 +26,7 @@ use domain_types::{
     types::Connectors,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::Maskable;
+use hyperswitch_masking::{Maskable, PeekInterface};
 use interfaces::{
     api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2, connector_types,
     decode::BodyDecoding, verification::SourceVerification,
@@ -140,7 +140,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         use common_utils::crypto::VerifySignature;
         common_utils::crypto::HmacSha256
-            .verify_signature(&connector_webhook_secrets.secret, &signature, &message)
+            .verify_signature(
+                connector_webhook_secrets.secret.peek(),
+                &signature,
+                &message,
+            )
             .change_context(WebhookError::WebhookSourceVerificationFailed)
             .attach_printable("Failed to verify the NMI webhook message with HMAC-SHA256")
     }
@@ -170,7 +174,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .ok_or_else(|| error_stack::report!(WebhookError::WebhookSignatureNotFound))?;
 
         // Byte-exact hyperswitch message: `format!("{}.{}", nonce, raw_body)`.
-        let message = format!("{}.{}", nonce, String::from_utf8_lossy(&request.body));
+        let message = format!("{}.{}", nonce, String::from_utf8_lossy(request.body.peek()));
         Ok(message.into_bytes())
     }
 
@@ -179,7 +183,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         request: RequestDetails,
     ) -> Result<EventType, error_stack::Report<WebhookError>> {
         let event_type_body: transformers::NmiWebhookEventBody =
-            serde_json::from_slice(&request.body)
+            serde_json::from_slice(request.body.peek())
                 .change_context(WebhookError::WebhookResourceObjectNotFound)
                 .attach_printable("Failed to decode the NMI webhook event body")?;
 
@@ -199,7 +203,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         request: RequestDetails,
     ) -> Result<Option<WebhookResourceReference>, error_stack::Report<WebhookError>> {
         let reference_body: transformers::NmiWebhookObjectReference =
-            serde_json::from_slice(&request.body)
+            serde_json::from_slice(request.body.peek())
                 .change_context(WebhookError::WebhookResourceObjectNotFound)
                 .attach_printable("Failed to decode the NMI webhook object reference")?;
 
@@ -238,9 +242,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         _connector_account_details: Option<ConnectorSpecificConfig>,
         _event_context: Option<domain_types::connector_types::EventContext>,
     ) -> Result<WebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        let webhook_body: transformers::NmiWebhookBody = serde_json::from_slice(&request.body)
-            .change_context(WebhookError::WebhookResourceObjectNotFound)
-            .attach_printable("Failed to decode the NMI webhook body")?;
+        let webhook_body: transformers::NmiWebhookBody =
+            serde_json::from_slice(request.body.peek())
+                .change_context(WebhookError::WebhookResourceObjectNotFound)
+                .attach_printable("Failed to decode the NMI webhook body")?;
 
         // HS reshapes payment webhooks into the PSync `SyncResponse` and maps
         // `condition` -> NmiStatus -> AttemptStatus.
@@ -262,7 +267,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             error_code: None,
             error_message: None,
             error_reason: None,
-            raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
+            raw_connector_response: Some(String::from_utf8_lossy(request.body.peek()).to_string()),
             status_code: 200,
             response_headers: None,
             captured_money: None,
@@ -278,9 +283,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
         _connector_account_details: Option<ConnectorSpecificConfig>,
     ) -> Result<RefundWebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        let webhook_body: transformers::NmiWebhookBody = serde_json::from_slice(&request.body)
-            .change_context(WebhookError::WebhookResourceObjectNotFound)
-            .attach_printable("Failed to decode the NMI webhook body")?;
+        let webhook_body: transformers::NmiWebhookBody =
+            serde_json::from_slice(request.body.peek())
+                .change_context(WebhookError::WebhookResourceObjectNotFound)
+                .attach_printable("Failed to decode the NMI webhook body")?;
 
         // `transaction_id` is the NMI-assigned id of the refund transaction;
         // `condition` -> NmiStatus -> RefundStatus mirrors the HS mapping.
@@ -298,7 +304,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             connector_response_reference_id: None,
             error_code: None,
             error_message: None,
-            raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
+            raw_connector_response: Some(String::from_utf8_lossy(request.body.peek()).to_string()),
             status_code: 200,
             response_headers: None,
         })
@@ -312,9 +318,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         request: RequestDetails,
     ) -> Result<Box<dyn hyperswitch_masking::ErasedMaskSerialize>, error_stack::Report<WebhookError>>
     {
-        let webhook_body: transformers::NmiWebhookBody = serde_json::from_slice(&request.body)
-            .change_context(WebhookError::WebhookResourceObjectNotFound)
-            .attach_printable("Failed to decode the NMI webhook body")?;
+        let webhook_body: transformers::NmiWebhookBody =
+            serde_json::from_slice(request.body.peek())
+                .change_context(WebhookError::WebhookResourceObjectNotFound)
+                .attach_printable("Failed to decode the NMI webhook body")?;
 
         match webhook_body.event_body.action.action_type {
             transformers::NmiActionType::Sale

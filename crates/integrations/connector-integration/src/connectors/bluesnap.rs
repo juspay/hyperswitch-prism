@@ -142,7 +142,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         use common_utils::crypto::{HmacSha256, VerifySignature};
         HmacSha256
-            .verify_signature(&connector_webhook_secret.secret, &signature, &message)
+            .verify_signature(connector_webhook_secret.secret.peek(), &signature, &message)
             .change_context(WebhookError::WebhookSourceVerificationFailed)
             .attach_printable("Failed to verify webhook message with HMAC-SHA256")
     }
@@ -157,7 +157,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .get("bls-signature")
             .ok_or_else(|| report!(WebhookError::WebhookSignatureNotFound))?;
 
-        hex::decode(signature_str).change_context(WebhookError::WebhookSignatureNotFound)
+        hex::decode(signature_str.peek()).change_context(WebhookError::WebhookSignatureNotFound)
     }
 
     fn get_webhook_source_verification_message(
@@ -170,9 +170,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .get("bls-ipn-timestamp")
             .ok_or_else(|| report!(WebhookError::WebhookSourceVerificationFailed))?;
 
-        let body_str = String::from_utf8_lossy(&request.body);
+        let body_str = String::from_utf8_lossy(request.body.peek());
 
-        Ok(format!("{timestamp}{body_str}").into_bytes())
+        Ok(format!("{}{body_str}", timestamp.peek()).into_bytes())
     }
 
     fn sample_webhook_body(&self) -> &'static [u8] {
@@ -183,12 +183,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         &self,
         request: domain_types::connector_types::RequestDetails,
     ) -> CustomResult<domain_types::connector_types::EventType, WebhookError> {
-        match serde_urlencoded::from_bytes::<transformers::BluesnapWebhookBody>(&request.body) {
+        match serde_urlencoded::from_bytes::<transformers::BluesnapWebhookBody>(request.body.peek())
+        {
             Ok(webhook_body) => match webhook_body.transaction_type {
                 transformers::BluesnapWebhookEvent::Chargeback
                 | transformers::BluesnapWebhookEvent::ChargebackStatusChanged => {
                     let dispute_body: transformers::BluesnapDisputeWebhookBody =
-                        serde_urlencoded::from_bytes(&request.body)
+                        serde_urlencoded::from_bytes(request.body.peek())
                             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
                     transformers::map_chargeback_status_to_event_type(&dispute_body.cb_status)
@@ -199,7 +200,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             },
             Err(_) => {
                 let dispute_body: transformers::BluesnapDisputeWebhookBody =
-                    serde_urlencoded::from_bytes(&request.body)
+                    serde_urlencoded::from_bytes(request.body.peek())
                         .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
                 transformers::map_chargeback_status_to_event_type(&dispute_body.cb_status)
@@ -215,7 +216,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         _event_context: Option<EventContext>,
     ) -> CustomResult<domain_types::connector_types::WebhookDetailsResponse, WebhookError> {
         let webhook_body: transformers::BluesnapWebhookBody =
-            serde_urlencoded::from_bytes(&request.body)
+            serde_urlencoded::from_bytes(request.body.peek())
                 .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
         let status = match webhook_body.transaction_type {
@@ -271,7 +272,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> CustomResult<domain_types::connector_types::RefundWebhookDetailsResponse, WebhookError>
     {
         let webhook_body: transformers::BluesnapWebhookBody =
-            serde_urlencoded::from_bytes(&request.body)
+            serde_urlencoded::from_bytes(request.body.peek())
                 .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
         let connector_refund_id = webhook_body
