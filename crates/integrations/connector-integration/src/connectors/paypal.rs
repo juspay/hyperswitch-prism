@@ -55,8 +55,8 @@ use crate::{
         PaypalIncrementalAuthResponse, PaypalOrderCreateRequest, PaypalOrderCreateResponse,
         PaypalPaymentsCancelResponse, PaypalPaymentsCaptureRequest, PaypalPaymentsRequest,
         PaypalRefundRequest, PaypalRepeatPaymentRequest, PaypalRepeatPaymentResponse,
-        PaypalSetupMandatesResponse, PaypalSyncResponse, PaypalZeroMandateRequest, RefundResponse,
-        RefundSyncResponse,
+        PaypalSetupMandateResponse, PaypalSetupMandatesResponse, PaypalSyncResponse,
+        PaypalZeroMandateRequest, RefundResponse, RefundSyncResponse,
     },
     finalize_connector_response,
     types::ResponseRouterData,
@@ -522,7 +522,7 @@ macros::create_all_prerequisites!(
         (
             flow: SetupMandate,
             request_body: PaypalZeroMandateRequest,
-            response_body: PaypalSetupMandatesResponse,
+            response_body: PaypalSetupMandateResponse,
             router_data: RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
         ),
         (
@@ -1275,7 +1275,7 @@ macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
     connector: Paypal,
     curl_request: Json(PaypalZeroMandateRequest),
-    curl_response: PaypalSetupMandatesResponse,
+    curl_response: PaypalSetupMandateResponse,
     flow_name: SetupMandate,
     resource_common_data: PaymentFlowData,
     flow_request: SetupMandateRequestData<T>,
@@ -1309,6 +1309,10 @@ macros::macro_connector_implementation!(
             // A PayPal wallet needs buyer approval first, so it starts with a setup token.
             let path = match req.request.payment_method_data {
                 PaymentMethodData::Wallet(WalletData::PaypalRedirect(_)) => "v3/vault/setup-tokens",
+                // Google Pay / Apple Pay cannot be vaulted at zero amount: the sign-up is an order.
+                PaymentMethodData::Wallet(WalletData::GooglePay(_) | WalletData::ApplePay(_)) => {
+                    "v2/checkout/orders"
+                }
                 _ => "v3/vault/payment-tokens/",
             };
             Ok(format!("{}{path}", self.connector_base_url_payments(req)))

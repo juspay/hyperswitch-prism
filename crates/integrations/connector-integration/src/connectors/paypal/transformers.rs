@@ -28,7 +28,7 @@ use domain_types::{
         ResponseId, SdkNextAction, ServerAuthenticationTokenResponseData, SetupMandateRequestData,
         VerifyWebhookSourceFlowData,
     },
-    errors::{ConnectorError, IntegrationError},
+    errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::{
         BankDebitData, BankRedirectData, BankTransferData, CardRedirectData, GiftCardData,
@@ -89,6 +89,11 @@ pub mod constants {
 }
 
 const ORDER_QUANTITY: u16 = 1;
+
+/// `google_pay.decrypted_token.message_expiration` sent for merchant-decrypted Google Pay tokens.
+/// HS does not forward the decrypted payload's messageExpiration through the gRPC interface
+/// (https://github.com/juspay/hyperswitch/issues/11684), so a far-future epoch-millis value is sent.
+const GOOGLE_PAY_DECRYPTED_MESSAGE_EXPIRATION: &str = "9999999999999";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "UPPERCASE")]
@@ -554,27 +559,39 @@ impl PaypalCardStoredCredential {
         }
     }
 
+    /// Customer-present sign-up that stores the credential for later merchant-initiated
+    /// charges. PayPal accepts usage FIRST only with a CUSTOMER initiator.
+    fn customer_initiated_first(mit_category: Option<common_enums::MitCategory>) -> Self {
+        Self {
+            payment_initiator: PaypalPaymentInitiator::Customer,
+            payment_type: stored_payment_type(mit_category),
+            usage: PaypalStoredCredentialUsage::First,
+            previous_network_transaction_reference: None,
+        }
+    }
+
     fn merchant_initiated(
         mit_category: Option<common_enums::MitCategory>,
         previous_network_transaction_reference: Option<PaypalPreviousNetworkTransactionReference>,
     ) -> Self {
-        let payment_type = match mit_category {
-            Some(
-                common_enums::MitCategory::Recurring
-                | common_enums::MitCategory::Subscription
-                | common_enums::MitCategory::Installment,
-            ) => PaypalStoredPaymentType::Recurring,
-            Some(
-                common_enums::MitCategory::Unscheduled | common_enums::MitCategory::Resubmission,
-            )
-            | None => PaypalStoredPaymentType::Unscheduled,
-        };
         Self {
             payment_initiator: PaypalPaymentInitiator::Merchant,
-            payment_type,
+            payment_type: stored_payment_type(mit_category),
             usage: PaypalStoredCredentialUsage::Subsequent,
             previous_network_transaction_reference,
         }
+    }
+}
+
+fn stored_payment_type(mit_category: Option<common_enums::MitCategory>) -> PaypalStoredPaymentType {
+    match mit_category {
+        Some(
+            common_enums::MitCategory::Recurring
+            | common_enums::MitCategory::Subscription
+            | common_enums::MitCategory::Installment,
+        ) => PaypalStoredPaymentType::Recurring,
+        Some(common_enums::MitCategory::Unscheduled | common_enums::MitCategory::Resubmission)
+        | None => PaypalStoredPaymentType::Unscheduled,
     }
 }
 
@@ -596,6 +613,7 @@ pub enum PaypalStoredPaymentType {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum PaypalStoredCredentialUsage {
+    First,
     Subsequent,
 }
 
@@ -787,6 +805,15 @@ pub struct GooglePayRequest {
     pub attributes: GooglePayAttributes,
 }
 
+/// Google Pay token that PayPal decrypts server-side (`payment_source.google_pay.token`).
+/// Exactly one of `token` / `decrypted_token` may be sent.
+#[derive(Debug, Serialize)]
+pub struct GooglePayEncryptedRequest {
+    pub token: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<GooglePayAttributes>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct GooglePayPhoneNumber {
     pub country_code: String,
@@ -867,6 +894,12 @@ pub struct GooglePayDecryptedCard {
     pub name: Option<Secret<String>>,
     pub number: Secret<String>,
     pub expiry: Secret<String>,
+    /// Required (with billing_address) on a stored_credential CIT sign-up: PayPal returns
+    /// 422 without billing_address and 500 without brand (S45 sample carries both).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brand: Option<PaypalCardBrand>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billing_address: Option<Address>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -967,6 +1000,8 @@ pub enum PaymentSourceItem<
     Eps(RedirectRequest),
     Giropay(RedirectRequest),
     Sofort(RedirectRequest),
+    #[serde(rename = "google_pay")]
+    GooglePayEncrypted(GooglePayEncryptedRequest),
 }
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct CardVaultResponse {
@@ -1149,17 +1184,46 @@ pub struct PaypalPaymentsRequest<
     payment_source: Option<PaymentSourceItem<T>>,
 }
 
+/// SetupMandate request. Card / PayPal / setup-token sources go to Vault v3 and leave `intent`
+/// and `purchase_units` unset; Google Pay / Apple Pay go to Orders v2 (`v2/checkout/orders`),
+/// which needs both.
 #[derive(Debug, Serialize)]
 pub struct PaypalZeroMandateRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    intent: Option<PaypalPaymentIntent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    purchase_units: Option<Vec<PurchaseUnitRequest>>,
     payment_source: ZeroMandateSourceItem,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ZeroMandateSourceItem {
     Card(CardMandateRequest),
     Paypal(PaypalMandateStruct),
     Token(SetupTokenSource),
+    #[serde(rename = "google_pay")]
+    GooglePay(PaypalGooglePayMandateSource),
+    #[serde(rename = "apple_pay")]
+    ApplePay(PaypalApplePayMandateSource),
+}
+
+/// `payment_source.google_pay` of a wallet CIT sign-up: the decrypted token plus the
+/// stored credential (https://developer.paypal.com/limited-release/google-pay/).
+#[derive(Debug, Serialize)]
+pub struct PaypalGooglePayMandateSource {
+    #[serde(flatten)]
+    source: GooglePayRequest,
+    stored_credential: PaypalCardStoredCredential,
+}
+
+/// `payment_source.apple_pay` of a wallet CIT sign-up: the decrypted token plus the
+/// stored credential (https://developer.paypal.com/api/orders/v2/definitions/apple_pay_request).
+#[derive(Debug, Serialize)]
+pub struct PaypalApplePayMandateSource {
+    #[serde(flatten)]
+    source: ApplePayRequest,
+    stored_credential: PaypalCardStoredCredential,
 }
 
 /// Exchanges a buyer-approved Vault v3 setup token for a payment token.
@@ -1196,6 +1260,8 @@ pub fn get_setup_token_id(
 impl PaypalZeroMandateRequest {
     pub fn from_setup_token(setup_token_id: String) -> Self {
         Self {
+            intent: None,
+            purchase_units: None,
             payment_source: ZeroMandateSourceItem::Token(SetupTokenSource {
                 id: Secret::new(setup_token_id),
                 token_type: SetupTokenType::SetupToken,
@@ -1360,32 +1426,37 @@ pub struct Customer {
 // (https://developer.paypal.com/docs/api/orders/v2/#definition-apple_pay_decrypted_token_data)
 // which carries the DPAN, expiry, cryptogram, and ECI indicator — preserving
 // the 3DS liability shift and correct interchange treatment.
-// Encrypted-only Apple Pay tokens are not supported and will return MissingRequiredField.
-fn build_paypal_apple_pay_source<
-    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
->(
+// Encrypted-only Apple Pay tokens are not supported: PayPal's `apple_pay_request` has no
+// encrypted-token field (https://developer.paypal.com/api/orders/v2/definitions/apple_pay_request),
+// so they are refused with NotSupported before any connector call.
+// Shared by Authorize and the SetupMandate wallet sign-up.
+fn build_paypal_apple_pay_request(
     apple_pay_data: &domain_types::payment_method_data::ApplePayWalletData,
-    router_data: &RouterDataV2<
-        Authorize,
-        PaymentFlowData,
-        PaymentsAuthorizeData<T>,
-        PaymentsResponseData,
-    >,
+    flow_data: &PaymentFlowData,
     amount_value: StringMajorUnit,
     currency: common_enums::Currency,
-) -> Result<PaymentSourceItem<T>, Report<IntegrationError>> {
+) -> Result<ApplePayRequest, Report<IntegrationError>> {
     let apple_pay_decrypted_data = apple_pay_data
         .payment_data
         .get_decrypted_apple_pay_payment_data_optional()
         .ok_or_else(|| {
-            error_stack::report!(IntegrationError::MissingRequiredField {
-                field_name: "apple_pay_decrypted_data",
-                context: Default::default(),
+            error_stack::report!(IntegrationError::NotSupported {
+                message: "Apple Pay encrypted token is not supported by PayPal Orders v2 \
+                          (only decrypted_token is accepted)"
+                    .to_string(),
+                connector: "Paypal",
+                context: IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Decrypt the Apple Pay token before calling (send apple_pay decrypted_data)"
+                            .to_string(),
+                    ),
+                    doc_url: Some(
+                        "https://developer.paypal.com/api/orders/v2/definitions/apple_pay_request"
+                            .to_string(),
+                    ),
+                    additional_context: None,
+                },
             })
-            .attach_printable(
-                "PayPal requires pre-decrypted Apple Pay data; \
-                 encrypted Apple Pay tokens are not supported.",
-            )
         })?;
 
     // PayPal decrypted_token expiry format is YYYY-MM.
@@ -1397,9 +1468,7 @@ fn build_paypal_apple_pay_source<
             .get_card_no(),
     );
 
-    let cardholder_name = router_data
-        .resource_common_data
-        .get_optional_payment_billing_full_name();
+    let cardholder_name = flow_data.get_optional_payment_billing_full_name();
 
     let cryptogram = apple_pay_decrypted_data
         .payment_data
@@ -1407,7 +1476,7 @@ fn build_paypal_apple_pay_source<
         .clone();
     let eci_indicator = apple_pay_decrypted_data.payment_data.eci_indicator.clone();
 
-    Ok(PaymentSourceItem::ApplePay(ApplePayRequest {
+    Ok(ApplePayRequest {
         id: apple_pay_data.transaction_identifier.clone(),
         name: cardholder_name.clone(),
         decrypted_token: ApplePayDecryptedToken {
@@ -1438,7 +1507,119 @@ fn build_paypal_apple_pay_source<
             // See: https://github.com/juspay/hyperswitch-prism/issues/1149
             device_manufacturer_id: "040010030273".to_string(),
         },
-    }))
+    })
+}
+
+/// Builds `payment_source.google_pay` from a merchant-decrypted Google Pay token for the
+/// SetupMandate wallet sign-up. Same mapping as the Authorize decrypted arm
+/// (https://developer.paypal.com/limited-release/google-pay/).
+fn build_paypal_google_pay_decrypted_request(
+    gpay_data: &domain_types::payment_method_data::GooglePayWalletData,
+    decrypted_data: &domain_types::payment_method_data::GooglePayDecryptedData,
+    flow_data: &PaymentFlowData,
+    email: Option<Email>,
+) -> Result<GooglePayRequest, Report<IntegrationError>> {
+    let expiry = decrypted_data
+        .get_expiry_date_as_yyyymm("-")
+        .change_context(IntegrationError::InvalidWalletToken {
+            wallet_name: "Google Pay".to_string(),
+            context: IntegrationErrorContext {
+                suggested_action: Some(
+                    "Send card_exp_month / card_exp_year of the decrypted Google Pay token"
+                        .to_string(),
+                ),
+                doc_url: Some(
+                    "https://developer.paypal.com/limited-release/google-pay/".to_string(),
+                ),
+                additional_context: None,
+            },
+        })?;
+    let authentication_method = if decrypted_data.cryptogram.is_some() {
+        common_enums::GooglePayAuthMethod::Cryptogram
+    } else {
+        common_enums::GooglePayAuthMethod::PanOnly
+    };
+    let name = flow_data.get_optional_payment_billing_full_name();
+    // ThreeDs is refused by refuse_three_ds_wallet_sign_up before this builder runs.
+    let method = ThreeDsType::ScaWhenRequired;
+    // PayPal rejects a Google Pay stored_credential CIT without decrypted_token.card.billing_address
+    // (422 INVALID_REQUEST) and without card.brand (500); S45 recurring CIT sample carries both.
+    let billing_address = get_address_info(flow_data.get_optional_payment_billing()).ok_or(
+        IntegrationError::MissingRequiredField {
+            field_name: "address.billing_address.country_alpha2_code",
+            context: IntegrationErrorContext {
+                suggested_action: Some(
+                    "Send the payer billing address (country required) for a Google Pay mandate sign-up"
+                        .to_string(),
+                ),
+                doc_url: Some(
+                    "https://developer.paypal.com/limited-release/alternative-payment-methods/googlepayapi/recurring-payments/"
+                        .to_string(),
+                ),
+                additional_context: None,
+            },
+        },
+    )?;
+    let card_number = decrypted_data
+        .application_primary_account_number
+        .get_card_no();
+    let brand = google_pay_card_brand(&gpay_data.info.card_network)
+        .or_else(|| PaypalCardBrand::resolve(None, utils::get_card_issuer(&card_number).ok()));
+    Ok(GooglePayRequest {
+        name: name.clone(),
+        email_address: flow_data.get_optional_billing_email().or(email),
+        // PayPal rejects a phone_number without country_code.
+        phone_number: flow_data
+            .get_optional_billing()
+            .and_then(|billing| billing.phone.as_ref())
+            .and_then(|phone| {
+                Some(GooglePayPhoneNumber {
+                    country_code: phone
+                        .country_code
+                        .as_deref()?
+                        .trim_start_matches('+')
+                        .to_owned(),
+                    national_number: phone.number.clone()?,
+                })
+            }),
+        assurance_details: gpay_data.info.assurance_details.as_ref().map(|details| {
+            GooglePayAssuranceDetailsRequest {
+                account_verified: details.account_verified,
+                card_holder_authenticated: details.card_holder_authenticated,
+            }
+        }),
+        attributes: GooglePayAttributes {
+            verification: ThreeDsMethod { method },
+        },
+        decrypted_token: GooglePayDecryptedToken {
+            message_id: common_utils::fp_utils::generate_uuid_v4(),
+            message_expiration: GOOGLE_PAY_DECRYPTED_MESSAGE_EXPIRATION.to_string(),
+            payment_method: GooglePayPaymentMethod::Card,
+            authentication_method,
+            cryptogram: decrypted_data.cryptogram.clone(),
+            eci_indicator: decrypted_data.eci_indicator.clone(),
+            card: GooglePayDecryptedCard {
+                name,
+                number: Secret::new(card_number),
+                expiry,
+                brand,
+                billing_address: Some(billing_address),
+            },
+        },
+    })
+}
+
+/// Google Pay `info.card_network` -> PayPal `card_brand`.
+fn google_pay_card_brand(network: &str) -> Option<PaypalCardBrand> {
+    match network.to_ascii_uppercase().as_str() {
+        "VISA" | "ELECTRON" => Some(PaypalCardBrand::Visa),
+        "MASTERCARD" => Some(PaypalCardBrand::Mastercard),
+        "AMEX" => Some(PaypalCardBrand::Amex),
+        "DISCOVER" => Some(PaypalCardBrand::Discover),
+        "JCB" => Some(PaypalCardBrand::Jcb),
+        "MAESTRO" => Some(PaypalCardBrand::Maestro),
+        _ => None,
+    }
 }
 
 fn get_address_info(
@@ -1681,10 +1862,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         }),
                         network_token: None,
                         // A saved card charged with the customer present (Hyperswitch sends
-                        // the vaulted card through Authorize); a card being saved now is not
-                        // a repeat.
+                        // the vaulted card through Authorize): CUSTOMER / ONE_TIME / SUBSEQUENT
+                        // ("use a previously saved card", PayPal SCA payment indicators). A card
+                        // being saved now is not a repeat, and an off-session charge is merchant
+                        // initiated, so neither may claim a CUSTOMER initiator. PayPal rejects
+                        // previous_network_transaction_reference with CUSTOMER, so none is sent.
                         stored_credential: (item.router_data.request.is_stored_credential
                             == Some(true)
+                            && item.router_data.request.off_session != Some(true)
                             && item.router_data.request.setup_future_usage
                                 != Some(common_enums::FutureUsage::OffSession))
                         .then(PaypalCardStoredCredential::customer_initiated_repeat),
@@ -1832,10 +2017,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             },
                             decrypted_token: GooglePayDecryptedToken {
                                 message_id: common_utils::fp_utils::generate_uuid_v4(),
-                                // TODO: message_expiration is hardcoded because HS does not currently
-                                // forward this field from the decrypted GPay payload through the gRPC
-                                // interface. Tracked in https://github.com/juspay/hyperswitch/issues/11684
-                                message_expiration: "9999999999999".to_string(),
+                                // TODO(https://github.com/juspay/hyperswitch/issues/11684): forward the real value.
+                                message_expiration: GOOGLE_PAY_DECRYPTED_MESSAGE_EXPIRATION
+                                    .to_string(),
                                 payment_method: GooglePayPaymentMethod::Card,
                                 authentication_method,
                                 cryptogram: decrypted_data.cryptogram.clone(),
@@ -1848,6 +2032,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                             .get_card_no(),
                                     ),
                                     expiry,
+                                    brand: None,
+                                    billing_address: None,
                                 },
                             },
                         }));
@@ -1857,11 +2043,51 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             payment_source,
                         })
                     }
-                    GpayTokenizationData::Encrypted(_) => Err(IntegrationError::NotImplemented(
-                        "PayPal GooglePay encrypted flow".to_string(),
-                        Default::default(),
-                    )
-                    .into()),
+                    GpayTokenizationData::Encrypted(encrypted_data) => {
+                        // PayPal returns 400 INVALID_PARAMETER_VALUE on an empty token; refuse
+                        // before the call.
+                        if encrypted_data.token.trim().is_empty() {
+                            return Err(IntegrationError::MissingRequiredField {
+                                field_name: "payment_method_data.wallet.google_pay.tokenization_data.token",
+                                context: IntegrationErrorContext {
+                                    suggested_action: Some(
+                                        "Pass the Google Pay paymentMethodData.tokenizationData.token received from the Google Pay API".to_string(),
+                                    ),
+                                    doc_url: Some(
+                                        "https://developer.paypal.com/docs/checkout/advanced/google-pay/".to_string(),
+                                    ),
+                                    additional_context: None,
+                                },
+                            }
+                            .into());
+                        }
+                        // PayPal decrypts the Google Pay token server-side: `google_pay.token`
+                        // is the base64 of the raw `credential.token` JSON string, not
+                        // re-stringified (https://developer.paypal.com/docs/checkout/advanced/google-pay/).
+                        let attributes = match item.router_data.resource_common_data.auth_type {
+                            common_enums::AuthenticationType::ThreeDs => {
+                                Some(GooglePayAttributes {
+                                    verification: ThreeDsMethod {
+                                        method: ThreeDsType::ScaAlways,
+                                    },
+                                })
+                            }
+                            common_enums::AuthenticationType::NoThreeDs => None,
+                        };
+                        let payment_source = Some(PaymentSourceItem::GooglePayEncrypted(
+                            GooglePayEncryptedRequest {
+                                token: Secret::new(
+                                    BASE64_ENGINE.encode(encrypted_data.token.as_bytes()),
+                                ),
+                                attributes,
+                            },
+                        ));
+                        Ok(Self {
+                            intent,
+                            purchase_units,
+                            payment_source,
+                        })
+                    }
                 },
                 WalletData::ApplePay(apple_pay_data) => {
                     let amount_value = item
@@ -1871,12 +2097,15 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         .change_context(IntegrationError::AmountConversionFailed {
                             context: Default::default(),
                         })?;
-                    let payment_source = Some(build_paypal_apple_pay_source(
-                        apple_pay_data,
-                        &item.router_data,
-                        amount_value,
-                        item.router_data.request.currency,
-                    )?);
+                    let payment_source = Some(
+                        build_paypal_apple_pay_request(
+                            apple_pay_data,
+                            &item.router_data.resource_common_data,
+                            amount_value,
+                            item.router_data.request.currency,
+                        )
+                        .map(PaymentSourceItem::ApplePay)?,
+                    );
                     Ok(Self {
                         intent,
                         purchase_units,
@@ -3374,6 +3603,11 @@ pub enum PaypalPaymentStatus {
     Expired,
     PartiallyCaptured,
     Refunded,
+    PartiallyRefunded,
+    /// Any capture/authorization status PayPal adds later; kept non-terminal so the
+    /// response still parses and a later sync can settle it.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -3390,15 +3624,18 @@ impl From<PaypalPaymentStatus> for common_enums::AttemptStatus {
     fn from(item: PaypalPaymentStatus) -> Self {
         match item {
             PaypalPaymentStatus::Created => Self::Authorized,
+            // https://developer.paypal.com/docs/api/payments/v2/#captures_get (capture status)
             PaypalPaymentStatus::Completed
             | PaypalPaymentStatus::Captured
-            | PaypalPaymentStatus::Refunded => Self::Charged,
+            | PaypalPaymentStatus::Refunded
+            | PaypalPaymentStatus::PartiallyRefunded => Self::Charged,
             PaypalPaymentStatus::Declined => Self::Failure,
             PaypalPaymentStatus::Failed => Self::CaptureFailed,
             PaypalPaymentStatus::Pending => Self::Pending,
             PaypalPaymentStatus::Denied | PaypalPaymentStatus::Expired => Self::Failure,
             PaypalPaymentStatus::PartiallyCaptured => Self::PartialCharged,
             PaypalPaymentStatus::Voided => Self::Voided,
+            PaypalPaymentStatus::Unknown => Self::Pending,
         }
     }
 }
@@ -3570,6 +3807,222 @@ impl<F, T> TryFrom<ResponseRouterData<PaypalPaymentsCancelResponse, Self>>
     }
 }
 
+/// SetupMandate response: an Orders v2 order (Google Pay / Apple Pay sign-up) or a Vault v3
+/// token (card / PayPal). Variant order is load-bearing: an order also parses as a vault token
+/// (`status` has `#[serde(other)]`), while a vault token lacks the order's `intent` and
+/// `purchase_units`, so Order must be tried first.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum PaypalSetupMandateResponse {
+    Order(PaypalOrdersResponse),
+    Vault(PaypalSetupMandatesResponse),
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<PaypalSetupMandateResponse, Self>>
+    for RouterDataV2<
+        domain_types::connector_flow::SetupMandate,
+        PaymentFlowData,
+        SetupMandateRequestData<T>,
+        PaymentsResponseData,
+    >
+{
+    type Error = Report<ConnectorError>;
+    fn try_from(
+        item: ResponseRouterData<PaypalSetupMandateResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let ResponseRouterData {
+            response,
+            router_data,
+            http_code,
+        } = item;
+        let order = match response {
+            // A wallet sign-up always creates an Orders v2 order. A body that parses only as a
+            // vault token is an order without purchase_units[].payments (e.g. the minimal
+            // PAYER_ACTION_REQUIRED answer): no authorization exists, so it is never a mandate.
+            PaypalSetupMandateResponse::Vault(vault_response)
+                if matches!(
+                    router_data.request.payment_method_data,
+                    PaymentMethodData::Wallet(WalletData::GooglePay(_) | WalletData::ApplePay(_))
+                ) =>
+            {
+                let code = match vault_response.status {
+                    Some(PaypalVaultTokenStatus::PayerActionRequired) => {
+                        "PAYER_ACTION_REQUIRED".to_string()
+                    }
+                    Some(PaypalVaultTokenStatus::Other) | None => NO_ERROR_CODE.to_string(),
+                };
+                let reason = format!(
+                    "PayPal wallet sign-up order returned status {code} without an authorization"
+                );
+                return Ok(Self {
+                    resource_common_data: PaymentFlowData {
+                        status: common_enums::AttemptStatus::Failure,
+                        ..router_data.resource_common_data
+                    },
+                    response: Err(domain_types::router_data::ErrorResponse {
+                        code,
+                        message: NO_ERROR_MESSAGE.to_string(),
+                        reason: Some(reason),
+                        status_code: http_code,
+                        attempt_status: Some(FlowStatus::Payment(
+                            common_enums::AttemptStatus::Failure,
+                        )),
+                        connector_transaction_id: Some(vault_response.id),
+                        network_decline_code: None,
+                        network_advice_code: None,
+                        network_error_message: None,
+                        typed_connector_response: None,
+                        raw_connector_response: None,
+                        raw_connector_request: None,
+                        typed_connector_request: None,
+                    }),
+                    ..router_data
+                });
+            }
+            PaypalSetupMandateResponse::Vault(vault_response) => {
+                return Self::try_from(ResponseRouterData {
+                    response: vault_response,
+                    router_data,
+                    http_code,
+                });
+            }
+            PaypalSetupMandateResponse::Order(order) => order,
+        };
+
+        let reference_id = &router_data
+            .resource_common_data
+            .connector_request_reference_id;
+        let purchase_unit = order
+            .purchase_units
+            .iter()
+            .find(|unit| unit.reference_id.as_deref() == Some(reference_id.as_str()))
+            .ok_or_else(|| {
+                Report::new(ConnectorError::response_handling_failed_with_context(
+                    http_code,
+                    Some(
+                        "PayPal SetupMandate order has no purchase unit for this reference_id"
+                            .to_string(),
+                    ),
+                ))
+            })?;
+        // The sign-up order carries exactly one authorization (intent AUTHORIZE, one unit).
+        let authorization = match purchase_unit.payments.authorizations.as_deref() {
+            Some([authorization]) => authorization,
+            _ => Err(Report::new(
+                ConnectorError::response_handling_failed_with_context(
+                    http_code,
+                    Some(
+                        "PayPal SetupMandate order must carry exactly one authorization"
+                            .to_string(),
+                    ),
+                ),
+            ))?,
+        };
+
+        // https://developer.paypal.com/docs/api/payments/v2/#authorizations_get (authorization
+        // status). A created (uncaptured) authorization establishes the mandate.
+        let status = match authorization.status {
+            PaypalPaymentStatus::Created
+            | PaypalPaymentStatus::Captured
+            | PaypalPaymentStatus::Completed
+            | PaypalPaymentStatus::PartiallyCaptured
+            | PaypalPaymentStatus::Refunded
+            | PaypalPaymentStatus::PartiallyRefunded => common_enums::AttemptStatus::Charged,
+            PaypalPaymentStatus::Pending | PaypalPaymentStatus::Unknown => {
+                common_enums::AttemptStatus::Pending
+            }
+            PaypalPaymentStatus::Denied
+            | PaypalPaymentStatus::Declined
+            | PaypalPaymentStatus::Expired
+            | PaypalPaymentStatus::Failed => common_enums::AttemptStatus::Failure,
+            PaypalPaymentStatus::Voided => common_enums::AttemptStatus::Voided,
+        };
+
+        // Only an approved or pending authorization establishes the mandate; a declined,
+        // expired, failed or voided one is a 2xx failure.
+        if matches!(
+            status,
+            common_enums::AttemptStatus::Charged | common_enums::AttemptStatus::Pending
+        ) {
+            let connector_meta = serde_json::json!(PaypalMeta {
+                authorize_id: Some(authorization.id.clone()),
+                capture_id: None,
+                incremental_authorization_id: None,
+                psync_flow: PaypalPaymentIntent::Authorize,
+                next_action: None,
+                order_id: None,
+            });
+            let network_txn_id = authorization
+                .network_transaction_reference
+                .as_ref()
+                .and_then(PaypalNetworkTransactionReference::network_transaction_id);
+            let connector_response_reference_id = purchase_unit
+                .invoice_id
+                .clone()
+                .unwrap_or_else(|| order.id.clone());
+            Ok(Self {
+                resource_common_data: PaymentFlowData {
+                    status,
+                    ..router_data.resource_common_data
+                },
+                response: Ok(PaymentsResponseData::TransactionResponse {
+                    resource_id: ResponseId::ConnectorTransactionId(order.id.clone()),
+                    redirection_data: None,
+                    mandate_reference: Some(Box::new(MandateReference {
+                        connector_mandate_id: Some(authorization.id.clone()),
+                        payment_method_id: None,
+                        connector_mandate_request_reference_id: None,
+                        mandate_metadata: None,
+                    })),
+                    connector_metadata: Some(connector_meta),
+                    network_txn_id,
+                    network_txn_link_id: None,
+                    connector_response_reference_id: Some(connector_response_reference_id),
+                    incremental_authorization_allowed: None,
+                    status_code: http_code,
+                    splits: None,
+                    payment_account_reference: None,
+                }),
+                ..router_data
+            })
+        } else {
+            let error_code = authorization
+                .processor_response
+                .as_ref()
+                .and_then(|response| response.response_code.clone());
+            let error_message = error_code
+                .as_deref()
+                .and_then(get_paypal_error_message)
+                .map(|message| message.to_string());
+            Ok(Self {
+                resource_common_data: PaymentFlowData {
+                    status,
+                    ..router_data.resource_common_data
+                },
+                response: Err(domain_types::router_data::ErrorResponse {
+                    code: error_code.unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+                    message: error_message
+                        .clone()
+                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+                    reason: error_message,
+                    status_code: http_code,
+                    attempt_status: Some(FlowStatus::Payment(status)),
+                    connector_transaction_id: Some(order.id.clone()),
+                    network_decline_code: None,
+                    network_advice_code: None,
+                    network_error_message: None,
+                    typed_connector_response: None,
+                    raw_connector_response: None,
+                    raw_connector_request: None,
+                    typed_connector_request: None,
+                }),
+                ..router_data
+            })
+        }
+    }
+}
+
 impl<F, T> TryFrom<ResponseRouterData<PaypalSetupMandatesResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData>
 {
@@ -3730,6 +4183,78 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 })
             }
 
+            // Zero-amount Google Pay CIT sign-up: PayPal cannot vault a Google Pay token
+            // (Vault v3 has no google_pay source), so the mandate is an Orders AUTHORIZE with
+            // stored_credential CUSTOMER/FIRST (https://developer.paypal.com/limited-release/google-pay/).
+            PaymentMethodData::Wallet(WalletData::GooglePay(gpay_data)) => {
+                refuse_three_ds_wallet_sign_up(&item.router_data.resource_common_data)?;
+                let decrypted_data = match &gpay_data.tokenization_data {
+                    GpayTokenizationData::Decrypted(decrypted_data) => decrypted_data,
+                    GpayTokenizationData::Encrypted(_) => {
+                        return Err(error_stack::report!(IntegrationError::NotSupported {
+                            message: "Google Pay encrypted token is not supported for PayPal \
+                                      SetupMandate (no stored-credential path for google_pay.token)"
+                                .to_string(),
+                            connector: "Paypal",
+                            context: IntegrationErrorContext {
+                                suggested_action: Some(
+                                    "Send the decrypted Google Pay token (google_pay decrypted_data)"
+                                        .to_string(),
+                                ),
+                                doc_url: Some(
+                                    "https://developer.paypal.com/limited-release/google-pay/"
+                                        .to_string(),
+                                ),
+                                additional_context: None,
+                            },
+                        }));
+                    }
+                };
+                let (_, purchase_units) = build_setup_mandate_verification_order(&item)?;
+                let source = build_paypal_google_pay_decrypted_request(
+                    &gpay_data,
+                    decrypted_data,
+                    &item.router_data.resource_common_data,
+                    item.router_data.request.email.clone(),
+                )?;
+                return Ok(Self {
+                    intent: Some(PaypalPaymentIntent::Authorize),
+                    purchase_units: Some(purchase_units),
+                    payment_source: ZeroMandateSourceItem::GooglePay(
+                        PaypalGooglePayMandateSource {
+                            source,
+                            stored_credential: PaypalCardStoredCredential::customer_initiated_first(
+                                item.router_data.request.mit_category.clone(),
+                            ),
+                        },
+                    ),
+                });
+            }
+
+            // Zero-amount Apple Pay CIT sign-up: Vault v3 takes only an encrypted Apple Pay
+            // token, so a decrypted token is signed up through an Orders AUTHORIZE with
+            // stored_credential CUSTOMER/FIRST. Encrypted tokens are refused by the builder.
+            PaymentMethodData::Wallet(WalletData::ApplePay(apple_pay_data)) => {
+                refuse_three_ds_wallet_sign_up(&item.router_data.resource_common_data)?;
+                let (amount_value, purchase_units) = build_setup_mandate_verification_order(&item)?;
+                let source = build_paypal_apple_pay_request(
+                    &apple_pay_data,
+                    &item.router_data.resource_common_data,
+                    amount_value,
+                    item.router_data.request.currency,
+                )?;
+                return Ok(Self {
+                    intent: Some(PaypalPaymentIntent::Authorize),
+                    purchase_units: Some(purchase_units),
+                    payment_source: ZeroMandateSourceItem::ApplePay(PaypalApplePayMandateSource {
+                        source,
+                        stored_credential: PaypalCardStoredCredential::customer_initiated_first(
+                            item.router_data.request.mit_category.clone(),
+                        ),
+                    }),
+                });
+            }
+
             PaymentMethodData::Wallet(_)
             | PaymentMethodData::CardRedirect(_)
             | PaymentMethodData::PayLater(_)
@@ -3758,8 +4283,112 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
         };
 
-        Ok(Self { payment_source })
+        Ok(Self {
+            intent: None,
+            purchase_units: None,
+            payment_source,
+        })
     }
+}
+
+/// PayPal answers an SCA_ALWAYS wallet order with PAYER_ACTION_REQUIRED (payer-action link);
+/// the SetupMandate sign-up has no completion leg, so 3DS is refused before any call.
+fn refuse_three_ds_wallet_sign_up(
+    flow_data: &PaymentFlowData,
+) -> Result<(), Report<IntegrationError>> {
+    match flow_data.auth_type {
+        common_enums::AuthenticationType::NoThreeDs => Ok(()),
+        common_enums::AuthenticationType::ThreeDs => {
+            Err(error_stack::report!(IntegrationError::NotSupported {
+                message:
+                    "3DS is not supported for the PayPal Google Pay / Apple Pay mandate sign-up"
+                        .to_string(),
+                connector: "Paypal",
+                context: IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Send auth_type NO_THREE_DS for a wallet SetupRecurring".to_string(),
+                    ),
+                    doc_url: Some(
+                        "https://developer.paypal.com/limited-release/google-pay/".to_string(),
+                    ),
+                    additional_context: None,
+                },
+            }))
+        }
+    }
+}
+
+/// Order body of the SetupMandate wallet sign-up. Orders v2 rejects a zero amount
+/// (CANNOT_BE_ZERO_OR_NEGATIVE), so a zero-amount mandate authorizes one minor unit of the
+/// request currency instead. The authorization is never captured.
+fn build_setup_mandate_verification_order<
+    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
+>(
+    item: &PaypalRouterData<
+        RouterDataV2<
+            domain_types::connector_flow::SetupMandate,
+            PaymentFlowData,
+            SetupMandateRequestData<T>,
+            PaymentsResponseData,
+        >,
+        T,
+    >,
+) -> Result<(StringMajorUnit, Vec<PurchaseUnitRequest>), Report<IntegrationError>> {
+    let request = &item.router_data.request;
+    let money = request
+        .money
+        .clone()
+        .filter(|money| money.amount() > MinorUnit::zero())
+        .unwrap_or_else(|| common_utils::types::Money::one_minor_unit(request.currency));
+    let value = item
+        .connector
+        .amount_converter
+        .convert(&money)
+        .change_context(IntegrationError::AmountConversionFailed {
+            context: IntegrationErrorContext {
+                suggested_action: None,
+                doc_url: None,
+                additional_context: Some(
+                    "PayPal SetupMandate wallet verification amount".to_string(),
+                ),
+            },
+        })?;
+    let currency = money.currency();
+    let paypal_auth = PaypalAuthType::try_from(&item.router_data.connector_config)?;
+    let connector_request_reference_id = item
+        .router_data
+        .resource_common_data
+        .connector_request_reference_id
+        .clone();
+    let purchase_units = vec![PurchaseUnitRequest {
+        reference_id: Some(connector_request_reference_id.clone()),
+        invoice_id: Some(connector_request_reference_id.clone()),
+        custom_id: request.merchant_order_id.clone(),
+        amount: OrderRequestAmount {
+            currency_code: currency,
+            value: value.clone(),
+            breakdown: AmountBreakdown {
+                item_total: OrderAmount {
+                    currency_code: currency,
+                    value: value.clone(),
+                },
+                tax_total: None,
+                shipping: None,
+            },
+        },
+        payee: get_payee(&paypal_auth),
+        shipping: None,
+        items: vec![ItemDetails {
+            name: format!("Payment for invoice {connector_request_reference_id}"),
+            quantity: ORDER_QUANTITY,
+            unit_amount: OrderAmount {
+                currency_code: currency,
+                value: value.clone(),
+            },
+            tax: None,
+        }],
+    }];
+    Ok((value, purchase_units))
 }
 
 // TryFrom implementation for PostAuthenticate response
@@ -4214,6 +4843,71 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             security_code: None,
                             attributes: None,
                             network_token: None,
+                            stored_credential: Some(
+                                PaypalCardStoredCredential::merchant_initiated(
+                                    request.mit_category.clone(),
+                                    Some(previous_reference),
+                                ),
+                            ),
+                        },
+                    )))
+                }
+                // Google Pay / Apple Pay DPAN merchant-initiated charge: the decrypted wallet
+                // token is sent as payment_source.card.network_token (no cryptogram for an MIT),
+                // with stored_credential MERCHANT/SUBSEQUENT and the CIT's network reference
+                // (https://developer.paypal.com/docs/checkout/advanced/customize/network-tokens/).
+                PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(wallet) => {
+                    // PayPal rejects a network-token MIT without a previous reference
+                    // (MISSING_PREVIOUS_REFERENCE), so refuse it before the call.
+                    if nti.network_transaction_id.trim().is_empty() {
+                        return Err(error_stack::report!(
+                            IntegrationError::MissingRequiredField {
+                                field_name: "connector_recurring_payment_id.network_mandate_id.network_transaction_id",
+                                context: IntegrationErrorContext {
+                                    suggested_action: Some(
+                                        "Send the network transaction id returned by the customer-initiated wallet payment"
+                                            .to_string(),
+                                    ),
+                                    doc_url: Some(
+                                        "https://developer.paypal.com/docs/checkout/advanced/customize/network-tokens/"
+                                            .to_string(),
+                                    ),
+                                    additional_context: Some(
+                                        "PayPal requires stored_credential.previous_network_transaction_reference for a merchant-initiated network-token charge"
+                                            .to_string(),
+                                    ),
+                                },
+                            }
+                        ));
+                    }
+                    let previous_reference = PaypalPreviousNetworkTransactionReference::new(
+                        &nti.network_transaction_id,
+                        PaypalCardBrand::resolve(
+                            wallet.card_network.as_ref(),
+                            wallet.get_card_issuer().ok(),
+                        ),
+                    );
+                    PaymentSourceItem::Card(CardRequest::CardRequestStruct(Box::new(
+                        CardRequestStruct {
+                            billing_address: get_address_info(
+                                item.router_data
+                                    .resource_common_data
+                                    .get_optional_payment_billing(),
+                            ),
+                            expiry: None,
+                            name: wallet.card_holder_name.clone().or_else(|| {
+                                item.router_data
+                                    .resource_common_data
+                                    .get_optional_payment_billing_full_name()
+                            }),
+                            number: None,
+                            security_code: None,
+                            attributes: None,
+                            network_token: Some(PaypalNetworkTokenRequest {
+                                number: wallet.decrypted_token.clone(),
+                                expiry: wallet.get_expiry_date_as_yyyymm("-"),
+                                cryptogram: None,
+                            }),
                             stored_credential: Some(
                                 PaypalCardStoredCredential::merchant_initiated(
                                     request.mit_category.clone(),
