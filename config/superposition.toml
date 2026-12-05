@@ -312,11 +312,13 @@ connector_base_url = "https://apitest.authorize.net/xml/v1/request.api"
 [[overrides]]
 _context_ = { connector = "elavon" }
 connector_base_url = "https://api.demo.convergepay.com/VirtualMerchantDemo/"
+connector_secondary_base_url = "https://uat.gw.fraud.eu.elavonaws.com"
 
 # Elavon Development
 [[overrides]]
 _context_ = { connector = "elavon", environment = "development" }
 connector_base_url = "https://api.demo.convergepay.com/VirtualMerchantDemo/"
+connector_secondary_base_url = "https://uat.gw.fraud.eu.elavonaws.com"
 
 # Bambora APAC
 [[overrides]]
@@ -785,6 +787,7 @@ connector_base_url = "https://api.authorize.net/xml/v1/request.api"
 [[overrides]]
 _context_ = { connector = "elavon", environment = "production" }
 connector_base_url = "https://api.convergepay.com/VirtualMerchant/"
+connector_secondary_base_url = "https://gw.fraud.elavon.com"
 
 # Bambora APAC Production
 [[overrides]]
