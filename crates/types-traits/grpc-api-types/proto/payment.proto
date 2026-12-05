@@ -6239,7 +6239,8 @@ message TravelhubConfig {
 message D24Config {
   // Directa24 API Key -- sent verbatim in the X-Login header
   SecretString api_key = 1;
-  // Directa24 read-only API Key -- X-Login on read-only GET endpoints
+  // Directa24 read-only API Key -- not used: every D24 call, deposit and refund
+  // status included, sends api_key as X-Login. Kept for wire compatibility.
   SecretString key1 = 2;
   // Directa24 API Signature -- HMAC key only, never transmitted
   SecretString api_secret = 3;
