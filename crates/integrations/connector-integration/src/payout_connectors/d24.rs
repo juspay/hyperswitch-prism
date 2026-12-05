@@ -334,7 +334,7 @@ macros::macro_connector_implementation!(
             let is_pix_key = matches!(
                 req.request.payout_method_data.as_ref(),
                 Some(PayoutMethodData::Bank(Bank::LocalBankTransfer(bank)))
-                    if bank.bank_code.as_deref().and_then(|code| code.parse::<u32>().ok()).is_some_and(|code| (10000..=10003).contains(&code))
+                    if bank.bank_country_code.is_some_and(|country| transformers::pix_key_type(country, bank.bank_code.as_deref()).is_some())
             );
             let path = if is_pix_key {
                 "/v5/account/pix_key/validate"

@@ -336,7 +336,13 @@ pub(crate) fn validate_cancel_status(
     response: &D24PayoutVoidResponse,
     http_code: u16,
 ) -> Result<(), Report<ConnectorError>> {
-    if let Some(status) = response.cashout_status.as_ref().and_then(json_value_to_i64) {
+    if let Some(value) = response.cashout_status.as_ref() {
+        let status = json_value_to_i64(value).ok_or_else(|| {
+            ConnectorError::response_handling_failed_with_context(
+                http_code,
+                Some("D24 cancellation returned a non-numeric cashout_status".to_owned()),
+            )
+        })?;
         if status != 2 {
             return Err(Report::new(
                 ConnectorError::response_handling_failed_with_context(
@@ -411,7 +417,8 @@ fn unsupported_country(country: CountryAlpha2) -> Report<IntegrationError> {
     .into()
 }
 
-fn account_type_code(
+pub(crate) fn account_type_code(
+    country: CountryAlpha2,
     account_type: Option<common_enums::BankType>,
 ) -> Result<Option<String>, Report<IntegrationError>> {
     account_type
@@ -419,19 +426,19 @@ fn account_type_code(
             let code = match account_type {
                 common_enums::BankType::Checking | common_enums::BankType::Current => "C",
                 common_enums::BankType::Savings => "S",
-                common_enums::BankType::Payment => "P",
+                common_enums::BankType::Salary if country == CountryAlpha2::CL => "V",
                 common_enums::BankType::Transmission
                 | common_enums::BankType::Bond
                 | common_enums::BankType::SubscriptionShare
+                | common_enums::BankType::Payment
                 | common_enums::BankType::Salary => {
                     return Err(IntegrationError::NotSupported {
                         message: format!("bank account type {account_type}"),
                         connector: "d24",
                         context: IntegrationErrorContext {
-                            additional_context: Some(
-                                "D24 supports country-specific checking, savings, current, and payment account codes"
-                                    .to_owned(),
-                            ),
+                            additional_context: Some(format!(
+                                "D24 does not support this account type for {country}"
+                            )),
                             ..Default::default()
                         },
                     }
@@ -441,6 +448,70 @@ fn account_type_code(
             Ok(code.to_owned())
         })
         .transpose()
+}
+
+pub(crate) fn pix_key_type(country: CountryAlpha2, bank_code: Option<&str>) -> Option<u32> {
+    if country != CountryAlpha2::BR {
+        return None;
+    }
+    bank_code
+        .and_then(|code| code.parse::<u32>().ok())
+        .filter(|code| (10000..=10003).contains(code))
+}
+
+pub(crate) fn cashout_account_fields(
+    country: CountryAlpha2,
+    bank: &LocalBankTransferPayout,
+    phone: Option<&Secret<String>>,
+    email: Option<&Secret<String>>,
+) -> Result<(Secret<String>, Option<Secret<String>>), Report<IntegrationError>> {
+    let pix_type = pix_key_type(country, bank.bank_code.as_deref());
+    let selected_key = match pix_type {
+        Some(10000) => Some((phone, "customer.phone")),
+        Some(10001) => Some((email, "customer.email")),
+        Some(10002) => Some((
+            bank.document_id.as_ref(),
+            "payout_method_data.local_bank_transfer.document_id",
+        )),
+        _ => None,
+    };
+    if let Some((key, field)) = selected_key {
+        key.filter(|value| !value.peek().trim().is_empty())
+            .ok_or_else(|| missing(field))?;
+    }
+    let empty_account = matches!(pix_type, Some(10000..=10002))
+        || (country == CountryAlpha2::MX && bank.bank_code.as_deref() == Some("10008"));
+    if empty_account
+        && bank
+            .bank_account_number
+            .as_ref()
+            .is_some_and(|value| !value.peek().trim().is_empty())
+    {
+        return Err(IntegrationError::InvalidDataFormat {
+            field_name: "payout_method_data.local_bank_transfer.bank_account_number",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "D24 requires an empty bank account for this payout rail".to_owned(),
+                ),
+                ..Default::default()
+            },
+        }
+        .into());
+    }
+    let account = if empty_account {
+        Secret::new(String::new())
+    } else {
+        bank.bank_account_number
+            .clone()
+            .filter(|value| !value.peek().trim().is_empty())
+            .ok_or_else(|| missing("payout_method_data.local_bank_transfer.bank_account_number"))?
+    };
+    let branch = if pix_type.is_some() {
+        Some(Secret::new(String::new()))
+    } else {
+        bank.bank_branch.clone()
+    };
+    Ok((account, branch))
 }
 
 fn local_bank_data<T: PaymentMethodDataTypes>(
@@ -535,20 +606,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     })
             })
             .transpose()?;
-        if let Some(pix_type @ 10000..=10003) = bank_code {
-            if country != CountryAlpha2::BR {
-                return Err(IntegrationError::InvalidDataFormat {
-                    field_name: "payout_method_data.local_bank_transfer.bank_code",
-                    context: IntegrationErrorContext {
-                        additional_context: Some(
-                            "D24 Pix key bank codes are only valid for Brazilian payouts"
-                                .to_owned(),
-                        ),
-                        ..Default::default()
-                    },
-                }
-                .into());
-            }
+        if let Some(pix_type) = pix_key_type(country, bank.bank_code.as_deref()) {
             let pix = match pix_type {
                 10000 => request
                     .customer
@@ -588,7 +646,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .account_holder_name
             .clone()
             .filter(|value| !value.peek().trim().is_empty());
-        let account_type = account_type_code(bank.bank_account_type)?;
+        let account_type = account_type_code(country, bank.bank_account_type)?;
         Ok(Self::BankAccount(D24BankAccountEligibilityRequest {
             country,
             document,
@@ -706,11 +764,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         ) {
             return Err(unsupported_country(country));
         }
-        let account = bank
-            .bank_account_number
-            .clone()
-            .filter(|account| !account.peek().trim().is_empty())
-            .ok_or_else(|| missing("payout_method_data.local_bank_transfer.bank_account_number"))?;
         let document_id = bank
             .document_id
             .clone()
@@ -762,8 +815,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .customer
             .as_ref()
             .and_then(|customer| customer.phone_number.clone());
+        let (account, branch) =
+            cashout_account_fields(country, bank, phone.as_ref(), email.as_ref())?;
         let amount = utils::convert_amount(&FloatMajorUnitForConnector, &request.money)?;
-        let account_type = account_type_code(bank.bank_account_type)?;
+        let account_type = account_type_code(country, bank.bank_account_type)?;
 
         Ok(Self {
             login: auth.login,
@@ -780,7 +835,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             phone,
             bank_code: bank.bank_code.clone(),
             bank_account: account,
-            bank_branch: bank.bank_branch.clone(),
+            bank_branch: branch,
             account_type,
             notification_url,
             comments: data.resource_common_data.description.clone(),

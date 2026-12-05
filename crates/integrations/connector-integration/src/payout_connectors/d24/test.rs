@@ -1,12 +1,14 @@
 #![allow(clippy::expect_used)]
 
-use common_enums::{CountryAlpha2, Currency, PayoutStatus};
+use common_enums::{BankType, CountryAlpha2, Currency, PayoutStatus};
 use common_utils::types::FloatMajorUnit;
+use domain_types::payouts::payout_method_data::LocalBankTransferPayout;
 use domain_types::router_data::ConnectorSpecificConfig;
 use hyperswitch_masking::{PeekInterface, Secret};
 
 use super::transformers::{
-    json_value_to_string, map_cashout_status, validate_cancel_status, validator_signature_message,
+    account_type_code, cashout_account_fields, json_value_to_string, map_cashout_status,
+    pix_key_type, validate_cancel_status, validator_signature_message,
     D24BankAccountEligibilityRequest, D24EligibilityBankAccount, D24EligibilityRequest,
     D24EligibilityResponse, D24PayoutAuthType, D24PayoutErrorBody, D24PayoutErrorResponse,
     D24PayoutGetResponse, D24PayoutRequest, D24PayoutResponse, D24PayoutStatusRequest,
@@ -301,6 +303,88 @@ fn eligibility_request_uses_d24_bank_account_wire_names() {
 #[test]
 fn validator_empty_204_body_deserializes_as_empty_response() {
     assert!(serde_json::from_str::<D24EligibilityResponse>("{}").is_ok());
+}
+
+#[test]
+fn pix_and_mexican_bank_codes_are_country_specific() {
+    assert_eq!(pix_key_type(CountryAlpha2::BR, Some("10000")), Some(10000));
+    assert_eq!(pix_key_type(CountryAlpha2::MX, Some("10000")), None);
+    assert_eq!(pix_key_type(CountryAlpha2::BR, Some("10008")), None);
+}
+
+#[test]
+fn cashout_formats_pix_keys_and_kiosko_accounts() {
+    let phone = Secret::new("+5511999999999".to_owned());
+    let email = Secret::new("beneficiary@example.com".to_owned());
+    for code in ["10000", "10001", "10002", "10003"] {
+        let bank = LocalBankTransferPayout {
+            bank_code: Some(code.to_owned()),
+            bank_account_number: (code == "10003").then(|| Secret::new("random-key".to_owned())),
+            bank_branch: Some(Secret::new("1234".to_owned())),
+            document_id: Some(Secret::new("document".to_owned())),
+            ..Default::default()
+        };
+        let (account, branch) =
+            cashout_account_fields(CountryAlpha2::BR, &bank, Some(&phone), Some(&email))
+                .expect("documented Pix account should map");
+        assert_eq!(
+            account.peek(),
+            if code == "10003" { "random-key" } else { "" }
+        );
+        assert_eq!(branch.as_ref().map(|value| value.peek().as_str()), Some(""));
+    }
+    let bank = LocalBankTransferPayout {
+        bank_code: Some("10008".to_owned()),
+        ..Default::default()
+    };
+    let (account, _) = cashout_account_fields(CountryAlpha2::MX, &bank, None, None)
+        .expect("Kiosko should use an empty account");
+    assert_eq!(account.peek(), "");
+    let bank = LocalBankTransferPayout {
+        bank_code: Some("10000".to_owned()),
+        ..Default::default()
+    };
+    assert!(cashout_account_fields(CountryAlpha2::BR, &bank, None, None).is_err());
+    assert!(cashout_account_fields(CountryAlpha2::MX, &bank, Some(&phone), None).is_err());
+    let bank = LocalBankTransferPayout {
+        bank_code: Some("10000".to_owned()),
+        bank_account_number: Some(Secret::new("unexpected-key".to_owned())),
+        ..Default::default()
+    };
+    assert!(cashout_account_fields(CountryAlpha2::BR, &bank, Some(&phone), None).is_err());
+    for code in ["10001", "10002", "10003"] {
+        let bank = LocalBankTransferPayout {
+            bank_code: Some(code.to_owned()),
+            ..Default::default()
+        };
+        assert!(cashout_account_fields(CountryAlpha2::BR, &bank, None, None).is_err());
+    }
+}
+
+#[test]
+fn account_types_follow_country_specific_meaning() {
+    assert_eq!(
+        account_type_code(CountryAlpha2::CL, Some(BankType::Salary))
+            .expect("Chile salary is supported")
+            .as_deref(),
+        Some("V")
+    );
+    assert!(account_type_code(CountryAlpha2::BR, Some(BankType::Salary)).is_err());
+    assert!(account_type_code(CountryAlpha2::BR, Some(BankType::Payment)).is_err());
+    assert_eq!(
+        account_type_code(CountryAlpha2::BR, Some(BankType::Savings))
+            .expect("savings is supported")
+            .as_deref(),
+        Some("S")
+    );
+}
+
+#[test]
+fn cancellation_rejects_malformed_status() {
+    let response: D24PayoutVoidResponse =
+        serde_json::from_value(serde_json::json!({"cashout_status": "cancelled"}))
+            .expect("response should parse");
+    assert!(validate_cancel_status(&response, 200).is_err());
 }
 
 #[test]
