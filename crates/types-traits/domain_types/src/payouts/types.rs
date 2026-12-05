@@ -841,6 +841,68 @@ impl ForeignTryFrom<grpc_api_types::payouts::TedBankTransferPayout>
     }
 }
 
+impl ForeignTryFrom<grpc_api_types::payouts::LocalBankTransferPayout>
+    for payouts::payout_method_data::LocalBankTransferPayout
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        local: grpc_api_types::payouts::LocalBankTransferPayout,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let bank_country_code = local
+            .bank_country_code
+            .map(|country| {
+                let country = grpc_api_types::payments::CountryAlpha2::try_from(country)
+                    .change_context(IntegrationError::InvalidDataFormat {
+                        field_name: "bank_country_code",
+                        context: IntegrationErrorContext {
+                            additional_context: Some("Invalid bank country code".to_owned()),
+                            ..Default::default()
+                        },
+                    })?;
+                common_enums::CountryAlpha2::foreign_try_from(country)
+            })
+            .transpose()?;
+
+        let bank_account_type = local
+            .bank_account_type
+            .map(|account_type| {
+                common_enums::BankType::foreign_try_from(account_type).change_context(
+                    IntegrationError::InvalidDataFormat {
+                        field_name: "payout_method_data.local_bank_transfer.bank_account_type",
+                        context: IntegrationErrorContext {
+                            additional_context: Some("Invalid bank account type".to_owned()),
+                            ..Default::default()
+                        },
+                    },
+                )
+            })
+            .transpose()?;
+
+        Ok(Self {
+            bank_country_code,
+            bank_code: local.bank_code,
+            bank_account_number: local
+                .bank_account_number
+                .map(|value| ::hyperswitch_masking::Secret::new(value.peek().to_string())),
+            bank_branch: local
+                .bank_branch
+                .map(|value| ::hyperswitch_masking::Secret::new(value.peek().to_string())),
+            bank_account_type,
+            account_holder_name: local
+                .account_holder_name
+                .map(|value| ::hyperswitch_masking::Secret::new(value.peek().to_string())),
+            beneficiary_lastname: local
+                .beneficiary_lastname
+                .map(|value| ::hyperswitch_masking::Secret::new(value.peek().to_string())),
+            document_id: local
+                .document_id
+                .map(|value| ::hyperswitch_masking::Secret::new(value.peek().to_string())),
+            document_type: local.document_type,
+        })
+    }
+}
+
 impl ForeignTryFrom<grpc_api_types::payouts::PixKeyBankTransferPayout>
     for payouts::payout_method_data::PixKeyBankTransfer
 {
@@ -1488,6 +1550,15 @@ impl ForeignTryFrom<grpc_api_types::payouts::PayoutMethod>
                     )),
                 }
             }
+            grpc_api_types::payouts::payout_method::PayoutMethodData::LocalBankTransfer(
+                local_bank_transfer,
+            ) => Ok(Self::Bank(
+                payouts::payout_method_data::Bank::LocalBankTransfer(
+                    payouts::payout_method_data::LocalBankTransferPayout::foreign_try_from(
+                        local_bank_transfer,
+                    )?,
+                ),
+            )),
         }
     }
 }
@@ -1552,6 +1623,13 @@ impl ForeignTryFrom<grpc_api_types::payouts::SourceBankData> for payouts::payout
             }
             grpc_api_types::payouts::source_bank_data::SourceBankData::Ted(ted) => Ok(Self::Ted(
                 payouts::payout_method_data::TedBankTransfer::foreign_try_from(ted)?,
+            )),
+            grpc_api_types::payouts::source_bank_data::SourceBankData::LocalBankTransfer(
+                local_bank_transfer,
+            ) => Ok(Self::LocalBankTransfer(
+                payouts::payout_method_data::LocalBankTransferPayout::foreign_try_from(
+                    local_bank_transfer,
+                )?,
             )),
         }
     }
