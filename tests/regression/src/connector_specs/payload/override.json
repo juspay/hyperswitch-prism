@@ -39,6 +39,158 @@
           "minor_amount": 0
         }
       }
+    },
+    "payload_setup_recurring_google_pay_zero_amount": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0
+        },
+        "capture_method": "AUTOMATIC",
+        "payment_method": {
+          "card": null,
+          "google_pay_sdk": {
+            "type": "CARD",
+            "description": "Visa 3175",
+            "info": {
+              "card_network": "VISA",
+              "card_details": "3175"
+            },
+            "tokenization_data": {
+              "decrypted_data": {
+                "card_exp_month": {
+                  "value": "12"
+                },
+                "card_exp_year": {
+                  "value": "2030"
+                },
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "cryptogram": {
+                  "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                },
+                "eci_indicator": "07"
+              }
+            }
+          }
+        }
+      }
+    },
+    "payload_setup_recurring_google_pay_zero_amount_manual": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0
+        },
+        "capture_method": "MANUAL",
+        "payment_method": {
+          "card": null,
+          "google_pay_sdk": {
+            "type": "CARD",
+            "description": "Visa 3175",
+            "info": {
+              "card_network": "VISA",
+              "card_details": "3175"
+            },
+            "tokenization_data": {
+              "decrypted_data": {
+                "card_exp_month": {
+                  "value": "12"
+                },
+                "card_exp_year": {
+                  "value": "2030"
+                },
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "cryptogram": {
+                  "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                },
+                "eci_indicator": "07"
+              }
+            }
+          }
+        }
+      }
+    },
+    "payload_setup_recurring_apple_pay_zero_amount": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0
+        },
+        "capture_method": "AUTOMATIC",
+        "payment_method": {
+          "card": null,
+          "apple_pay_sdk": {
+            "payment_data": {
+              "decrypted_data": {
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "application_expiration_month": {
+                  "value": "12"
+                },
+                "application_expiration_year": {
+                  "value": "2030"
+                },
+                "payment_data": {
+                  "online_payment_cryptogram": {
+                    "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                  },
+                  "eci_indicator": "07"
+                }
+              }
+            },
+            "payment_method": {
+              "display_name": "Visa 3175",
+              "network": "Visa",
+              "type": "debit"
+            },
+            "transaction_identifier": "3130323334353637383930313233343536"
+          }
+        }
+      }
+    },
+    "payload_setup_recurring_apple_pay_zero_amount_manual": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0
+        },
+        "capture_method": "MANUAL",
+        "payment_method": {
+          "card": null,
+          "apple_pay_sdk": {
+            "payment_data": {
+              "decrypted_data": {
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "application_expiration_month": {
+                  "value": "12"
+                },
+                "application_expiration_year": {
+                  "value": "2030"
+                },
+                "payment_data": {
+                  "online_payment_cryptogram": {
+                    "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                  },
+                  "eci_indicator": "07"
+                }
+              }
+            },
+            "payment_method": {
+              "display_name": "Visa 3175",
+              "network": "Visa",
+              "type": "debit"
+            },
+            "transaction_identifier": "3130323334353637383930313233343536"
+          }
+        }
+      }
     }
   },
   "RecurringPaymentService/Charge": {
@@ -107,6 +259,156 @@
           }
         }
       }
+    },
+    "payload_recurring_charge_google_pay_connector_mandate": {
+      "extends": "recurring_charge",
+      "grpc_req": {
+        "payment_method": {
+          "card": null,
+          "google_pay_sdk": {
+            "type": "CARD",
+            "description": "Visa 3175",
+            "info": {
+              "card_network": "VISA",
+              "card_details": "3175"
+            },
+            "tokenization_data": {
+              "decrypted_data": {
+                "card_exp_month": {
+                  "value": "12"
+                },
+                "card_exp_year": {
+                  "value": "2030"
+                },
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "cryptogram": {
+                  "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                },
+                "eci_indicator": "07"
+              }
+            }
+          }
+        }
+      }
+    },
+    "payload_recurring_charge_apple_pay_connector_mandate": {
+      "extends": "recurring_charge",
+      "grpc_req": {
+        "payment_method": {
+          "card": null,
+          "apple_pay_sdk": {
+            "payment_data": {
+              "decrypted_data": {
+                "application_primary_account_number": {
+                  "value": "4895370015293175"
+                },
+                "application_expiration_month": {
+                  "value": "12"
+                },
+                "application_expiration_year": {
+                  "value": "2030"
+                },
+                "payment_data": {
+                  "online_payment_cryptogram": {
+                    "value": "AgAAAAAAAIR8CQrXcIhbQAAAAAA="
+                  },
+                  "eci_indicator": "07"
+                }
+              }
+            },
+            "payment_method": {
+              "display_name": "Visa 3175",
+              "network": "Visa",
+              "type": "debit"
+            },
+            "transaction_identifier": "3130323334353637383930313233343536"
+          }
+        }
+      }
+    },
+    "payload_recurring_charge_google_pay_network_transaction_id": {
+      "extends": "recurring_charge",
+      "grpc_req": {
+        "connector_recurring_payment_id": {
+          "connector_mandate_id": null,
+          "network_mandate_id": {
+            "network_transaction_id": "016150703802094"
+          }
+        },
+        "payment_method": {
+          "card": null,
+          "decrypted_wallet_token_details_for_network_transaction_id": {
+            "decrypted_token": {
+              "value": "4895370015293175"
+            },
+            "token_exp_month": {
+              "value": "12"
+            },
+            "token_exp_year": {
+              "value": "2030"
+            },
+            "eci": "07",
+            "token_source": "GOOGLEPAY",
+            "card_network": "VISA"
+          }
+        }
+      }
+    },
+    "payload_recurring_charge_apple_pay_network_transaction_id": {
+      "extends": "recurring_charge",
+      "grpc_req": {
+        "connector_recurring_payment_id": {
+          "connector_mandate_id": null,
+          "network_mandate_id": {
+            "network_transaction_id": "016150703802094"
+          }
+        },
+        "payment_method": {
+          "card": null,
+          "decrypted_wallet_token_details_for_network_transaction_id": {
+            "decrypted_token": {
+              "value": "4895370015293175"
+            },
+            "token_exp_month": {
+              "value": "12"
+            },
+            "token_exp_year": {
+              "value": "2030"
+            },
+            "eci": "07",
+            "token_source": "APPLEPAY",
+            "card_network": "VISA"
+          }
+        }
+      }
+    },
+    "payload_recurring_charge_card_network_transaction_id": {
+      "extends": "recurring_charge",
+      "grpc_req": {
+        "connector_recurring_payment_id": {
+          "connector_mandate_id": null,
+          "network_mandate_id": {
+            "network_transaction_id": "016150703802094"
+          }
+        },
+        "payment_method": {
+          "card": null,
+          "card_details_for_network_transaction_id": {
+            "card_number": {
+              "value": "4111111111111111"
+            },
+            "card_exp_month": {
+              "value": "12"
+            },
+            "card_exp_year": {
+              "value": "2030"
+            },
+            "card_network": "VISA"
+          }
+        }
+      }
     }
   },
   "PaymentService/Authorize": {
@@ -157,6 +459,101 @@
       "grpc_req": {
         "setup_future_usage": "OFF_SESSION"
       }
+    },
+    "payload_cit_saved_card": {
+      "extends": "no3ds_auto_capture_credit_card",
+      "grpc_req": {
+        "is_stored_credential": true,
+        "off_session": false
+      }
+    },
+    "no3ds_fail_payment": {
+      "grpc_req": {
+        "payment_method": {
+          "card": {
+            "card_number": {
+              "value": "4111111111119908"
+            }
+          }
+        }
+      },
+      "assert": {
+        "error.connector_details.code": {
+          "equals": "suspicious_activity"
+        },
+        "error.connector_details.message": null
+      }
+    },
+    "payload_no3ds_auto_capture_google_pay_guest": {
+      "extends": "no3ds_auto_capture_google_pay_decrypted",
+      "grpc_req": {
+        "customer": null,
+        "connector_customer_id": null,
+        "setup_future_usage": null
+      }
+    },
+    "payload_no3ds_manual_capture_google_pay_guest": {
+      "extends": "no3ds_auto_capture_google_pay_decrypted",
+      "grpc_req": {
+        "customer": null,
+        "connector_customer_id": null,
+        "setup_future_usage": null,
+        "capture_method": "MANUAL"
+      }
+    },
+    "payload_no3ds_manual_capture_google_pay_decrypted": {
+      "extends": "no3ds_auto_capture_google_pay_decrypted",
+      "grpc_req": {
+        "capture_method": "MANUAL"
+      }
+    },
+    "payload_no3ds_manual_capture_google_pay_decrypted_cit": {
+      "extends": "no3ds_auto_capture_google_pay_decrypted_cit",
+      "grpc_req": {
+        "capture_method": "MANUAL"
+      }
+    },
+    "payload_no3ds_auto_capture_apple_pay_guest": {
+      "extends": "no3ds_auto_capture_apple_pay_decrypted",
+      "grpc_req": {
+        "customer": null,
+        "connector_customer_id": null,
+        "setup_future_usage": null
+      }
+    },
+    "payload_no3ds_manual_capture_apple_pay_guest": {
+      "extends": "no3ds_auto_capture_apple_pay_decrypted",
+      "grpc_req": {
+        "customer": null,
+        "connector_customer_id": null,
+        "setup_future_usage": null,
+        "capture_method": "MANUAL"
+      }
+    },
+    "payload_no3ds_manual_capture_apple_pay_decrypted": {
+      "extends": "no3ds_auto_capture_apple_pay_decrypted",
+      "grpc_req": {
+        "capture_method": "MANUAL"
+      }
+    },
+    "payload_no3ds_manual_capture_apple_pay_decrypted_cit": {
+      "extends": "no3ds_auto_capture_apple_pay_decrypted_cit",
+      "grpc_req": {
+        "capture_method": "MANUAL"
+      }
+    },
+    "payload_no3ds_auto_capture_apple_pay_encrypted": {
+      "extends": "no3ds_auto_capture_apple_pay_decrypted",
+      "grpc_req": {
+        "payment_method": {
+          "apple_pay_sdk": {
+            "payment_data": {
+              "decrypted_data": null,
+              "encrypted_data": "<apple_pay_encrypted_payment_data_base64>"
+            }
+          }
+        }
+      }
     }
   },
   "PaymentService/Get": {
@@ -202,6 +599,18 @@
     "refund_sync_with_reason": {
       "pre_request_http": {
         "timeout_secs": 31
+      }
+    }
+  },
+  "EventService/HandleEvent": {
+    "invalid_signature": {
+      "assert": {
+        "event_status": null,
+        "event_type": {
+          "one_of": [
+            "PAYMENT_INTENT_SUCCESS"
+          ]
+        }
       }
     }
   }
