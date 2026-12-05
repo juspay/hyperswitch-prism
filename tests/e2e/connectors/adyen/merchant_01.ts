@@ -1,4 +1,7 @@
-import { connectorFromFile } from "../../framework/connector.js";
+import {
+  cardCreditConnectorAccount,
+  connectorFromFile,
+} from "../../framework/connector.js";
 import type { ScenarioId } from "../../scenarios/catalog.js";
 
 const asynchronousCapture = {
@@ -21,11 +24,18 @@ const asynchronousCapture = {
 } as const;
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
+  baseConnectorAccount: cardCreditConnectorAccount,
   threeDsChallenge: {
-    password: "password",
-    frameSelector: "iframe:visible",
+    // https://docs.adyen.com/development-resources/testing/3d-secure-2-authentication/
+    kind: "submit-form",
+    frameSelectors: ["iframe:visible"],
+    fields: [{ selector: 'input[type="password"]', value: "password" }],
+    submitSelector: "#buttonSubmit",
   },
   exclude: {
+    "webhooks/payments/payment-status-update": {
+      reason: "Adyen signed replay requires its own sandbox webhook signing configuration and event profile.",
+    },
     "payments/create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm": {
       reason: "External 3DS validation is owned by Stripe using documented sandbox data.",
     },
@@ -93,7 +103,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
         },
       },
     },
-    "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm":
+    "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-redirect-challenge":
       {
         requests: {
           createPayment: {
