@@ -551,7 +551,9 @@ impl<T: PaymentMethodDataTypes>
         let auth = TravelhubAuthType::try_from(&item.connector_config)?;
 
         let payment_method_data = &item.request.payment_method_data;
-        let is_auto_capture = !crate::utils::is_manual_capture(item.request.capture_method);
+        // Zero-value authorization validates the card without capturing funds.
+        let is_auto_capture = item.request.money.amount() != MinorUnit::zero()
+            && !crate::utils::is_manual_capture(item.request.capture_method);
         let billing_address = build_travelhub_billing_address(item);
 
         let payment = match payment_method_data {
@@ -947,8 +949,8 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TravelhubPaymentsResp
         let status = if redirection_data.is_some() {
             AttemptStatus::AuthenticationPending
         } else if result == &TravelhubResult::Approved {
-            let is_auto_capture =
-                !crate::utils::is_manual_capture(item.router_data.request.capture_method);
+            let is_auto_capture = item.router_data.request.money.amount() != MinorUnit::zero()
+                && !crate::utils::is_manual_capture(item.router_data.request.capture_method);
             if is_auto_capture {
                 AttemptStatus::Charged
             } else {
@@ -1256,8 +1258,8 @@ impl TryFrom<ResponseRouterData<TravelhubPSyncResponse, Self>>
         }
 
         let status = if result == &TravelhubResult::Approved {
-            let is_auto_capture =
-                !crate::utils::is_manual_capture(item.router_data.request.capture_method);
+            let is_auto_capture = item.router_data.request.money.amount() != MinorUnit::zero()
+                && !crate::utils::is_manual_capture(item.router_data.request.capture_method);
             if is_auto_capture {
                 AttemptStatus::Charged
             } else {
