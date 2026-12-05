@@ -3,17 +3,61 @@
 use common_enums::{BankType, CountryAlpha2, Currency, PayoutStatus};
 use common_utils::types::FloatMajorUnit;
 use domain_types::payouts::payout_method_data::LocalBankTransferPayout;
+use domain_types::payouts::payouts_types::PayoutCustomer;
 use domain_types::router_data::ConnectorSpecificConfig;
 use hyperswitch_masking::{PeekInterface, Secret};
 
 use super::transformers::{
-    account_type_code, cashout_account_fields, json_value_to_string, map_cashout_status,
-    pix_key_type, validate_cancel_status, validator_signature_message,
+    account_type_code, build_cashout_account_fields, cashout_phone, json_value_to_string,
+    map_cashout_status, pix_key_type, validate_cancel_status, validate_cashout_country,
+    validate_cashout_requirements, validator_signature_message, CashoutValidationData,
     D24BankAccountEligibilityRequest, D24EligibilityBankAccount, D24EligibilityRequest,
-    D24EligibilityResponse, D24PayoutAuthType, D24PayoutErrorBody, D24PayoutErrorResponse,
-    D24PayoutGetResponse, D24PayoutRequest, D24PayoutResponse, D24PayoutStatusRequest,
-    D24PayoutVoidRequest, D24PayoutVoidResponse,
+    D24EligibilityResponse, D24KeyType, D24PayoutAuthType, D24PayoutErrorBody,
+    D24PayoutErrorResponse, D24PayoutGetResponse, D24PayoutRequest, D24PayoutResponse,
+    D24PayoutStatusRequest, D24PayoutVoidRequest, D24PayoutVoidResponse,
 };
+
+#[test]
+fn cashout_country_validation_rejects_unimplemented_destinations() {
+    assert!(validate_cashout_country(CountryAlpha2::BR).is_ok());
+    assert!(validate_cashout_country(CountryAlpha2::CR).is_ok());
+    assert!(validate_cashout_country(CountryAlpha2::US).is_err());
+}
+
+#[test]
+fn cashout_phone_uses_international_format_without_duplicating_prefix() {
+    let mut customer = PayoutCustomer {
+        name: None,
+        email: None,
+        merchant_customer_id: None,
+        connector_customer_id: None,
+        phone_number: Some(Secret::new("12345678".to_owned())),
+        phone_country_code: Some("502".to_owned()),
+        date_of_birth: None,
+    };
+    assert_eq!(
+        cashout_phone(CountryAlpha2::GT, Some(&customer))
+            .as_ref()
+            .map(|p| p.peek().as_str()),
+        Some("+50212345678")
+    );
+    customer.phone_number = Some(Secret::new("+50212345678".to_owned()));
+    assert_eq!(
+        cashout_phone(CountryAlpha2::GT, Some(&customer))
+            .as_ref()
+            .map(|p| p.peek().as_str()),
+        Some("+50212345678")
+    );
+    customer.phone_number = Some(Secret::new("12345678".to_owned()));
+    customer.phone_country_code = None;
+    assert_eq!(
+        cashout_phone(CountryAlpha2::GT, Some(&customer))
+            .as_ref()
+            .map(|p| p.peek().as_str()),
+        Some("12345678")
+    );
+    assert!(cashout_phone(CountryAlpha2::GT, None).is_none());
+}
 
 #[test]
 fn parses_flat_cashout_error() {
@@ -90,6 +134,7 @@ fn cashout_request_masks_sensitive_values_in_debug() {
         beneficiary_lastname: Some(Secret::new("Surname".to_owned())),
         email: None,
         phone: None,
+        address: Some(Secret::new("Secret Street 123".to_owned())),
         bank_code: Some("072".to_owned()),
         bank_account: Secret::new("021790064060296642".to_owned()),
         bank_branch: None,
@@ -103,6 +148,7 @@ fn cashout_request_masks_sensitive_values_in_debug() {
     assert!(!debug.contains("cashout-login"));
     assert!(!debug.contains("cashout-pass"));
     assert!(!debug.contains("021790064060296642"));
+    assert!(!debug.contains("Secret Street 123"));
     assert_eq!(
         serde_json::to_value(request)
             .expect("cashout request should serialize")
@@ -110,6 +156,169 @@ fn cashout_request_masks_sensitive_values_in_debug() {
             .and_then(serde_json::Value::as_str),
         Some("072")
     );
+}
+
+#[test]
+fn additional_country_bank_accounts_follow_documented_formats() {
+    let cases = [
+        (CountryAlpha2::AR, Currency::ARS, "0123456789012345678901"),
+        (CountryAlpha2::BO, Currency::BOB, "12345"),
+        (CountryAlpha2::GT, Currency::GTQ, "12345"),
+        (CountryAlpha2::CA, Currency::CAD, "12345"),
+        (CountryAlpha2::CO, Currency::COP, "12345678"),
+        (CountryAlpha2::EC, Currency::USD, "12345"),
+        (CountryAlpha2::PY, Currency::PYG, "12345"),
+        (CountryAlpha2::PE, Currency::PEN, "00219300153895206813"),
+        (
+            CountryAlpha2::CR,
+            Currency::CRC,
+            "cr05 0152 0200 1026 2840 66",
+        ),
+    ];
+    let phone = Secret::new("+50212345678".to_owned());
+    let email = Secret::new("person@example.com".to_owned());
+    let address = Secret::new("Street 123".to_owned());
+    for (country, currency, raw_account) in cases {
+        let bank = LocalBankTransferPayout {
+            bank_code: Some("001".to_owned()),
+            bank_account_number: Some(Secret::new(raw_account.to_owned())),
+            bank_branch: Some(Secret::new("12345".to_owned())),
+            bank_account_type: Some(BankType::Checking),
+            beneficiary_lastname: Some(Secret::new("Surname".to_owned())),
+            document_type: Some("ID".to_owned()),
+            ..Default::default()
+        };
+        let (account, branch) =
+            build_cashout_account_fields(country, &bank, Some(&phone), Some(&email))
+                .expect("account should map");
+        assert!(
+            validate_cashout_requirements(CashoutValidationData {
+                country,
+                currency,
+                bank: &bank,
+                account: &account,
+                branch: branch.as_ref(),
+                phone: Some(&phone),
+                address: Some(&address),
+            })
+            .is_ok(),
+            "{country}"
+        );
+        if country == CountryAlpha2::CR {
+            assert_eq!(account.peek(), "CR05015202001026284066");
+        }
+        assert!(validate_cashout_requirements(CashoutValidationData {
+            country,
+            currency: Currency::JPY,
+            bank: &bank,
+            account: &account,
+            branch: branch.as_ref(),
+            phone: Some(&phone),
+            address: Some(&address),
+        })
+        .is_err());
+        let invalid_account = Secret::new("invalid".to_owned());
+        assert!(validate_cashout_requirements(CashoutValidationData {
+            country,
+            currency,
+            bank: &bank,
+            account: &invalid_account,
+            branch: branch.as_ref(),
+            phone: Some(&phone),
+            address: Some(&address),
+        })
+        .is_err());
+        if country == CountryAlpha2::CO {
+            assert!(validate_cashout_requirements(CashoutValidationData {
+                country,
+                currency,
+                bank: &bank,
+                account: &account,
+                branch: branch.as_ref(),
+                phone: None,
+                address: Some(&address),
+            })
+            .is_ok());
+            assert!(validate_cashout_requirements(CashoutValidationData {
+                country,
+                currency,
+                bank: &bank,
+                account: &account,
+                branch: branch.as_ref(),
+                phone: Some(&phone),
+                address: None,
+            })
+            .is_err());
+        }
+        if country == CountryAlpha2::GT {
+            let bad_phone = Secret::new("12345678".to_owned());
+            assert!(validate_cashout_requirements(CashoutValidationData {
+                country,
+                currency,
+                bank: &bank,
+                account: &account,
+                branch: branch.as_ref(),
+                phone: Some(&bad_phone),
+                address: Some(&address),
+            })
+            .is_err());
+        }
+    }
+}
+
+#[test]
+fn additional_rails_map_empty_account_and_selected_key() {
+    let phone = Secret::new("+573104028587".to_owned());
+    let email = Secret::new("person@example.com".to_owned());
+    for (country, code) in [
+        (CountryAlpha2::CA, "10000"),
+        (CountryAlpha2::CO, "10003"),
+        (CountryAlpha2::CO, "20000"),
+        (CountryAlpha2::CO, "20001"),
+        (CountryAlpha2::CO, "20002"),
+        (CountryAlpha2::PE, "901"),
+        (CountryAlpha2::PE, "902"),
+    ] {
+        let bank = LocalBankTransferPayout {
+            bank_code: Some(code.to_owned()),
+            document_id: Some(Secret::new("document".to_owned())),
+            ..Default::default()
+        };
+        let (account, branch) =
+            build_cashout_account_fields(country, &bank, Some(&phone), Some(&email))
+                .expect("rail should map");
+        assert_eq!(account.peek(), "");
+        if code == "10000" || code.starts_with("2000") {
+            assert_eq!(branch.as_ref().map(|value| value.peek().as_str()), Some(""));
+        }
+    }
+    let bank = LocalBankTransferPayout {
+        bank_code: Some("20003".to_owned()),
+        bank_account_number: Some(Secret::new("random-key".to_owned())),
+        ..Default::default()
+    };
+    let (account, branch) = build_cashout_account_fields(CountryAlpha2::CO, &bank, None, None)
+        .expect("Bre-B random key should map");
+    assert_eq!(account.peek(), "random-key");
+    assert_eq!(branch.as_ref().map(|value| value.peek().as_str()), Some(""));
+    let bank = LocalBankTransferPayout {
+        bank_code: Some("10000".to_owned()),
+        ..Default::default()
+    };
+    assert!(build_cashout_account_fields(CountryAlpha2::CA, &bank, None, None).is_err());
+    for (country, code) in [
+        (CountryAlpha2::PE, "901"),
+        (CountryAlpha2::PE, "902"),
+        (CountryAlpha2::CO, "20000"),
+        (CountryAlpha2::CO, "20001"),
+        (CountryAlpha2::CO, "20002"),
+    ] {
+        let bank = LocalBankTransferPayout {
+            bank_code: Some(code.to_owned()),
+            ..Default::default()
+        };
+        assert!(build_cashout_account_fields(country, &bank, None, None).is_err());
+    }
 }
 
 #[test]
@@ -307,7 +516,23 @@ fn validator_empty_204_body_deserializes_as_empty_response() {
 
 #[test]
 fn pix_and_mexican_bank_codes_are_country_specific() {
-    assert_eq!(pix_key_type(CountryAlpha2::BR, Some("10000")), Some(10000));
+    assert_eq!(
+        pix_key_type(CountryAlpha2::BR, Some("10000")),
+        Some(D24KeyType::Phone)
+    );
+    assert_eq!(
+        pix_key_type(CountryAlpha2::BR, Some("10001")),
+        Some(D24KeyType::Email)
+    );
+    assert_eq!(
+        pix_key_type(CountryAlpha2::BR, Some("10002")),
+        Some(D24KeyType::Document)
+    );
+    assert_eq!(
+        pix_key_type(CountryAlpha2::BR, Some("10003")),
+        Some(D24KeyType::Random)
+    );
+    assert_eq!(pix_key_type(CountryAlpha2::CO, Some("10003")), None);
     assert_eq!(pix_key_type(CountryAlpha2::MX, Some("10000")), None);
     assert_eq!(pix_key_type(CountryAlpha2::BR, Some("10008")), None);
 }
@@ -325,7 +550,7 @@ fn cashout_formats_pix_keys_and_kiosko_accounts() {
             ..Default::default()
         };
         let (account, branch) =
-            cashout_account_fields(CountryAlpha2::BR, &bank, Some(&phone), Some(&email))
+            build_cashout_account_fields(CountryAlpha2::BR, &bank, Some(&phone), Some(&email))
                 .expect("documented Pix account should map");
         assert_eq!(
             account.peek(),
@@ -337,27 +562,27 @@ fn cashout_formats_pix_keys_and_kiosko_accounts() {
         bank_code: Some("10008".to_owned()),
         ..Default::default()
     };
-    let (account, _) = cashout_account_fields(CountryAlpha2::MX, &bank, None, None)
+    let (account, _) = build_cashout_account_fields(CountryAlpha2::MX, &bank, None, None)
         .expect("Kiosko should use an empty account");
     assert_eq!(account.peek(), "");
     let bank = LocalBankTransferPayout {
         bank_code: Some("10000".to_owned()),
         ..Default::default()
     };
-    assert!(cashout_account_fields(CountryAlpha2::BR, &bank, None, None).is_err());
-    assert!(cashout_account_fields(CountryAlpha2::MX, &bank, Some(&phone), None).is_err());
+    assert!(build_cashout_account_fields(CountryAlpha2::BR, &bank, None, None).is_err());
+    assert!(build_cashout_account_fields(CountryAlpha2::MX, &bank, Some(&phone), None).is_err());
     let bank = LocalBankTransferPayout {
         bank_code: Some("10000".to_owned()),
         bank_account_number: Some(Secret::new("unexpected-key".to_owned())),
         ..Default::default()
     };
-    assert!(cashout_account_fields(CountryAlpha2::BR, &bank, Some(&phone), None).is_err());
+    assert!(build_cashout_account_fields(CountryAlpha2::BR, &bank, Some(&phone), None).is_err());
     for code in ["10001", "10002", "10003"] {
         let bank = LocalBankTransferPayout {
             bank_code: Some(code.to_owned()),
             ..Default::default()
         };
-        assert!(cashout_account_fields(CountryAlpha2::BR, &bank, None, None).is_err());
+        assert!(build_cashout_account_fields(CountryAlpha2::BR, &bank, None, None).is_err());
     }
 }
 
