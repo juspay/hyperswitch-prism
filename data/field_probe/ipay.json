@@ -1,0 +1,703 @@
+{
+  "connector": "ipay",
+  "flows": {
+    "authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: authenticate flow for ipay"
+      }
+    },
+    "authorize": {
+      "Ach": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "AchBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Affirm": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Afterpay": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Alfamart": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "AliPayRedirect": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "AmazonPayRedirect": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "ApplePay": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Bacs": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "BacsBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "BancontactCard": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "BcaBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Becs": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "BillDeskRedirect": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Bizum": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Blik": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Bluecode": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "BniVaBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Boleto": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "BriVaBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Card": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "CashappQr": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "CashfreeRedirect": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "CimbVaBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "ClassicReward": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Crypto": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Dana": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "DanamonVaBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "DuitNow": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "EVoucher": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "EaseBuzzRedirect": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Efecty": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Eft": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Eps": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "FamilyMart": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "GCash": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Giropay": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Givex": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "GoPay": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "GooglePay": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "GooglePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Ideal": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Indomaret": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "IndonesianBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "InstantBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "InstantBankTransferFinland": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "InstantBankTransferPoland": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Interac": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "KakaoPay": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Klarna": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Lawson": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "LazyPayRedirect": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "LocalBankRedirect": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "LocalBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "MandiriVaBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "MbWay": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Mifinity": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "MiniStop": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "MobilePayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Momo": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "MultibancoBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Netbanking": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "OnlineBankingCzechRepublic": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "OnlineBankingFinland": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "OnlineBankingFpx": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "OnlineBankingPoland": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "OnlineBankingSlovakia": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "OnlineBankingThailand": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "OpenBanking": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "OpenBankingPis": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "OpenBankingUk": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Oxxo": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "PagoEfectivo": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "PayEasy": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "PaySafeCard": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "PayURedirect": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "PaypalRedirect": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "PaypalSdk": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Paysera": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Paze": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "PermataBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "PhonePeRedirect": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Pix": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Przelewy24": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Pse": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "RedCompra": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "RedPagos": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "RevolutPay": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "SamsungPay": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Satispay": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Seicomart": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Sepa": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "SepaBankTransfer": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "SepaGuaranteedDebit": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "SevenEleven": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Skrill": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Sofort": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Swish": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "TouchNGo": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Trustly": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Twint": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "UpiCollect": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "UpiIntent": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "UpiQr": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Vipps": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "WeChatPayQr": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Webpay": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      },
+      "Wero": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      }
+    },
+    "capture": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: capture flow for ipay"
+      }
+    },
+    "create_client_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: client_authentication_token flow for ipay"
+      }
+    },
+    "create_order": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_order_id": "probe_order_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://ecclients-sandbox.btrl.ro/payment/rest/register.do",
+          "method": "Post",
+          "headers": {
+            "authorization": "Basic cHJvYmVfdXNlcjpwcm9iZV9wYXNz",
+            "content-type": "application/x-www-form-urlencoded",
+            "via": "HyperSwitch"
+          },
+          "body": "orderNumber=probe_order_001&amount=1000&currency=840&returnUrl=https%3A%2F%2Fexample.com%2Freturn"
+        }
+      }
+    },
+    "create_server_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_authentication_token flow for ipay"
+      }
+    },
+    "create_server_session_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_session_authentication_token flow for ipay"
+      }
+    },
+    "customer_create": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_connector_customer flow for ipay"
+      }
+    },
+    "customer_get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: get_connector_customer flow for ipay"
+      }
+    },
+    "dispute_accept": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: accept_dispute flow for ipay"
+      }
+    },
+    "dispute_defend": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: defend_dispute flow for ipay"
+      }
+    },
+    "dispute_get": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "dispute_submit_evidence": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: submit_evidence flow for ipay"
+      }
+    },
+    "eligibility": {
+      "default": {
+        "status": "not_supported",
+        "error": "eligibility flow not supported by ipay connector"
+      }
+    },
+    "get": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_merchant_txn_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          }
+        },
+        "sample": {
+          "url": "https://ecclients-sandbox.btrl.ro/payment/rest/getOrderStatusExtended.do",
+          "method": "Post",
+          "headers": {
+            "authorization": "Basic cHJvYmVfdXNlcjpwcm9iZV9wYXNz",
+            "content-type": "application/x-www-form-urlencoded",
+            "via": "HyperSwitch"
+          },
+          "body": "orderId=probe_connector_txn_001"
+        }
+      }
+    },
+    "handle_event": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "incremental_authorization": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: incremental_authorization flow for ipay"
+      }
+    },
+    "parse_event": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "payment_method_eligibility": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "post_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: post_authenticate flow for ipay"
+      }
+    },
+    "pre_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: pre_authenticate flow for ipay"
+      }
+    },
+    "proxy_authorize": {
+      "default": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      }
+    },
+    "proxy_setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for ipay"
+      }
+    },
+    "recurring_charge": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: repeat_payment flow for ipay"
+      }
+    },
+    "recurring_revoke": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: mandate_revoke flow for ipay"
+      }
+    },
+    "refresh": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "refund": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: refund flow for ipay"
+      }
+    },
+    "refund_get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: refund_sync flow for ipay"
+      }
+    },
+    "reverse": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: void_post_capture flow for ipay"
+      }
+    },
+    "setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for ipay"
+      }
+    },
+    "token_authorize": {
+      "default": {
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
+      }
+    },
+    "token_setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for ipay"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ipay"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ipay"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ipay"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ipay"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ipay"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ipay"
+      }
+    },
+    "verify_redirect": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "void": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: void flow for ipay"
+      }
+    }
+  }
+}

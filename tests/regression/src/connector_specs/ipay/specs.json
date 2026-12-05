@@ -1,0 +1,8 @@
+{
+  "connector": "ipay",
+  "supported_suites": [
+    "PaymentService/CreateOrder",
+    "PaymentService/Authorize",
+    "PaymentService/Get"
+  ]
+}
