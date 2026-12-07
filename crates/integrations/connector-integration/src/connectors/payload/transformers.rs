@@ -20,7 +20,7 @@ use domain_types::{
         PaymentsResponseData, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
         ResponseId, SetupMandateRequestData,
     },
-    errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
+    errors::{ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError},
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::{BankDebitData, PaymentMethodData, PaymentMethodDataTypes},
     router_data::{
@@ -42,10 +42,11 @@ pub use super::requests::{
     PayloadRefundRequest, PayloadRepeatPaymentRequest, PayloadVoidRequest,
 };
 pub use super::responses::{
-    PayloadAuthorizeResponse, PayloadCaptureResponse, PayloadCustomerResponse,
-    PayloadErrorResponse, PayloadEventDetails, PayloadPSyncResponse, PayloadPaymentsResponse,
-    PayloadRSyncResponse, PayloadRefundResponse, PayloadRepeatPaymentResponse,
-    PayloadSetupMandateResponse, PayloadVoidResponse, PayloadWebhookEvent, PayloadWebhooksTrigger,
+    PayloadAuthorizeResponse, PayloadCaptureResponse, PayloadCardsResponseData,
+    PayloadCustomerResponse, PayloadErrorResponse, PayloadEventDetails, PayloadPSyncResponse,
+    PayloadPaymentsResponse, PayloadRSyncResponse, PayloadRefundResponse,
+    PayloadRepeatPaymentResponse, PayloadSetupMandateResponse, PayloadVoidResponse,
+    PayloadWebhookEvent, PayloadWebhooksTrigger,
 };
 
 type Error = error_stack::Report<IntegrationError>;
@@ -54,6 +55,29 @@ type ResponseError = error_stack::Report<ConnectorError>;
 // Helper function to check if capture method is manual
 fn is_manual_capture(capture_method: Option<enums::CaptureMethod>) -> bool {
     matches!(capture_method, Some(enums::CaptureMethod::Manual))
+}
+
+// Payload accepts Google Pay / Apple Pay only through Payload.js in the browser
+// (after an Intent); its server API has no field for a wallet token, DPAN
+// cryptogram or ECI — `payment_method.type` is card | bank_account | synthetic.
+// Docs: https://docs.payload.com/v2/pay/digital-wallets/google-pay ,
+// https://docs.payload.com/v2/pay/digital-wallets/apple-pay ,
+// https://docs.payload.com/v2/api-reference/payment_method
+fn payload_wallet_not_supported(wallet_name: &str) -> Error {
+    IntegrationError::NotSupported {
+        message: format!("{wallet_name} server-side token"),
+        connector: "Payload",
+        context: IntegrationErrorContext {
+            suggested_action: Some(format!(
+                "Collect {wallet_name} through Payload.js (Intent + Secure Input) and pay with the resulting payment_method_id token, or use a card / bank account"
+            )),
+            doc_url: Some("https://docs.payload.com/v2/api-reference/payment_method".to_string()),
+            additional_context: Some(format!(
+                "Payload's server API has no field for a {wallet_name} token (encrypted or decrypted); payment_method.type is card | bank_account | synthetic"
+            )),
+        },
+    }
+    .into()
 }
 
 fn get_processing_account_id_from_metadata(
@@ -424,6 +448,97 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let router_data = &item.router_data;
         let metadata = router_data.request.metadata.clone().expose_option();
 
+        // Google Pay / Apple Pay cannot be saved server-side: POST /payment_methods
+        // accepts card | bank_account only, and a wallet payment method is minted only
+        // by a Payload.js payment_method_form Intent in the browser. Refused before the
+        // amount check so zero and non-zero wallet setups get the same reason.
+        // Docs: https://docs.payload.com/v2/pay/digital-wallets/google-pay ,
+        // https://docs.payload.com/v2/pay/digital-wallets/apple-pay ,
+        // https://docs.payload.com/v2/api-reference/payment_method
+        match &router_data.request.payment_method_data {
+            PaymentMethodData::Wallet(wallet_data) => {
+                use domain_types::payment_method_data::WalletData;
+                match wallet_data {
+                    WalletData::GooglePay(_) => {
+                        return Err(payload_wallet_not_supported("Google Pay"))
+                    }
+                    WalletData::ApplePay(_) => {
+                        return Err(payload_wallet_not_supported("Apple Pay"))
+                    }
+                    // Other wallets keep today's behaviour: fall through to the card builder,
+                    // which refuses any non-card payment method (NotSupported "Payment method").
+                    WalletData::AliPayQr(_)
+                    | WalletData::AliPayRedirect(_)
+                    | WalletData::AliPayHkRedirect(_)
+                    | WalletData::BluecodeRedirect {}
+                    | WalletData::AmazonPayRedirect(_)
+                    | WalletData::MomoRedirect(_)
+                    | WalletData::KakaoPayRedirect(_)
+                    | WalletData::GoPayRedirect(_)
+                    | WalletData::GcashRedirect(_)
+                    | WalletData::ApplePayRedirect(_)
+                    | WalletData::ApplePayThirdPartySdk(_)
+                    | WalletData::DanaRedirect {}
+                    | WalletData::GrabpayRedirect {}
+                    | WalletData::GooglePayRedirect(_)
+                    | WalletData::GooglePayThirdPartySdk(_)
+                    | WalletData::MbWayRedirect(_)
+                    | WalletData::MobilePayRedirect(_)
+                    | WalletData::PaypalRedirect(_)
+                    | WalletData::PaypalSdk(_)
+                    | WalletData::Paze(_)
+                    | WalletData::SamsungPay(_)
+                    | WalletData::TwintRedirect {}
+                    | WalletData::VippsRedirect {}
+                    | WalletData::TouchNGoRedirect(_)
+                    | WalletData::WeChatPayRedirect(_)
+                    | WalletData::WeChatPayQr(_)
+                    | WalletData::CashappQr(_)
+                    | WalletData::SwishQr(_)
+                    | WalletData::Mifinity(_)
+                    | WalletData::RevolutPay(_)
+                    | WalletData::MbWay(_)
+                    | WalletData::Satispay(_)
+                    | WalletData::SatispayIntent(_)
+                    | WalletData::SatispayQr(_)
+                    | WalletData::Wero(_)
+                    | WalletData::LazyPayRedirect(_)
+                    | WalletData::PhonePeRedirect(_)
+                    | WalletData::BillDeskRedirect(_)
+                    | WalletData::CashfreeRedirect(_)
+                    | WalletData::PayURedirect(_)
+                    | WalletData::EaseBuzzRedirect(_)
+                    | WalletData::PaymayaRedirect(_)
+                    | WalletData::PayhereRedirect {}
+                    | WalletData::BoostRedirect {}
+                    | WalletData::AliPayPlusRedirect {}
+                    | WalletData::QwikcilverWalletDirect(_)
+                    | WalletData::Skrill(_)
+                    | WalletData::Neteller(_) => {}
+                }
+            }
+            PaymentMethodData::Card(_)
+            | PaymentMethodData::CardWithNoCvc(_)
+            | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::CardRedirect(_)
+            | PaymentMethodData::PayLater(_)
+            | PaymentMethodData::BankRedirect(_)
+            | PaymentMethodData::BankDebit(_)
+            | PaymentMethodData::BankTransfer(_)
+            | PaymentMethodData::Crypto(_)
+            | PaymentMethodData::MandatePayment
+            | PaymentMethodData::Reward
+            | PaymentMethodData::RealTimePayment(_)
+            | PaymentMethodData::Upi(_)
+            | PaymentMethodData::Voucher(_)
+            | PaymentMethodData::GiftCard(_)
+            | PaymentMethodData::PaymentMethodToken(_)
+            | PaymentMethodData::OpenBanking(_)
+            | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::MobilePayment(_) => {}
+        }
+
         match router_data
             .request
             .money
@@ -491,6 +606,37 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         match &router_data.request.payment_method_data {
             PaymentMethodData::Card(_) => {
+                // Payload has no 3DS / authentication API on the transaction or
+                // payment-method objects (https://docs.payload.com/apis/payments/),
+                // so a 3DS card authorization is refused before any call.
+                if router_data.resource_common_data.auth_type
+                    == common_enums::AuthenticationType::ThreeDs
+                {
+                    return Err(IntegrationError::NotSupported {
+                        message: "Cards 3DS".to_string(),
+                        connector: "Payload",
+                        context: IntegrationErrorContext {
+                            suggested_action: Some(
+                                "Retry the card payment with auth_type NO_THREE_DS".to_string(),
+                            ),
+                            doc_url: Some("https://docs.payload.com/apis/payments/".to_string()),
+                            additional_context: Some(
+                                "Payload documents no 3DS authentication API for card transactions"
+                                    .to_string(),
+                            ),
+                        },
+                    }
+                    .into());
+                }
+
+                // Payload documents no stored-credential / CIT / MIT indicator on
+                // POST /transactions (the only initiator field is `initiator.ip`):
+                // https://docs.payload.com/apis/object-reference/transactions/ and
+                // https://docs.payload.com/v2/pay/payment-method-types/card. A
+                // customer-present (CIT) charge is therefore the inline card plus
+                // `customer_id` (connector_customer), with `keep_active` set from
+                // is_mandate_payment(); is_stored_credential / off_session are not
+                // sent on the wire.
                 let is_mandate = router_data.request.is_mandate_payment();
 
                 let payment_data = build_payload_card_request_data(
@@ -521,15 +667,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
                 Ok(Self::PayloadPaymentRequest(Box::new(payment_data)))
             }
-            // Payload connector supports GooglePay and ApplePay wallets, but not yet integrated
+            // Google Pay / Apple Pay (decrypted or encrypted token) are refused before
+            // any call: Payload has no server-side wallet field and accepts wallets only
+            // via Payload.js (https://docs.payload.com/v2/pay/digital-wallets/google-pay ,
+            // https://docs.payload.com/v2/pay/digital-wallets/apple-pay).
             PaymentMethodData::Wallet(wallet_data) => match wallet_data {
-                domain_types::payment_method_data::WalletData::GooglePay(_)
-                | domain_types::payment_method_data::WalletData::ApplePay(_) => {
-                    Err(IntegrationError::NotImplemented(
-                        "Payment method".to_string(),
-                        Default::default(),
-                    )
-                    .into())
+                domain_types::payment_method_data::WalletData::GooglePay(_) => {
+                    Err(payload_wallet_not_supported("Google Pay"))
+                }
+                domain_types::payment_method_data::WalletData::ApplePay(_) => {
+                    Err(payload_wallet_not_supported("Apple Pay"))
                 }
                 _ => Err(IntegrationError::NotSupported {
                     message: "Wallet".to_string(),
@@ -655,20 +802,52 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             None
         };
 
-        // RepeatPayment flow requires a mandate reference
+        // RepeatPayment charges a saved Payload payment method (pm_...) by id. The
+        // request is payment-method agnostic, so a connector mandate id minted from
+        // any originating payment method is accepted.
         let mandate_id = match &router_data.request.mandate_reference {
             domain_types::connector_types::MandateReferenceId::ConnectorMandateId(
                 connector_mandate_ref,
             ) => connector_mandate_ref.get_connector_mandate_id().ok_or(
                 IntegrationError::MissingRequiredField {
                     field_name: "connector_mandate_id",
-                    context: Default::default(),
+                    context: IntegrationErrorContext {
+                        suggested_action: Some(
+                            "Pass the Payload payment_method_id (pm_...) returned by SetupRecurring as the connector mandate id".to_string(),
+                        ),
+                        doc_url: Some(
+                            "https://docs.payload.com/apis/object-reference/transactions/"
+                                .to_string(),
+                        ),
+                        additional_context: Some(
+                            "Payload recurring charges are sent as payment_method_id on POST /transactions"
+                                .to_string(),
+                        ),
+                    },
                 },
             )?,
-            _ => {
-                return Err(IntegrationError::MissingRequiredField {
-                    field_name: "connector_mandate_id for RepeatPayment",
-                    context: Default::default(),
+            // Payload's transaction object has no network-transaction-id or
+            // stored-credential field (`initiator` carries only `ip`), so a
+            // recurring payment by network transaction id cannot be sent — for
+            // cards and decrypted wallet tokens alike.
+            // Docs: https://docs.payload.com/apis/object-reference/transactions/ ,
+            // https://docs.payload.com/v2/api-reference/transaction
+            domain_types::connector_types::MandateReferenceId::NetworkMandateId(_)
+            | domain_types::connector_types::MandateReferenceId::NetworkTokenWithNTI(_) => {
+                return Err(IntegrationError::NotSupported {
+                    message: "Network transaction id based recurring payment".to_string(),
+                    connector: "Payload",
+                    context: IntegrationErrorContext {
+                        suggested_action: Some(
+                            "Charge the saved Payload payment method with a connector mandate id (payment_method_id) instead".to_string(),
+                        ),
+                        doc_url: Some(
+                            "https://docs.payload.com/v2/api-reference/transaction".to_string(),
+                        ),
+                        additional_context: Some(
+                            "Payload's transaction object has no network transaction id or stored-credential field".to_string(),
+                        ),
+                    },
                 }
                 .into())
             }
@@ -729,16 +908,23 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
 // TryFrom implementations for response bodies
 
-impl From<responses::PayloadPaymentStatus> for common_enums::AttemptStatus {
-    fn from(item: responses::PayloadPaymentStatus) -> Self {
-        match item {
-            responses::PayloadPaymentStatus::Authorized => Self::Authorized,
-            responses::PayloadPaymentStatus::Processed => Self::Charged,
-            responses::PayloadPaymentStatus::Processing => Self::Pending,
-            responses::PayloadPaymentStatus::Rejected
-            | responses::PayloadPaymentStatus::Declined => Self::Failure,
-            responses::PayloadPaymentStatus::Voided => Self::Voided,
+// Payment status mapping per https://docs.payload.com/apis/object-reference/transactions/
+// (Hyperswitch reference: hyperswitch_connectors payload/transformers.rs). `Unknown` returns
+// None so the caller keeps the attempt's previous status instead of guessing a terminal one.
+pub(crate) fn get_attempt_status(
+    item: responses::PayloadPaymentStatus,
+) -> Option<common_enums::AttemptStatus> {
+    match item {
+        responses::PayloadPaymentStatus::Authorized => {
+            Some(common_enums::AttemptStatus::Authorized)
         }
+        responses::PayloadPaymentStatus::Processed => Some(common_enums::AttemptStatus::Charged),
+        responses::PayloadPaymentStatus::Processing => Some(common_enums::AttemptStatus::Pending),
+        responses::PayloadPaymentStatus::Rejected | responses::PayloadPaymentStatus::Declined => {
+            Some(common_enums::AttemptStatus::Failure)
+        }
+        responses::PayloadPaymentStatus::Voided => Some(common_enums::AttemptStatus::Voided),
+        responses::PayloadPaymentStatus::Unknown => None,
     }
 }
 
@@ -751,7 +937,8 @@ fn handle_payment_response<F, T>(
 ) -> RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData> {
     match response {
         PayloadPaymentsResponse::PayloadCardsResponse(card_response) => {
-            let status = common_enums::AttemptStatus::from(card_response.status);
+            let mapped_status = get_attempt_status(card_response.status);
+            let status = mapped_status.unwrap_or(router_data.resource_common_data.status);
 
             let mandate_reference = if is_mandate_payment {
                 let connector_payment_method_id = card_response
@@ -831,9 +1018,11 @@ fn handle_payment_response<F, T>(
 
             // Create a mutable copy to set the status
             let mut router_data_with_status = router_data;
-            router_data_with_status
-                .resource_common_data
-                .set_status(status);
+            if let Some(mapped_status) = mapped_status {
+                router_data_with_status
+                    .resource_common_data
+                    .set_status(mapped_status);
+            }
 
             RouterDataV2 {
                 resource_common_data: PaymentFlowData {
@@ -988,6 +1177,8 @@ impl From<responses::RefundStatus> for enums::RefundStatus {
             responses::RefundStatus::Processed => Self::Success,
             responses::RefundStatus::Processing => Self::Pending,
             responses::RefundStatus::Declined | responses::RefundStatus::Rejected => Self::Failure,
+            // Undocumented status: non-terminal, never Success/Failure (fail closed).
+            responses::RefundStatus::Unknown => Self::Pending,
         }
     }
 }
@@ -1013,18 +1204,6 @@ impl TryFrom<ResponseRouterData<PayloadRefundResponse, Self>>
     }
 }
 
-// Webhook helper function to parse incoming webhook events
-pub fn parse_webhook_event(
-    body: &[u8],
-) -> Result<PayloadWebhookEvent, error_stack::Report<IntegrationError>> {
-    serde_json::from_slice::<PayloadWebhookEvent>(body).change_context(
-        IntegrationError::NotImplemented(
-            "webhook body decoding failed".to_string(),
-            Default::default(),
-        ),
-    )
-}
-
 // RSync response
 impl TryFrom<ResponseRouterData<PayloadRefundResponse, Self>>
     for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
@@ -1046,49 +1225,94 @@ impl TryFrom<ResponseRouterData<PayloadRefundResponse, Self>>
     }
 }
 
-// Webhook event transformation
+// Refund status carried by a `refund` webhook: `triggered_on.value` is "the transaction's
+// current status value" (https://docs.payload.com/v2/pay/webhooks). An absent or
+// unparsable value is `Unknown`, which maps to a non-terminal Pending (fail closed).
+pub fn get_refund_webhook_status(details: &PayloadEventDetails) -> responses::RefundStatus {
+    match details.value.as_ref() {
+        Some(value) => serde_json::from_value::<responses::RefundStatus>(value.clone())
+            .unwrap_or(responses::RefundStatus::Unknown),
+        None => responses::RefundStatus::Unknown,
+    }
+}
+
+// Webhook event transformation. Payment triggers follow the Hyperswitch reference
+// (hyperswitch_connectors payload/transformers.rs); `refund` is classified by
+// `triggered_on.value` per https://docs.payload.com/v2/pay/webhooks
+// ("`refund`: A refund transaction is created").
 pub fn get_event_type_from_trigger(
-    trigger: PayloadWebhooksTrigger,
+    webhook: &PayloadWebhookEvent,
 ) -> domain_types::connector_types::EventType {
-    match trigger {
+    use domain_types::connector_types::EventType;
+    match webhook.trigger {
         // Payment Success Events
-        PayloadWebhooksTrigger::Processed => {
-            domain_types::connector_types::EventType::PaymentIntentSuccess
-        }
-        PayloadWebhooksTrigger::Authorized => {
-            domain_types::connector_types::EventType::PaymentIntentAuthorizationSuccess
-        }
+        PayloadWebhooksTrigger::Processed => EventType::PaymentIntentSuccess,
+        PayloadWebhooksTrigger::Authorized => EventType::PaymentIntentAuthorizationSuccess,
         // Payment Processing Events
         PayloadWebhooksTrigger::Payment | PayloadWebhooksTrigger::AutomaticPayment => {
-            domain_types::connector_types::EventType::PaymentIntentProcessing
+            EventType::PaymentIntentProcessing
         }
         // Payment Failure Events
         PayloadWebhooksTrigger::Decline
         | PayloadWebhooksTrigger::Reject
-        | PayloadWebhooksTrigger::BankAccountReject => {
-            domain_types::connector_types::EventType::PaymentIntentFailure
-        }
+        | PayloadWebhooksTrigger::BankAccountReject => EventType::PaymentIntentFailure,
         PayloadWebhooksTrigger::Void | PayloadWebhooksTrigger::Reversal => {
-            domain_types::connector_types::EventType::PaymentIntentCancelled
+            EventType::PaymentIntentCancelled
         }
-        // Refund Events
-        PayloadWebhooksTrigger::Refund => domain_types::connector_types::EventType::RefundSuccess,
+        // Refund Events: status from triggered_on.value
+        PayloadWebhooksTrigger::Refund => match get_refund_webhook_status(&webhook.triggered_on) {
+            responses::RefundStatus::Processed => EventType::RefundSuccess,
+            responses::RefundStatus::Declined | responses::RefundStatus::Rejected => {
+                EventType::RefundFailure
+            }
+            responses::RefundStatus::Processing | responses::RefundStatus::Unknown => {
+                EventType::RefundProcessing
+            }
+        },
         // Dispute Events
-        PayloadWebhooksTrigger::Chargeback => {
-            domain_types::connector_types::EventType::DisputeOpened
-        }
-        PayloadWebhooksTrigger::ChargebackReversal => {
-            domain_types::connector_types::EventType::DisputeWon
-        }
-        // Other payment-related events - treat as generic payment processing
+        PayloadWebhooksTrigger::Chargeback => EventType::DisputeOpened,
+        PayloadWebhooksTrigger::ChargebackReversal => EventType::DisputeWon,
+        // Not a payment/refund status change of this connector
         PayloadWebhooksTrigger::PaymentActivationStatus
         | PayloadWebhooksTrigger::Credit
         | PayloadWebhooksTrigger::Deposit
         | PayloadWebhooksTrigger::PaymentLinkStatus
         | PayloadWebhooksTrigger::ProcessingStatus
         | PayloadWebhooksTrigger::TransactionOperation
-        | PayloadWebhooksTrigger::TransactionOperationClear => {
-            domain_types::connector_types::EventType::PaymentIntentProcessing
+        | PayloadWebhooksTrigger::TransactionOperationClear
+        | PayloadWebhooksTrigger::Unknown => EventType::IncomingWebhookEventUnspecified,
+    }
+}
+
+// Payment status carried by a payment webhook trigger (Hyperswitch reference
+// hyperswitch_connectors payload/transformers.rs). Non-payment triggers are rejected.
+impl TryFrom<&PayloadWebhooksTrigger> for responses::PayloadPaymentStatus {
+    type Error = error_stack::Report<WebhookError>;
+
+    fn try_from(trigger: &PayloadWebhooksTrigger) -> Result<Self, Self::Error> {
+        match trigger {
+            PayloadWebhooksTrigger::Processed => Ok(Self::Processed),
+            PayloadWebhooksTrigger::Authorized => Ok(Self::Authorized),
+            PayloadWebhooksTrigger::Payment
+            | PayloadWebhooksTrigger::AutomaticPayment
+            | PayloadWebhooksTrigger::Reversal => Ok(Self::Processing),
+            PayloadWebhooksTrigger::Decline
+            | PayloadWebhooksTrigger::Reject
+            | PayloadWebhooksTrigger::BankAccountReject => Ok(Self::Declined),
+            PayloadWebhooksTrigger::Void => Ok(Self::Voided),
+            PayloadWebhooksTrigger::Refund
+            | PayloadWebhooksTrigger::Credit
+            | PayloadWebhooksTrigger::Deposit
+            | PayloadWebhooksTrigger::PaymentActivationStatus
+            | PayloadWebhooksTrigger::PaymentLinkStatus
+            | PayloadWebhooksTrigger::ProcessingStatus
+            | PayloadWebhooksTrigger::Chargeback
+            | PayloadWebhooksTrigger::ChargebackReversal
+            | PayloadWebhooksTrigger::TransactionOperation
+            | PayloadWebhooksTrigger::TransactionOperationClear
+            | PayloadWebhooksTrigger::Unknown => {
+                Err(error_stack::report!(WebhookError::WebhookEventTypeNotFound))
+            }
         }
     }
 }
