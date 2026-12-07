@@ -160,6 +160,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "proto/sdk_config.proto",
             "proto/payouts.proto",
             "proto/surcharge.proto",
+            "proto/settlement.proto",
             "proto/frm.proto",
         ],
         &["proto"],

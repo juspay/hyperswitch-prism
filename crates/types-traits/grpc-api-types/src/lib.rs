@@ -25,6 +25,10 @@ pub mod surcharge {
     pub use super::types::*;
 }
 
+pub mod settlement {
+    pub use super::types::*;
+}
+
 pub mod frm {
     pub use super::types::*;
 }

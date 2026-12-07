@@ -1,0 +1,129 @@
+// Copyright (c) Juspay Technologies. All rights reserved.
+//
+// Package: ucs.v2
+// File: settlement.proto
+//
+// Overview:
+//   This file defines the data types and request/response messages for the
+//   SettlementService API. It lets merchants read and close a processor's
+//   transaction batch.
+//
+//   A "batch" is the connector-side group of captured transactions for one
+//   scope (merchant / store / terminal / device) that the processor settles
+//   together. Prism does not own or persist batches; it reads or closes the
+//   connector's batch. This is not request batching and not a payout.
+//
+//   A closed batch has been sent for settlement. It does NOT mean the funds
+//   reached the merchant's bank account.
+//
+// Related Files:
+//   - services.proto       — gRPC service definitions
+
+syntax = "proto3";
+
+package types;
+
+import "common_types.proto";
+import "payment.proto";
+
+option go_package = "github.com/juspay/connector-service/crates/types-traits/grpc-api-types/proto;proto";
+
+// ============================================================================
+// SETTLEMENT ENUMS
+// ============================================================================
+
+// Status of a batch read or close. Distinct from SettlementStatus in
+// payment.proto, which is the per-payment settled / not-settled flag.
+// Each RPC returns a subset:
+//   SettleBatch     -> CLOSED, PENDING, NO_OPEN_BATCH, FAILED, UNKNOWN
+//   GetBatchDetails -> OPEN, CLOSED, SETTLED, NO_OPEN_BATCH, FAILED
+enum BatchSettlementStatus {
+  BATCH_SETTLEMENT_STATUS_UNSPECIFIED = 0;
+  BATCH_SETTLEMENT_STATUS_OPEN = 1;           // Batch is accepting transactions
+  BATCH_SETTLEMENT_STATUS_CLOSED = 2;         // Batch sealed and sent for settlement (not paid)
+  BATCH_SETTLEMENT_STATUS_SETTLED = 3;        // Funded; only where the connector reports it
+  BATCH_SETTLEMENT_STATUS_PENDING = 4;        // Processor still working; check again later
+  BATCH_SETTLEMENT_STATUS_NO_OPEN_BATCH = 5;  // Nothing open to read or settle
+  BATCH_SETTLEMENT_STATUS_FAILED = 6;         // Close rejected, or batch errored/declined
+  BATCH_SETTLEMENT_STATUS_UNKNOWN = 7;        // Outcome unclear; check GetBatchDetails before any retry
+  // BATCH_SETTLEMENT_STATUS_SUBMITTED is reserved for processors that accept
+  // a close and seal the batch asynchronously.
+}
+
+// ============================================================================
+// SETTLEMENT TOTALS
+// ============================================================================
+
+// One total line, e.g. category=credit, card_network=visa, metric=sales.
+// card_network is absent for a category aggregate. Aggregates and per-network
+// lines overlap and must not be added together.
+message SettlementTotalsEntry {
+  string category = 1;                 // e.g. "credit", "debit", "gift"
+  optional string card_network = 2;    // e.g. "visa"; absent for an aggregate
+  string metric = 3;                   // e.g. "sales", "refunds"
+  optional string amount = 4;          // Decimal string in major units, e.g. "123.45"
+  optional int64 count = 5;            // Number of transactions
+}
+
+// Totals for one currency.
+message SettlementTotalsBucket {
+  optional Currency currency = 1;      // Absent when the connector does not report one
+  optional string net_amount = 2;      // Only when the connector supplies a net amount
+  repeated SettlementTotalsEntry entries = 3;
+}
+
+message SettlementTotals {
+  repeated SettlementTotalsBucket buckets = 1;
+}
+
+// ============================================================================
+// SETTLEMENT REQUESTS
+// ============================================================================
+
+// Close the connector's open batch and send it for settlement.
+message SettlementServiceSettleBatchRequest {
+  // Caller reference for this close request. Generated and stored by the
+  // caller before the call.
+  optional string merchant_settlement_id = 1;
+  // Terminal / lane / device whose batch is closed. Connectors that scope
+  // batches per terminal use it; others ignore it.
+  optional string terminal_id = 2;
+  // Connector batch id, for connectors that close a specific batch by id.
+  // Connectors that only close the current batch ignore it.
+  optional string connector_batch_id = 3;
+}
+
+// Read the details and totals of the connector's open batch without closing it.
+message SettlementServiceGetBatchDetailsRequest {
+  // Caller reference for this request. Use a new value on every call.
+  optional string merchant_request_id = 1;
+  // Terminal / lane / device whose batch is read.
+  optional string terminal_id = 2;
+  // Connector batch id, for connectors that look up a batch by id.
+  optional string connector_batch_id = 3;
+}
+
+// ============================================================================
+// SETTLEMENT RESPONSES
+// ============================================================================
+
+message SettlementServiceSettleBatchResponse {
+  optional string merchant_settlement_id = 1;    // Echo of the request reference
+  BatchSettlementStatus status = 2;
+  optional string connector_settlement_id = 3;   // Connector id of this close operation
+  optional string connector_batch_id = 4;        // Id of the closed batch, when returned
+  optional string settlement_date = 5;           // Business date the batch settles under (YYYY-MM-DD)
+  optional SettlementTotals totals = 6;          // Final totals of the closed batch, when returned
+  uint32 status_code = 7;                        // HTTP status code from the connector
+  optional ErrorInfo error = 8;                  // Error details when status is FAILED or UNKNOWN
+}
+
+message SettlementServiceGetBatchDetailsResponse {
+  optional string merchant_request_id = 1;       // Echo of the request reference
+  BatchSettlementStatus status = 2;
+  optional string connector_batch_id = 3;        // Id of the batch, when returned
+  optional string settlement_date = 4;           // Business date the batch settles under (YYYY-MM-DD)
+  optional SettlementTotals totals = 5;          // Current totals; a preview, not the final amount
+  uint32 status_code = 6;                        // HTTP status code from the connector
+  optional ErrorInfo error = 7;                  // Error details when the read failed
+}
