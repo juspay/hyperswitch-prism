@@ -325,12 +325,6 @@ Organize scenarios by resource, operation under test, payment method, and releva
 ```text
 scenarios/
 ├── payments/
-│   ├── cancel/
-│   │   ├── full-void-authorized-payment.spec.ts
-│   │   └── partial-void-authorized-payment.planned.ts
-│   ├── capture/
-│   │   ├── overcapture-authorized-payment.spec.ts
-│   │   └── partial-capture-authorized-payment.spec.ts
 │   ├── create-confirm/
 │   │   ├── card/
 │   │   │   ├── one-time/
@@ -356,10 +350,16 @@ scenarios/
 │   │   │           └── no3ds/
 │   │   │               └── setup-mandate-then-recurring.spec.ts
 │   │   └── wallet/
-│   ├── incremental-authorization/
-│   │   └── increase-authorized-amount.spec.ts
-│   └── retrieve/
-│       └── force-sync-payment.spec.ts
+│   ├── capture/
+│   │   ├── overcapture-authorized-payment.spec.ts
+│   │   └── partial-capture-authorized-payment.spec.ts
+│   ├── cancel/
+│   │   ├── full-void-authorized-payment.spec.ts
+│   │   └── partial-void-authorized-payment.planned.ts
+│   ├── retrieve/
+│   │   └── force-sync-payment.spec.ts
+│   └── incremental-authorization/
+│       └── increase-authorized-amount.spec.ts
 ├── refunds/
 │   ├── create/
 │   │   ├── full-refund-captured-payment.spec.ts
