@@ -3036,6 +3036,12 @@ pub struct ElavonEfsTokenResponse {
     pub ssl_3ds2_exp: Option<String>,
     #[serde(default)]
     pub ssl_3ds2_error: Option<String>,
+    #[serde(default, rename = "errorCode")]
+    pub error_code: Option<String>,
+    #[serde(default, rename = "errorName")]
+    pub error_name: Option<String>,
+    #[serde(default, rename = "errorMessage")]
+    pub error_message: Option<String>,
 }
 
 impl TryFrom<ResponseRouterData<ElavonEfsTokenResponse, Self>>
@@ -3056,10 +3062,28 @@ impl TryFrom<ResponseRouterData<ElavonEfsTokenResponse, Self>>
         // method rather than per 3DS payment. On a terminal without 3DS2, Converge answers with
         // `ssl_3ds2_error` and no token: that must not fail a payment that does not use 3DS, so
         // an empty token is cached instead. The 3DS legs refuse an empty token with a clear error.
+        // Gateway errors (bad credentials, bad PIN) also come back as HTTP 200, with `errorCode`
+        // and no `ssl_3ds2_*` field; those fail the token call.
         let token = response
             .ssl_3ds2_token
             .filter(|token| !token.peek().trim().is_empty());
         if token.is_none() {
+            if response.ssl_3ds2_error.is_none() {
+                return Ok(Self {
+                    response: Err(ErrorResponse {
+                        status_code: item.http_code,
+                        code: response
+                            .error_code
+                            .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+                        message: response
+                            .error_message
+                            .unwrap_or_else(|| "Elavon EFSTOKEN returned no token".to_string()),
+                        reason: response.error_name,
+                        ..Default::default()
+                    }),
+                    ..item.router_data
+                });
+            }
             tracing::info!(
                 ssl_3ds2_error = ?response.ssl_3ds2_error,
                 "Elavon EFSTOKEN returned no token; 3DS2 is not available on this terminal"
@@ -3210,7 +3234,12 @@ fn get_purchase_date() -> Result<String, error_stack::Report<IntegrationError>> 
         common_utils::date_time::DateFormat::YYYYMMDDHHmmss,
     )
     .change_context(IntegrationError::RequestEncodingFailed {
-        context: Default::default(),
+        context: IntegrationErrorContext {
+            additional_context: Some(
+                "Could not format the EMV 3DS purchaseDate (YYYYMMDDHHMMSS)".to_string(),
+            ),
+            ..Default::default()
+        },
     })
 }
 
@@ -3248,7 +3277,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             _ => {
                 return Err(report!(IntegrationError::NotImplemented(
                     "Elavon 3DS authenticates card payments only".to_string(),
-                    Default::default()
+                    IntegrationErrorContext {
+                        additional_context: Some(format!(
+                            "PreAuthenticate received payment method {:?} ({:?})",
+                            common.payment_method,
+                            request.payment_method_type.or(common.payment_method_type)
+                        )),
+                        ..Default::default()
+                    }
                 )))
             }
         };
@@ -3299,7 +3335,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .and_then(|billing| billing.address.as_ref());
 
         Ok(Self {
-            message_id: common_utils::fp_utils::generate_uuid_v4(),
+            // Optional, 1-50 characters; the payment's reference ties retries together.
+            message_id: fit_to_length(&common.connector_request_reference_id, 50),
             client_start_protocol_version: CLIENT_START_PROTOCOL_VERSION,
             client_end_protocol_version: CLIENT_END_PROTOCOL_VERSION,
             a_req: ElavonAReq {
@@ -3319,7 +3356,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     .number_of_digits_after_decimal_point()
                     .change_context(IntegrationError::InvalidDataFormat {
                         field_name: "currency",
-                        context: Default::default(),
+                        context: IntegrationErrorContext {
+                            additional_context: Some(format!(
+                                "{currency} has no minor-unit exponent for purchaseExponent"
+                            )),
+                            ..Default::default()
+                        },
                     })?
                     .to_string(),
                 purchase_date: get_purchase_date()?,
@@ -3371,7 +3413,8 @@ impl ElavonThreeDsError {
                 .error_description
                 .unwrap_or_else(|| "Elavon 3DS error".to_string()),
             reason: self.error_detail,
-            attempt_status: Some(FlowStatus::Payment(AttemptStatus::AuthenticationFailed)),
+            // An EMV error message is an integration problem, not an issuer decision.
+            attempt_status: None,
             connector_transaction_id: self.three_ds_server_trans_id,
             network_decline_code: None,
             network_advice_code: None,
@@ -3453,10 +3496,18 @@ impl ElavonThreeDsResult {
     fn failure(&self, status_code: u16) -> ErrorResponse {
         ErrorResponse {
             status_code,
-            code: serde_json::to_value(&self.trans_status)
-                .ok()
-                .and_then(|value| value.as_str().map(str::to_string))
-                .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+            code: match self.trans_status {
+                TransactionStatus::Success => "Y",
+                TransactionStatus::Failure => "N",
+                TransactionStatus::VerificationNotPerformed => "U",
+                TransactionStatus::NotVerified => "A",
+                TransactionStatus::Rejected => "R",
+                TransactionStatus::ChallengeRequired => "C",
+                TransactionStatus::ChallengeRequiredDecoupledAuthentication => "D",
+                TransactionStatus::InformationOnly => "I",
+                TransactionStatus::SecurePaymentConfirmationRequired => "S",
+            }
+            .to_string(),
             message: "3DS authentication failed".to_string(),
             reason: self
                 .trans_status_reason
@@ -3505,7 +3556,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let http_code = item.http_code;
         let (status, response) = match item.response {
             ElavonThreeDsAuthenticateResponse::Error { error } => (
-                AttemptStatus::AuthenticationFailed,
+                item.router_data.resource_common_data.status,
                 Err(error.into_error_response(http_code)),
             ),
             ElavonThreeDsAuthenticateResponse::Result { a_res, creq } => {
@@ -3643,7 +3694,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let http_code = item.http_code;
         let (status, response) = match item.response {
             ElavonThreeDsChallengeResultResponse::Error { error } => (
-                AttemptStatus::AuthenticationFailed,
+                item.router_data.resource_common_data.status,
                 Err(error.into_error_response(http_code)),
             ),
             ElavonThreeDsChallengeResultResponse::Result(result) if result.is_authenticated() => (
@@ -3686,7 +3737,8 @@ pub(super) fn build_three_ds_error_response(
             code: NO_ERROR_CODE.to_string(),
             message: "Elavon 3DS Server error".to_string(),
             reason: Some(String::from_utf8_lossy(&res.response).into_owned()),
-            attempt_status: Some(FlowStatus::Payment(AttemptStatus::AuthenticationFailed)),
+            // An expired token (401) or a 5xx is not an issuer decision.
+            attempt_status: None,
             connector_transaction_id: None,
             network_decline_code: None,
             network_advice_code: None,

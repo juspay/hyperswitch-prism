@@ -244,6 +244,44 @@ fn three_ds_authenticate_response_parses_frictionless_challenge_and_error() {
 }
 
 #[test]
+fn three_ds_challenge_result_response_parses_success_failure_and_error() {
+    use common_enums::TransactionStatus;
+    use ElavonThreeDsChallengeResultResponse as R;
+    let success: R = serde_json::from_str(
+        r#"{"messageType":"RReq","messageVersion":"2.2.0","threeDSServerTransID":"t","dsTransID":"d","acsTransID":"a","transStatus":"Y","authenticationValue":"cavv","eci":"05"}"#,
+    )
+    .expect("RReq");
+    match success {
+        R::Result(result) => {
+            assert_eq!(result.trans_status, TransactionStatus::Success);
+            assert_eq!(result.eci.as_deref(), Some("05"));
+            assert_eq!(
+                result.authentication_value.map(|value| value.expose()),
+                Some("cavv".to_string())
+            );
+        }
+        R::Error { .. } => panic!("expected a challenge result"),
+    }
+    let failed: R = serde_json::from_str(
+        r#"{"threeDSServerTransID":"t","transStatus":"N","transStatusReason":"01"}"#,
+    )
+    .expect("failed RReq");
+    assert!(matches!(
+        failed,
+        R::Result(ref result) if result.trans_status == TransactionStatus::Failure
+            && result.trans_status_reason.as_deref() == Some("01")
+    ));
+    let error: R = serde_json::from_str(
+        r#"{"error":{"errorCode":"305","errorComponent":"S","errorDescription":"Transaction not found","threeDSServerTransID":"t"}}"#,
+    )
+    .expect("error");
+    assert!(matches!(
+        error,
+        R::Error { ref error } if error.error_code.as_deref() == Some("305")
+    ));
+}
+
+#[test]
 fn google_pay_request_carries_external_three_ds_results_only_when_given() {
     let request = |three_ds| WalletPaymentRequest {
         ssl_transaction_type: TransactionType::CcSale,
