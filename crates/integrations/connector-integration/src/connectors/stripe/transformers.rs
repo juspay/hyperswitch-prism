@@ -7,7 +7,10 @@ use common_utils::{
     ext_traits::{ByteSliceExt, Encode, OptionExt},
     pii::{self, Email},
     request::Method,
-    types::{AmountConvertor, MinorUnit, StringMinorUnitForConnector},
+    types::{
+        AmountConvertor, ConnectorCurrencyDecimals, MinorUnit, MinorUnitInConnectorDecimals,
+        StringMinorUnitForConnector,
+    },
 };
 use domain_types::{
     connector_flow::{
@@ -72,6 +75,56 @@ use crate::{
 pub mod auth_headers {
     pub const STRIPE_API_VERSION: &str = "stripe-version";
     pub const STRIPE_VERSION: &str = "2022-11-15";
+}
+
+/// Stripe's decimal digits for each currency, which differ from core only for the special cases in
+/// https://docs.stripe.com/currencies#special-cases
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum StripeCurrencyDecimals {
+    /// Every amount except payouts
+    Payments,
+    /// Payouts, which also take whole units only for HUF and TWD
+    Payouts,
+}
+
+impl ConnectorCurrencyDecimals for StripeCurrencyDecimals {
+    fn number_of_digits_after_decimal_point(
+        &self,
+        currency: common_enums::Currency,
+    ) -> Result<u8, common_enums::CurrencyError> {
+        match currency {
+            // UGX is written with two decimals: 5 UGX is `500`
+            common_enums::Currency::UGX => Ok(2),
+            _ => currency.number_of_digits_after_decimal_point(),
+        }
+    }
+
+    fn is_whole_units_only(&self, currency: common_enums::Currency) -> bool {
+        match currency {
+            common_enums::Currency::UGX | common_enums::Currency::ISK => true,
+            common_enums::Currency::HUF | common_enums::Currency::TWD => {
+                matches!(self, Self::Payouts)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Converts amounts between core and Stripe, using Stripe's decimal digits for each currency
+pub const STRIPE_AMOUNT_CONVERTOR: MinorUnitInConnectorDecimals<StripeCurrencyDecimals> =
+    MinorUnitInConnectorDecimals::new(StripeCurrencyDecimals::Payments);
+
+/// Converts a core amount that is not a request's `Money` (L2/L3 and split payment amounts) to the
+/// amount Stripe expects for `currency`
+fn amount_to_stripe(
+    amount: MinorUnit,
+    currency: common_enums::Currency,
+) -> Result<MinorUnit, error_stack::Report<IntegrationError>> {
+    STRIPE_AMOUNT_CONVERTOR
+        .convert_minor_unit(amount, currency)
+        .change_context(IntegrationError::AmountConversionFailed {
+            context: Default::default(),
+        })
 }
 
 const OFF_SESSION_MANDATE_PAYMENT_METHODS: &[StripePaymentMethodType] =
@@ -465,15 +518,16 @@ pub struct StripeLineItemsData {
     pub line_items: Option<HashMap<String, String>>,
 }
 
-fn create_stripe_line_items_data(l2_l3_data: Option<&L2L3Data>) -> Option<StripeLineItemsData> {
-    l2_l3_data.map(|data| {
+fn create_stripe_line_items_data(
+    l2_l3_data: Option<&L2L3Data>,
+    currency: common_enums::Currency,
+) -> Result<Option<StripeLineItemsData>, error_stack::Report<IntegrationError>> {
+    let to_stripe = |amount: MinorUnit| amount_to_stripe(amount, currency);
+    l2_l3_data
+        .map(|data| {
         // Stripe takes tax either at order level or at line-item level, never both.
-        let (line_items, order_tax_amount) = data.get_order_details().map_or(
-            (None, data.get_order_tax_amount()),
-            |order_details| {
-                if order_details.is_empty() {
-                    return (None, data.get_order_tax_amount());
-                }
+        let (line_items, order_tax_amount) = match data.get_order_details() {
+            Some(order_details) if !order_details.is_empty() => {
                 let mut items_map = HashMap::new();
                 let mut has_line_item_tax = false;
 
@@ -484,7 +538,7 @@ fn create_stripe_line_items_data(l2_l3_data: Option<&L2L3Data>) -> Option<Stripe
                     );
                     items_map.insert(
                         format!("amount_details[line_items][{index}][unit_cost]"),
-                        order_item.amount.get_amount_as_i64().to_string(),
+                        to_stripe(order_item.amount)?.get_amount_as_i64().to_string(),
                     );
                     items_map.insert(
                         format!("amount_details[line_items][{index}][quantity]"),
@@ -496,11 +550,11 @@ fn create_stripe_line_items_data(l2_l3_data: Option<&L2L3Data>) -> Option<Stripe
                             product_code.clone(),
                         );
                     }
-                    if let Some(tax_amount) = order_item.total_tax_amount.as_ref() {
+                    if let Some(tax_amount) = order_item.total_tax_amount {
                         has_line_item_tax = true;
                         items_map.insert(
                             format!("amount_details[line_items][{index}][tax][total_tax_amount]"),
-                            tax_amount.get_amount_as_i64().to_string(),
+                            to_stripe(tax_amount)?.get_amount_as_i64().to_string(),
                         );
                     }
                     if let Some(unit_of_measure) = order_item.unit_of_measure.as_ref() {
@@ -509,10 +563,10 @@ fn create_stripe_line_items_data(l2_l3_data: Option<&L2L3Data>) -> Option<Stripe
                             unit_of_measure.clone(),
                         );
                     }
-                    if let Some(line_discount) = order_item.unit_discount_amount.as_ref() {
+                    if let Some(line_discount) = order_item.unit_discount_amount {
                         items_map.insert(
                             format!("amount_details[line_items][{index}][discount_amount]"),
-                            line_discount.get_amount_as_i64().to_string(),
+                            to_stripe(line_discount)?.get_amount_as_i64().to_string(),
                         );
                     }
                     if let Some(commodity_code) = order_item.commodity_code.as_ref() {
@@ -529,22 +583,24 @@ fn create_stripe_line_items_data(l2_l3_data: Option<&L2L3Data>) -> Option<Stripe
                     data.get_order_tax_amount()
                 };
                 (Some(items_map), order_tax)
-            },
-        );
+            }
+            _ => (None, data.get_order_tax_amount()),
+        };
 
-        StripeLineItemsData {
+        Ok(StripeLineItemsData {
             customer_reference: data
                 .get_customer_id()
                 .map(|id| id.get_string_repr().to_string()),
             order_reference: data.get_merchant_order_reference_id(),
             shipping_from_postal_code: data.get_shipping_origin_zip(),
             shipping_to_postal_code: data.get_shipping_zip(),
-            shipping_amount: data.get_shipping_cost(),
-            order_tax_amount,
-            discount_amount: data.get_discount_amount(),
+            shipping_amount: data.get_shipping_cost().map(to_stripe).transpose()?,
+            order_tax_amount: order_tax_amount.map(to_stripe).transpose()?,
+            discount_amount: data.get_discount_amount().map(to_stripe).transpose()?,
             line_items,
-        }
+        })
     })
+    .transpose()
 }
 
 // Field rename is required only in case of serialization as it is passed in the request to the connector.
@@ -3302,14 +3358,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         let charges = match &item.request.split_payments {
             Some(SplitPaymentsDetails::StripeSplitPayment(stripe_split_payment)) => {
+                let application_fee_amount = stripe_split_payment
+                    .application_fees
+                    .map(|fee| amount_to_stripe(fee, item.request.money.currency()))
+                    .transpose()?;
                 match &stripe_split_payment.charge_type {
                     common_enums::PaymentChargeType::Stripe(charge_type) => match charge_type {
                         common_enums::StripeChargeType::Direct => Some(IntentCharges {
-                            application_fee_amount: stripe_split_payment.application_fees,
+                            application_fee_amount,
                             destination_account_id: None,
                         }),
                         common_enums::StripeChargeType::Destination => Some(IntentCharges {
-                            application_fee_amount: stripe_split_payment.application_fees,
+                            application_fee_amount,
                             destination_account_id: Some(Secret::new(
                                 stripe_split_payment.transfer_account_id.clone(),
                             )),
@@ -3419,7 +3479,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             charges: charges_in,
             line_items: create_stripe_line_items_data(
                 item.resource_common_data.l2_l3_data.as_deref(),
-            ),
+                item.request.money.currency(),
+            )?,
             moto: is_moto,
             on_behalf_of,
             error_on_requires_action,
@@ -5732,7 +5793,7 @@ pub(crate) fn build_webhook_dispute_response(
     let amount = domain_types::utils::convert_amount_for_webhook(
         &StringMinorUnitForConnector,
         &domain_types::utils::convert_back_amount_to_money_for_webhook(
-            &common_utils::types::MinorUnitForConnector,
+            &STRIPE_AMOUNT_CONVERTOR,
             amount,
             event_object.currency,
         )?,
@@ -7553,14 +7614,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         let charges = match &item.request.split_payments {
             Some(SplitPaymentsDetails::StripeSplitPayment(stripe_split_payment)) => {
+                let application_fee_amount = stripe_split_payment
+                    .application_fees
+                    .map(|fee| amount_to_stripe(fee, item.request.money.currency()))
+                    .transpose()?;
                 match &stripe_split_payment.charge_type {
                     common_enums::PaymentChargeType::Stripe(charge_type) => match charge_type {
                         common_enums::StripeChargeType::Direct => Some(IntentCharges {
-                            application_fee_amount: stripe_split_payment.application_fees,
+                            application_fee_amount,
                             destination_account_id: None,
                         }),
                         common_enums::StripeChargeType::Destination => Some(IntentCharges {
-                            application_fee_amount: stripe_split_payment.application_fees,
+                            application_fee_amount,
                             destination_account_id: Some(Secret::new(
                                 stripe_split_payment.transfer_account_id.clone(),
                             )),
@@ -7657,7 +7722,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             charges: charges_in,
             line_items: create_stripe_line_items_data(
                 item.resource_common_data.l2_l3_data.as_deref(),
-            ),
+                item.request.money.currency(),
+            )?,
             moto: is_moto,
             on_behalf_of,
             error_on_requires_action: item.request.additional_connector_details.as_ref().and_then(
@@ -8268,5 +8334,70 @@ mod dispute_network_details_tests {
             "a dispute with no network_details must parse"
         );
         assert!(object.and_then(|o| o.network_details).is_none());
+    }
+}
+
+#[cfg(test)]
+mod currency_decimals_tests {
+    use common_enums::Currency;
+    use common_utils::types::{AmountConvertor, MinorUnit, MinorUnitInConnectorDecimals};
+
+    use super::{StripeCurrencyDecimals, STRIPE_AMOUNT_CONVERTOR};
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn amounts_are_written_in_stripe_currency_decimals() {
+        let payouts = MinorUnitInConnectorDecimals::new(StripeCurrencyDecimals::Payouts);
+        let convert = |amount: i64, currency: Currency| {
+            STRIPE_AMOUNT_CONVERTOR.convert_minor_unit(MinorUnit::new(amount), currency)
+        };
+
+        // UGX is written with two decimals: 5 UGX is `500`
+        assert_eq!(
+            convert(5, Currency::UGX).expect("UGX conversion"),
+            MinorUnit::new(500)
+        );
+        let ugx = STRIPE_AMOUNT_CONVERTOR
+            .convert_back(MinorUnit::new(500), Currency::UGX)
+            .expect("UGX conversion back");
+        assert_eq!(
+            (ugx.amount(), ugx.currency()),
+            (MinorUnit::new(5), Currency::UGX)
+        );
+        assert!(STRIPE_AMOUNT_CONVERTOR
+            .convert_back(MinorUnit::new(550), Currency::UGX)
+            .is_err());
+
+        // ISK takes whole units only
+        assert_eq!(
+            convert(1000, Currency::ISK).expect("whole ISK conversion"),
+            MinorUnit::new(1000)
+        );
+        assert!(convert(1045, Currency::ISK).is_err());
+
+        // HUF and TWD take whole units only for payouts
+        for currency in [Currency::HUF, Currency::TWD] {
+            assert_eq!(
+                convert(1045, currency).expect("fractional payment conversion"),
+                MinorUnit::new(1045)
+            );
+            assert!(payouts
+                .convert_minor_unit(MinorUnit::new(1045), currency)
+                .is_err());
+            assert_eq!(
+                payouts
+                    .convert_minor_unit(MinorUnit::new(1000), currency)
+                    .expect("whole payout conversion"),
+                MinorUnit::new(1000)
+            );
+        }
+
+        // Other currencies are unchanged
+        for (amount, currency) in [(1045, Currency::USD), (5, Currency::JPY)] {
+            assert_eq!(
+                convert(amount, currency).expect("unchanged conversion"),
+                MinorUnit::new(amount)
+            );
+        }
     }
 }
