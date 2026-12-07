@@ -466,7 +466,7 @@ pub(super) fn build_payments_response_result(
                 .response_message
                 .clone()
                 .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-            reason: response.response_message.clone(),
+            reason: response.detailed_error_message(),
             status_code: http_code,
             connector_transaction_id: Some(response.transaction_id.clone()),
             network_decline_code: diagnostics.network_decline_code,
