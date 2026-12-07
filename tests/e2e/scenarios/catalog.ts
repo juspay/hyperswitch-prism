@@ -4,7 +4,7 @@ import { createScenarioResolver } from "../framework/scenario.js";
 export const scenarioIds = [
   "payments/cancel/full-void-authorized-payment",
   "payments/capture/overcapture-authorized-payment",
-  "payments/capture/capture-authorized-payment",
+  "payments/capture/partial-capture-authorized-payment",
   "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm",
   "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-then-confirm",
   "payments/create-confirm/card/one-time/no3ds/manual-capture-create-confirm",

@@ -325,7 +325,13 @@ Organize scenarios by resource, operation under test, payment method, and releva
 ```text
 scenarios/
 ├── payments/
-│   ├── 01-create-confirm/
+│   ├── cancel/
+│   │   ├── full-void-authorized-payment.spec.ts
+│   │   └── partial-void-authorized-payment.planned.ts
+│   ├── capture/
+│   │   ├── overcapture-authorized-payment.spec.ts
+│   │   └── partial-capture-authorized-payment.spec.ts
+│   ├── create-confirm/
 │   │   ├── card/
 │   │   │   ├── one-time/
 │   │   │   │   ├── no3ds/
@@ -350,16 +356,10 @@ scenarios/
 │   │   │           └── no3ds/
 │   │   │               └── setup-mandate-then-recurring.spec.ts
 │   │   └── wallet/
-│   ├── 02-capture/
-│   │   ├── capture-authorized-payment.spec.ts
-│   │   └── overcapture-authorized-payment.spec.ts
-│   ├── 03-retrieve/
-│   │   └── force-sync-payment.spec.ts
-│   ├── 04-cancel/
-│   │   ├── full-void-authorized-payment.spec.ts
-│   │   └── partial-void-authorized-payment.planned.ts
-│   └── 05-incremental-authorization/
-│       └── increase-authorized-amount.spec.ts
+│   ├── incremental-authorization/
+│   │   └── increase-authorized-amount.spec.ts
+│   └── retrieve/
+│       └── force-sync-payment.spec.ts
 ├── refunds/
 │   ├── create/
 │   │   ├── full-refund-captured-payment.spec.ts
@@ -375,13 +375,13 @@ scenarios/
 
 Order item `amount` is per unit: the sum of `amount * quantity` must equal the payment amount. The scenario sends two units at 3000 minor units each and checks the returned item fields. Inline customer creation supplies a fresh customer ID; processor-side customer creation is connector-dependent and is not universally required.
 
-`01-create-confirm/` groups initial payment journeys. In filenames, `create-confirm` means creation with `confirm: true`; `create-then-confirm` means separate requests. Use the explicit filename prefixes `automatic-capture` and `manual-capture`.
+`create-confirm/` groups initial payment journeys. In filenames, `create-confirm` means creation with `confirm: true`; `create-then-confirm` means separate requests. Use the explicit filename prefixes `automatic-capture` and `manual-capture`.
 
 Recurring specs belong under their reference mechanism and mandate-setup authentication, for example `recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring.spec.ts`. Each owns mandate setup followed by a subsequent payment. The `no3ds` and `three-ds` branches describe setup authentication, not authentication repeated on the subsequent recurring payment. Add network-transaction-ID variants only where supported.
 
 Later operations have separate directories. Their specs declare required payment state and history, including authentication where relevant, rather than repeating every authorization dimension. Keep capture, cancel, retrieve and refund scenarios flat until implemented method-specific behavior warrants grouping. Wallets use wallet-specific variations instead of universally inheriting card's authentication tree.
 
-Payment retrieval and forced synchronization share `payments/03-retrieve/`, following HS's GET payment endpoint and its `force_sync` option. The partial-refund spec includes a separate force-sync test for connectors with a verified refund-sync flow.
+Payment retrieval and forced synchronization share `payments/retrieve/`, following HS's GET payment endpoint and its `force_sync` option. The partial-refund spec includes a separate force-sync test for connectors with a verified refund-sync flow.
 
 SDK-driven journeys can share these same payment groupings. Make SDK execution explicit in the filename, for example `automatic-capture-create-then-confirm-with-sdk.spec.ts`, and exercise the actual browser checkout. Reuse shared setup, API operations and checks; keep browser interactions and the journey visible in the spec. SDK setup and implementation will be introduced with the first such scenario.
 
