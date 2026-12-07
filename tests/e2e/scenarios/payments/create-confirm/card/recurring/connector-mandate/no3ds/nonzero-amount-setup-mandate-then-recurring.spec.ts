@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { test } from "../../../../../../../framework/fixtures.js";
+import { request } from "../../../../../../../framework/request.js";
 import { scenarioFromFile } from "../../../../../../catalog.js";
 import {
   createAddress,
@@ -9,8 +10,7 @@ import {
   createCustomerAcceptance,
   createOrderItem,
   createReference,
-  testReturnUrl,
-} from "../../../../../../../test-data.js";
+} from "../../../../../../../test-data/index.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "No3DS card mandate — nonzero setup then recurring charge",
@@ -33,7 +33,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, databaseEvidence, report, expected }) => {
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const customer = createCustomer();
@@ -51,40 +51,37 @@ test(
     const setupPayment = await report.step(
       "Create, confirm and capture the mandate setup payment",
       async () => {
-        const response = await payments.createPayment("mandate-setup", {
-          profile_id: merchant.profileId,
-          amount: 6000,
-          currency: "USD",
-          confirm: true,
-          authentication_type: "no_three_ds",
-          capture_method: "automatic",
-          payment_method: "card",
-          payment_method_type: "credit",
-          payment_method_data: { card: createCard(connector.card) },
-          billing: {
-            address: billingAddress,
-            phone,
-            email: customer.email,
-          },
-          shipping: {
-            address: shippingAddress,
-            phone,
-            email: customer.email,
-          },
-          browser_info: browserInfo,
-          customer,
-          customer_acceptance: customerAcceptance,
-          setup_future_usage: "off_session",
-          mandate_data: {
+        const response = await payments.createPayment(
+          "mandate-setup",
+          request("payments/card-mandate-payment.json", {
+            profile_id: merchant.profileId,
+            confirm: true,
+            authentication_type: "no_three_ds",
+            capture_method: "automatic",
+            payment_method_data: { card: createCard(connector.card) },
+            billing: {
+              address: billingAddress,
+              phone,
+              email: customer.email,
+            },
+            shipping: {
+              address: shippingAddress,
+              phone,
+              email: customer.email,
+            },
+            browser_info: browserInfo,
+            customer,
             customer_acceptance: customerAcceptance,
-            mandate_type: { multi_use: null },
-          },
-          description: setupDescription,
-          metadata: setupMetadata,
-          merchant_order_reference_id: setupOrderReference,
-          order_details: setupOrderDetails,
-          return_url: testReturnUrl,
-        });
+            mandate_data: {
+              customer_acceptance: customerAcceptance,
+              mandate_type: { multi_use: null },
+            },
+            description: setupDescription,
+            metadata: setupMetadata,
+            merchant_order_reference_id: setupOrderReference,
+            order_details: setupOrderDetails,
+          }),
+        );
 
         const expectedSetup = expected("mandate-setup-fields", {
           status: "succeeded",
@@ -189,7 +186,7 @@ test(
     await report.step(
       "Verify the reusable mandate recorded by HS",
       async () => {
-        const recorded = await payments.readRecordedMandate(mandateId);
+        const recorded = await databaseEvidence.readMandate(mandateId);
         await report.check(
           "Recorded mandate",
           {
@@ -213,21 +210,21 @@ test(
     const recurringPayment = await report.step(
       "Charge the mandate without resending card data",
       async () => {
-        const response = await payments.createPayment("recurring-payment", {
-          profile_id: merchant.profileId,
-          amount: 2500,
-          currency: "USD",
-          confirm: true,
-          authentication_type: "no_three_ds",
-          capture_method: "automatic",
-          customer_id: customer.id,
-          mandate_id: mandateId,
-          off_session: true,
-          description: recurringDescription,
-          metadata: recurringMetadata,
-          merchant_order_reference_id: recurringOrderReference,
-          return_url: testReturnUrl,
-        });
+        const response = await payments.createPayment(
+          "recurring-payment",
+          request("payments/card-recurring-payment.json", {
+            profile_id: merchant.profileId,
+            confirm: true,
+            authentication_type: "no_three_ds",
+            capture_method: "automatic",
+            customer_id: customer.id,
+            mandate_id: mandateId,
+            off_session: true,
+            description: recurringDescription,
+            metadata: recurringMetadata,
+            merchant_order_reference_id: recurringOrderReference,
+          }),
+        );
 
         const expectedRecurring = expected("recurring-payment-fields", {
           status: "succeeded",
@@ -297,7 +294,7 @@ test(
     );
 
     await report.step("Verify the recorded recurring charge", async () => {
-      const recorded = await payments.readRecordedPayment(
+      const recorded = await databaseEvidence.readPayment(
         recurringPayment.payment_id,
       );
       await report.check(
