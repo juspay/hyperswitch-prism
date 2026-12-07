@@ -19,6 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.07.1
+
+### Features
+
+- **connector:**
+  - [TRAVELHUB] zero dollar auth support ([#3000](https://github.com/juspay/connector-service/pull/3000)) ([`68c148c`](https://github.com/juspay/connector-service/commit/68c148c55683b4451250b893ae1ee6590051d8a0))
+  - [Multisafepay] Add cards and googlepay support ([#2980](https://github.com/juspay/connector-service/pull/2980)) ([`0762fd4`](https://github.com/juspay/connector-service/commit/0762fd4a166432a3ce7fa787d6b982ce8333c77c))
+
+**Full Changelog:** [`2026.12.07.0...2026.12.07.1`](https://github.com/juspay/connector-service/compare/2026.12.07.0...2026.12.07.1)
+
+- - -
+
 ## 2026.12.07.0
 
 ### Features

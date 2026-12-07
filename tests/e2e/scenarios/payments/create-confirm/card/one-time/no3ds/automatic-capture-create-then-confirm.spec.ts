@@ -9,14 +9,15 @@ import {
   createOrderItem,
   createReference,
   testReturnUrl,
-} from "../../../../../../test-data.js";
+} from "../../../../../../test-data/index.js";
+import { request } from "../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "One-time No3DS card — automatic capture, create then confirm",
   description:
-    "Separate server confirmation with automatic capture and a new customer. POST /payments with confirm=false, then POST /payments/{id}/confirm using the server key.",
+    "Create a payment without confirming it, check the eligible checkout methods with client authentication, then confirm it with the server key and automatic capture.",
   verifies:
-    "Check requires_confirmation before confirmation, then succeeded and a charged UCS attempt. Also verify ownership, error fields, amounts, preserved checkout details and no mandate setup.",
+    "Check requires_confirmation and eligible card credit before confirmation, then verify a successful charge, UCS routing, ownership, amounts, and preserved checkout details.",
   requirements: {
     connectorAccount: {
       paymentMethodsEnabled: [
@@ -25,6 +26,7 @@ const scenario = scenarioFromFile(import.meta.url, {
           payment_method_types: [
             {
               payment_method_type: "credit",
+              card_networks: ["Visa"],
             },
           ],
         },
@@ -36,7 +38,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, paymentMethods, databaseEvidence, report, expected }) => {
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const customer = createCustomer();
@@ -52,7 +54,7 @@ test(
     const created = await report.step(
       "Create payment without confirmation",
       async () => {
-        const response = await payments.createPayment("initial-payment", {
+        const response = await payments.createPayment("initial-payment", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",
@@ -75,7 +77,7 @@ test(
           merchant_order_reference_id: orderReference,
           order_details: orderDetails,
           return_url: testReturnUrl,
-        });
+        }));
 
         await report.check(
           "Created payment",
@@ -96,6 +98,40 @@ test(
           ({ actual, expected }) => expect(actual).toEqual(expected),
         );
         return response;
+      },
+    );
+
+    await report.step(
+      "Verify checkout offers credit cards for this payment",
+      async () => {
+        const response = await paymentMethods.listEligibleForPayment(created);
+        const methods = response.payment_methods;
+        const offersCredit =
+          Array.isArray(methods) &&
+          methods.some(
+            (method: unknown) =>
+              isObject(method) &&
+              method.payment_method === "card" &&
+              Array.isArray(method.payment_method_types) &&
+              method.payment_method_types.some(
+                (type: unknown) =>
+                  isObject(type) &&
+                  type.payment_method_type === "credit" &&
+                  Array.isArray(type.card_networks) &&
+                  type.card_networks.some(
+                    (network: unknown) =>
+                      isObject(network) &&
+                      network.card_network === "Visa" &&
+                      Array.isArray(network.eligible_connectors) &&
+                      network.eligible_connectors.includes(connector.id),
+                  ),
+              ),
+          );
+        await report.check(
+          "HS offers Visa credit through the configured connector",
+          { actual: offersCredit, expected: true },
+          ({ actual, expected }) => expect(actual).toBe(expected),
+        );
       },
     );
 
@@ -228,7 +264,7 @@ test(
 
     // Read stored facts without triggering connector synchronization.
     await report.step("Verify recorded automatic payment", async () => {
-      const recorded = await payments.readRecordedPayment(payment.payment_id);
+      const recorded = await databaseEvidence.readPayment(payment.payment_id);
       await report.check(
         "Recorded payment outcome",
         {
@@ -245,3 +281,7 @@ test(
     });
   },
 );
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
