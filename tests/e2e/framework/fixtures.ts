@@ -12,6 +12,7 @@ import { DatabaseEvidence } from "./evidence/database.js";
 import { Report } from "./reporting/report.js";
 import { UcsAudit } from "./evidence/ucs-audit.js";
 import type { JsonObject, JsonValue } from "./json.js";
+import { configuration } from "./runtime/configuration.js";
 import type { Scenario } from "./scenario.js";
 import { setupMerchant, type TestMerchant } from "./setup/merchant.js";
 import { WebhookReplay } from "./webhooks/replay.js";
@@ -78,6 +79,23 @@ const fixtures = base.extend<
     },
     { option: true },
   ],
+  page: async ({ page }, use) => {
+    const hs = new URL(configuration.hyperswitchBaseUrl);
+    const loopbackHosts = ["localhost", "127.0.0.1"];
+    if (hs.protocol === "http:" && loopbackHosts.includes(hs.hostname) && hs.port !== "8080") {
+      // The local HS image can advertise port 8080 even when Compose publishes another port.
+      await page.route(
+        (url) => url.protocol === "http:" && loopbackHosts.includes(url.hostname) &&
+          url.port === "8080" && url.pathname.startsWith("/payments/"),
+        (route) => {
+          const url = new URL(route.request().url());
+          url.host = hs.host;
+          return route.continue({ url: url.href });
+        },
+      );
+    }
+    await use(page);
+  },
   _overrides: [
     async ({ connector, scenario }, use, info) => {
       const exclusion = connector.exclude?.[scenario.id];

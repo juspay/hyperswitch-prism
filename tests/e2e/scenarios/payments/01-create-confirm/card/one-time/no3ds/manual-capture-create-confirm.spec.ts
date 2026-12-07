@@ -254,6 +254,16 @@ test(
       );
     });
 
+    if (connector.sandboxCardChecks?.synchronousCapture) {
+      await report.step("Retrieve the fully captured payment", async () => {
+        const response = await payments.retrievePayment(payment.payment_id, { force_sync: false });
+        expect(response).toMatchObject({
+          payment_id: payment.payment_id, status: "succeeded",
+          amount_received: 6000, amount_capturable: 0,
+        });
+      });
+    }
+
     await report.step("Verify recorded capture response", async () => {
       const recorded = await databaseEvidence.readPayment(payment.payment_id);
       await report.check(

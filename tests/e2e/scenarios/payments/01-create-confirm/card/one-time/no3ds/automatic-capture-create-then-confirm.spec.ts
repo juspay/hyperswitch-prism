@@ -368,3 +368,70 @@ test.describe(() => {
     }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
   });
 });
+
+test("No3DS automatic capture with shipping cost", async ({
+  connector, customer, merchant, payments, databaseEvidence, report,
+}) => {
+  const browserInfo = createBrowserInfo();
+  const payment = await report.step("Create the payment with a shipping cost", async () => {
+    const response = await payments.createPayment("shipping-payment", {
+      profile_id: merchant.profileId,
+      amount: 6000,
+      currency: "USD",
+      shipping_cost: 50,
+      confirm: false,
+      authentication_type: "no_three_ds",
+      capture_method: "automatic",
+      payment_method: "card",
+      payment_method_type: "credit",
+      payment_method_data: { card: createCard(connector.card) },
+      customer_id: customer.id,
+      billing: { address: createAddress(), email: customer.email },
+      shipping: { address: createAddress({ line1: "2" }), email: customer.email },
+      browser_info: browserInfo,
+      return_url: testReturnUrl,
+    });
+    expect(response).toMatchObject({ status: "requires_confirmation", amount: 6000, currency: "USD" });
+    return response;
+  });
+
+  const capturedFields = {
+    payment_id: payment.payment_id,
+    status: "succeeded",
+    amount: 6000,
+    currency: "USD",
+    shipping_cost: 50,
+    net_amount: 6050,
+    amount_received: 6050,
+    connector: connector.id,
+  };
+  await report.step("Confirm and capture the payment with shipping", async () => {
+    const response = await payments.confirmPayment("shipping-confirmation", payment.payment_id, {
+      profile_id: merchant.profileId, browser_info: browserInfo, return_url: testReturnUrl,
+    });
+    expect(response).toMatchObject({
+      ...capturedFields,
+      merchant_id: merchant.merchantId,
+      profile_id: merchant.profileId,
+      merchant_connector_id: merchant.merchantConnectorId,
+      customer_id: customer.id,
+      capture_method: "automatic",
+      authentication_type: "no_three_ds",
+      error_code: null,
+      error_message: null,
+    });
+  });
+  await report.step("Retrieve the captured payment and shipping totals", async () => {
+    const response = await payments.retrievePayment(payment.payment_id, { force_sync: false });
+    expect(response).toMatchObject({ ...capturedFields, amount_capturable: 0 });
+  });
+  await report.check("Recorded payment outcome", {
+    actual: await databaseEvidence.readPayment(payment.payment_id),
+    expected: {
+      gateway: "unified_connector_service",
+      attemptStatus: "charged",
+      connectorTransactionIdPresent: true,
+      customerRecordExists: true,
+    },
+  }, ({ actual, expected }) => expect(actual).toEqual(expected));
+});

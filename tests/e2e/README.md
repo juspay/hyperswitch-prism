@@ -282,7 +282,7 @@ represented; it does not mean that Adyen or HS cannot support it.
 | Overcapture | ✅ | Adyen 6000 authorization → accepted 7000 capture |
 | External 3DS | ✅ | Stripe payment using synthetic merchant-supplied 3DS proof |
 | 3DS redirect challenge | ✅ | Adyen submits a challenge form. Stripe approves inside nested frames. Both use the same HS journey. |
-| Frictionless 3DS | 🔵 | Separate browserless scenario. Requires actual authentication evidence, not just payment success. |
+| Frictionless 3DS | 🔵 | Requires a completed payment and frictionless authentication evidence. A browser handoff can occur and must complete without shopper approval. |
 | Wallet connector decryption | 🟡 | Planned Google Pay TEST gateway-token journey; runtime token generation required |
 | Wallet Hyperswitch decryption | 🟡 | Planned Google Pay TEST direct-token journey; runtime test keys required |
 | Wallet merchant decryption | 🟡 | Planned harness decryption of a fresh Google Pay TEST token |
@@ -328,7 +328,6 @@ scenarios/
 │   ├── 01-create-confirm/
 │   │   ├── card/
 │   │   │   ├── one-time/
-│   │   │   │   ├── confirm-and-capture-card-payment.spec.ts
 │   │   │   │   ├── no3ds/
 │   │   │   │   │   ├── automatic-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── automatic-capture-create-then-confirm.spec.ts
@@ -352,6 +351,7 @@ scenarios/
 │   │   │               └── setup-mandate-then-recurring.spec.ts
 │   │   └── wallet/
 │   ├── 02-capture/
+│   │   ├── manual-capture-after-redirect-challenge.spec.ts
 │   │   ├── overcapture-authorized-payment.spec.ts
 │   │   └── partial-capture-authorized-payment.spec.ts
 │   ├── 03-retrieve/
@@ -364,8 +364,7 @@ scenarios/
 ├── refunds/
 │   ├── create/
 │   │   ├── full-refund-captured-payment.spec.ts
-│   │   ├── partial-refund-after-capture.spec.ts
-│   │   └── refund-card-payment-after-capture.spec.ts
+│   │   └── partial-refund-after-capture.spec.ts
 │   ├── reverse/
 │   │   └── reverse-successful-refund-before-settlement.spec.ts
 │   └── sync/

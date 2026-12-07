@@ -62,6 +62,9 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     },
   },
   exclude: {
+    "payments/create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm": {
+      reason: "The Stripe sandbox returns HTTP 400 in the saved-card repeat CIT journey. Stripe certification is deferred.",
+    },
     "payments/capture/overcapture-authorized-payment": {
       reason: "The current Stripe sandbox setup rejects capture above the authorization with HTTP 422.",
     },
