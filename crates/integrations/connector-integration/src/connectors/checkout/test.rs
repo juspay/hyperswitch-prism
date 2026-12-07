@@ -334,8 +334,11 @@ fn webhook_request(body: Value) -> RequestDetails {
     RequestDetails {
         method: HttpMethod::Post,
         uri: None,
-        headers: HashMap::from([("content-type".to_owned(), "application/json".to_owned())]),
-        body: serde_json::to_vec(&body).expect("serialize"),
+        headers: HashMap::from([(
+            "content-type".to_owned(),
+            "application/json".to_owned().into(),
+        )]),
+        body: serde_json::to_vec(&body).expect("serialize").into(),
         query_params: None,
     }
 }

@@ -381,14 +381,17 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             return Ok(false);
         };
         let key = BASE64_ENGINE
-            .decode(&secrets.secret)
+            .decode(secrets.secret.peek())
             .change_context(WebhookError::WebhookVerificationSecretInvalid)
             .attach_printable("elavon_pg webhook: the shared secret is not valid Base64")?;
         // An empty secret would make the digest computable by anyone.
         if key.is_empty() {
             return Ok(false);
         }
-        let expected = digest::digest(&digest::SHA512, &[key, request.body.clone()].concat());
+        let expected = digest::digest(
+            &digest::SHA512,
+            &[key.as_slice(), request.body.peek()].concat(),
+        );
 
         let header_name = secrets
             .additional_secret
@@ -405,7 +408,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         &name == header_name
                     })
             })
-            .filter_map(|(_, value)| BASE64_ENGINE.decode(value.trim()).ok())
+            .filter_map(|(_, value)| BASE64_ENGINE.decode(value.peek().trim()).ok())
             .any(|signature| {
                 // Same constant-time compare as PhonePe; ring 0.17 only renamed the module.
                 #[allow(deprecated)]
@@ -463,7 +466,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             error_code: None,
             error_message: None,
             error_reason: None,
-            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            raw_connector_response: Some(String::from_utf8_lossy(request.body.peek()).into_owned()),
             status_code: 200,
             response_headers: None,
             captured_money: None,
@@ -490,7 +493,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             connector_response_reference_id: None,
             error_code: None,
             error_message: None,
-            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            raw_connector_response: Some(String::from_utf8_lossy(request.body.peek()).into_owned()),
             status_code: 200,
             response_headers: None,
         })
@@ -506,6 +509,7 @@ fn parse_elavon_pg_notification(
 ) -> Result<elavon_pg::ElavonPgNotification, Report<WebhookError>> {
     request
         .body
+        .peek()
         .parse_struct("ElavonPgNotification")
         .change_context(WebhookError::WebhookBodyDecodingFailed)
 }

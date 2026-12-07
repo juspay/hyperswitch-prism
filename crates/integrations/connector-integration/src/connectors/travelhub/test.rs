@@ -403,13 +403,14 @@ fn browser_return_cannot_supply_authoritative_payment_data() {
         method: HttpMethod::Get,
         uri: None,
         headers: Default::default(),
-        body: vec![],
+        body: vec![].into(),
         query_params: Some(
             json!({
                 "transactionId": "different-transaction", "statusCode": "APPROVED",
                 "paymentAmount": "1", "orderSignature": "forged"
             })
-            .to_string(),
+            .to_string()
+            .into(),
         ),
     };
     assert!(!connector
