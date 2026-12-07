@@ -962,17 +962,7 @@ impl
             common_enums::CardNetwork::Visa | common_enums::CardNetwork::Mastercard => {
                 data.ds_trans_id.clone()
             }
-            common_enums::CardNetwork::AmericanExpress | common_enums::CardNetwork::Discover => {
-                None
-            }
-            _ => {
-                return Err(IntegrationError::NotSupported {
-                    message: "3DS for this card network".to_owned(),
-                    connector: "jpmorgan",
-                    context: Default::default(),
-                }
-                .into())
-            }
+            _ => None,
         };
         let protocol = data.message_version.as_ref().map(ToString::to_string);
         let protocol = if *card_network == common_enums::CardNetwork::Mastercard {
@@ -2086,7 +2076,7 @@ impl<F> TryFrom<ResponseRouterData<responses::JpmorganPaymentsResponse, Self>>
                     .response_message
                     .clone()
                     .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-                reason: item.response.response_message.clone(),
+                reason: item.response.detailed_error_message(),
                 status_code: item.http_code,
                 connector_transaction_id: Some(item.response.transaction_id.clone()),
                 network_decline_code: network_diagnostics.network_decline_code,
@@ -2411,7 +2401,7 @@ fn build_payments_response_result(
                 .response_message
                 .clone()
                 .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-            reason: response.response_message.clone(),
+            reason: response.detailed_error_message(),
             status_code: http_code,
             connector_transaction_id: Some(response.transaction_id.clone()),
             network_decline_code: diagnostics.network_decline_code,
