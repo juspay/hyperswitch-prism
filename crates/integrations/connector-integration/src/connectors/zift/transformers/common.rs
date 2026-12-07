@@ -54,6 +54,7 @@ pub enum HolderType {
     Organizational,
 }
 
+/// API documentation: https://www.postman.com/ziftdev/zift-api/request/ad9u7uo/transaction-charge-sale
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZiftCardPaymentRequest<T: PaymentMethodDataTypes + Serialize + Debug> {
@@ -69,10 +70,14 @@ pub struct ZiftCardPaymentRequest<T: PaymentMethodDataTypes + Serialize + Debug>
     pub(super) transaction_category_code: TransactionCategoryCode,
     pub(super) holder_name: Secret<String>,
     pub(super) holder_type: HolderType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) email: Option<Email>,
     pub(super) amount: StringMinorUnit,
-    //Billing address fields are intentionally not passed to Zift.As confirmed by the Zift connector team, billing-related parameters must not be sent in payment or mandate requests. Passing billing address details was causing transaction failures in production. To ensure successful processing and alignment with Zift’s API expectations, all billing address fields have been removed.
+    // Billing postal address fields are intentionally omitted following Zift team guidance
+    // because they caused production failures.
 }
 // Mandate payment (MIT - Merchant Initiated)
+/// API documentation: https://www.postman.com/ziftdev/zift-api/request/ad9u7uo/transaction-charge-sale
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZiftMandatePaymentRequest {
@@ -87,6 +92,8 @@ pub struct ZiftMandatePaymentRequest {
     pub(super) transaction_category_code: TransactionCategoryCode,
     pub(super) holder_name: Secret<String>,
     pub(super) holder_type: HolderType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) email: Option<Email>,
     pub(super) amount: StringMinorUnit,
     pub(super) transaction_mode_type: TransactionModeType,
     pub(super) transaction_code: String,
@@ -94,10 +101,12 @@ pub struct ZiftMandatePaymentRequest {
     // Required for MIT
     pub(super) transaction_category_type: TransactionCategoryType,
     pub(super) sequence_number: i32,
-    //Billing address fields are intentionally not passed to Zift.As confirmed by the Zift connector team, billing-related parameters must not be sent in payment or mandate requests. Passing billing address details was causing transaction failures in production. To ensure successful processing and alignment with Zift’s API expectations, all billing address fields have been removed.
+    // Billing postal address fields are intentionally omitted following Zift team guidance
+    // because they caused production failures.
 }
 
 // External 3DS payment request
+/// API documentation: https://www.postman.com/ziftdev/zift-api/request/ad9u7uo/transaction-charge-sale
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZiftExternalThreeDsPaymentRequest<T: PaymentMethodDataTypes + Serialize + Debug> {
@@ -111,6 +120,8 @@ pub struct ZiftExternalThreeDsPaymentRequest<T: PaymentMethodDataTypes + Seriali
     pub(super) transaction_category_code: TransactionCategoryCode,
     pub(super) holder_name: Secret<String>,
     pub(super) holder_type: HolderType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) email: Option<Email>,
     pub(super) transaction_code: String,
     pub(super) amount: StringMinorUnit,
     // 3DS authentication fields

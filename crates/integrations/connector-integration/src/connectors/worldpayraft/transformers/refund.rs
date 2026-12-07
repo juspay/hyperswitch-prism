@@ -1,5 +1,23 @@
 use super::*;
 
+fn with_refund_authorization_number(
+    refund_metadata: Option<&SecretSerdeValue>,
+    authorization_number: &str,
+    http_code: u16,
+) -> Result<SecretSerdeValue, error_stack::Report<errors::ConnectorError>> {
+    let mut metadata = refund_metadata
+        .map(|metadata| metadata.peek().clone())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let metadata_object = metadata
+        .as_object_mut()
+        .ok_or_else(|| errors::ConnectorError::response_handling_failed(http_code))?;
+    metadata_object.insert(
+        "authorization_number".to_string(),
+        serde_json::Value::String(authorization_number.to_string()),
+    );
+    Ok(SecretSerdeValue::new(metadata))
+}
+
 // =============================================================================
 // TryFrom: RouterDataV2 → WorldpayraftRefundRequest
 // =============================================================================
@@ -38,38 +56,20 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 },
             })?;
 
-        let connector_txn_id = &router_data.request.connector_transaction_id;
-        let (transaction_type, auth_num, retrieval_ref, sys_trace) =
-            parse_connector_transaction_id(connector_txn_id)?;
-        let is_debit = transaction_type.is_debit();
-
-        if auth_num.is_empty() && retrieval_ref.is_empty() {
-            return Err(error_stack::report!(
-                errors::IntegrationError::InvalidDataFormat {
-                    field_name: "connector_transaction_id",
-                    context: errors::IntegrationErrorContext {
-                        additional_context: Some(format!(
-                            "Expected format: [C|D]|AuthorizationNumber|RetrievalREFNumber|SystemTraceNumber, got: {connector_txn_id}"
-                        )),
-                        ..Default::default()
-                    },
-                }
-            ));
-        }
-
+        let metadata = WorldpayraftConnectorMetadata::try_from(
+            router_data.request.connector_feature_data.as_ref(),
+        )?;
+        let is_debit = metadata.transaction_type()?.is_debit();
+        let trace = metadata.trace_numbers()?;
+        let (retrieval_ref, sys_trace) = (&trace.retrieval_ref_number, &trace.system_trace_number);
         let payment_method = router_data
             .request
             .payment_method_data
             .as_ref()
             .ok_or_else(missing_field_err("payment_method"))?;
         let card_details = card_fields_for_followup(payment_method)?;
-        let wallet_metadata = if matches!(payment_method, PaymentMethodData::Wallet(_)) {
-            Some(WorldpayraftConnectorMetadata::try_from(
-                router_data.request.connector_feature_data.as_ref(),
-            )?)
-        } else {
-            None
-        };
+        let wallet_metadata =
+            matches!(payment_method, PaymentMethodData::Wallet(_)).then_some(&metadata);
         let pos = (!is_debit).then(|| {
             let is_wallet = wallet_metadata.is_some();
             WorldpayraftPosData {
@@ -129,8 +129,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 ..Default::default()
             }),
             reference_trace_numbers: Some(WorldpayraftRefundTraceNumbers {
-                authorization_number: auth_num.to_string(),
-                retrieval_ref_number: retrieval_ref.to_string(),
+                authorization_number: None,
+                retrieval_ref_number: Some(retrieval_ref.to_string()),
                 // Credit refund requests do not accept SystemTraceNumber.
                 system_trace_number: is_debit.then(|| sys_trace.to_string()),
             }),
@@ -214,13 +214,27 @@ impl TryFrom<ResponseRouterData<WorldpayraftRefundResponse, Self>>
             }),
         };
 
+        let mut router_data = item.router_data;
+        if let Some(authorization_number) = inner
+            .reference_trace_numbers
+            .as_ref()
+            .and_then(|trace| trace.authorization_number.as_deref())
+            .filter(|number| !number.trim().is_empty())
+        {
+            router_data.request.refund_connector_metadata = Some(with_refund_authorization_number(
+                router_data.request.refund_connector_metadata.as_ref(),
+                authorization_number,
+                item.http_code,
+            )?);
+        }
+
         Ok(Self {
             response,
             resource_common_data: RefundFlowData {
                 status: refund_status,
-                ..item.router_data.resource_common_data
+                ..router_data.resource_common_data
             },
-            ..item.router_data
+            ..router_data
         })
     }
 }

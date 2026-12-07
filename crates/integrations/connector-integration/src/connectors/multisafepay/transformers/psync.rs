@@ -12,20 +12,38 @@ impl TryFrom<ResponseRouterData<MultisafepayPaymentsResponse, Self>>
     fn try_from(
         item: ResponseRouterData<MultisafepayPaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        let response_data = &item.response.data;
+        let response_data = match item.response.into_result(item.http_code) {
+            Ok(data) => data,
+            Err(error) => {
+                return Ok(Self {
+                    response: Err(error),
+                    resource_common_data: PaymentFlowData {
+                        status: AttemptStatus::Failure,
+                        ..item.router_data.resource_common_data
+                    },
+                    ..item.router_data
+                });
+            }
+        };
 
-        let status = response_data.status.clone().into();
+        let status = response_data.attempt_status(item.router_data.request.capture_method);
+        let redirection_data = response_data.redirection_data(item.http_code)?;
 
         let transaction_id = response_data
-            .transaction_id
-            .clone()
-            .or_else(|| response_data.order_id.clone())
-            .unwrap_or_else(|| "unknown".to_string());
+            .connector_id()
+            .or_else(|| {
+                item.router_data
+                    .request
+                    .connector_transaction_id
+                    .get_connector_transaction_id()
+                    .ok()
+            })
+            .ok_or_else(|| ConnectorError::response_handling_failed(item.http_code))?;
 
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(transaction_id),
-                redirection_data: None,
+                redirection_data,
                 mandate_reference: None,
                 connector_metadata: None,
                 network_txn_id: None,

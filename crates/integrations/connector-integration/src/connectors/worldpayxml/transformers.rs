@@ -1440,26 +1440,20 @@ impl responses::WorldpayxmlWebhookBody {
     ) -> CustomResult<WebhookDetailsResponse, WebhookError> {
         let event = self.notify.order_status_event;
         let payment = event.payment;
-        let capture_method = if payment.last_event == WorldpayxmlLastEvent::Authorised {
-            event_context
-                .ok_or(WebhookError::WebhookMissingRequiredContext {
-                    field: "capture_method",
-                    origin: "payment authorize",
-                })?
-                .capture_method
-        } else {
-            event_context.and_then(|context| context.capture_method)
-        };
-        let status = map_worldpayxml_authorize_status(
-            &payment.last_event,
-            !matches!(
-                capture_method,
-                Some(CaptureMethod::Manual | CaptureMethod::ManualMultiple)
-            ),
-            None,
-            200,
-        )
-        .change_context(WebhookError::WebhookProcessingFailed)?;
+        // A notification can arrive before the router stores the payment attempt, so the capture
+        // method may be unknown. Report the authorisation and let the router resolve the final
+        // status instead of rejecting the event.
+        let is_auto_capture = event_context
+            .and_then(|context| context.capture_method)
+            .is_some_and(|capture_method| {
+                !matches!(
+                    capture_method,
+                    CaptureMethod::Manual | CaptureMethod::ManualMultiple
+                )
+            });
+        let status =
+            map_worldpayxml_authorize_status(&payment.last_event, is_auto_capture, None, 200)
+                .change_context(WebhookError::WebhookProcessingFailed)?;
         let amount = payment.amount.as_ref().map(Money::try_from).transpose()?;
         let (error_code, error_message) =
             payment.webhook_error_details(domain_types::utils::is_payment_failure(status));

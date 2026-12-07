@@ -1,9 +1,5 @@
 use super::*;
 
-// ===== CAPTURE FLOW STRUCTURES =====
-// Capture flow not implemented - MultiSafepay doesn't support capture
-// (requires manual capture support which MultiSafepay doesn't provide)
-
 // ===== REFUND FLOW STRUCTURES =====
 
 #[derive(Debug, Serialize)]
@@ -12,10 +8,9 @@ pub struct MultisafepayRefundRequest {
     pub amount: MinorUnit,
 }
 
-// Implementation for macro-generated wrapper type
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
-        crate::connectors::multisafepay::MultisafepayRouterData<
+        multisafepay::MultisafepayRouterData<
             RouterDataV2<
                 domain_types::connector_flow::Refund,
                 RefundFlowData,
@@ -29,7 +24,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(
-        wrapper: crate::connectors::multisafepay::MultisafepayRouterData<
+        wrapper: multisafepay::MultisafepayRouterData<
             RouterDataV2<
                 domain_types::connector_flow::Refund,
                 RefundFlowData,
@@ -40,22 +35,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let item = &wrapper.router_data;
-        Ok(Self {
-            currency: item.request.currency,
-            amount: item.request.refund_money.amount(),
-        })
-    }
-}
-
-// Keep the original implementation for backwards compatibility
-impl<F> TryFrom<&RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>>
-    for MultisafepayRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: &RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>,
-    ) -> Result<Self, Self::Error> {
         Ok(Self {
             currency: item.request.currency,
             amount: item.request.refund_money.amount(),

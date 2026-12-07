@@ -121,26 +121,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 },
             })?;
 
-        let connector_txn_id = &router_data.request.connector_transaction_id;
-        let (_, auth_num, retrieval_ref, _) = parse_connector_transaction_id(connector_txn_id)?;
-
-        if auth_num.is_empty() {
-            return Err(error_stack::report!(
-                errors::IntegrationError::InvalidDataFormat {
-                    field_name: "connector_transaction_id",
-                    context: errors::IntegrationErrorContext {
-                        additional_context: Some(format!(
-                            "Expected format: [C|D]|AuthorizationNumber|RetrievalREFNumber|SystemTraceNumber, got: {connector_txn_id}"
-                        )),
-                        ..Default::default()
-                    },
-                }
-            ));
-        }
-
         let metadata = WorldpayraftConnectorMetadata::try_from(
             router_data.request.connector_feature_data.as_ref(),
         )?;
+        let trace = metadata.trace_numbers()?;
+        let (auth_num, retrieval_ref) = (&trace.authorization_number, &trace.retrieval_ref_number);
+        if auth_num.trim().is_empty() {
+            return Err(missing_field_err(
+                "connector_feature_data.reference_trace_numbers.authorization_number",
+            )());
+        }
         let card_info = router_data
             .request
             .payment_method_data
@@ -158,12 +148,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             WorldpayraftReversalAdviceReasonCode::NormalReversal
         };
 
-        let api_transaction_id = metadata
-            .api_transaction_id
-            .filter(|id| !id.trim().is_empty())
-            .ok_or_else(missing_field_err(
-                "connector_feature_data.api_transaction_id",
-            ))?;
+        let api_transaction_id = truncate_api_transaction_id(
+            &router_data
+                .resource_common_data
+                .connector_request_reference_id,
+        );
         let local_date_time = get_local_datetime();
 
         Ok(Self {

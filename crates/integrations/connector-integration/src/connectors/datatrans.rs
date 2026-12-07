@@ -2,29 +2,38 @@ pub mod transformers;
 
 use std::fmt::Debug;
 
-use common_enums::{CurrencyUnit, PaymentMethod, PaymentMethodType};
-use common_utils::{errors::CustomResult, events, ext_traits::ByteSliceExt};
+use common_enums::{AttemptStatus, CurrencyUnit, PaymentMethod, PaymentMethodType, RefundStatus};
+use common_utils::{
+    crypto::{self, VerifySignature},
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
+};
 use domain_types::{
     connector_flow::{
         Authorize, Capture, ClientAuthenticationToken, PSync, PaymentMethodToken, RSync, Refund,
         RepeatPayment, SetupMandate, Void, VoidPC,
     },
     connector_types::{
-        ClientAuthenticationTokenRequestData, PaymentFlowData, PaymentMethodTokenResponse,
-        PaymentMethodTokenizationData, PaymentVoidData, PaymentsAuthorizeData,
-        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData,
-        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
-        SetupMandateRequestData,
+        ClientAuthenticationTokenRequestData, ConnectorWebhookSecrets, EventContext, EventType,
+        MandateReference, PaymentFlowData, PaymentMethodTokenResponse,
+        PaymentMethodTokenizationData, PaymentVoidData, PaymentWebhookReference,
+        PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
+        PaymentsResponseData, PaymentsSyncData, RefundFlowData, RefundSyncData,
+        RefundWebhookDetailsResponse, RefundWebhookReference, RefundsData, RefundsResponseData,
+        RepeatPaymentData, RequestDetails, ResponseId, SetupMandateRequestData,
+        WebhookDetailsResponse, WebhookResourceReference,
     },
+    errors,
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
-    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes},
+    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, WalletData},
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
     types::Connectors,
 };
-use error_stack::ResultExt;
-use hyperswitch_masking::Maskable;
+use error_stack::{report, ResultExt};
+use hyperswitch_masking::{Maskable, PeekInterface};
 use interfaces::{
     api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2, connector_types,
     decode::BodyDecoding, verification::SourceVerification,
@@ -36,8 +45,8 @@ use transformers::{
     DatatransPaymentsResponse, DatatransRefundRequest, DatatransRefundResponse,
     DatatransRefundSyncResponse, DatatransRepeatPaymentRequest, DatatransRepeatPaymentResponse,
     DatatransSetupMandateRequest, DatatransSetupMandateResponse, DatatransSyncResponse,
-    DatatransTokenizeRequest, DatatransTokenizeResponse, DatatransVoidPCRequest,
-    DatatransVoidPCResponse, DatatransVoidRequest, DatatransVoidResponse,
+    DatatransTokenizeRequest, DatatransTokenizeResponse, DatatransTransactionType,
+    DatatransVoidPCRequest, DatatransVoidPCResponse, DatatransVoidRequest, DatatransVoidResponse,
 };
 
 use super::macros;
@@ -133,10 +142,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // ===== DISPUTE FLOW TRAIT IMPLEMENTATIONS =====
 // ===== WEBHOOK TRAIT IMPLEMENTATIONS =====
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    interfaces::webhooks::IncomingWebhook for Datatrans<T>
-{
-}
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::VerifyRedirectResponse for Datatrans<T>
 {
 }
@@ -152,21 +157,26 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Body
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ValidationTrait for Datatrans<T>
 {
-    /// Google Pay payments are tokenized into a Datatrans alias
-    /// (`POST /v1/aliases/tokenize`) before Authorize / SetupMandate. Charging or
-    /// registering the alias as an `ALIAS` card is the Datatrans path that supports a
-    /// native 3DS challenge for Google Pay (the raw `PAY` payload cannot be
-    /// 3DS-authenticated).
     fn should_do_payment_method_token(
         &self,
         payment_method: PaymentMethod,
         payment_method_type: Option<PaymentMethodType>,
         _is_wallet_decrypted_network_token: bool,
+        payment_method_data: Option<
+            &PaymentMethodData<domain_types::payment_method_data::DefaultPCIHolder>,
+        >,
     ) -> bool {
-        matches!(
-            (payment_method, payment_method_type),
-            (PaymentMethod::Wallet, Some(PaymentMethodType::GooglePay))
-        )
+        match (payment_method, payment_method_type, payment_method_data) {
+            (
+                PaymentMethod::Wallet,
+                Some(PaymentMethodType::GooglePay),
+                Some(PaymentMethodData::Wallet(WalletData::GooglePay(wallet))),
+            ) => matches!(
+                datatrans::DatatransGooglePayRoute::datatrans_google_pay_route_for_wallet(wallet),
+                datatrans::DatatransGooglePayRoute::Tokenize
+            ),
+            _ => false,
+        }
     }
 }
 
@@ -693,9 +703,17 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
         ) -> CustomResult<String, IntegrationError> {
-            // Zero-auth CIT alias creation uses the redirect-capable `/v1/transactions`
+            // Raw wallet zero-auth mandate setup (Apple Pay / eligible Google Pay DPAN)
+            // uses the wallet-validation endpoint `POST /v1/transactions/validate`.
+            // Card / alias registration keeps the redirect-capable `/v1/transactions`
             // endpoint (createAlias + native 3DS), never the split authorize endpoint.
-            Ok(format!("{}/v1/transactions", self.connector_base_url_payments(req)))
+            let base_url = self.connector_base_url_payments(req);
+            let path = if datatrans::uses_wallet_validate(&req.request.payment_method_data) {
+                "/v1/transactions/validate"
+            } else {
+                "/v1/transactions"
+            };
+            Ok(format!("{}{path}", base_url.trim_end_matches('/')))
         }
     }
 );
@@ -760,6 +778,289 @@ macros::macro_connector_implementation!(
         }
     }
 );
+
+fn get_datatrans_signature_elements_from_header(
+    headers: &std::collections::HashMap<String, String>,
+) -> Result<(String, String), error_stack::Report<errors::WebhookError>> {
+    let security_header = headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("Datatrans-Signature"))
+        .map(|(_, value)| value.as_str())
+        .ok_or_else(|| report!(errors::WebhookError::WebhookSignatureNotFound))?;
+
+    let mut timestamp = None;
+    let mut signature = None;
+
+    for element in security_header.split(',') {
+        let (key, value) = element
+            .split_once('=')
+            .ok_or_else(|| report!(errors::WebhookError::WebhookSourceVerificationFailed))?;
+
+        match key.trim() {
+            "t" => timestamp = Some(value.trim().to_string()),
+            "s0" => signature = Some(value.trim().to_string()),
+            _ => {}
+        }
+    }
+
+    let timestamp =
+        timestamp.ok_or_else(|| report!(errors::WebhookError::WebhookSignatureNotFound))?;
+    if timestamp.is_empty() || !timestamp.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(
+            report!(errors::WebhookError::WebhookSourceVerificationFailed)
+                .attach_printable("Invalid Datatrans webhook timestamp"),
+        );
+    }
+    let signature = signature
+        .filter(|signature| !signature.is_empty())
+        .ok_or_else(|| report!(errors::WebhookError::WebhookSignatureNotFound))?;
+
+    Ok((timestamp, signature))
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    interfaces::webhooks::IncomingWebhook for Datatrans<T>
+{
+    fn sample_webhook_body(&self) -> &'static [u8] {
+        br#"{"transactionId":"271230071053486664","merchantId":"1234523456","type":"payment","status":"settled","currency":"USD","refno":"pay_YHCQAjnO4Gsq9sEv1kis_1","paymentMethod":"VIS","detail":{"authorize":{"amount":6000,"acquirerAuthorizationCode":"050103"},"settle":{"amount":6000}},"card":{"masked":"411111xxxxxx1111","expiryMonth":"06","expiryYear":"28","info":{"brand":"VISA","type":"debit","usage":"consumer","country":"US","issuer":""}},"history":[{"action":"authorize","autoSettle":true,"amount":6000,"source":"api","date":"2026-11-19T04:10:53Z","success":true,"ip":"69.36.10.169"}]}"#
+    }
+
+    fn get_webhook_source_verification_signature(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secret: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, error_stack::Report<errors::WebhookError>> {
+        let (_, signature) = get_datatrans_signature_elements_from_header(&request.headers)?;
+
+        hex::decode(signature).change_context(errors::WebhookError::WebhookSourceVerificationFailed)
+    }
+
+    fn get_webhook_source_verification_message(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secrets: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, error_stack::Report<errors::WebhookError>> {
+        let (timestamp, _) = get_datatrans_signature_elements_from_header(&request.headers)?;
+
+        let mut message = timestamp.as_bytes().to_vec();
+        message.extend_from_slice(&request.body);
+
+        Ok(message)
+    }
+
+    fn verify_webhook_source(
+        &self,
+        request: RequestDetails,
+        connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<bool, error_stack::Report<errors::WebhookError>> {
+        let algorithm = crypto::HmacSha256;
+
+        let connector_webhook_secrets = connector_webhook_secret
+            .ok_or_else(|| report!(errors::WebhookError::WebhookVerificationSecretNotFound))
+            .attach_printable("Missing webhook secret for Datatrans verification")?;
+
+        let raw_key = hex::decode(&connector_webhook_secrets.secret)
+            .change_context(errors::WebhookError::WebhookVerificationSecretInvalid)
+            .attach_printable("Failed to decode hex webhook secret for Datatrans")?;
+
+        if raw_key.is_empty() {
+            return Err(
+                report!(errors::WebhookError::WebhookVerificationSecretInvalid)
+                    .attach_printable("Decoded Datatrans webhook secret is empty"),
+            );
+        }
+
+        let signature =
+            self.get_webhook_source_verification_signature(&request, &connector_webhook_secrets)?;
+
+        let message =
+            self.get_webhook_source_verification_message(&request, &connector_webhook_secrets)?;
+
+        algorithm
+            .verify_signature(&raw_key, &signature, &message)
+            .change_context(errors::WebhookError::WebhookSourceVerificationFailed)
+            .attach_printable("Webhook source verification failed for datatrans connector")
+    }
+
+    fn get_event_type(
+        &self,
+        request: RequestDetails,
+    ) -> Result<EventType, error_stack::Report<errors::WebhookError>> {
+        let webhook_body: DatatransSyncResponse = request
+            .body
+            .parse_struct("DatatransWebhook")
+            .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
+
+        let event_type =
+            datatrans::get_datatrans_event_type(webhook_body.transaction_type, webhook_body.status);
+
+        Ok(event_type)
+    }
+
+    fn get_webhook_resource_object(
+        &self,
+        request: RequestDetails,
+    ) -> Result<
+        Box<dyn hyperswitch_masking::ErasedMaskSerialize>,
+        error_stack::Report<errors::WebhookError>,
+    > {
+        let webhook_body: DatatransSyncResponse = request
+            .body
+            .parse_struct("DatatransWebhook")
+            .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
+
+        Ok(Box::new(webhook_body))
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Option<WebhookResourceReference>, error_stack::Report<errors::WebhookError>> {
+        let webhook_body: DatatransSyncResponse = request
+            .body
+            .parse_struct("DatatransWebhook")
+            .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
+
+        let webhook_resource_reference = match webhook_body.transaction_type {
+            DatatransTransactionType::Payment | DatatransTransactionType::CardCheck => {
+                WebhookResourceReference::Payment(PaymentWebhookReference {
+                    connector_transaction_id: Some(webhook_body.transaction_id),
+                    merchant_transaction_id: None,
+                    connector_preprocessing_id: None,
+                })
+            }
+            DatatransTransactionType::Credit => {
+                WebhookResourceReference::Refund(RefundWebhookReference {
+                    connector_refund_id: Some(webhook_body.transaction_id),
+                    merchant_refund_id: None,
+                    connector_transaction_id: None,
+                    merchant_transaction_id: None,
+                })
+            }
+        };
+
+        Ok(Some(webhook_resource_reference))
+    }
+
+    fn process_payment_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+        _event_context: Option<EventContext>,
+    ) -> Result<WebhookDetailsResponse, error_stack::Report<errors::WebhookError>> {
+        let webhook_body: DatatransSyncResponse = request
+            .body
+            .parse_struct("DatatransWebhook")
+            .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
+
+        let (resource_id, status, connector_response_reference_id, connector_mandate_id): (
+            Option<ResponseId>,
+            AttemptStatus,
+            Option<String>,
+            Option<String>,
+        ) = match &webhook_body.transaction_type {
+            DatatransTransactionType::Payment | DatatransTransactionType::CardCheck => Ok((
+                Some(ResponseId::ConnectorTransactionId(
+                    webhook_body.transaction_id.clone(),
+                )),
+                datatrans::sync_attempt_status(
+                    &webhook_body.transaction_type,
+                    webhook_body.status.clone(),
+                ),
+                webhook_body.detail.as_ref().and_then(|d| {
+                    d.authorize
+                        .as_ref()
+                        .and_then(|a| a.acquirer_authorization_code.clone())
+                        .or_else(|| {
+                            d.settle
+                                .as_ref()
+                                .and_then(|s| s.acquirer_authorization_code.clone())
+                        })
+                }),
+                webhook_body
+                    .card
+                    .as_ref()
+                    .and_then(|card| card.alias.as_ref())
+                    .map(|alias| alias.peek().clone()),
+            )),
+
+            DatatransTransactionType::Credit => {
+                Err(errors::WebhookError::WebhookBodyDecodingFailed)
+            }
+        }?;
+
+        let mandate_reference = connector_mandate_id.map(|mandate_id| {
+            Box::new(MandateReference {
+                connector_mandate_id: Some(mandate_id),
+                payment_method_id: None,
+                connector_mandate_request_reference_id: None,
+                mandate_metadata: None,
+            })
+        });
+
+        Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
+            connector_returned_payment_method_details: None,
+            resource_id,
+            status,
+            connector_response_reference_id,
+            connector_request_reference_id: None,
+            mandate_reference,
+            error_code: None,
+            error_message: None,
+            error_reason: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
+            status_code: 200,
+            response_headers: None,
+            captured_money: None,
+            network_txn_id: None,
+            payment_method_update: None,
+            sender_payment_instrument_id: None,
+        })
+    }
+
+    fn process_refund_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<RefundWebhookDetailsResponse, error_stack::Report<errors::WebhookError>> {
+        let webhook_body: DatatransRefundSyncResponse = request
+            .body
+            .parse_struct("DatatransWebhook")
+            .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
+
+        let (connector_refund_id, status): (Option<String>, RefundStatus) =
+            match &webhook_body.transaction_type {
+                DatatransTransactionType::Payment | DatatransTransactionType::CardCheck => {
+                    Err(errors::WebhookError::WebhookBodyDecodingFailed)
+                }
+                DatatransTransactionType::Credit => Ok((
+                    Some(webhook_body.transaction_id.clone()),
+                    datatrans::sync_refund_status(
+                        &webhook_body.transaction_type,
+                        webhook_body.status.clone(),
+                    ),
+                )),
+            }?;
+
+        Ok(RefundWebhookDetailsResponse {
+            raw_connector_status: None,
+            connector_refund_id,
+            merchant_transaction_id: None,
+            status,
+            connector_response_reference_id: None,
+            error_code: None,
+            error_message: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
+            status_code: 200,
+            response_headers: None,
+        })
+    }
+}
 
 macros::macro_connector_flow_status_impls!(
     connector: Datatrans,

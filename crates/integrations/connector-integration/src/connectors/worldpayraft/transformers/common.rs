@@ -7,12 +7,8 @@ use super::*;
 /// Card type identifier as received in PaymentMethodData (case-insensitive comparison via eq_ignore_ascii_case).
 pub(in crate::connectors::worldpayraft) const CARD_TYPE_DEBIT: &str = "debit";
 
-/// Prefix embedded in connector_transaction_id to identify debit transactions.
-pub(in crate::connectors::worldpayraft) const TXN_TYPE_DEBIT: &str = "D";
-/// Prefix embedded in connector_transaction_id to identify credit transactions.
-pub(in crate::connectors::worldpayraft) const TXN_TYPE_CREDIT: &str = "C";
-
 pub(super) const RETURN_CODE_SUCCESS: &str = "0000";
+
 pub(super) const RESPONSE_CODE_SUCCESS: &str = "000";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -232,17 +228,28 @@ impl WorldpayraftErrorResponse {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::connectors::worldpayraft) enum WorldpayraftTransactionType {
+/// Routing context retained separately from Worldpay's opaque RAFTTransactionID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorldpayraftTransactionType {
     Credit,
     Debit,
-    Legacy,
 }
 
 impl WorldpayraftTransactionType {
     pub(in crate::connectors::worldpayraft) fn is_debit(self) -> bool {
         self == Self::Debit
     }
+}
+
+/// Only the original trace fields consumed by follow-up requests. Card credentials
+/// and the native transaction ID do not belong in this metadata.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldpayraftStoredTraceNumbers {
+    pub authorization_number: String,
+    pub retrieval_ref_number: String,
+    pub system_trace_number: String,
 }
 
 // =============================================================================
@@ -424,12 +431,30 @@ impl WorldpayraftPosData {
         }
     }
 
+    pub(super) fn for_initial_wallet_cof(
+        wallet: &WorldpayraftWalletData,
+        amount: MinorUnit,
+        category: Option<&MitCategory>,
+        kind: WorldpayraftPaymentKind,
+    ) -> Self {
+        let mut pos = Self::for_credit(amount, Some(&wallet.network), category, kind, false, true);
+        // Initial wallet COF still uses the fresh, single-use wallet cryptogram. The
+        // recurring COF indicator and POS environment come from `for_credit` above.
+        pos.ecommerce_data = Some(WorldpayraftEcommerceData {
+            ecommerce_indicator: WorldpayraftEcommerceIndicator::Cryptogram(
+                wallet.ecommerce_indicator.clone(),
+            ),
+        });
+        pos
+    }
+
     pub(super) fn for_credit(
         amount: MinorUnit,
         network: Option<&CardNetwork>,
         category: Option<&MitCategory>,
         kind: WorldpayraftPaymentKind,
         estimated_auth: bool,
+        is_network_token: bool,
     ) -> Self {
         let is_mit = kind == WorldpayraftPaymentKind::Mit;
         let is_recurring = matches!(
@@ -443,7 +468,9 @@ impl WorldpayraftPosData {
         );
         Self {
             terminal_data: WorldpayraftTerminalData {
-                entry_mode: if matches!(
+                entry_mode: if is_network_token && !is_mit {
+                    WorldpayraftEntryMode::Ecommerce
+                } else if matches!(
                     kind,
                     WorldpayraftPaymentKind::Mit | WorldpayraftPaymentKind::StoredCredentialCit
                 ) {
@@ -703,31 +730,84 @@ impl WorldpayraftBrandSpecificData {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorldpayraftConnectorMetadata {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transaction_type: Option<WorldpayraftTransactionType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference_trace_numbers: Option<WorldpayraftStoredTraceNumbers>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub original_authorized_amount: Option<Money>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal_data: Option<WorldpayraftTerminalData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ecommerce_data: Option<WorldpayraftEcommerceData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub proc_flags_indicators: Option<WorldpayraftProcFlags>,
-    pub api_transaction_id: Option<String>,
     /// TLID of this authorization, used by its capture or reversal.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub transaction_link_id: Option<String>,
     /// Original brand identifiers are needed again for HDC incremental auth and completion.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub brand_specific_data: Option<WorldpayraftBrandSpecificData>,
 }
 
 impl WorldpayraftConnectorMetadata {
+    pub(in crate::connectors::worldpayraft) fn transaction_type(
+        &self,
+    ) -> Result<WorldpayraftTransactionType, error_stack::Report<errors::IntegrationError>> {
+        self.transaction_type.ok_or_else(|| {
+            errors::IntegrationError::MissingRequiredField {
+                field_name: "connector_feature_data.transaction_type",
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "Worldpay RAFT follow-up requests use the original transaction type to select the endpoint; RAFTTransactionID is an opaque identifier".into(),
+                    ),
+                    suggested_action: Some(
+                        "Pass connector_feature_data returned by Authorize or payment sync".into(),
+                    ),
+                    ..Default::default()
+                },
+            }.into()
+        })
+    }
+
+    pub(super) fn trace_numbers(
+        &self,
+    ) -> Result<WorldpayraftStoredTraceNumbers, error_stack::Report<errors::IntegrationError>> {
+        self.reference_trace_numbers
+            .clone()
+            .filter(|trace| {
+                !trace.authorization_number.trim().is_empty()
+                    || !trace.retrieval_ref_number.trim().is_empty()
+            })
+            .ok_or_else(|| {
+                errors::IntegrationError::MissingRequiredField {
+                    field_name: "connector_feature_data.reference_trace_numbers",
+                    context: errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "Worldpay RAFT follow-up matching requires the original AuthorizationNumber or RetrievalREFNumber; these cannot be derived from RAFTTransactionID".into(),
+                        ),
+                        suggested_action: Some(
+                            "Pass connector_feature_data returned by Authorize or payment sync with non-empty reference trace numbers".into(),
+                        ),
+                        ..Default::default()
+                    },
+                }.into()
+            })
+    }
+
     fn set_authorization(
         &mut self,
         amount: &Money,
-        payment_id: &str,
         pos: WorldpayraftPosData,
         brand_data: &WorldpayraftBrandSpecificData,
         trace: Option<&WorldpayraftResponseTraceNumbers>,
     ) {
+        self.reference_trace_numbers =
+            trace.and_then(WorldpayraftResponseTraceNumbers::stored_trace_numbers);
         self.original_authorized_amount = Some(amount.clone());
         self.terminal_data = Some(pos.terminal_data);
         self.ecommerce_data = pos.ecommerce_data;
         self.proc_flags_indicators = pos.proc_flags;
-        self.api_transaction_id = Some(truncate_api_transaction_id(payment_id));
         let response_link_id = trace.and_then(|trace| trace.transaction_link_id.clone());
         self.transaction_link_id = response_link_id.or(self.transaction_link_id.take());
         self.brand_specific_data = Some(brand_data.clone());
@@ -735,7 +815,6 @@ impl WorldpayraftConnectorMetadata {
 
     pub(super) fn from_authorize_response<T: PaymentMethodDataTypes>(
         request: &PaymentsAuthorizeData<T>,
-        payment_id: &str,
         brand_data: &WorldpayraftBrandSpecificData,
         trace: Option<&WorldpayraftResponseTraceNumbers>,
     ) -> Self {
@@ -761,15 +840,23 @@ impl WorldpayraftConnectorMetadata {
                 request.mit_category.as_ref(),
                 kind,
                 request.request_incremental_authorization == Some(true),
+                matches!(
+                    &request.payment_method_data,
+                    PaymentMethodData::NetworkToken(_)
+                ),
             )
         };
-        metadata.set_authorization(&request.money, payment_id, pos, brand_data, trace);
+        metadata.transaction_type = Some(if is_debit_card(&request.payment_method_data) {
+            WorldpayraftTransactionType::Debit
+        } else {
+            WorldpayraftTransactionType::Credit
+        });
+        metadata.set_authorization(&request.money, pos, brand_data, trace);
         metadata
     }
 
     pub(super) fn from_repeat_payment_response<T: PaymentMethodDataTypes>(
         request: &RepeatPaymentData<T>,
-        payment_id: &str,
         brand_data: &WorldpayraftBrandSpecificData,
         trace: Option<&WorldpayraftResponseTraceNumbers>,
     ) -> Self {
@@ -782,8 +869,10 @@ impl WorldpayraftConnectorMetadata {
             request.mit_category.as_ref(),
             WorldpayraftPaymentKind::Mit,
             false,
+            false,
         );
-        metadata.set_authorization(&request.money, payment_id, pos, brand_data, trace);
+        metadata.transaction_type = Some(WorldpayraftTransactionType::Credit);
+        metadata.set_authorization(&request.money, pos, brand_data, trace);
         metadata
     }
 }
@@ -857,6 +946,9 @@ impl<T: PaymentMethodDataTypes> From<&PaymentMethodData<T>> for WorldpayraftCard
                 resolve_card_network(card.card_network.clone(), card.card_number.peek())
             }
             PaymentMethodData::NetworkToken(token) => token.card_network.clone(),
+            PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(token) => {
+                resolve_card_network(token.card_network.clone(), token.decrypted_token.peek())
+            }
             _ => None,
         })
     }
@@ -990,13 +1082,38 @@ pub(super) struct WorldpayraftCardAuthTraceNumbers {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct WorldpayraftResponseTraceNumbers {
+    #[serde(rename = "RAFTTransactionID")]
+    pub raft_transaction_id: Option<String>,
     pub authorization_number: Option<String>,
-    #[serde(rename = "RetrievalREFNumber")]
+    #[serde(rename = "RetrievalREFNumber", skip_serializing_if = "Option::is_none")]
     pub retrieval_ref_number: Option<String>,
     pub system_trace_number: Option<String>,
     pub network_ref_number: Option<String>,
     #[serde(rename = "TransactionLinkID")]
     pub transaction_link_id: Option<String>,
+}
+
+impl WorldpayraftResponseTraceNumbers {
+    /// Expose the connector-generated ID unchanged. Follow-ups use typed metadata
+    /// for their trace fields and the original merchant reference for APITransactionID.
+    pub(super) fn connector_transaction_id(&self) -> Option<String> {
+        self.raft_transaction_id
+            .clone()
+            .filter(|id| !id.trim().is_empty())
+    }
+
+    pub(in crate::connectors::worldpayraft) fn stored_trace_numbers(
+        &self,
+    ) -> Option<WorldpayraftStoredTraceNumbers> {
+        let trace = WorldpayraftStoredTraceNumbers {
+            authorization_number: self.authorization_number.clone().unwrap_or_default(),
+            retrieval_ref_number: self.retrieval_ref_number.clone().unwrap_or_default(),
+            system_trace_number: self.system_trace_number.clone().unwrap_or_default(),
+        };
+        (!trace.authorization_number.trim().is_empty()
+            || !trace.retrieval_ref_number.trim().is_empty())
+        .then_some(trace)
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1157,6 +1274,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             PaymentMethodData::CardWithNoCvc(card) => Self::try_from(card),
             PaymentMethodData::CardDetailsForNetworkTransactionId(card) => Self::try_from(card),
             PaymentMethodData::NetworkToken(token) => Self::try_from(token),
+            PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(token) => {
+                Self::try_from(token)
+            }
             _ => Err(error_stack::report!(
                 errors::IntegrationError::NotImplemented(
                     "Only card and network token payment methods are supported for Worldpay RAFT"
@@ -1252,6 +1372,28 @@ impl<T: PaymentMethodDataTypes> TryFrom<&NetworkTokenData> for CardFields<T> {
     }
 }
 
+impl<T: PaymentMethodDataTypes> TryFrom<&DecryptedWalletTokenDetailsForNetworkTransactionId>
+    for CardFields<T>
+{
+    type Error = error_stack::Report<errors::IntegrationError>;
+
+    fn try_from(
+        token: &DecryptedWalletTokenDetailsForNetworkTransactionId,
+    ) -> Result<Self, Self::Error> {
+        let expiration_date = token.get_expiry_date_as_yymm()?;
+        let pan = token.decrypted_token.clone();
+        let network = resolve_card_network(token.card_network.clone(), pan.peek());
+
+        Ok(Self {
+            pan: WorldpayraftAuthorizePan::NetworkToken(pan),
+            expiration_date,
+            // Decrypted wallet tokens are DPANs and follow the credit COF path.
+            is_debit: false,
+            network,
+        })
+    }
+}
+
 // =============================================================================
 // CAPTURE REQUEST
 // =============================================================================
@@ -1282,7 +1424,7 @@ pub struct WorldpayraftCompletionResponseInner {
     pub return_text: Option<String>,
     pub response_code: String,
     pub error_information: Option<WorldpayraftErrorInformation>,
-    pub reference_trace_numbers: Option<WorldpayraftCaptureTraceNumbers>,
+    pub reference_trace_numbers: Option<WorldpayraftResponseTraceNumbers>,
     #[serde(rename = "APITransactionID")]
     pub api_transaction_id: Option<String>,
 }
@@ -1307,9 +1449,10 @@ impl From<&WorldpayraftCompletionResponseInner> for WorldpayraftErrorResponse {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct WorldpayraftRefundTraceNumbers {
-    pub authorization_number: String,
-    #[serde(rename = "RetrievalREFNumber")]
-    pub retrieval_ref_number: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authorization_number: Option<String>,
+    #[serde(rename = "RetrievalREFNumber", skip_serializing_if = "Option::is_none")]
+    pub retrieval_ref_number: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system_trace_number: Option<String>,
 }

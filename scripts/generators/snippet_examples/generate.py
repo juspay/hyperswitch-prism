@@ -3600,6 +3600,19 @@ def render_consolidated_rust(
     """Return one Rust file containing all scenario and flow functions for a connector."""
     conn_enum = _conn_enum_rust(connector_name)
 
+    # RAFT matches follow-ups using the original Authorize merchant reference.
+    # Thread the caller's value through builders instead of independent probe IDs.
+    original_reference_fields = {
+        "authorize": "merchant_transaction_id",
+        "get": "merchant_transaction_id",
+        "capture": "merchant_capture_id",
+        "void": "merchant_void_id",
+        "reverse": "merchant_reverse_id",
+        "incremental_authorization": "merchant_authorization_id",
+    } if connector_name == "worldpayraft" else {}
+
+    metadata_flows = {"capture", "get", "refund", "void", "reverse", "incremental_authorization"} if connector_name == "worldpayraft" else set()
+
     # Collect all grpc_req types for use imports (from scenarios and flows)
     grpc_reqs: list[str] = []
     for scenario, flow_payloads in (scenarios_with_payloads or []):
@@ -3619,9 +3632,26 @@ def render_consolidated_rust(
 
     def _make_builder_with_param(flow_key: str, proto_req: dict, grpc_req_b: str,
                                   param_name: str, param_type: str) -> str:
+        reference_field = original_reference_fields.get(flow_key)
+        variable_fields = {param_name}
+        params = f"{param_name}: {param_type}"
+        if reference_field:
+            proto_req = {**proto_req, reference_field: "original_merchant_reference"}
+            variable_fields.add(reference_field)
+            params += f", {reference_field}: &str"
+        if connector_name == "worldpayraft" and flow_key == "get":
+            # The get_payment scenario authorizes with MANUAL; callers can also
+            # pass AUTOMATIC when recovering a purchase.
+            proto_req = {**proto_req, "capture_method": "MANUAL"}
+            variable_fields.add("capture_method")
+            params += ", capture_method: &str"
+        if flow_key in metadata_flows:
+            proto_req = {**proto_req, "connector_feature_data": "{}"}
+            variable_fields.add("connector_feature_data")
+            params += ", connector_feature_data: &str"
         struct_lines = _rust_struct_lines(
             proto_req, grpc_req_b, message_schemas, indent=2,
-            variable_fields=frozenset({param_name}),
+            variable_fields=frozenset(variable_fields),
         )
         struct_body = "\n".join(struct_lines)
         # Check if all proto fields are present - if so, no need for Default::default()
@@ -3635,7 +3665,7 @@ def render_consolidated_rust(
         allow = "#[allow(dead_code)]\n" if flow_key in _UNSUPPORTED_FLOWS else ""
         return (
             f"{allow}"
-            f"pub fn build_{flow_key}_request({param_name}: {param_type}) -> {grpc_req_b} {{\n"
+            f"pub fn build_{flow_key}_request({params}) -> {grpc_req_b} {{\n"
             f"    {grpc_req_b} {{\n"
             f"{struct_body}{default_suffix}\n"
             f"    }}\n"
@@ -3643,7 +3673,19 @@ def render_consolidated_rust(
         )
 
     def _make_builder_no_param(flow_key: str, proto_req: dict, grpc_req_b: str) -> str:
-        struct_lines = _rust_struct_lines(proto_req, grpc_req_b, message_schemas, indent=2)
+        reference_field = original_reference_fields.get(flow_key)
+        params = f"{reference_field}: &str" if reference_field else ""
+        if reference_field:
+            proto_req = {**proto_req, reference_field: "original_merchant_reference"}
+        variable_fields = {reference_field} if reference_field else set()
+        if flow_key in metadata_flows:
+            proto_req = {**proto_req, "connector_feature_data": "{}"}
+            variable_fields.add("connector_feature_data")
+            params += (", " if params else "") + "connector_feature_data: &str"
+        struct_lines = _rust_struct_lines(
+            proto_req, grpc_req_b, message_schemas, indent=2,
+            variable_fields=frozenset(variable_fields),
+        )
         struct_body = "\n".join(struct_lines)
         # Check if all proto fields are present - if so, no need for Default::default()
         proto_fields = _PROTO_FIELD_TYPES.get(grpc_req_b, {})
@@ -3655,7 +3697,7 @@ def render_consolidated_rust(
         allow = "#[allow(dead_code)]\n" if flow_key in _UNSUPPORTED_FLOWS else ""
         return (
             f"{allow}"
-            f"pub fn build_{flow_key}_request() -> {grpc_req_b} {{\n"
+            f"pub fn build_{flow_key}_request({params}) -> {grpc_req_b} {{\n"
             f"    {grpc_req_b} {{\n"
             f"{struct_body}{default_suffix}\n"
             f"    }}\n"
@@ -3724,6 +3766,15 @@ def render_consolidated_rust(
         elif flow_key in ("capture", "void", "get", "refund") and flow_key in has_builder:
             txn = 'authorize_response.connector_transaction_id.as_deref().unwrap_or("")'
             builder_call = f'build_{flow_key}_request({txn})'
+
+        if builder_call is not None and flow_key in original_reference_fields:
+            builder_call = builder_call[:-1] + ", _merchant_transaction_id)"
+            if flow_key == "get":
+                builder_call = builder_call[:-1] + ', "MANUAL")'
+
+        if builder_call is not None and flow_key in metadata_flows:
+            metadata_arg = 'authorize_response.connector_feature_data.as_ref().map(|data| data.peek().as_str()).unwrap_or("{}")'
+            builder_call = builder_call[:-1] + f", {metadata_arg})"
 
         if builder_call is None:
             return _scenario_step_rust(scenario_key, flow_key, step_num, payload, grpc_req, message_schemas)
@@ -3827,6 +3878,13 @@ def render_consolidated_rust(
             else:
                 default_val = proto_req.get(param_name, "probe_connector_txn_001")
             builder_call = f'build_{flow_key}_request("{default_val}")'
+            if flow_key in original_reference_fields:
+                builder_call = builder_call[:-1] + ", _merchant_transaction_id)"
+                if flow_key == "get":
+                    builder_call = builder_call[:-1] + ', "MANUAL")'
+            if flow_key in metadata_flows:
+                metadata_arg = json.dumps(proto_req.get("connector_feature_data", "{}"))
+                builder_call = builder_call[:-1] + f", {metadata_arg})"
             func_blocks.append(
                 f"// Flow: {svc}.{rpc_name}{pm_part}\n"
                 f"#[allow(dead_code)]\n"
@@ -3836,11 +3894,14 @@ def render_consolidated_rust(
                 f"}}"
             )
         elif flow_key in has_no_param_builder:
+            reference_arg = "_merchant_transaction_id" if flow_key in original_reference_fields else ""
+            if flow_key in metadata_flows:
+                reference_arg += (", " if reference_arg else "") + json.dumps(proto_req.get("connector_feature_data", "{}"))
             if svc == "EventService":
                 # EventService client methods are synchronous, single-argument calls.
                 call_line = f"    let response = client.{_get_client_method(flow_key)}(build_{flow_key}_request())?;"
             else:
-                call_line = f"    let response = client.{_get_client_method(flow_key)}(build_{flow_key}_request(), &HashMap::new(), None).await?;"
+                call_line = f"    let response = client.{_get_client_method(flow_key)}(build_{flow_key}_request({reference_arg}), &HashMap::new(), None).await?;"
             func_blocks.append(
                 f"// Flow: {svc}.{rpc_name}{pm_part}\n"
                 f"#[allow(dead_code)]\n"
@@ -3893,7 +3954,7 @@ def render_consolidated_rust(
 
     extra_imports = ""
     if need_secret:
-        extra_imports += "\nuse hyperswitch_masking::Secret;"
+        extra_imports += "\nuse hyperswitch_masking::{PeekInterface, Secret};" if metadata_flows else "\nuse hyperswitch_masking::Secret;"
     if need_payment_method:
         extra_imports += "\nuse grpc_api_types::payments::payment_method;"
     if need_mandate_id:

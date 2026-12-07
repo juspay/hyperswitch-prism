@@ -1,16 +1,17 @@
 use common_enums::enums;
-use common_utils::{ext_traits::ValueExt, request::Method};
+use common_utils::{ext_traits::ValueExt, request::Method, MinorUnit};
 use domain_types::{
     connector_flow::{
         Authenticate, Authorize, Capture, CreateConnectorCustomer, PaymentMethodToken,
         PreAuthenticate, RSync, Refund, RepeatPayment, Void,
     },
     connector_types::{
-        ConnectorCustomerData, ConnectorCustomerResponse, MandateReference, MandateReferenceId,
-        PaymentFlowData, PaymentMethodTokenResponse, PaymentMethodTokenizationData,
-        PaymentVoidData, PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsCaptureData,
-        PaymentsPreAuthenticateData, PaymentsResponseData, RefundFlowData, RefundSyncData,
-        RefundsData, RefundsResponseData, RepeatPaymentData, ResponseId,
+        ConnectorCustomerData, ConnectorCustomerResponse, EventType, MandateReference,
+        MandateReferenceId, PaymentFlowData, PaymentMethodTokenResponse,
+        PaymentMethodTokenizationData, PaymentVoidData, PaymentsAuthenticateData,
+        PaymentsAuthorizeData, PaymentsCaptureData, PaymentsPreAuthenticateData,
+        PaymentsResponseData, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
+        RepeatPaymentData, ResponseId,
     },
     payment_method_data::{
         ApplePayPaymentData, BankDebitData, BankRedirectData, GiftCardData, GooglePayDecryptedData,
@@ -41,9 +42,11 @@ mod refund;
 mod rsync;
 mod utils;
 mod void;
+mod webhooks;
 
 pub use common::*;
 pub use utils::*;
+pub use webhooks::*;
 
 // Wire-protocol constants (values fixed by the Paysafe / wallet-network specs).
 

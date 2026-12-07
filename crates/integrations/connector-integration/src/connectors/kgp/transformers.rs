@@ -1062,14 +1062,31 @@ pub struct KgpWebhookEvent {
 pub struct KgpWebhookData {
     pub id: Option<String>,
     pub object: Option<String>,
-    pub status: Option<String>,
-    pub amount: Option<i64>,
-    pub currency: Option<String>,
+    pub status: Option<KgpWebhookStatus>,
+    pub amount: Option<MinorUnit>,
+    pub currency: Option<Currency>,
     pub authorized: Option<bool>,
     pub paid: Option<bool>,
     pub failure_code: Option<String>,
     pub failure_message: Option<String>,
     pub charge: Option<String>,
+    pub metadata: Option<HashMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, strum::Display, strum::EnumString)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case", ascii_case_insensitive)]
+pub enum KgpWebhookStatus {
+    Successful,
+    Failed,
+    Expired,
+    Reversed,
+    Closed,
+    Pending,
+    #[serde(untagged)]
+    #[strum(default)]
+    #[strum(to_string = "{0}")]
+    Unknown(String),
 }
 
 /// Build the typed webhook reference Omise's payload maps onto.

@@ -182,44 +182,6 @@ pub(super) fn truncate_api_transaction_id(id: &str) -> String {
     id.chars().take(16).collect()
 }
 
-/// Parse a connector_transaction_id that encodes card type + auth trace numbers.
-///
-/// New format: `"{prefix}|{AuthorizationNumber}|{RetrievalREFNumber}|{SystemTraceNumber}"`
-/// where prefix is `TXN_TYPE_CREDIT` ("C") or `TXN_TYPE_DEBIT` ("D").
-///
-/// Legacy format (backwards compat, treated as credit):
-/// `"{AuthorizationNumber}|{RetrievalREFNumber}|{SystemTraceNumber}"`
-///
-/// Returns the transaction type and trace numbers, rejecting malformed IDs.
-pub(in crate::connectors::worldpayraft) fn parse_connector_transaction_id(
-    id: &str,
-) -> Result<
-    (WorldpayraftTransactionType, &str, &str, &str),
-    error_stack::Report<errors::IntegrationError>,
-> {
-    let mut iter = id.split('|');
-    match (iter.next(), iter.next(), iter.next(), iter.next(), iter.next()) {
-        (Some(TXN_TYPE_CREDIT), Some(auth), Some(reference), Some(trace), None) => {
-            Ok((WorldpayraftTransactionType::Credit, auth, reference, trace))
-        }
-        (Some(TXN_TYPE_DEBIT), Some(auth), Some(reference), Some(trace), None) => {
-            Ok((WorldpayraftTransactionType::Debit, auth, reference, trace))
-        }
-        (Some(auth), Some(reference), Some(trace), None, None) => {
-            Ok((WorldpayraftTransactionType::Legacy, auth, reference, trace))
-        }
-        _ => Err(errors::IntegrationError::InvalidDataFormat {
-            field_name: "connector_transaction_id",
-            context: errors::IntegrationErrorContext {
-                additional_context: Some(
-                    "Expected C|AuthorizationNumber|RetrievalREFNumber|SystemTraceNumber or D|AuthorizationNumber|RetrievalREFNumber|SystemTraceNumber; legacy IDs omit the C| prefix".to_string(),
-                ),
-                ..Default::default()
-            },
-        }.into()),
-    }
-}
-
 pub(super) fn map_payment_status(return_code: &str, response_code: &str) -> bool {
     return_code == RETURN_CODE_SUCCESS && response_code == RESPONSE_CODE_SUCCESS
 }

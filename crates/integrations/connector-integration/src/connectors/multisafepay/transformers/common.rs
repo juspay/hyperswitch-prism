@@ -11,7 +11,9 @@ pub enum MultisafepayPaymentStatus {
     #[default]
     Initialized,
     Void,
+    Cancelled,
     Uncleared,
+    Expired,
 }
 
 impl From<MultisafepayPaymentStatus> for AttemptStatus {
@@ -21,7 +23,8 @@ impl From<MultisafepayPaymentStatus> for AttemptStatus {
             MultisafepayPaymentStatus::Declined => Self::Failure,
             MultisafepayPaymentStatus::Initialized => Self::AuthenticationPending,
             MultisafepayPaymentStatus::Uncleared => Self::Pending,
-            MultisafepayPaymentStatus::Void => Self::Voided,
+            MultisafepayPaymentStatus::Void | MultisafepayPaymentStatus::Cancelled => Self::Voided,
+            MultisafepayPaymentStatus::Expired => Self::Expired,
         }
     }
 }
@@ -67,15 +70,53 @@ impl TryFrom<&ConnectorSpecificConfig> for MultisafepayAuthType {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-pub struct MultisafepayPaymentsResponse {
-    pub success: bool,
-    pub data: MultisafepayResponseData,
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum MultisafepayPaymentsResponse {
+    Success(MultisafepaySuccessResponse),
+    Error(MultisafepayErrorResponse),
+}
+
+impl<'de> Deserialize<'de> for MultisafepayPaymentsResponse {
+    // The API uses a boolean `success` discriminator while success and error
+    // payloads have different `data` shapes. Serde's untagged matching can
+    // otherwise silently deserialize a successful response as the error variant.
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let success = value
+            .get("success")
+            .and_then(serde_json::Value::as_bool)
+            .ok_or_else(|| serde::de::Error::custom("expected a boolean success field"))?;
+
+        if success {
+            serde_json::from_value(value)
+                .map(Self::Success)
+                .map_err(serde::de::Error::custom)
+        } else {
+            serde_json::from_value(value)
+                .map(Self::Error)
+                .map_err(serde::de::Error::custom)
+        }
+    }
+}
+
+impl MultisafepayPaymentsResponse {
+    pub(super) fn into_result(
+        self,
+        status_code: u16,
+    ) -> Result<MultisafepayResponseData, ErrorResponse> {
+        match self {
+            Self::Success(response) => Ok(response.data),
+            Self::Error(error) => Err(error.into_error_response(status_code)),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct MultisafepayResponseData {
-    #[serde(default)]
     pub order_id: Option<String>,
     pub payment_url: Option<String>,
     // transaction_id can be either a string or integer in different responses
@@ -83,11 +124,59 @@ pub struct MultisafepayResponseData {
     pub transaction_id: Option<String>,
     #[serde(default)]
     pub status: MultisafepayPaymentStatus,
+    pub financial_status: Option<String>,
     pub amount: Option<MinorUnit>,
     pub currency: Option<common_enums::Currency>,
-    // Additional fields that may appear in GET response - using flatten to ignore unknown fields
-    #[serde(flatten)]
-    pub extra: std::collections::HashMap<String, serde_json::Value>,
+}
+
+impl MultisafepayResponseData {
+    pub(super) fn connector_id(&self) -> Option<String> {
+        self.transaction_id
+            .clone()
+            .filter(|id| !id.trim().is_empty())
+            .or_else(|| self.order_id.clone().filter(|id| !id.trim().is_empty()))
+    }
+
+    pub(super) fn attempt_status(
+        &self,
+        capture_method: Option<common_enums::CaptureMethod>,
+    ) -> AttemptStatus {
+        if matches!(self.status, MultisafepayPaymentStatus::Completed)
+            && matches!(capture_method, Some(common_enums::CaptureMethod::Manual))
+            && self.financial_status.as_deref() != Some("completed")
+        {
+            AttemptStatus::Authorized
+        } else {
+            self.status.clone().into()
+        }
+    }
+
+    pub(super) fn redirection_data(
+        &self,
+        http_code: u16,
+    ) -> Result<
+        Option<Box<domain_types::router_response_types::RedirectForm>>,
+        error_stack::Report<ConnectorError>,
+    > {
+        if matches!(self.status, MultisafepayPaymentStatus::Initialized) {
+            self.payment_url
+                .as_ref()
+                .filter(|url| !url.is_empty())
+                .map(|url| {
+                    let url = url::Url::parse(url)
+                        .change_context(ConnectorError::response_handling_failed(http_code))?;
+                    Ok(Box::new(
+                        domain_types::router_response_types::RedirectForm::from((
+                            url,
+                            common_utils::Method::Get,
+                        )),
+                    ))
+                })
+                .transpose()
+        } else {
+            Ok(None)
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -103,4 +192,10 @@ pub struct MultisafepayRefundData {
     pub order_id: Option<String>,
     pub error_code: Option<i32>,
     pub error_info: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct MultisafepaySuccessResponse {
+    pub success: bool,
+    pub data: MultisafepayResponseData,
 }
