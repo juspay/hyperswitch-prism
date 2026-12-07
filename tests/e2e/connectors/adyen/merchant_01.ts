@@ -74,7 +74,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
         },
       },
     },
-    "payments/capture/partial-capture-authorized-payment": {
+    "payments/capture/capture-authorized-payment": {
       expectations: {
         "partial-capture-fields": {
           reason:

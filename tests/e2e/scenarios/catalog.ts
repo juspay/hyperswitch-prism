@@ -3,9 +3,8 @@ import { createScenarioResolver } from "../framework/scenario.js";
 /** Canonical IDs only. Each executable spec owns its metadata and setup requirements. */
 export const scenarioIds = [
   "payments/cancel/full-void-authorized-payment",
-  "payments/capture/manual-capture-after-redirect-challenge",
   "payments/capture/overcapture-authorized-payment",
-  "payments/capture/partial-capture-authorized-payment",
+  "payments/capture/capture-authorized-payment",
   "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm",
   "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-then-confirm",
   "payments/create-confirm/card/one-time/no3ds/manual-capture-create-confirm",
@@ -25,7 +24,6 @@ export const scenarioIds = [
   "refunds/create/full-refund-captured-payment",
   "refunds/create/partial-refund-after-capture",
   "refunds/reverse/reverse-successful-refund-before-settlement",
-  "refunds/sync/force-sync-card-refund",
   "webhooks/payments/payment-status-update",
 ] as const;
 

@@ -23,7 +23,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       reason: "Incremental-authorization validation is owned by Adyen in this coverage change.",
     },
     "payments/capture/overcapture-authorized-payment": { reason: "Overcapture validation is owned by Adyen in this coverage change." },
-    "payments/capture/partial-capture-authorized-payment": { reason: "Partial-capture validation is owned by Adyen in this coverage change." },
+    "payments/capture/capture-authorized-payment": { reason: "Partial-capture validation is owned by Adyen in this coverage change." },
     "payments/cancel/full-void-authorized-payment": {
       reason:
         "Sandbox certification for this connector is deferred to its follow-up coverage change.",

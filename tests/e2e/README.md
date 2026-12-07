@@ -351,9 +351,8 @@ scenarios/
 │   │   │               └── setup-mandate-then-recurring.spec.ts
 │   │   └── wallet/
 │   ├── 02-capture/
-│   │   ├── manual-capture-after-redirect-challenge.spec.ts
-│   │   ├── overcapture-authorized-payment.spec.ts
-│   │   └── partial-capture-authorized-payment.spec.ts
+│   │   ├── capture-authorized-payment.spec.ts
+│   │   └── overcapture-authorized-payment.spec.ts
 │   ├── 03-retrieve/
 │   │   └── force-sync-payment.spec.ts
 │   ├── 04-cancel/
@@ -365,10 +364,8 @@ scenarios/
 │   ├── create/
 │   │   ├── full-refund-captured-payment.spec.ts
 │   │   └── partial-refund-after-capture.spec.ts
-│   ├── reverse/
-│   │   └── reverse-successful-refund-before-settlement.spec.ts
-│   └── sync/
-│       └── force-sync-card-refund.spec.ts
+│   └── reverse/
+│       └── reverse-successful-refund-before-settlement.spec.ts
 └── webhooks/
     └── payments/
         └── payment-status-update.spec.ts
@@ -384,7 +381,7 @@ Recurring specs belong under their reference mechanism and mandate-setup authent
 
 Later operations have separate directories. Their specs declare required payment state and history, including authentication where relevant, rather than repeating every authorization dimension. Keep capture, cancel, retrieve and refund scenarios flat until implemented method-specific behavior warrants grouping. Wallets use wallet-specific variations instead of universally inheriting card's authentication tree.
 
-Payment retrieval and forced synchronization share `payments/03-retrieve/`, following HS's GET payment endpoint and its `force_sync` option. Refund submission is separate from refund synchronization: a connector may accept an asynchronous refund without supporting the HS refund-sync operation.
+Payment retrieval and forced synchronization share `payments/03-retrieve/`, following HS's GET payment endpoint and its `force_sync` option. The partial-refund spec includes a separate force-sync test for connectors with a verified refund-sync flow.
 
 SDK-driven journeys can share these same payment groupings. Make SDK execution explicit in the filename, for example `automatic-capture-create-then-confirm-with-sdk.spec.ts`, and exercise the actual browser checkout. Reuse shared setup, API operations and checks; keep browser interactions and the journey visible in the spec. SDK setup and implementation will be introduced with the first such scenario.
 
