@@ -1,13 +1,13 @@
 import { expect } from "@playwright/test";
-import { stripeCardTest as test } from "../../../../../framework/fixtures.js";
-import { finishStripeChallenge } from "../../../../../framework/stripe-challenge.js";
+import { test } from "../../../../../framework/fixtures.js";
+import { completeThreeDsChallenge } from "../../../../../framework/browser/three-ds/challenge.js";
 import { scenarioFromFile } from "../../../../catalog.js";
 import {
   createAddress,
   createBrowserInfo,
   createCard,
   testReturnUrl,
-} from "../../../../../test-data.js";
+} from "../../../../../test-data/index.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Stripe core card payments",
@@ -53,7 +53,7 @@ const variants: CardVariant[] = [
 ];
 
 for (const variant of variants) {
-  test(variant.title, async ({ connector, customer, merchant, payments, report, page }) => {
+  test(variant.title, async ({ connector, customer, merchant, payments, databaseEvidence, report, page }) => {
     const browserInfo = createBrowserInfo();
     const authenticationType = variant.threeDs ? "three_ds" : "no_three_ds";
     const captureMethod = variant.manual ? "manual" : "automatic";
@@ -71,7 +71,7 @@ for (const variant of variants) {
         payment_method: "card",
         payment_method_type: "credit",
         payment_method_data: {
-          card: createCard(variant.threeDs ? connector.threeDsCard : connector.card),
+          card: createCard(variant.threeDs ? connector.threeDsChallenge?.card : connector.card),
         },
         customer_id: customer.id,
         billing: { address: createAddress(), email: customer.email },
@@ -121,7 +121,7 @@ for (const variant of variants) {
 
     if (variant.threeDs) {
       const challenge = connector.threeDsChallenge;
-      if (!challenge || !connector.threeDsCard) {
+      if (!challenge || !connector.threeDsChallenge?.card) {
         throw new Error("Configure Stripe's sandbox 3DS card and browser challenge");
       }
       const action = confirmed.next_action;
@@ -135,7 +135,9 @@ for (const variant of variants) {
         expected: { type: "redirect_to_url", redirectPresent: true },
       }, ({ actual, expected }) => expect(actual).toEqual(expected));
       await report.step("Complete Stripe's browser 3DS authentication", async () => {
-        await finishStripeChallenge(page, challenge, redirectUrl);
+        await page.goto(redirectUrl);
+        await completeThreeDsChallenge(page, challenge);
+        await page.waitForURL(url => url.origin === new URL(testReturnUrl).origin, { timeout: 90_000 });
       });
     }
 
@@ -183,7 +185,7 @@ for (const variant of variants) {
     }
 
     await report.step("Verify the recorded UCS payment", async () => {
-      const recorded = await payments.readRecordedPayment(confirmed.payment_id);
+      const recorded = await databaseEvidence.readPayment(confirmed.payment_id);
       await report.check("Recorded payment outcome", {
         actual: recorded,
         expected: {

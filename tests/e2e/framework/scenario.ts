@@ -1,8 +1,27 @@
 import { fileURLToPath } from "node:url";
-import type { Scenario, ScenarioDefinition } from "./types.js";
+import type { JsonObject } from "./json.js";
 
-// Playwright sorts folders by name. Prefix the physical folders while
-// retaining the scenario IDs that connector configurations already use.
+export type ScenarioDefinition = {
+  title: string;
+  description: string;
+  verifies: string;
+  requirements: {
+    frictionlessThreeDs?: true;
+    signedPaymentWebhook?: true;
+    connectorAccount: {
+      paymentMethodsEnabled: readonly JsonObject[];
+    };
+  };
+};
+
+declare const scenarioBrand: unique symbol;
+
+/** Constructed only by the path-to-catalog resolver. */
+export type Scenario<TId extends string = string> = ScenarioDefinition & {
+  id: TId;
+  readonly [scenarioBrand]: true;
+};
+
 const paymentFolders = new Map([
   ["create-confirm", "01-create-confirm"],
   ["capture", "02-capture"],

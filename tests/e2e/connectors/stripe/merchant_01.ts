@@ -1,4 +1,4 @@
-import { connectorFromFile } from "../../framework/connector.js";
+import { cardCreditConnectorAccount, connectorFromFile } from "../../framework/connector.js";
 import type { ScenarioId } from "../../scenarios/catalog.js";
 
 const threeDsCard = {
@@ -10,6 +10,9 @@ const threeDsCard = {
 } as const;
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
+  baseConnectorAccount: cardCreditConnectorAccount,
+  webhookReplay: "stripe-payment-intent",
+  threeDsFrictionlessCard: { card_number: "4000000032200000" },
   card: {
     card_number: "378282246310005",
     card_exp_month: "10",
@@ -17,10 +20,11 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     card_cvc: "737",
     card_holder_name: "morino",
   },
-  threeDsCard,
   threeDsChallenge: {
+    kind: "click-approval",
+    card: threeDsCard,
     frameSelectors: ['iframe[src*="/three-ds-2-challenge-"]', "iframe"],
-    submitSelector: "#test-source-authorize-3ds",
+    approvalSelector: "#test-source-authorize-3ds",
   },
   overrides: {
     "payments/retrieve/force-sync-payment": {

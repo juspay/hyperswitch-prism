@@ -10,9 +10,14 @@ This document is the implementation contract for connector-specific differences.
 The shared scenario remains the source of truth for the journey, API-call order,
 base requests, and business assertions. A connector definition contains data
 only; it must not contain callbacks, HTTP calls, polling, or assertions. A
-processor-hosted 3DS test challenge may declare synthetic challenge values and
-selectors in `threeDsChallenge`; `frameSelectors` lists nested iframes from outermost to innermost; existing single-frame configurations may continue using `frameSelector`. Password-based challenges set `password`; button-only challenges must set `submitSelector`. The shared scenario still owns navigation,
-interaction order and final payment assertions.
+processor-hosted 3DS test challenge selects `submit-form` or `click-approval` in
+`threeDsChallenge` and supplies the frame path and exact selectors. A form has
+named fields with public sandbox test values and a submit control. Omit frame
+selectors by supplying an empty array for a top-level page. Use a
+scenario-specific public test card when it differs from the ordinary card.
+Do not put private account values, callbacks, or lists of browser instructions
+in connector data. The spec owns navigation, return verification, and final
+payment assertions.
 
 The framework implements this contract for every operation it currently exposes.
 Add an operation key only when its shared operation method is implemented; do
@@ -168,7 +173,7 @@ expression scripts.
 
 - Scenarios own sequences, dynamic IDs, dependencies between responses, and base
   expectations.
-- Operations own one HS API call and apply the override identified by the call ID.
+- Resource API adapters own one HS API call and apply the override identified by the call ID.
 - Connector definitions own only minimal sandbox request and exact-value
   expectation differences.
 - Credentials and connector-account metadata stay in the external approved

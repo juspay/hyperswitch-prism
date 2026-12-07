@@ -264,7 +264,7 @@ pub enum JpmorganWalletProvider {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JpmorganAuthentication {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "SCAExemptionReason", skip_serializing_if = "Option::is_none")]
     pub sca_exemption_reason: Option<JpmorganScaExemptionReason>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token_authentication_value: Option<Secret<String>>,

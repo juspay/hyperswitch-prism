@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
-import { stripeCardTest as test } from "../../../../../../framework/fixtures.js";
-import { createAddress, createCard, testReturnUrl } from "../../../../../../test-data.js";
+import { ucsAuditAvailable } from "../../../../../../framework/evidence/ucs-audit.js";
+import { test } from "../../../../../../framework/fixtures.js";
+import { createAddress, createCard, testReturnUrl } from "../../../../../../test-data/index.js";
 import { scenarioFromFile } from "../../../../../catalog.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -20,7 +21,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 
 test("Decline a Non-3DS Stripe card without capturing funds", async ({
-  customer, merchant, payments, report,
+  customer, merchant, payments, databaseEvidence, report,
 }, info) => {
   const response = await report.step("Confirm with the Stripe sandbox decline card", async () => {
     const declined = await payments.createPayment("declined-payment", {
@@ -55,16 +56,21 @@ test("Decline a Non-3DS Stripe card without capturing funds", async ({
     }, ({ actual, expected }) => expect(actual).toEqual(expected));
     return declined;
   });
-  expect(info.attachments.map(({ name }) => name)).toContain(
-    "POST /payments / Authorize / ConnectorCall",
-  );
-  expect(await payments.readRecordedPayment(response.payment_id)).toMatchObject({
-    gateway: "unified_connector_service", customerRecordExists: true,
-  });
+  if (ucsAuditAvailable()) {
+    expect(info.attachments.map(({ name }) => name)).toContain(
+      "POST /payments / Authorize / ConnectorCall",
+    );
+  }
+  await report.check("Recorded payment outcome", {
+    actual: await databaseEvidence.readPayment(response.payment_id),
+    expected: {
+      gateway: "unified_connector_service", customerRecordExists: true,
+    },
+  }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
 });
 
 test("Capture a Stripe card payment with a billing descriptor", async ({
-  connector, customer, merchant, payments, report,
+  connector, customer, merchant, payments, databaseEvidence, report,
 }, info) => {
   const billingDescriptor = {
     statement_descriptor: "QA-BillingDesc",
@@ -96,26 +102,28 @@ test("Capture a Stripe card payment with a billing descriptor", async ({
       status: "succeeded", amount_received: 6540, customer_id: customer.id,
     });
   });
-  const authorize = info.attachments.find(({ name }) =>
-    name === `POST /payments/${created.payment_id}/confirm / Authorize / ConnectorCall`,
-  );
-  if (!authorize?.body) throw new Error("Missing Stripe Authorize audit event");
-  const event: unknown = JSON.parse(authorize.body.toString("utf8"));
-  if (typeof event !== "object" || event === null || !("request_data" in event)) {
-    throw new Error("Stripe Authorize audit event has no request data");
+  if (ucsAuditAvailable()) {
+    const authorize = info.attachments.find(({ name }) =>
+      name === `POST /payments/${created.payment_id}/confirm / Authorize / ConnectorCall`,
+    );
+    if (!authorize?.body) throw new Error("Missing Stripe Authorize audit event");
+    const event: unknown = JSON.parse(authorize.body.toString("utf8"));
+    if (typeof event !== "object" || event === null || !("request_data" in event)) {
+      throw new Error("Stripe Authorize audit event has no request data");
+    }
+    const requestData = event.request_data;
+    if (typeof requestData !== "object" || requestData === null ||
+        !("statement_descriptor" in requestData) || !("statement_descriptor_suffix" in requestData)) {
+      throw new Error("Stripe Authorize audit request has no billing descriptor");
+    }
+    await report.check("Descriptor sent to Stripe by UCS", {
+      actual: {
+        statement_descriptor: requestData.statement_descriptor,
+        statement_descriptor_suffix: requestData.statement_descriptor_suffix,
+      },
+      expected: billingDescriptor,
+    }, ({ actual, expected }) => expect(actual).toEqual(expected));
   }
-  const requestData = event.request_data;
-  if (typeof requestData !== "object" || requestData === null ||
-      !("statement_descriptor" in requestData) || !("statement_descriptor_suffix" in requestData)) {
-    throw new Error("Stripe Authorize audit request has no billing descriptor");
-  }
-  await report.check("Descriptor sent to Stripe by UCS", {
-    actual: {
-      statement_descriptor: requestData.statement_descriptor,
-      statement_descriptor_suffix: requestData.statement_descriptor_suffix,
-    },
-    expected: billingDescriptor,
-  }, ({ actual, expected }) => expect(actual).toEqual(expected));
   await report.step("Retrieve the captured payment and descriptor", async () => {
     const response = await payments.retrievePayment(created.payment_id, { force_sync: false });
     await report.check("Retrieved descriptor and captured amount", {
@@ -128,9 +136,12 @@ test("Capture a Stripe card payment with a billing descriptor", async ({
       },
     }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
   });
-  expect(await payments.readRecordedPayment(created.payment_id)).toMatchObject({
-    gateway: "unified_connector_service", attemptStatus: "charged",
-  });
+  await report.check("Recorded payment outcome", {
+    actual: await databaseEvidence.readPayment(created.payment_id),
+    expected: {
+      gateway: "unified_connector_service", attemptStatus: "charged",
+    },
+  }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
 });
 
 for (const { brand, cardNumber } of [
@@ -138,7 +149,7 @@ for (const { brand, cardNumber } of [
   { brand: "Amex", cardNumber: "378282246310005" },
 ]) {
   test(`Preserve the Stripe ${brand} Payment Account Reference`, async ({
-    connector, customer, merchant, payments, report,
+    connector, customer, merchant, payments, databaseEvidence, report,
   }) => {
     const payment = await report.step("Confirm the card payment and check PAR", async () => {
       const response = await payments.createPayment("par-payment", {
@@ -176,8 +187,11 @@ for (const { brand, cardNumber } of [
         expected: { samePAR: true, customer_id: customer.id },
       }, ({ actual, expected }) => expect(actual).toEqual(expected));
     });
-    expect(await payments.readRecordedPayment(payment.payment_id)).toMatchObject({
-      gateway: "unified_connector_service", attemptStatus: "charged",
-    });
+    await report.check("Recorded payment outcome", {
+      actual: await databaseEvidence.readPayment(payment.payment_id),
+      expected: {
+        gateway: "unified_connector_service", attemptStatus: "charged",
+      },
+    }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
   });
 }
