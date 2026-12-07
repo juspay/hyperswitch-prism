@@ -51,7 +51,7 @@ services:
       - >-
         set -eu &&
         apt-get update &&
-        apt-get install -y curl xz-utils postgresql-client &&
+        apt-get install -y curl xz-utils &&
         curl --proto '=https' --tlsv1.2 -LsSf
         https://github.com/diesel-rs/diesel/releases/download/v2.3.5/diesel_cli-installer.sh
         -o /tmp/install-diesel.sh &&
@@ -61,12 +61,9 @@ services:
         /root/.cargo/bin/diesel migration run
         --database-url "$${DATABASE_URL}"
         --migration-dir /app/migrations
-        --config-file /e2e-diesel.toml &&
-        psql --dbname "$${DATABASE_URL}"
-        --set=ON_ERROR_STOP=1 --file=/e2e/init.sql
+        --config-file /e2e-diesel.toml
     volumes:
       - ${E2E_DIESEL_CONFIG}:/e2e-diesel.toml:ro
-      - ${E2E_STACK_DIR}/init.sql:/e2e/init.sql:ro
     depends_on:
       pg:
         condition: service_healthy
@@ -95,8 +92,6 @@ services:
     depends_on:
       ucs:
         condition: service_healthy
-      migration_runner:
-        condition: service_completed_successfully
     healthcheck:
       start_period: 60s
       retries: 30

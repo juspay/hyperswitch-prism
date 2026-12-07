@@ -16,7 +16,7 @@ CONNECTOR_AUTH_FILE_PATH=/path/to/connector-auth.json npm test
 
 Open the HTML report with `npx playwright show-report`. Stop the isolated stack with `npm run stack:down`; database volumes are retained.
 
-Stack startup runs migrations, then seeds a missing `payment_callback` config with `{"mode":"migration"}` before starting HS. Existing callback policies are preserved. Recent HS images refuse to start without this config. If tests fail on `GET /configs/ucs_enabled` with a transport error, check that HS is healthy and that `HS_BASE_URL` (default `http://127.0.0.1:8080`) points to it. Start or repair the Compose stack with `npm run stack:up` before rerunning payments.
+If tests fail on `GET /configs/ucs_enabled` with a transport error, check that HS is healthy and that `HS_BASE_URL` (default `http://127.0.0.1:8080`) points to it. Start or repair the Compose stack with `npm run stack:up` before rerunning payments.
 
 ### Use locally built HS and UCS
 
