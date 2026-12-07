@@ -25,8 +25,13 @@ Requirements: Node.js 22+, Docker Compose 2.24.4+, and a Hyperswitch-compatible 
 ```sh
 cd tests/e2e
 npm ci
+npx playwright install chromium
 export CONNECTOR_AUTH_FILE_PATH=/absolute/path/to/connector-auth.json
 ```
+
+Chromium is needed for browser journeys such as redirect-based 3DS. API-only
+scenarios do not open a browser. The install downloads Playwright's compatible
+Chromium build once; Firefox and WebKit are not needed for this suite.
 
 The command starts or reuses the isolated development stack and opens Playwright
 UI with every connector project. Choose individual scenarios or folders in the
