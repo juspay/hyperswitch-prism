@@ -89,6 +89,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         .and_then(|metadata| metadata.ecommerce_data.clone())
                         .unwrap_or(WorldpayraftEcommerceData {
                             ecommerce_indicator: WorldpayraftEcommerceIndicator::NonThreeDs,
+                            three_ds_secure_program_protocol: None,
+                            three_ds_secure_directory_server_transaction_id: None,
                         }),
                 ),
                 proc_flags: None,

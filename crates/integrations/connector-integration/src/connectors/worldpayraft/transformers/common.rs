@@ -419,6 +419,8 @@ impl WorldpayraftPosData {
                 ecommerce_indicator: WorldpayraftEcommerceIndicator::Cryptogram(
                     wallet.ecommerce_indicator.clone(),
                 ),
+                three_ds_secure_program_protocol: None,
+                three_ds_secure_directory_server_transaction_id: None,
             }),
             proc_flags: matches!(
                 wallet.network,
@@ -444,6 +446,8 @@ impl WorldpayraftPosData {
             ecommerce_indicator: WorldpayraftEcommerceIndicator::Cryptogram(
                 wallet.ecommerce_indicator.clone(),
             ),
+            three_ds_secure_program_protocol: None,
+            three_ds_secure_directory_server_transaction_id: None,
         });
         pos
     }
@@ -512,6 +516,8 @@ impl WorldpayraftPosData {
                     } else {
                         WorldpayraftEcommerceIndicator::Unscheduled
                     },
+                    three_ds_secure_program_protocol: None,
+                    three_ds_secure_directory_server_transaction_id: None,
                 })
             },
             // COF is identified by the POS fields. Do not send optional CIT/MIT
@@ -538,6 +544,8 @@ impl WorldpayraftPosData {
             },
             ecommerce_data: Some(WorldpayraftEcommerceData {
                 ecommerce_indicator: WorldpayraftEcommerceIndicator::NonThreeDs,
+                three_ds_secure_program_protocol: None,
+                three_ds_secure_directory_server_transaction_id: None,
             }),
             proc_flags: None,
         }
@@ -1009,6 +1017,16 @@ pub struct WorldpayraftTerminalData {
 pub struct WorldpayraftEcommerceData {
     #[serde(rename = "E-commerceIndicator")]
     pub ecommerce_indicator: WorldpayraftEcommerceIndicator,
+    #[serde(
+        rename = "3DSecureProgramProtocol",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub three_ds_secure_program_protocol: Option<String>,
+    #[serde(
+        rename = "3DSecureDirectoryServerTransactionID",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub three_ds_secure_directory_server_transaction_id: Option<String>,
 }
 
 // Keep the single-use cryptogram out of the ECI data persisted in connector metadata.
@@ -1169,7 +1187,7 @@ pub(super) struct WorldpayraftWalletData {
     pub(super) card_number: cards::CardNumber,
     pub(super) expiration_date: Secret<String>,
     pub(super) network: CardNetwork,
-    ecommerce_indicator: String,
+    pub(super) ecommerce_indicator: String,
     pub(super) cryptogram: Secret<String>,
 }
 

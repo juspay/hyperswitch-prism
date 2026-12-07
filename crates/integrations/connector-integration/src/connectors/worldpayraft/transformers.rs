@@ -32,7 +32,7 @@ use domain_types::{
     },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
-    router_request_types::RefundSyncIntegrityObject,
+    router_request_types::{AuthenticationData, RefundSyncIntegrityObject},
     utils::{get_card_issuer, CardIssuer},
 };
 
@@ -62,6 +62,106 @@ fn connector_mandate_reference(token: String) -> Box<MandateReference> {
         connector_mandate_request_reference_id: None,
         mandate_metadata: None,
     })
+}
+
+struct WorldpayraftExternalThreeDsData {
+    ecommerce_data: WorldpayraftEcommerceData,
+    cryptogram: Option<Secret<String>>,
+}
+
+fn build_external_three_ds_data(
+    authentication_data: Option<&AuthenticationData>,
+    network: Option<&CardNetwork>,
+    wallet_ecommerce_indicator: Option<&str>,
+) -> Result<Option<WorldpayraftExternalThreeDsData>, error_stack::Report<errors::IntegrationError>>
+{
+    let Some(authentication_data) =
+        authentication_data.filter(|data| data.has_external_authentication())
+    else {
+        return Ok(None);
+    };
+
+    if !matches!(
+        authentication_data.trans_status.as_ref(),
+        None | Some(
+            common_enums::TransactionStatus::Success | common_enums::TransactionStatus::NotVerified
+        )
+    ) {
+        return Err(errors::IntegrationError::InvalidDataFormat {
+            field_name: "authentication_data.trans_status",
+            context: errors::IntegrationErrorContext {
+                suggested_action: Some(
+                    "Complete 3DS authentication successfully or with an attempted-authentication result before authorizing the payment.".to_string(),
+                ),
+                additional_context: Some(
+                    "Worldpay RAFT pass-through 3DS does not authorize failed, rejected, or pending authentication results.".to_string(),
+                ),
+                ..Default::default()
+            },
+        }
+        .into());
+    }
+
+    // Worldpay advises an ECI default for decrypted wallet transactions when
+    // the wallet payload omits it. Card and network-token 3DS still require an
+    // ECI from the external authentication result. Forward the supplied ECI
+    // as-is; Mastercard adds its protocol and directory-server fields below.
+    let wallet_ecommerce_indicator =
+        wallet_ecommerce_indicator.filter(|indicator| !indicator.trim().is_empty());
+    let ecommerce_indicator = required_ecommerce_indicator(
+        authentication_data
+            .eci
+            .as_deref()
+            .filter(|indicator| !indicator.trim().is_empty())
+            .or(wallet_ecommerce_indicator),
+        "authentication_data.eci",
+    )?;
+    let is_mastercard = matches!(
+        network,
+        Some(CardNetwork::Mastercard | CardNetwork::Maestro)
+    );
+    let (three_ds_secure_program_protocol, three_ds_secure_directory_server_transaction_id) =
+        if is_mastercard {
+            let version = authentication_data
+                .message_version
+                .as_ref()
+                .map(|version| version.get_major().to_string())
+                .ok_or_else(|| errors::IntegrationError::MissingRequiredField {
+                    field_name: "authentication_data.version",
+                    context: errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "Worldpay RAFT requires the 3DS protocol major version for Mastercard transactions.".to_string(),
+                        ),
+                        ..Default::default()
+                    },
+                })?;
+            let directory_server_transaction_id = authentication_data
+                .ds_trans_id
+                .as_deref()
+                .filter(|transaction_id| !transaction_id.trim().is_empty())
+                .map(str::to_owned)
+                .ok_or_else(|| errors::IntegrationError::MissingRequiredField {
+                    field_name: "authentication_data.ds_trans_id",
+                    context: errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "Worldpay RAFT requires the Directory Server Transaction ID for Mastercard pass-through 3DS.".to_string(),
+                        ),
+                        ..Default::default()
+                    },
+                })?;
+            (Some(version), Some(directory_server_transaction_id))
+        } else {
+            (None, None)
+        };
+
+    Ok(Some(WorldpayraftExternalThreeDsData {
+        ecommerce_data: WorldpayraftEcommerceData {
+            ecommerce_indicator: WorldpayraftEcommerceIndicator::Cryptogram(ecommerce_indicator),
+            three_ds_secure_program_protocol,
+            three_ds_secure_directory_server_transaction_id,
+        },
+        cryptogram: authentication_data.cavv.clone(),
+    }))
 }
 
 /// Outer wrapper for authorize requests.
@@ -346,7 +446,46 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         "payment_method_data.network_token.eci",
                     )?,
                 ),
+                three_ds_secure_program_protocol: None,
+                three_ds_secure_directory_server_transaction_id: None,
             });
+        }
+        let external_three_ds = build_external_three_ds_data(
+            request.authentication_data.as_ref(),
+            network.as_ref(),
+            wallet
+                .as_ref()
+                .map(|wallet| wallet.ecommerce_indicator.as_str()),
+        )?;
+        let card_payment_with_three_ds_auth_type = router_data.resource_common_data.is_three_ds()
+            && matches!(
+                &request.payment_method_data,
+                PaymentMethodData::Card(_)
+                    | PaymentMethodData::CardWithNoCvc(_)
+                    | PaymentMethodData::NetworkToken(_)
+            );
+        if card_payment_with_three_ds_auth_type && external_three_ds.is_none() {
+            return Err(errors::IntegrationError::MissingRequiredField {
+                field_name: "authentication_data",
+                context: errors::IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Pass the completed external 3DS authentication data with the authorization request.".to_string(),
+                    ),
+                    additional_context: Some(
+                        "Worldpay RAFT does not run a native 3DS authentication flow; the final authorization must include the external 3DS result.".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            }
+            .into());
+        }
+        if let Some(external_three_ds) = &external_three_ds {
+            // Both /credit/authorization and /credit/purchase use this shared
+            // request body, so this POS and 3DS data applies to manual and
+            // automatic capture authorization requests alike.
+            pos.terminal_data.entry_mode = WorldpayraftEntryMode::Ecommerce;
+            pos.terminal_data.pos_condition_code = WorldpayraftPosConditionCode::Ecommerce;
+            pos.ecommerce_data = Some(external_three_ds.ecommerce_data.clone());
         }
         let brand_specific_data = if !is_debit && kind == WorldpayraftPaymentKind::Mit {
             WorldpayraftBrandSpecificData::for_mit(
@@ -417,9 +556,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             address_verification_data,
             terminal_data: pos.terminal_data,
             ecommerce_data: {
+                // RAFT wallet and network-token requests use their own
+                // payment-method cryptograms. Keep this precedence local to
+                // the Worldpay transformer; other connectors may choose differently.
                 let cryptogram = wallet
-                    .map(|wallet| wallet.cryptogram)
-                    .or(network_token_cryptogram);
+                    .as_ref()
+                    .map(|wallet| wallet.cryptogram.clone())
+                    .or(network_token_cryptogram)
+                    .or_else(|| {
+                        external_three_ds
+                            .as_ref()
+                            .and_then(|three_ds| three_ds.cryptogram.clone())
+                    });
                 (pos.ecommerce_data.is_some() || cryptogram.is_some()).then_some(
                     WorldpayraftAuthorizeEcommerceData {
                         ecommerce_data: pos.ecommerce_data,
@@ -941,6 +1089,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 Some(WorldpayraftAuthorizeEcommerceData {
                     ecommerce_data: Some(WorldpayraftEcommerceData {
                         ecommerce_indicator: WorldpayraftEcommerceIndicator::NonThreeDs,
+                        three_ds_secure_program_protocol: None,
+                        three_ds_secure_directory_server_transaction_id: None,
                     }),
                     cryptogram: None,
                 }),
