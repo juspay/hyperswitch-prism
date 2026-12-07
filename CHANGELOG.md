@@ -19,6 +19,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.07.1
+
+### Features
+
+- **connector:**
+  - [TRAVELHUB] zero dollar auth support ([#3000](https://github.com/juspay/connector-service/pull/3000)) ([`68c148c`](https://github.com/juspay/connector-service/commit/68c148c55683b4451250b893ae1ee6590051d8a0))
+  - [Multisafepay] Add cards and googlepay support ([#2980](https://github.com/juspay/connector-service/pull/2980)) ([`0762fd4`](https://github.com/juspay/connector-service/commit/0762fd4a166432a3ce7fa787d6b982ce8333c77c))
+
+**Full Changelog:** [`2026.12.07.0...2026.12.07.1`](https://github.com/juspay/connector-service/compare/2026.12.07.0...2026.12.07.1)
+
+- - -
+
+## 2026.12.07.0
+
+### Features
+
+- **connector:**
+  - [Zift] add billing email to payment requests ([#2999](https://github.com/juspay/connector-service/pull/2999)) ([`a8fef06`](https://github.com/juspay/connector-service/commit/a8fef06710369021cdb275e69470479a5387749b))
+  - [Kount] exclude_device flag for device-less MOTO orders ([#2964](https://github.com/juspay/connector-service/pull/2964)) ([`df74cdf`](https://github.com/juspay/connector-service/commit/df74cdf281f98acdbf4c1e3111443745fc74baf8))
+  - Add proxy mit flow for worldpay raft apple pay & google pay ([#3008](https://github.com/juspay/connector-service/pull/3008)) ([`8dd72ed`](https://github.com/juspay/connector-service/commit/8dd72ed7ed348b9b85460619d5ea8df73b0e9c0b))
+
+**Full Changelog:** [`2026.12.04.0...2026.12.07.0`](https://github.com/juspay/connector-service/compare/2026.12.04.0...2026.12.07.0)
+
+- - -
+
+## 2026.12.04.0
+
+### Features
+
+- **connector:** [Datatrans] Implement Payment and Refund Webhooks ([#2967](https://github.com/juspay/connector-service/pull/2967)) ([`29fb479`](https://github.com/juspay/connector-service/commit/29fb479416d621960dd569ec04b62703212f9559))
+
+### Bug Fixes
+
+- **connector:** [REVPAY] accept Payment_ID and Key_Index as either JSON numbers or numeric strings ([#2995](https://github.com/juspay/connector-service/pull/2995)) ([`eed97c4`](https://github.com/juspay/connector-service/commit/eed97c45828072ac3d3f3bc675894cd6cd136e6d))
+
+**Full Changelog:** [`2026.12.03.1...2026.12.04.0`](https://github.com/juspay/connector-service/compare/2026.12.03.1...2026.12.04.0)
+
+- - -
+
+## 2026.12.03.1
+
+### Features
+
+- **connector:** [Datatrans] enhance wallet payment flows ([#2979](https://github.com/juspay/connector-service/pull/2979)) ([`8b84e64`](https://github.com/juspay/connector-service/commit/8b84e641ac9167d02ea2f6a3b719f07a153d88aa))
+
+### Bug Fixes
+
+- **connector:** [Paypal] tolerate malformed network_transaction_reference and recover authorize_id in psync ([#3001](https://github.com/juspay/connector-service/pull/3001)) ([`d592ec2`](https://github.com/juspay/connector-service/commit/d592ec206ad961d3c1de29d95a2b8b076af3742d))
+- **kgp:** Process payment and refund webhooks ([#2998](https://github.com/juspay/connector-service/pull/2998)) ([`79596ce`](https://github.com/juspay/connector-service/commit/79596ceaddf50801ef7323e2e9790580c3e9d36f))
+
+**Full Changelog:** [`2026.12.03.0...2026.12.03.1`](https://github.com/juspay/connector-service/compare/2026.12.03.0...2026.12.03.1)
+
+- - -
+
+## 2026.12.03.0
+
+### Features
+
+- **connector:**
+  - Add RAFT PSync flow to recover payment status after timeouts ([#2910](https://github.com/juspay/connector-service/pull/2910)) ([`c9d6707`](https://github.com/juspay/connector-service/commit/c9d670739cf9a7d14f6c4eae4a3d069aaba8c7b1))
+  - [Fire] add Fire open banking connector ([#2954](https://github.com/juspay/connector-service/pull/2954)) ([`38d38e0`](https://github.com/juspay/connector-service/commit/38d38e0b6350eedf0bae6fd26b0ce95007fcca6f))
+  - [Paysafe] Add Paysafe Payout Flow ([#2349](https://github.com/juspay/connector-service/pull/2349)) ([`0f15f5f`](https://github.com/juspay/connector-service/commit/0f15f5fbceb8eeb4b9caa59ab705c5aa01a84f85))
+
+### Bug Fixes
+
+- **cards:** Support 19-digit PANs in network detection ([#2951](https://github.com/juspay/connector-service/pull/2951)) ([`0c99e1d`](https://github.com/juspay/connector-service/commit/0c99e1d3ed4155928fa4a82ae8788efb6b9813ad))
+- **payhere:** Reject empty merchant_secret ([#2997](https://github.com/juspay/connector-service/pull/2997)) ([`cef82df`](https://github.com/juspay/connector-service/commit/cef82dfbd0adbb5f39dea4047c32af87fbb7f61c))
+- **webhooks:** Accept Worldpay authorisation without context ([#2990](https://github.com/juspay/connector-service/pull/2990)) ([`43f6127`](https://github.com/juspay/connector-service/commit/43f612748c260f850fcbcd0001a8eac21fb9dc7b))
+
+**Full Changelog:** [`2026.12.02.1...2026.12.03.0`](https://github.com/juspay/connector-service/compare/2026.12.02.1...2026.12.03.0)
+
+- - -
+
+## 2026.12.02.1
+
+### Features
+
+- **connector:** [JPMorgan] Populate avs and cvv result in payment response ([#2984](https://github.com/juspay/connector-service/pull/2984)) ([`60c5a6e`](https://github.com/juspay/connector-service/commit/60c5a6ecf1a6cf9dc2bdab82c0b977d44dd594a3))
+- **events:** Distinguish webhook parse and handle flows ([#2987](https://github.com/juspay/connector-service/pull/2987)) ([`077cef2`](https://github.com/juspay/connector-service/commit/077cef2896bcf6ea638ca68bff071ecb94c1d0de))
+
+### Bug Fixes
+
+- **ci:** Updated s3 path with latest stripe creds ([#2993](https://github.com/juspay/connector-service/pull/2993)) ([`9445c5b`](https://github.com/juspay/connector-service/commit/9445c5b438db7dc8045f5cd45c1c18122f63d11b))
+- **connector:** Raft response parsing for user data field ([#2986](https://github.com/juspay/connector-service/pull/2986)) ([`8da6e7b`](https://github.com/juspay/connector-service/commit/8da6e7b63df6439d4266960ae562fb5d0af8516e))
+
+### Refactors
+
+- **cards:** Make card types standalone ([#2988](https://github.com/juspay/connector-service/pull/2988)) ([`2b2ebb6`](https://github.com/juspay/connector-service/commit/2b2ebb69fc4d84bd74bbbfcc52e8a2f4fb63cb09))
+
+**Full Changelog:** [`2026.12.02.0...2026.12.02.1`](https://github.com/juspay/connector-service/compare/2026.12.02.0...2026.12.02.1)
+
+- - -
+
 ## 2026.12.02.0
 
 ### Features

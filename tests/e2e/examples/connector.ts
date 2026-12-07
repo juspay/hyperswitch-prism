@@ -1,17 +1,23 @@
-import type { ConnectorDefinition } from "../framework/types.js";
+import {
+  cardCreditConnectorAccount,
+  type ConnectorDefinition,
+} from "../framework/connector.js";
 import type { ScenarioId } from "../scenarios/catalog.js";
 
 /** Compile-checked reference for connector configuration; never auto-discovered. */
 export const exampleConnector = {
   id: "example",
+  baseConnectorAccount: cardCreditConnectorAccount,
   credentialKey: "example-credentials-key",
   credentialEntry: "connector_1",
   card: {
     card_number: "4111111111111111",
   },
   threeDsChallenge: {
-    password: "synthetic-password",
-    frameSelector: "iframe:visible",
+    kind: "submit-form",
+    frameSelectors: ['iframe[title="Test challenge"]'],
+    fields: [{ selector: 'input[name="password"]', value: "synthetic-password" }],
+    submitSelector: 'button[type="submit"]',
   },
   overrides: {
     "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm":
@@ -60,6 +66,7 @@ export const exampleConnector = {
 /** Separate because one connector cannot override and exclude the same scenario. */
 export const exampleExcludedConnector = {
   id: "example-excluded",
+  baseConnectorAccount: cardCreditConnectorAccount,
   exclude: {
     "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm":
       {

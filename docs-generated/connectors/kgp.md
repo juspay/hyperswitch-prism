@@ -121,6 +121,7 @@ let config = ConnectorConfig {
 |--------------------|----------|----------------------|
 | [PaymentService.Capture](#paymentservicecapture) | Payments | `PaymentServiceCaptureRequest` |
 | [PaymentService.Get](#paymentserviceget) | Payments | `PaymentServiceGetRequest` |
+| [EventService.HandleEvent](#eventservicehandleevent) | Events | `EventServiceHandleRequest` |
 | [EventService.ParseEvent](#eventserviceparseevent) | Events | `EventServiceParseRequest` |
 | [PaymentService.Refund](#paymentservicerefund) | Payments | `PaymentServiceRefundRequest` |
 | [RefundService.Get](#refundserviceget) | Refunds | `RefundServiceGetRequest` |
@@ -140,7 +141,7 @@ Finalize an authorized payment by transferring funds. Captures the authorized am
 | **Request** | `PaymentServiceCaptureRequest` |
 | **Response** | `PaymentServiceCaptureResponse` |
 
-**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L114) · [Kotlin](../../examples/kgp/kgp.kt#L87) · [Rust](../../examples/kgp/kgp.rs)
+**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L127) · [Kotlin](../../examples/kgp/kgp.kt#L87) · [Rust](../../examples/kgp/kgp.rs)
 
 #### PaymentService.Get
 
@@ -151,7 +152,7 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L123) · [Kotlin](../../examples/kgp/kgp.kt#L97) · [Rust](../../examples/kgp/kgp.rs)
+**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L136) · [Kotlin](../../examples/kgp/kgp.kt#L97) · [Rust](../../examples/kgp/kgp.rs)
 
 #### PaymentService.Refund
 
@@ -162,7 +163,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L141) · [Kotlin](../../examples/kgp/kgp.kt#L120) · [Rust](../../examples/kgp/kgp.rs)
+**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L163) · [Kotlin](../../examples/kgp/kgp.kt#L136) · [Rust](../../examples/kgp/kgp.rs)
 
 #### PaymentService.TokenAuthorize
 
@@ -173,7 +174,7 @@ Authorize using a connector-issued payment method token.
 | **Request** | `PaymentServiceTokenAuthorizeRequest` |
 | **Response** | `PaymentServiceAuthorizeResponse` |
 
-**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L159) · [Kotlin](../../examples/kgp/kgp.kt#L142) · [Rust](../../examples/kgp/kgp.rs)
+**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L181) · [Kotlin](../../examples/kgp/kgp.kt#L158) · [Rust](../../examples/kgp/kgp.rs)
 
 #### PaymentMethodService.Tokenize
 
@@ -206,7 +207,7 @@ Verify and process redirect responses from 3D Secure or other external flows. Va
 | **Request** | `PaymentServiceVerifyRedirectResponseRequest` |
 | **Response** | `PaymentServiceVerifyRedirectResponseResponse` |
 
-**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L168) · [Kotlin](../../examples/kgp/kgp.kt#L163) · [Rust](../../examples/kgp/kgp.rs)
+**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L190) · [Kotlin](../../examples/kgp/kgp.kt#L179) · [Rust](../../examples/kgp/kgp.rs)
 
 #### PaymentService.Void
 
@@ -217,7 +218,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts) · [Kotlin](../../examples/kgp/kgp.kt#L173) · [Rust](../../examples/kgp/kgp.rs)
+**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts) · [Kotlin](../../examples/kgp/kgp.kt#L189) · [Rust](../../examples/kgp/kgp.rs)
 
 ### Refunds
 
@@ -230,4 +231,4 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L150) · [Kotlin](../../examples/kgp/kgp.kt#L130) · [Rust](../../examples/kgp/kgp.rs)
+**Examples:** [Python](../../examples/kgp/kgp.py) · [TypeScript](../../examples/kgp/kgp.ts#L172) · [Kotlin](../../examples/kgp/kgp.kt#L146) · [Rust](../../examples/kgp/kgp.rs)
