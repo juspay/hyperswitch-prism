@@ -84,8 +84,10 @@ impl RawConnectorRequestResponse for MerchantAuthenticationFlowData {
     ) {
         self.typed_connector_response = r;
     }
-    fn get_typed_connector_response(&self) -> Option<common_utils::events::TypedConnectorResponse> {
-        self.typed_connector_response.clone()
+    fn get_typed_connector_response(
+        &self,
+    ) -> Option<&common_utils::events::TypedConnectorResponse> {
+        self.typed_connector_response.as_ref()
     }
     fn set_typed_connector_request(&mut self, r: Option<String>) {
         self.typed_connector_request = r;
