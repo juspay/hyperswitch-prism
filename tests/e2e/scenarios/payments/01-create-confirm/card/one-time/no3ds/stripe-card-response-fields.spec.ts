@@ -1,12 +1,12 @@
 import { expect } from "@playwright/test";
-import { stripeCardTest as test } from "../../framework/fixtures.js";
-import { createAddress, createCard, testReturnUrl } from "../../test-data.js";
-import { scenarioFromFile } from "../catalog.js";
+import { stripeCardTest as test } from "../../../../../../framework/fixtures.js";
+import { createAddress, createCard, testReturnUrl } from "../../../../../../test-data.js";
+import { scenarioFromFile } from "../../../../../catalog.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
-  title: "Stripe card refund sync, decline, and response fields",
-  description: "Exercise Stripe's Cypress card fixtures for refund sync, a declined payment, billing descriptor, and payment account references.",
-  verifies: "Check Stripe's UCS routing, refund synchronization, the decline outcome, and preservation of card response fields.",
+  title: "Stripe card decline and response fields",
+  description: "Exercise Stripe's Cypress card fixtures for a declined payment, billing descriptor, and payment account references.",
+  verifies: "Check Stripe's UCS routing, the decline outcome, and preservation of card response fields.",
   requirements: {
     connectorAccount: {
       paymentMethodsEnabled: [{
@@ -18,57 +18,6 @@ const scenario = scenarioFromFile(import.meta.url, {
 });
 
 test.use({ scenario });
-
-test("Force-sync a Stripe card refund through UCS", async ({
-  connector, customer, merchant, payments, refunds, report,
-}, info) => {
-  const payment = await report.step("Capture a card payment", async () => {
-    const response = await payments.createPayment("refund-payment", {
-      profile_id: merchant.profileId,
-      customer_id: customer.id,
-      amount: 6000,
-      currency: "USD",
-      confirm: true,
-      authentication_type: "no_three_ds",
-      capture_method: "automatic",
-      payment_method: "card",
-      payment_method_type: "credit",
-      payment_method_data: { card: createCard(connector.card) },
-      billing: { address: createAddress(), email: customer.email },
-    });
-    expect(response).toMatchObject({
-      status: "succeeded", amount_received: 6000, customer_id: customer.id,
-    });
-    return response;
-  });
-  const refund = await report.step("Submit a partial refund", () =>
-    refunds.createRefund("refund-to-sync", { payment_id: payment.payment_id, amount: 2000 }),
-  );
-  await report.step("Force-sync the refund", async () => {
-    // HS normally serves terminal refunds from storage. This flag requests
-    // a connector read even when Stripe has already returned success.
-    const response = await refunds.retrieveRefund(refund.refund_id, {
-      force_sync: true,
-      all_keys_required: true,
-    });
-    await report.check("Refund sync outcome", {
-      actual: {
-        refund_id: response.refund_id, payment_id: response.payment_id,
-        amount: response.amount, status: response.status,
-      },
-      expected: {
-        refund_id: refund.refund_id, payment_id: payment.payment_id,
-        amount: 2000, status: "succeeded",
-      },
-    }, ({ actual, expected }) => expect(actual).toEqual(expected));
-  });
-  expect(info.attachments.map(({ name }) => name)).toContain(
-    `GET /refunds/${refund.refund_id} / Rsync / ConnectorCall`,
-  );
-  expect(await refunds.readRecordedRefund(refund.refund_id, payment.payment_id)).toEqual({
-    status: "success", connectorRefundIdPresent: true, paymentIdMatches: true,
-  });
-});
 
 test("Decline a Non-3DS Stripe card without capturing funds", async ({
   customer, merchant, payments, report,

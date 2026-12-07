@@ -1,19 +1,20 @@
-import { expect, type FrameLocator, type Page } from "@playwright/test";
-import { stripeCardTest as test } from "../../framework/fixtures.js";
-import { scenarioFromFile } from "../catalog.js";
+import { expect } from "@playwright/test";
+import { stripeCardTest as test } from "../../../../../framework/fixtures.js";
+import { finishStripeChallenge } from "../../../../../framework/stripe-challenge.js";
+import { scenarioFromFile } from "../../../../catalog.js";
 import {
   createAddress,
   createBrowserInfo,
   createCard,
   testReturnUrl,
-} from "../../test-data.js";
+} from "../../../../../test-data.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Stripe core card payments",
   description:
-    "Exercise Stripe's Cypress sandbox cards with combined or separate confirmation, automatic or manual capture, shipping cost, and browser 3DS authentication. Project discovery selects these extensions only for Stripe.",
+    "Exercise Stripe's Cypress sandbox cards with combined or separate confirmation, automatic or manual capture, shipping cost, browser 3DS authentication.",
   verifies:
-    "Verify confirmation and authorization states, browser authentication where required, full or partial captured amounts, shipping totals, retrieved payment identity and ownership, and the recorded UCS gateway and processor reference.",
+    "Verify confirmation, authentication, captured amounts, shipping totals, payment identity and ownership, and the recorded UCS gateway.",
   requirements: {
     connectorAccount: {
       paymentMethodsEnabled: [{
@@ -26,7 +27,16 @@ const scenario = scenarioFromFile(import.meta.url, {
 
 test.use({ scenario });
 
-const variants = [
+type CardVariant = {
+  title: string;
+  threeDs: boolean;
+  separate: boolean;
+  manual: boolean;
+  captureAmount: number;
+  shippingCost: number;
+};
+
+const variants: CardVariant[] = [
   { title: "No3DS automatic, combined confirmation", threeDs: false, separate: false, manual: false, captureAmount: 6000, shippingCost: 0 },
   { title: "No3DS automatic, separate confirmation", threeDs: false, separate: true, manual: false, captureAmount: 6000, shippingCost: 0 },
   { title: "No3DS automatic with shipping cost", threeDs: false, separate: true, manual: false, captureAmount: 6050, shippingCost: 50 },
@@ -40,7 +50,7 @@ const variants = [
   { title: "3DS manual full capture, separate confirmation", threeDs: true, separate: true, manual: true, captureAmount: 6000, shippingCost: 0 },
   { title: "3DS manual partial capture, combined confirmation", threeDs: true, separate: false, manual: true, captureAmount: 2000, shippingCost: 0 },
   { title: "3DS manual partial capture, separate confirmation", threeDs: true, separate: true, manual: true, captureAmount: 2000, shippingCost: 0 },
-] as const;
+];
 
 for (const variant of variants) {
   test(variant.title, async ({ connector, customer, merchant, payments, report, page }) => {
@@ -125,12 +135,7 @@ for (const variant of variants) {
         expected: { type: "redirect_to_url", redirectPresent: true },
       }, ({ actual, expected }) => expect(actual).toEqual(expected));
       await report.step("Complete Stripe's browser 3DS authentication", async () => {
-        await page.goto(redirectUrl);
-        let root: Page | FrameLocator = page;
-        for (const selector of challenge.frameSelectors ?? []) root = root.frameLocator(selector);
-        if (!challenge.submitSelector) throw new Error("Configure the Stripe 3DS success button");
-        await root.locator(challenge.submitSelector).click();
-        await page.waitForURL(url => url.origin === new URL(testReturnUrl).origin, { timeout: 90_000 });
+        await finishStripeChallenge(page, challenge, redirectUrl);
       });
     }
 
@@ -189,6 +194,7 @@ for (const variant of variants) {
         },
       }, ({ actual, expected }) => expect(actual).toEqual(expected));
     });
+
   });
 }
 

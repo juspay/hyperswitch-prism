@@ -2,8 +2,8 @@ import { createScenarioResolver } from "../framework/scenario.js";
 
 /** Canonical IDs only. Each executable spec owns its metadata and setup requirements. */
 export const scenarioIds = [
-  "stripe/core-card-payments",
-  "stripe/card-payment-followups",
+  "payments/create-confirm/card/one-time/stripe-core-card-payments",
+  "payments/create-confirm/card/one-time/no3ds/stripe-card-response-fields",
   "payments/cancel/full-void-authorized-payment",
   "payments/capture/overcapture-authorized-payment",
   "payments/capture/partial-capture-authorized-payment",
@@ -24,6 +24,8 @@ export const scenarioIds = [
   "payments/retrieve/force-sync-payment",
   "refunds/create/full-refund-captured-payment",
   "refunds/create/partial-refund-after-capture",
+  "refunds/create/stripe-card-refunds-after-capture",
+  "refunds/retrieve/stripe-card-refund-sync",
   "refunds/reverse/reverse-successful-refund-before-settlement",
 ] as const;
 

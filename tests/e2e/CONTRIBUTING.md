@@ -2,11 +2,11 @@
 
 Read [CONNECTOR_OVERRIDES.md](CONNECTOR_OVERRIDES.md) before adding connector-specific request or expected-value differences. It defines the stable per-call IDs and deterministic patch/omit semantics required for multi-call scenarios.
 
-Start with `scenarios/payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm.spec.ts`. It is the reference for new API scenarios. Use ordinary TypeScript variables and the exported Playwright fixtures; there is no step language or hidden payment sequence.
+Start with `scenarios/payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-confirm.spec.ts`. It is the reference for new API scenarios. Use ordinary TypeScript variables and the exported Playwright fixtures; there is no step language or hidden payment sequence.
 
 ## One supported contribution pattern
 
-1. Rename the agreed `.planned.ts` placeholder to `.spec.ts`, or add one shared spec under resource/operation/payment-method and the relevant variation. Add only its exact relative spec path without `.spec.ts` to `scenarioIds` in `scenarios/catalog.ts`; planned scenarios do not belong in the catalog.
+1. Rename the agreed `.planned.ts` placeholder to `.spec.ts`, or add one shared spec under resource/operation/payment-method and the relevant variation. Add its relative spec path without `.spec.ts` or any payment folder order prefix to `scenarioIds` in `scenarios/catalog.ts`; planned scenarios do not belong in the catalog.
 2. Import `test` and the catalog-bound `scenarioFromFile` export. Declare the title, description, verification intent and connector-account requirements in the spec with `scenarioFromFile(import.meta.url, { title, description, verifies, requirements })`, then call `test.use({ scenario })`. The resolver derives the ID from the spec path and fails discovery if its catalog entry is absent. Do not construct unregistered scenario objects, import or loop over connectors: Playwright projects run every discovered spec once for every synthetic merchant variant under `connectors/<id>/`.
 3. Write the calls in execution order using the `payments` fixture. Group each call and its checks in `report.step(...)`; it attaches audit evidence afterward, including on failure. Keep request fields, use of returned values, and expected outcomes visible in the spec.
    Start every executable spec with its scenario declaration after the imports. Its metadata must explain the distinctive behavior, API sequence, expected outcome and coverage limits; reports consume those same values. Add a comment only for information the declaration and executable code do not already explain.
@@ -29,7 +29,7 @@ Use a new variable for each response and pass fields directly to the next operat
 
 New endpoints necessarily need an operation implementation; adding an ordinary scenario must not require editing a dispatcher or connector execution code. Its catalog entry is only the canonical ID; the spec owns metadata, setup requirements and the journey. Do not add an unimplemented operation in anticipation of future coverage.
 
-The explicitly requested Stripe-only extension lives in `scenarios/stripe/core-card-payments.spec.ts`. Its variants are selected only by the Stripe Playwright project, which replaces the corresponding older Stripe journeys. Other projects ignore this directory and retain the shared superset. Keep connector-scoped extensions out of unrelated connector definitions; do not add exclusions or expectation changes to other connectors just to register Stripe cases.
+The Stripe-only specs use the `stripe-*.spec.ts` naming convention under the relevant payment or refund operation. Playwright includes them only in the Stripe project and replaces six older Stripe journeys with the expanded cases. Keep Stripe coverage out of unrelated connector definitions.
 
 ## Connector differences
 
@@ -39,7 +39,7 @@ Connector definitions contain data only. Every overridable operation call and ex
 
 Shared assertions are the scenario's contract. Connector configuration cannot replace expected outcomes or relax routing checks. If behavior differs materially, model a distinct shared scenario or record an unsupported scenario with a reason. Do not accept a failure status merely to obtain a green test.
 
-A scenario ID is the spec's relative path below `scenarios/`, without `.spec.ts`. It is derived rather than written in the spec. Use the typed catalog key in each synthetic merchant configuration. Every implemented catalog scenario runs for every synthetic merchant variant by default. Exclude only a scenario the variant cannot run, with a nonempty reason; an override and exclusion cannot target the same scenario. Never record a mapping from a synthetic variant to a real merchant.
+A scenario ID is the spec's relative path below `scenarios/`, with the payment folder order prefix and `.spec.ts` removed. It is derived rather than written in the spec. Use the typed catalog key in each synthetic merchant configuration. Every implemented catalog scenario runs for every synthetic merchant variant by default. Exclude only a scenario the variant cannot run, with a nonempty reason; an override and exclusion cannot target the same scenario. Never record a mapping from a synthetic variant to a real merchant.
 
 ## Boundaries
 

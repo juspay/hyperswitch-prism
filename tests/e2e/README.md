@@ -226,7 +226,7 @@ The database read does not trigger or prove a fresh processor PSync call. It req
 
 ## Stripe core payment scenarios
 
-The Stripe-only card specs live under `scenarios/stripe/`. They create one merchant, Stripe connector account, and customer per Playwright worker. Each case creates a fresh payment with that customer ID. A restarted worker creates its own account and customer. The decline, descriptor, and refund sync cases use correlated audit events from the local UCS container to verify the processor calls. Shared journeys such as guest and mandate tests keep the setup required by their assertions. Playwright includes this group only for Stripe and replaces six older Stripe journeys with its expanded variants. Other projects ignore this directory and retain their original shared scenarios and connector definitions.
+The Stripe-only card specs are named `stripe-*.spec.ts` and live alongside the relevant operations under `scenarios/payments/` and `scenarios/refunds/`. They create one merchant, Stripe connector account, and customer per Playwright worker. Each case creates a fresh payment with that customer ID. A restarted worker creates its own account and customer. The decline, descriptor, and refund sync cases use correlated audit events from the local UCS container to verify the processor calls. Shared journeys such as guest and mandate tests keep the setup required by their assertions. Playwright includes this group only for Stripe and replaces six older Stripe journeys with its expanded variants. Playwright excludes these files from the other connector projects.
 
 Stripe's core card configuration follows the Cypress sandbox data: Non-3DS uses `378282246310005`, 3DS uses `4000002500003155`, and both use expiry `10/50`, CVC `737`, cardholder `morino`, and USD. The `threeDsCard` configuration applies only to the browser challenge variants; external-3DS proof retains its separate sandbox card.
 
@@ -253,26 +253,19 @@ Organize scenarios by resource, operation under test, payment method, and releva
 
 ```text
 scenarios/
-├── stripe/
-│   ├── card-payment-followups.spec.ts
-│   └── core-card-payments.spec.ts
 ├── payments/
-│   ├── cancel/
-│   │   ├── full-void-authorized-payment.spec.ts
-│   │   └── partial-void-authorized-payment.planned.ts
-│   ├── capture/
-│   │   ├── overcapture-authorized-payment.spec.ts
-│   │   └── partial-capture-authorized-payment.spec.ts
-│   ├── create-confirm/
+│   ├── 01-create-confirm/
 │   │   ├── card/
 │   │   │   ├── one-time/
+│   │   │   │   ├── stripe-core-card-payments.spec.ts
 │   │   │   │   ├── no3ds/
 │   │   │   │   │   ├── automatic-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── automatic-capture-create-then-confirm.spec.ts
 │   │   │   │   │   ├── guest-automatic-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── guest-manual-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── manual-capture-create-confirm.spec.ts
-│   │   │   │   │   └── manual-capture-create-then-confirm.spec.ts
+│   │   │   │   │   ├── manual-capture-create-then-confirm.spec.ts
+│   │   │   │   │   └── stripe-card-response-fields.spec.ts
 │   │   │   │   ├── external-three-ds/
 │   │   │   │   │   └── automatic-capture-create-confirm.spec.ts
 │   │   │   │   └── three-ds/
@@ -287,14 +280,23 @@ scenarios/
 │   │   │           └── no3ds/
 │   │   │               └── setup-mandate-then-recurring.spec.ts
 │   │   └── wallet/
-│   ├── incremental-authorization/
-│   │   └── increase-authorized-amount.spec.ts
-│   └── retrieve/
-│       └── force-sync-payment.spec.ts
+│   ├── 02-capture/
+│   │   ├── overcapture-authorized-payment.spec.ts
+│   │   └── partial-capture-authorized-payment.spec.ts
+│   ├── 03-retrieve/
+│   │   └── force-sync-payment.spec.ts
+│   ├── 04-cancel/
+│   │   ├── full-void-authorized-payment.spec.ts
+│   │   └── partial-void-authorized-payment.planned.ts
+│   └── 05-incremental-authorization/
+│       └── increase-authorized-amount.spec.ts
 └── refunds/
     ├── create/
     │   ├── full-refund-captured-payment.spec.ts
-    │   └── partial-refund-after-capture.spec.ts
+    │   ├── partial-refund-after-capture.spec.ts
+    │   └── stripe-card-refunds-after-capture.spec.ts
+    ├── retrieve/
+    │   └── stripe-card-refund-sync.spec.ts
     ├── reverse/
     │   └── reverse-successful-refund-before-settlement.spec.ts
     └── sync/
@@ -310,7 +312,7 @@ Recurring specs belong under their reference mechanism and mandate-setup authent
 
 Later operations have separate directories. Their specs declare required payment state and history, including authentication where relevant, rather than repeating every authorization dimension. Keep capture, cancel, retrieve and refund scenarios flat until implemented method-specific behavior warrants grouping. Wallets use wallet-specific variations instead of universally inheriting card's authentication tree.
 
-Payment retrieval and forced synchronization share `payments/retrieve/`, following HS's GET payment endpoint and its `force_sync` option. Refund submission is separate from refund synchronization: a connector may accept an asynchronous refund without supporting the HS refund-sync operation.
+Payment retrieval and forced synchronization share `payments/03-retrieve/`, following HS's GET payment endpoint and its `force_sync` option. Refund submission is separate from refund synchronization: a connector may accept an asynchronous refund without supporting the HS refund-sync operation.
 
 SDK-driven journeys can share these same payment groupings. Make SDK execution explicit in the filename, for example `automatic-capture-create-then-confirm-with-sdk.spec.ts`, and exercise the actual browser checkout. Reuse shared setup, API operations and checks; keep browser interactions and the journey visible in the spec. SDK setup and implementation will be introduced with the first such scenario.
 

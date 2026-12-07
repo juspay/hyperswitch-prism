@@ -1,10 +1,14 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 import { loadConnectors } from "./framework/connector-registry.js";
+import { scenarioSpecPath } from "./framework/scenario.js";
 import type { ScenarioFixtures } from "./framework/fixtures.js";
 import type { ConnectorDefinition } from "./framework/types.js";
 
 const connectors = await loadConnectors();
+
+// Stripe-only specs sit beside the shared operation they cover.
+const stripeOnlySpecs = "**/scenarios/{payments,refunds}/**/stripe-*.spec.ts";
 
 // The requested Stripe extension replaces these journeys only for Stripe.
 const stripeReplacedSpecs = [
@@ -14,7 +18,7 @@ const stripeReplacedSpecs = [
   "payments/create-confirm/card/one-time/no3ds/manual-capture-create-confirm",
   "payments/create-confirm/card/one-time/no3ds/manual-capture-create-then-confirm",
   "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm",
-].map((id) => fileURLToPath(new URL(`./scenarios/${id}.spec.ts`, import.meta.url)));
+].map((id) => fileURLToPath(new URL(scenarioSpecPath(id), import.meta.url)));
 
 
 export default defineConfig<ScenarioFixtures, { connector: ConnectorDefinition }>({
@@ -36,7 +40,7 @@ export default defineConfig<ScenarioFixtures, { connector: ConnectorDefinition }
     use: { connector },
     testIgnore: connector.id === "stripe"
       ? ["**/.runtime/**", ...stripeReplacedSpecs]
-      : ["**/.runtime/**", "**/scenarios/stripe/**"],
+      : ["**/.runtime/**", stripeOnlySpecs],
   })),
   // API traces may contain credentials or payment-method data.
   use: { trace: "off", screenshot: "off", video: "off" },
