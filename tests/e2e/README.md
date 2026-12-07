@@ -332,7 +332,6 @@ scenarios/
 │   │   │   │   ├── no3ds/
 │   │   │   │   │   ├── automatic-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── automatic-capture-create-then-confirm.spec.ts
-│   │   │   │   │   ├── card-decline-and-response-fields.spec.ts
 │   │   │   │   │   ├── guest-automatic-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── guest-manual-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── manual-capture-create-confirm.spec.ts

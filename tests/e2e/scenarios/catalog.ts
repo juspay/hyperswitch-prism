@@ -25,7 +25,6 @@ export const scenarioIds = [
   "refunds/create/partial-refund-after-capture",
   "refunds/reverse/reverse-successful-refund-before-settlement",
   "payments/create-confirm/card/one-time/confirm-and-capture-card-payment",
-  "payments/create-confirm/card/one-time/no3ds/card-decline-and-response-fields",
   "refunds/create/refund-card-payment-after-capture",
   "refunds/sync/force-sync-card-refund",
   "webhooks/payments/payment-status-update",

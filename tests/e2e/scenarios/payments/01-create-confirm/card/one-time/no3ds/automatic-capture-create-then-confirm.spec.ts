@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { ucsAuditAvailable } from "../../../../../../framework/evidence/ucs-audit.js";
 import { test } from "../../../../../../framework/fixtures.js";
 import { scenarioFromFile } from "../../../../../catalog.js";
 import {
@@ -17,7 +18,7 @@ const scenario = scenarioFromFile(import.meta.url, {
   description:
     "Create a payment without confirming it, check the eligible checkout methods with client authentication, then confirm it with the server key and automatic capture.",
   verifies:
-    "Check requires_confirmation and eligible card credit before confirmation, then verify a successful charge, UCS routing, ownership, amounts, and preserved checkout details.",
+    "Check requires_confirmation and eligible card credit before confirmation, then verify a successful charge, UCS routing, ownership, amounts, and preserved checkout details. Where configured, verify that the billing descriptor reaches the processor and is returned by retrieval.",
   requirements: {
     connectorAccount: {
       paymentMethodsEnabled: [
@@ -285,3 +286,85 @@ test(
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
+
+test.describe(() => {
+  test.skip(
+    ({ connector }) => !connector.sandboxCardChecks?.billingDescriptor,
+    "The sandbox has no validated billing descriptor field mapping",
+  );
+  test("Capture a card payment with a billing descriptor", async ({
+    connector, customer, merchant, payments, databaseEvidence, report,
+  }, info) => {
+    const auditFields = connector.sandboxCardChecks?.billingDescriptor;
+    if (!auditFields) throw new Error("Configure the connector's descriptor field mapping");
+    const billingDescriptor = {
+      statement_descriptor: "QA-BillingDesc",
+      statement_descriptor_suffix: "SUFFIX1",
+    };
+    const created = await report.step("Create the payment with a billing descriptor", () =>
+      payments.createPayment("descriptor-payment", {
+        profile_id: merchant.profileId,
+        customer_id: customer.id,
+        amount: 6540,
+        currency: "USD",
+        confirm: false,
+        authentication_type: "no_three_ds",
+        capture_method: "automatic",
+        billing_descriptor: billingDescriptor,
+      }),
+    );
+    expect(created.status).toBe("requires_payment_method");
+    await report.step("Confirm the card payment", async () => {
+      const response = await payments.confirmPayment("descriptor-confirm", created.payment_id, {
+        payment_method: "card",
+        payment_method_type: "credit",
+        payment_method_data: { card: createCard(connector.card) },
+        billing: { address: createAddress(), email: customer.email },
+        setup_future_usage: "on_session",
+        return_url: testReturnUrl,
+      });
+      expect(response).toMatchObject({
+        status: "succeeded", amount_received: 6540, customer_id: customer.id,
+      });
+    });
+    if (ucsAuditAvailable()) {
+      const authorize = info.attachments.find(({ name }) =>
+        name === `POST /payments/${created.payment_id}/confirm / Authorize / ConnectorCall`,
+      );
+      if (!authorize?.body) throw new Error("Missing Authorize audit event");
+      const event: unknown = JSON.parse(authorize.body.toString("utf8"));
+      if (!isObject(event)) {
+        throw new Error("Authorize audit event has no request data");
+      }
+      const requestData = event.request_data;
+      if (!isObject(requestData)) {
+        throw new Error("Authorize audit request has no billing descriptor");
+      }
+      await report.check("Descriptor sent to the connector by UCS", {
+        actual: {
+          statement_descriptor: requestData[auditFields.auditNameField],
+          statement_descriptor_suffix: requestData[auditFields.auditSuffixField],
+        },
+        expected: billingDescriptor,
+      }, ({ actual, expected }) => expect(actual).toEqual(expected));
+    }
+    await report.step("Retrieve the captured payment and descriptor", async () => {
+      const response = await payments.retrievePayment(created.payment_id, { force_sync: false });
+      await report.check("Retrieved descriptor and captured amount", {
+        actual: {
+          status: response.status, amount_received: response.amount_received,
+          billing_descriptor: response.billing_descriptor,
+        },
+        expected: {
+          status: "succeeded", amount_received: 6540, billing_descriptor: billingDescriptor,
+        },
+      }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
+    });
+    await report.check("Recorded payment outcome", {
+      actual: await databaseEvidence.readPayment(created.payment_id),
+      expected: {
+        gateway: "unified_connector_service", attemptStatus: "charged",
+      },
+    }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
+  });
+});
