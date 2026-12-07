@@ -51,7 +51,7 @@ services:
       - >-
         set -eu &&
         apt-get update &&
-        apt-get install -y curl xz-utils &&
+        apt-get install -y curl xz-utils postgresql-client &&
         curl --proto '=https' --tlsv1.2 -LsSf
         https://github.com/diesel-rs/diesel/releases/download/v2.3.5/diesel_cli-installer.sh
         -o /tmp/install-diesel.sh &&
@@ -61,32 +61,15 @@ services:
         /root/.cargo/bin/diesel migration run
         --database-url "$${DATABASE_URL}"
         --migration-dir /app/migrations
-        --config-file /e2e-diesel.toml
+        --config-file /e2e-diesel.toml &&
+        psql --dbname "$${DATABASE_URL}"
+        --set=ON_ERROR_STOP=1 --file=/e2e/init.sql
     volumes:
       - ${E2E_DIESEL_CONFIG}:/e2e-diesel.toml:ro
+      - ${E2E_STACK_DIR}/init.sql:/e2e/init.sql:ro
     depends_on:
       pg:
         condition: service_healthy
-
-  config-init:
-    image: docker.io/postgres@sha256:4aabea78cf39b90e834caf3af7d602a18565f6fe2508705c8d01aa63245c2e20
-    entrypoint: ["psql"]
-    command:
-      - --host=pg
-      - --username=db_user
-      - --dbname=hyperswitch_db
-      - --set=ON_ERROR_STOP=1
-      - --file=/e2e/init.sql
-    environment:
-      PGPASSWORD: db_pass
-    volumes:
-      - ${E2E_STACK_DIR}/init.sql:/e2e/init.sql:ro
-    networks:
-      - router_net
-    depends_on:
-      migration_runner:
-        condition: service_completed_successfully
-    restart: "no"
 
   superposition-init:
     image: docker.io/alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
@@ -112,7 +95,7 @@ services:
     depends_on:
       ucs:
         condition: service_healthy
-      config-init:
+      migration_runner:
         condition: service_completed_successfully
     healthcheck:
       start_period: 60s
