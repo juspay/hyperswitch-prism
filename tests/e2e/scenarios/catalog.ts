@@ -11,7 +11,8 @@ export const scenarioIds = [
   "payments/create-confirm/card/one-time/no3ds/manual-capture-create-then-confirm",
   "payments/create-confirm/card/one-time/no3ds/guest-automatic-capture-create-confirm",
   "payments/create-confirm/card/one-time/no3ds/guest-manual-capture-create-confirm",
-  "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm",
+  "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-redirect-challenge",
+  "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication",
   "payments/create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm",
   "payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-manual-capture-setup-mandate-then-recurring",
   "payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-setup-mandate-then-recurring",
@@ -23,6 +24,7 @@ export const scenarioIds = [
   "refunds/create/full-refund-captured-payment",
   "refunds/create/partial-refund-after-capture",
   "refunds/reverse/reverse-successful-refund-before-settlement",
+  "webhooks/payments/payment-status-update",
 ] as const;
 
 export type ScenarioId = (typeof scenarioIds)[number];

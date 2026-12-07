@@ -19,6 +19,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.07.1
+
+### Features
+
+- **connector:**
+  - [TRAVELHUB] zero dollar auth support ([#3000](https://github.com/juspay/connector-service/pull/3000)) ([`68c148c`](https://github.com/juspay/connector-service/commit/68c148c55683b4451250b893ae1ee6590051d8a0))
+  - [Multisafepay] Add cards and googlepay support ([#2980](https://github.com/juspay/connector-service/pull/2980)) ([`0762fd4`](https://github.com/juspay/connector-service/commit/0762fd4a166432a3ce7fa787d6b982ce8333c77c))
+
+**Full Changelog:** [`2026.12.07.0...2026.12.07.1`](https://github.com/juspay/connector-service/compare/2026.12.07.0...2026.12.07.1)
+
+- - -
+
+## 2026.12.07.0
+
+### Features
+
+- **connector:**
+  - [Zift] add billing email to payment requests ([#2999](https://github.com/juspay/connector-service/pull/2999)) ([`a8fef06`](https://github.com/juspay/connector-service/commit/a8fef06710369021cdb275e69470479a5387749b))
+  - [Kount] exclude_device flag for device-less MOTO orders ([#2964](https://github.com/juspay/connector-service/pull/2964)) ([`df74cdf`](https://github.com/juspay/connector-service/commit/df74cdf281f98acdbf4c1e3111443745fc74baf8))
+  - Add proxy mit flow for worldpay raft apple pay & google pay ([#3008](https://github.com/juspay/connector-service/pull/3008)) ([`8dd72ed`](https://github.com/juspay/connector-service/commit/8dd72ed7ed348b9b85460619d5ea8df73b0e9c0b))
+
+**Full Changelog:** [`2026.12.04.0...2026.12.07.0`](https://github.com/juspay/connector-service/compare/2026.12.04.0...2026.12.07.0)
+
+- - -
+
 ## 2026.12.04.0
 
 ### Features
