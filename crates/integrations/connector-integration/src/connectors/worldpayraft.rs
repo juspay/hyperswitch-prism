@@ -11,8 +11,8 @@ use common_utils::{
 };
 use domain_types::{
     connector_flow::{
-        Authorize, Capture, IncrementalAuthorization, PSync, Refund, RepeatPayment, SetupMandate,
-        Void, VoidPC, VoidPostRefund,
+        Authorize, Capture, GetBatchDetails, IncrementalAuthorization, PSync, Refund,
+        RepeatPayment, SettleBatch, SetupMandate, Void, VoidPC, VoidPostRefund,
     },
     connector_types::{
         PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
@@ -25,6 +25,10 @@ use domain_types::{
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
+    settlement::settlement_types::{
+        GetBatchDetailsRequest, GetBatchDetailsResponse, SettleBatchRequest, SettleBatchResponse,
+        SettlementFlowData,
+    },
     types::Connectors,
 };
 use error_stack::ResultExt;
@@ -42,9 +46,11 @@ use transformers::{
     WorldpayraftRefundRequest as WorldpayraftRefundReversalRequest, WorldpayraftRefundResponse,
     WorldpayraftRefundResponse as WorldpayraftRefundReversalResponse,
     WorldpayraftRepeatPaymentRequest, WorldpayraftRepeatPaymentResponse,
-    WorldpayraftSetupMandateRequest, WorldpayraftSetupMandateResponse, WorldpayraftSyncRequest,
-    WorldpayraftSyncResponse, WorldpayraftVoidPCRequest, WorldpayraftVoidPCResponse,
-    WorldpayraftVoidRequest, WorldpayraftVoidResponse,
+    WorldpayraftSetupMandateRequest, WorldpayraftSetupMandateResponse,
+    WorldpayraftStoreCloseRequest, WorldpayraftStoreCloseResponse, WorldpayraftStoreTotalsRequest,
+    WorldpayraftStoreTotalsResponse, WorldpayraftSyncRequest, WorldpayraftSyncResponse,
+    WorldpayraftVoidPCRequest, WorldpayraftVoidPCResponse, WorldpayraftVoidRequest,
+    WorldpayraftVoidResponse,
 };
 
 use crate::{connectors::macros, types::ResponseRouterData, utils, with_error_response_body};
@@ -125,6 +131,18 @@ macros::create_all_prerequisites!(
             request_body: WorldpayraftVoidPCRequest,
             response_body: WorldpayraftVoidPCResponse,
             router_data: RouterDataV2<VoidPC, PaymentFlowData, PaymentsCancelPostCaptureData, PaymentsResponseData>,
+        ),
+        (
+            flow: SettleBatch,
+            request_body: WorldpayraftStoreCloseRequest,
+            response_body: WorldpayraftStoreCloseResponse,
+            router_data: RouterDataV2<SettleBatch, SettlementFlowData, SettleBatchRequest, SettleBatchResponse>,
+        ),
+        (
+            flow: GetBatchDetails,
+            request_body: WorldpayraftStoreTotalsRequest,
+            response_body: WorldpayraftStoreTotalsResponse,
+            router_data: RouterDataV2<GetBatchDetails, SettlementFlowData, GetBatchDetailsRequest, GetBatchDetailsResponse>,
         )
     ],
     amount_converters: [amount_converter: StringMajorUnit],
@@ -165,6 +183,13 @@ macros::create_all_prerequisites!(
         pub fn connector_base_url_refunds<'a, F, Req, Res>(
             &self,
             req: &'a RouterDataV2<F, RefundFlowData, Req, Res>,
+        ) -> &'a str {
+            &req.resource_common_data.connectors.worldpayraft.base_url
+        }
+
+        pub fn connector_base_url_settlement<'a, F, Req, Res>(
+            &self,
+            req: &'a RouterDataV2<F, SettlementFlowData, Req, Res>,
         ) -> &'a str {
             &req.resource_common_data.connectors.worldpayraft.base_url
         }
@@ -251,6 +276,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Body
 // ===== CONNECTOR SERVICE TRAIT IMPLEMENTATION =====
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ConnectorServiceTrait<T> for Worldpayraft<T>
+{
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::SettlementServiceTrait for Worldpayraft<T>
 {
 }
 
@@ -699,6 +729,86 @@ macros::macro_connector_implementation!(
             let base_url = self.connector_base_url_payments(req);
             let path = if req.request.is_auto_capture() { "credit/purchase" } else { "credit/authorization" };
             Ok(format!("{base_url}/{path}"))
+        }
+    }
+);
+
+// =============================================================================
+// SETTLE BATCH FLOW IMPLEMENTATION (Store Close)
+// =============================================================================
+// Close the connector's open batch (RAFT `/store/close`) and send it for
+// settlement. A closed batch is sent for settlement; it is not yet funded.
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::SettleBatchV2 for Worldpayraft<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Worldpayraft,
+    curl_request: Json(WorldpayraftStoreCloseRequest),
+    curl_response: WorldpayraftStoreCloseResponse,
+    flow_name: SettleBatch,
+    resource_common_data: SettlementFlowData,
+    flow_request: SettleBatchRequest,
+    flow_response: SettleBatchResponse,
+    http_method: Post,
+    preprocess_response: true,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<SettleBatch, SettlementFlowData, SettleBatchRequest, SettleBatchResponse>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            self.build_headers(req)
+        }
+        fn get_url(
+            &self,
+            req: &RouterDataV2<SettleBatch, SettlementFlowData, SettleBatchRequest, SettleBatchResponse>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            let base_url = self.connector_base_url_settlement(req);
+            Ok(format!("{base_url}/store/close"))
+        }
+    }
+);
+
+// =============================================================================
+// GET BATCH DETAILS FLOW IMPLEMENTATION (Store Totals)
+// =============================================================================
+// Read the totals of the connector's open batch (RAFT `/store/totals`) without
+// closing it.
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::GetBatchDetailsV2 for Worldpayraft<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Worldpayraft,
+    curl_request: Json(WorldpayraftStoreTotalsRequest),
+    curl_response: WorldpayraftStoreTotalsResponse,
+    flow_name: GetBatchDetails,
+    resource_common_data: SettlementFlowData,
+    flow_request: GetBatchDetailsRequest,
+    flow_response: GetBatchDetailsResponse,
+    http_method: Post,
+    preprocess_response: true,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<GetBatchDetails, SettlementFlowData, GetBatchDetailsRequest, GetBatchDetailsResponse>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            self.build_headers(req)
+        }
+        fn get_url(
+            &self,
+            req: &RouterDataV2<GetBatchDetails, SettlementFlowData, GetBatchDetailsRequest, GetBatchDetailsResponse>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            let base_url = self.connector_base_url_settlement(req);
+            Ok(format!("{base_url}/store/totals"))
         }
     }
 );
