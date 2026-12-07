@@ -1,5 +1,8 @@
 # E2E contribution instructions
 
+For commands, prerequisites, and managed versus existing HS/UCS targets, read
+`README.md` first. Use its quick start for running the suite.
+
 Before designing, implementing, extending or reviewing an E2E scenario, read `.skills/e2e-scenario-authoring/SKILL.md` completely and follow its merchant-journey rules.
 
 Read `CONTRIBUTING.md` before changing this directory. The implemented shared spec is the reference for extensions.

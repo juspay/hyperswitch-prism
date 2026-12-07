@@ -18,6 +18,22 @@ npm run e2e -- adyen
 npm run e2e -- adyen --headless
 ```
 
+The runner configures HS → UCS routing only when it starts HS. With `--hs`, it
+uses the selected HS as configured; that server must already route the tested
+connector to UCS. All commands below still require the one-time setup and
+`CONNECTOR_AUTH_FILE_PATH`.
+
+| Target | Command | What the runner starts or configures |
+| --- | --- | --- |
+| Tested local images | `npm run e2e` | Starts HS, UCS and their dependencies; sets HS's UCS-only connector list from the discovered connector folders. |
+| Developer's running UCS | `npm run e2e -- adyen --ucs http://localhost:8000` | Starts managed HS and dependencies; points HS to that UCS and sets the UCS-only connector list. |
+| Already running local HS | `npm run e2e -- adyen --hs http://localhost:8080` | Starts no services; uses that HS's existing UCS routing and configuration. |
+| Already running integ/sandbox HS | `npm run e2e -- adyen --hs https://sandbox-hs.example` | Starts no services; uses that HS's existing UCS routing and configuration. |
+
+For either `--hs` command, supply `HS_ADMIN_API_KEY` through the environment
+when the target requires it. The target must allow creation of disposable test
+merchants. Do not use a production HS target.
+
 ### One-time setup
 
 Requirements: Node.js 22+, Docker Compose 2.24.4+, and a Hyperswitch-compatible connector credentials JSON file. The Compose override uses the standard `!override` and `!reset` merge tags.
@@ -33,39 +49,25 @@ Chromium is needed for browser journeys such as redirect-based 3DS. API-only
 scenarios do not open a browser. The install downloads Playwright's compatible
 Chromium build once; Firefox and WebKit are not needed for this suite.
 
-The command starts or reuses the isolated development stack and opens Playwright
-UI with every connector project. Choose individual scenarios or folders in the
-UI. Passing a registered connector name selects all of its synthetic merchant
-variants. Stop the stack with `npm run stack:down`; database volumes are retained.
+The default command starts or reuses the isolated development stack and opens
+Playwright UI with every connector project. Choose individual scenarios or
+folders in the UI. Passing a registered connector name selects all of its
+synthetic merchant variants. Stop the managed stack with `npm run stack:down`;
+database volumes are retained.
 
 ### Optional targets and versions
 
-Use an already-running local, integration, or sandbox HS. That HS owns its UCS
-routing, so the runner neither starts nor selects UCS:
-
-```sh
-HS_ADMIN_API_KEY='<approved test admin key>' \
-  npm run e2e -- adyen --hs http://localhost:8080
-
-HS_ADMIN_API_KEY='<approved test admin key>' \
-  npm run e2e -- adyen --hs https://sandbox-hs.example
-```
-
-The remote target must permit creation of disposable synthetic test merchants.
-Keep real environment URLs and admin keys outside source control. Set
+For an existing HS target, configure its UCS endpoint and UCS-only connector
+selection in that deployment before running the test. The runner does not edit
+its TOML, environment, or Superposition settings. Keep environment URLs and
+admin keys outside source control. Set
 `HS_DATABASE_URL` only when read-only database verification is available;
 otherwise API checks continue and unavailable DB evidence is annotated. A DB
 query that returns an incorrect value still fails.
 
-To test UCS started by a connector developer with `cargo run`, let the runner
-start HS and point that HS container to the host UCS server:
-
-```sh
-npm run e2e -- adyen --ucs http://localhost:8000
-```
-
-The runner translates a loopback UCS address for the containerized HS; testers
-do not need to use Docker-specific hostnames.
+For UCS started by a connector developer with `cargo run`, the runner translates
+its loopback address for the containerized HS. Testers can pass `localhost` as
+shown above; no Docker-specific hostname is required.
 
 To select published images by tag instead of the repository's tested default
 digests:
