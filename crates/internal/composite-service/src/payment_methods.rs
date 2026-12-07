@@ -304,6 +304,17 @@ where
                 .ok();
                 let is_wallet_decrypted_network_token =
                     is_wallet_payload_decrypted_network_token(payload.payment_method());
+                let payment_method_data = payload
+                    .payment_method()
+                    .cloned()
+                    .map(
+                        domain_types::payment_method_data::PaymentMethodData::<
+                            domain_types::payment_method_data::DefaultPCIHolder,
+                        >::foreign_try_from,
+                    )
+                    .transpose()
+                    .ok()
+                    .flatten();
                 match connector {
                     ConnectorVariant::Payment(c) => ConnectorData::<
                         domain_types::payment_method_data::DefaultPCIHolder,
@@ -313,6 +324,7 @@ where
                         payment_method,
                         payment_method_type,
                         is_wallet_decrypted_network_token,
+                        payment_method_data.as_ref(),
                     ),
                     ConnectorVariant::Authenticator(c) => {
                         AuthenticatorConnectorData::<
@@ -323,6 +335,7 @@ where
                             payment_method,
                             payment_method_type,
                             is_wallet_decrypted_network_token,
+                            payment_method_data.as_ref(),
                         )
                     }
                     _ => false,
