@@ -304,7 +304,9 @@ async function completeChallenge(
   const password = challenge.passwordSelector
     ? root.locator(challenge.passwordSelector)
     : root.getByLabel(/password/i).or(root.locator('input[type="password"]'));
-  await password.first().fill(challenge.password);
+  if (challenge.password !== undefined) {
+    await password.first().fill(challenge.password);
+  }
   const submit = challenge.submitSelector
     ? root.locator(challenge.submitSelector)
     : root

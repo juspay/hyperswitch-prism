@@ -9,11 +9,14 @@ Requirements: Node.js 22+, Docker Compose 2.24.4+, and a Hyperswitch-compatible 
 ```sh
 cd tests/e2e
 npm ci
+npx playwright install chromium
 npm run stack:up
 CONNECTOR_AUTH_FILE_PATH=/path/to/connector-auth.json npm test
 ```
 
 Open the HTML report with `npx playwright show-report`. Stop the isolated stack with `npm run stack:down`; database volumes are retained.
+
+Stack startup runs migrations, then seeds a missing `payment_callback` config with `{"mode":"migration"}` before starting HS. Existing callback policies are preserved. Recent HS images refuse to start without this config. If tests fail on `GET /configs/ucs_enabled` with a transport error, check that HS is healthy and that `HS_BASE_URL` (default `http://127.0.0.1:8080`) points to it. Start or repair the Compose stack with `npm run stack:up` before rerunning payments.
 
 ### Use locally built HS and UCS
 
@@ -21,7 +24,17 @@ Connector developers can run the same scenarios against services built from
 their local source without changing the framework or building test-specific
 images:
 
-1. Start UCS locally.
+1. Start UCS locally from this directory or the repository root:
+
+   ```sh
+   CS__SERVER__HOST=127.0.0.1 CS__METRICS__HOST=127.0.0.1 CS__METRICS__PORT=9091 \
+     cargo r -p grpc-server
+   ```
+
+   UCS listens on `127.0.0.1:8000`. The separate metrics port leaves
+   `8080` available for HS. Targeting `grpc-server` selects the server
+   binary when invoking Cargo from the workspace.
+
 2. Configure the local HS process to use that UCS endpoint, then start HS and
    its database.
 3. From `tests/e2e`, run:
@@ -56,7 +69,7 @@ alter the existing `npm test`, `test:s3`, and Compose/Jenkins paths.
 
 HS uses its supported `ROUTER__...` environment overrides; upstream TOML is unchanged. The UCS wrapper adds the standard gRPC health probe, and Compose starts HS after UCS is healthy. Redis is internal to the Compose network; PostgreSQL binds to loopback on `HS_DB_PORT` (default `15432`). `HS_PORT` sets the local HS port (default `8080`).
 
-Stack startup discovers synthetic merchant definitions under `connectors/<connector>/merchant_XX.ts` and configures HS's `ucs_only_connectors` from their connector folders. Adding a merchant file therefore also selects UCS-only execution for its connector; there is no separate connector list or merchant rollout configuration. Restart the stack after changing merchant files. Playwright and stack startup use the same loader.
+Stack startup discovers synthetic merchant definitions under `connectors/<connector>/merchant_XX.ts` and configures HS's `ucs_only_connectors` from their connector folders. Adding a merchant file therefore also selects UCS-only execution for its connector; there is no separate connector list. Restart the stack after changing merchant files. Playwright and stack startup use the same loader.
 
 Merchant setup enables UCS before payment calls. Merchant, profile, API-key, connector-account, and routing administration remain HS operations. The scenario verifies the payment's recorded UCS gateway. Response metadata and database state describe the payment, so neither alone proves a fresh UCS PSync call. Proving an individual flow requires its correlated UCS events; the current scenario does not assert a fresh PSync call.
 
@@ -211,12 +224,38 @@ Read the payment and its active attempt from the test HS database
 
 The database read does not trigger or prove a fresh processor PSync call. It requires the corresponding HS database schema.
 
+## Stripe core payment scenarios
+
+The Stripe-only card specs live under `scenarios/stripe/`. They create one merchant, Stripe connector account, and customer per Playwright worker. Each case creates a fresh payment with that customer ID. A restarted worker creates its own account and customer. The decline, descriptor, and refund sync cases use correlated audit events from the local UCS container to verify the processor calls. Shared journeys such as guest and mandate tests keep the setup required by their assertions. Playwright includes this group only for Stripe and replaces six older Stripe journeys with its expanded variants. Other projects ignore this directory and retain their original shared scenarios and connector definitions.
+
+Stripe's core card configuration follows the Cypress sandbox data: Non-3DS uses `378282246310005`, 3DS uses `4000002500003155`, and both use expiry `10/50`, CVC `737`, cardholder `morino`, and USD. The `threeDsCard` configuration applies only to the browser challenge variants; external-3DS proof retains its separate sandbox card.
+
+| Scenario | Executable variants |
+| --- | --- |
+| Non-3DS automatic capture | Combined create+confirm and separate create → confirm, then retrieve |
+| Non-3DS shipping cost | Separate create → confirm → retrieve; amount 6000 + shipping 50 = received 6050 |
+| Non-3DS manual full capture | Combined and separate confirmation → retrieve requires_capture → capture 6000 → retrieve |
+| Non-3DS manual partial capture | Combined and separate confirmation → retrieve requires_capture → capture 2000 → retrieve |
+| 3DS automatic capture | Combined and separate confirmation → requires_customer_action → browser authentication → retrieve |
+| 3DS manual full/partial capture | Combined and separate confirmation → browser authentication → retrieve requires_capture → capture 6000 or 2000 → retrieve |
+
+These Stripe extensions follow the supplied Cypress checkout's `cypress-tests/cypress/e2e/configs/Payment/Stripe.js`, NoThreeDS/ThreeDS capture specs, and `cypress/support/redirectionHandler.js`. Sandbox validation on 2026-12-07 passed the 24 existing enabled Stripe cases and the five card follow-ups: refund sync, decline, billing descriptor, and Visa and Amex payment account references. Five test variants remain excluded based on the sandbox results: overcapture, incremental authorization, both zero-amount mandate variants, and refund reversal. TypeScript and all 14 framework tests also passed. Stripe uses the stack's UCS-only routing; Playwright does not write Superposition rollout configs or wait for their propagation. HS starts after callback-policy initialization. Browser authentication follows the Cypress Stripe handler: the outer iframe is selected by its `/three-ds-2-challenge-` source path to exclude Stripe's controller and metrics frames, then its nested iframe and `#test-source-authorize-3ds` success button. The other connector configurations and their shared journey expectations are unchanged.
+
+From `tests/e2e`, with the sandbox stack running and `CONNECTOR_AUTH_FILE_PATH` configured:
+
+```sh
+npm test -- --project stripe/merchant_01
+```
+
 ## Add coverage
 
 Organize scenarios by resource, operation under test, payment method, and relevant variation. Each spec owns the complete journey, including prerequisites; a capture spec creates its own authorized payment before capturing it.
 
 ```text
 scenarios/
+├── stripe/
+│   ├── card-payment-followups.spec.ts
+│   └── core-card-payments.spec.ts
 ├── payments/
 │   ├── cancel/
 │   │   ├── full-void-authorized-payment.spec.ts

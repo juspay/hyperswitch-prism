@@ -1,5 +1,5 @@
 import { test as base, type Page, type TestType } from "@playwright/test";
-import { HyperswitchClient } from "./hyperswitch-client.js";
+import { HyperswitchClient, stringField } from "./hyperswitch-client.js";
 import { setupMerchant, type TestMerchant } from "./merchant-setup.js";
 import { PaymentOperations } from "./payment-operations.js";
 import { RefundOperations } from "./refund-operations.js";
@@ -7,10 +7,10 @@ import { UcsAudit } from "./ucs-audit.js";
 import { Report } from "./report.js";
 import { ScenarioOverrideResolver } from "./scenario-overrides.js";
 import type { ConnectorDefinition, JsonObject, Scenario } from "./types.js";
+import { createCustomer } from "../test-data.js";
 
 export type ScenarioFixtures = {
   page: Page;
-  connector: ConnectorDefinition;
   scenario: Scenario;
   merchant: Pick<
     TestMerchant,
@@ -22,6 +22,8 @@ export type ScenarioFixtures = {
   expected: <T extends JsonObject>(checkId: string, base: T) => T;
 };
 
+type ConnectorFixture = { connector: ConnectorDefinition };
+
 type InternalFixtures = {
   _hs: HyperswitchClient;
   _merchant: TestMerchant;
@@ -30,12 +32,12 @@ type InternalFixtures = {
 };
 
 // Setup fixtures have no payment journey. Raw HTTP and API keys remain internal.
-const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
+const fixtures = base.extend<ScenarioFixtures & InternalFixtures, ConnectorFixture>({
   connector: [
     async () => {
       throw new Error("Configure the connector with test.use({ connector })");
     },
-    { option: true },
+    { option: true, scope: "worker" },
   ],
   scenario: [
     async () => {
@@ -79,7 +81,9 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
       }
       const resolver = new ScenarioOverrideResolver(overrides);
       await use(resolver);
-      resolver.assertAllConsumed();
+      // A failed setup or journey can stop before configured calls are reached.
+      // Preserve that failure; successful journeys must consume every override.
+      if (info.status === "passed") resolver.assertAllConsumed();
     },
     { auto: true },
   ],
@@ -130,4 +134,47 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
 });
 
 // Publish only the supported scenario API. This assignment is checked by TypeScript.
-export const test: TestType<ScenarioFixtures, {}> = fixtures;
+export const test: TestType<ScenarioFixtures, ConnectorFixture> = fixtures;
+
+type CardCustomer = Readonly<ReturnType<typeof createCustomer>>;
+type SharedCardAccount = { merchant: TestMerchant; customer: CardCustomer };
+
+const cardFixtures = fixtures.extend<
+  { customer: CardCustomer },
+  { _sharedCardAccount: SharedCardAccount }
+>({
+  _sharedCardAccount: [
+    async ({ connector }, use) => {
+      const hs = await HyperswitchClient.create();
+      try {
+        const merchant = await setupMerchant(hs, connector, [{
+          payment_method: "card",
+          payment_method_types: [{ payment_method_type: "credit" }],
+        }]);
+        const { id, ...contact } = createCustomer();
+        const response = await hs.call("POST", "/customers", merchant.apiKey, {
+          customer_id: id,
+          ...contact,
+        });
+        await use({
+          merchant,
+          customer: Object.freeze({ id: stringField(response, "customer_id"), ...contact }),
+        });
+      } finally {
+        await hs.dispose();
+      }
+    },
+    { scope: "worker" },
+  ],
+  _merchant: async ({ _sharedCardAccount }, use) => {
+    await use(_sharedCardAccount.merchant);
+  },
+  customer: async ({ _sharedCardAccount }, use) => {
+    await use(_sharedCardAccount.customer);
+  },
+});
+
+export const stripeCardTest: TestType<
+  ScenarioFixtures & { customer: CardCustomer },
+  ConnectorFixture
+> = cardFixtures;

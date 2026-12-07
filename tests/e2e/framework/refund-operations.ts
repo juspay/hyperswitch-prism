@@ -31,6 +31,23 @@ export class RefundOperations {
     );
   }
 
+  async retrieveRefund(
+    refundId: string,
+    query: { force_sync: boolean; all_keys_required?: boolean },
+  ): Promise<RefundResponse> {
+    const params = new URLSearchParams({ force_sync: String(query.force_sync) });
+    if (query.all_keys_required !== undefined) {
+      params.set("all_keys_required", String(query.all_keys_required));
+    }
+    return refundResponse(
+      await this.hs.call(
+        "GET",
+        `/refunds/${encodeURIComponent(refundId)}?${params}`,
+        this.merchant.apiKey,
+      ),
+    );
+  }
+
   async reverseRefund(
     callId: string,
     refundId: string,

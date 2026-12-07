@@ -1,10 +1,23 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 import { loadConnectors } from "./framework/connector-registry.js";
 import type { ScenarioFixtures } from "./framework/fixtures.js";
+import type { ConnectorDefinition } from "./framework/types.js";
 
 const connectors = await loadConnectors();
 
-export default defineConfig<ScenarioFixtures>({
+// The requested Stripe extension replaces these journeys only for Stripe.
+const stripeReplacedSpecs = [
+  "payments/capture/partial-capture-authorized-payment",
+  "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm",
+  "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-then-confirm",
+  "payments/create-confirm/card/one-time/no3ds/manual-capture-create-confirm",
+  "payments/create-confirm/card/one-time/no3ds/manual-capture-create-then-confirm",
+  "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm",
+].map((id) => fileURLToPath(new URL(`./scenarios/${id}.spec.ts`, import.meta.url)));
+
+
+export default defineConfig<ScenarioFixtures, { connector: ConnectorDefinition }>({
   testDir: "./scenarios",
   testMatch: "**/*.spec.ts",
   testIgnore: "**/.runtime/**",
@@ -21,6 +34,9 @@ export default defineConfig<ScenarioFixtures>({
   projects: connectors.map((connector) => ({
     name: `${connector.id}/${connector.merchantVariant}`,
     use: { connector },
+    testIgnore: connector.id === "stripe"
+      ? ["**/.runtime/**", ...stripeReplacedSpecs]
+      : ["**/.runtime/**", "**/scenarios/stripe/**"],
   })),
   // API traces may contain credentials or payment-method data.
   use: { trace: "off", screenshot: "off", video: "off" },

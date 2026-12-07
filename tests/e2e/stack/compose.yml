@@ -68,6 +68,26 @@ services:
       pg:
         condition: service_healthy
 
+  config-init:
+    image: docker.io/postgres@sha256:4aabea78cf39b90e834caf3af7d602a18565f6fe2508705c8d01aa63245c2e20
+    entrypoint: ["psql"]
+    command:
+      - --host=pg
+      - --username=db_user
+      - --dbname=hyperswitch_db
+      - --set=ON_ERROR_STOP=1
+      - --file=/e2e/init.sql
+    environment:
+      PGPASSWORD: db_pass
+    volumes:
+      - ${E2E_STACK_DIR}/init.sql:/e2e/init.sql:ro
+    networks:
+      - router_net
+    depends_on:
+      migration_runner:
+        condition: service_completed_successfully
+    restart: "no"
+
   superposition-init:
     image: docker.io/alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
     command:
@@ -92,6 +112,8 @@ services:
     depends_on:
       ucs:
         condition: service_healthy
+      config-init:
+        condition: service_completed_successfully
     healthcheck:
       start_period: 60s
       retries: 30

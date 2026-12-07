@@ -12,10 +12,10 @@ export type CardData = {
   card_cvc: string;
 };
 
-export type ThreeDsChallenge = {
+export type ThreeDsChallenge = ({ password: string } | { password?: never; submitSelector: string }) & {
   username?: string;
-  password: string;
   frameSelector?: string;
+  frameSelectors?: readonly string[];
   usernameSelector?: string;
   passwordSelector?: string;
   submitSelector?: string;
@@ -50,6 +50,7 @@ export type ConnectorDefinition<TScenarioId extends string = string> = {
   credentialKey?: string;
   credentialEntry?: string;
   card?: Partial<CardData>;
+  threeDsCard?: Partial<CardData>;
   threeDsChallenge?: ThreeDsChallenge;
   overrides?: Partial<Record<TScenarioId, ScenarioOverrides>>;
   exclude?: Partial<Record<TScenarioId, { reason: string }>>;

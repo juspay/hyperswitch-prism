@@ -14,7 +14,7 @@ Start with `scenarios/payments/create-confirm/card/one-time/no3ds/automatic-capt
 5. For an asynchronous scenario, use native Playwright `expect.poll` with an explicit timeout and read-only retrieval inside the spec. `retrievePayment` makes one GET. Do not retry mutations. Keep the final selected values in the reported comparison; the current immediate-success scenario does not poll.
 6. Run `npm run check`, `npm run list`, and the new spec against the sandbox. An empty placeholder does not count as coverage.
 
-Use a new variable for each response and pass fields directly to the next operation. Responses are not automatically stored in shared state. Each test receives an isolated merchant and connector account. Keep request amounts, addresses, and expected outcomes fixed; generated resource identifiers are created only for isolation.
+Use a new variable for each response and pass fields directly to the next operation. Responses are not automatically stored in shared state. Shared scenarios receive an isolated merchant and connector account per test. The Stripe-only card specs share a merchant, connector account, and explicit customer within a worker. They keep payment and refund IDs local to each test. Keep request amounts, addresses, and expected outcomes fixed; generated resource identifiers are created only for isolation.
 
 ## What changes for each contribution
 
@@ -28,6 +28,8 @@ Use a new variable for each response and pass fields directly to the next operat
 | A new resource family | Add its resource module and fixture, reusing the HTTP client and assertions: for example, `/refunds` uses `refund-operations.ts` and the `refunds` fixture. Keep its journey in the spec. |
 
 New endpoints necessarily need an operation implementation; adding an ordinary scenario must not require editing a dispatcher or connector execution code. Its catalog entry is only the canonical ID; the spec owns metadata, setup requirements and the journey. Do not add an unimplemented operation in anticipation of future coverage.
+
+The explicitly requested Stripe-only extension lives in `scenarios/stripe/core-card-payments.spec.ts`. Its variants are selected only by the Stripe Playwright project, which replaces the corresponding older Stripe journeys. Other projects ignore this directory and retain the shared superset. Keep connector-scoped extensions out of unrelated connector definitions; do not add exclusions or expectation changes to other connectors just to register Stripe cases.
 
 ## Connector differences
 

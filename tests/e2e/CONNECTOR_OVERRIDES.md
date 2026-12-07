@@ -11,7 +11,7 @@ The shared scenario remains the source of truth for the journey, API-call order,
 base requests, and business assertions. A connector definition contains data
 only; it must not contain callbacks, HTTP calls, polling, or assertions. A
 processor-hosted 3DS test challenge may declare synthetic challenge values and
-selectors in `threeDsChallenge`; the shared scenario still owns navigation,
+selectors in `threeDsChallenge`; `frameSelectors` lists nested iframes from outermost to innermost; existing single-frame configurations may continue using `frameSelector`. Password-based challenges set `password`; button-only challenges must set `submitSelector`. The shared scenario still owns navigation,
 interaction order and final payment assertions.
 
 The framework implements this contract for every operation it currently exposes.
