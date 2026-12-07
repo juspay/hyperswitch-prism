@@ -85,7 +85,19 @@ pub enum WorldpayraftEcommerceIndicator {
     #[serde(rename = "03")]
     Installment,
     #[serde(untagged)]
-    Cryptogram(String),
+    Cryptogram(#[serde(serialize_with = "serialize_ecommerce_indicator")] String),
+}
+
+fn serialize_ecommerce_indicator<S>(value: &str, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    // RAFT requires two digits even when the wallet or network token supplies one.
+    if matches!(value.as_bytes(), [b'0'..=b'9']) {
+        serializer.collect_str(&format_args!("0{value}"))
+    } else {
+        serializer.serialize_str(value)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
