@@ -28,6 +28,13 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
   threeDsChallenge: {
     // https://docs.adyen.com/development-resources/testing/3d-secure-2-authentication/
     kind: "submit-form",
+    card: {
+      card_number: "4917610000000000",
+      card_exp_month: "03",
+      card_exp_year: "30",
+      card_holder_name: "Test Customer",
+      card_cvc: "737",
+    },
     frameSelectors: ["iframe:visible"],
     fields: [{ selector: 'input[type="password"]', value: "password" }],
     submitSelector: "#buttonSubmit",
@@ -103,28 +110,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
         },
       },
     },
-    "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-redirect-challenge":
-      {
-        requests: {
-          createPayment: {
-            "three-ds-payment": {
-              reason:
-                "Adyen's documented web 3DS2 challenge card is required to exercise the redirect flow",
-              patch: {
-                payment_method_data: {
-                  card: {
-                    card_number: "4917610000000000",
-                    card_exp_month: "03",
-                    card_exp_year: "30",
-                    card_holder_name: "Test Customer",
-                    card_cvc: "737",
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
     "payments/cancel/full-void-authorized-payment": {
       expectations: {
         "cancellation-fields": {

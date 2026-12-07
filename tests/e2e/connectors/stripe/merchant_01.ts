@@ -26,6 +26,29 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     frameSelectors: ['iframe[src*="/three-ds-2-challenge-"]', "iframe"],
     approvalSelector: "#test-source-authorize-3ds",
   },
+  sandboxCardChecks: {
+    synchronousCapture: true,
+    synchronousRefund: true,
+    refundSync: true,
+    decline: {
+      card: {
+        card_number: "4000000000000002",
+        card_exp_month: "01",
+        card_exp_year: "35",
+        card_holder_name: "joseph Doe",
+        card_cvc: "123",
+      },
+      errorCode: "card_declined",
+    },
+    billingDescriptor: {
+      auditNameField: "statement_descriptor",
+      auditSuffixField: "statement_descriptor_suffix",
+    },
+    paymentAccountReferenceCards: {
+      Visa: { card_number: "4242424242424242" },
+      Amex: { card_number: "378282246310005" },
+    },
+  },
   overrides: {
     "payments/retrieve/force-sync-payment": {
       requests: {

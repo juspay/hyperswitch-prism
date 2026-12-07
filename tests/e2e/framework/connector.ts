@@ -49,6 +49,23 @@ export type ConnectorAccountConfiguration = {
   paymentMethodsEnabled: readonly JsonObject[];
 };
 
+type SandboxCardChecks = {
+  synchronousCapture?: true;
+  synchronousRefund?: true;
+  refundSync?: true;
+  decline?: {
+    card: Partial<CardData>;
+    errorCode: string;
+  };
+  billingDescriptor?: {
+    auditNameField: string;
+    auditSuffixField: string;
+  };
+  paymentAccountReferenceCards?: Partial<
+    Record<"Visa" | "Amex", Partial<CardData>>
+  >;
+};
+
 /** Base MCA configuration shared by this connector's card journeys. */
 export const cardCreditConnectorAccount = {
   paymentMethodsEnabled: [
@@ -67,6 +84,7 @@ export type ConnectorDefinition<TScenarioId extends string = string> = {
   credentialKey?: string;
   credentialEntry?: string;
   card?: Partial<CardData>;
+  sandboxCardChecks?: SandboxCardChecks;
   threeDsChallenge?: ThreeDsChallenge;
   threeDsFrictionlessCard?: Partial<CardData>;
   webhookReplay?: "stripe-payment-intent";

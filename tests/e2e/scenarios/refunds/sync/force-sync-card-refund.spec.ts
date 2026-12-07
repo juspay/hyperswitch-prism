@@ -5,8 +5,8 @@ import { createAddress, createCard } from "../../../test-data/index.js";
 import { scenarioFromFile } from "../../catalog.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
-  title: "Stripe card refund synchronization",
-  description: "Capture a Stripe card payment, submit a partial refund, and force a processor read of the completed refund.",
+  title: "Card refund synchronization",
+  description: "Capture a card payment, submit a partial refund, and force a processor read of the completed refund.",
   verifies: "Verify the refund amount, status, recorded processor reference, and a correlated UCS refund-sync connector call.",
   requirements: {
     connectorAccount: {
@@ -19,8 +19,12 @@ const scenario = scenarioFromFile(import.meta.url, {
 });
 
 test.use({ scenario });
+test.skip(
+  ({ connector }) => !connector.sandboxCardChecks?.refundSync,
+  "The sandbox has no validated force-sync flow for card refunds",
+);
 
-test("Force-sync a Stripe card refund through UCS", async ({
+test("Force-sync a card refund through UCS", async ({
   connector, customer, merchant, payments, refunds, databaseEvidence, report,
 }, info) => {
   const payment = await report.step("Capture a card payment", async () => {
@@ -47,7 +51,7 @@ test("Force-sync a Stripe card refund through UCS", async ({
   );
   await report.step("Force-sync the refund", async () => {
     // HS normally serves terminal refunds from storage. This flag requests
-    // a connector read even when Stripe has already returned success.
+    // a connector read even when the connector has already returned success.
     const response = await refunds.retrieveRefund(refund.refund_id, {
       force_sync: true,
       all_keys_required: true,

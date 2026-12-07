@@ -24,10 +24,10 @@ export const scenarioIds = [
   "refunds/create/full-refund-captured-payment",
   "refunds/create/partial-refund-after-capture",
   "refunds/reverse/reverse-successful-refund-before-settlement",
-  "payments/create-confirm/card/one-time/stripe-core-card-payments",
-  "payments/create-confirm/card/one-time/no3ds/stripe-card-response-fields",
-  "refunds/create/stripe-card-refunds-after-capture",
-  "refunds/sync/stripe-card-refund-sync",
+  "payments/create-confirm/card/one-time/confirm-and-capture-card-payment",
+  "payments/create-confirm/card/one-time/no3ds/card-decline-and-response-fields",
+  "refunds/create/refund-card-payment-after-capture",
+  "refunds/sync/force-sync-card-refund",
   "webhooks/payments/payment-status-update",
 ] as const;
 

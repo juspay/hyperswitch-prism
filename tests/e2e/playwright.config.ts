@@ -23,7 +23,6 @@ export default defineConfig<ScenarioFixtures, ScenarioWorkerFixtures>({
   ],
   projects: connectors.map((connector) => ({
     name: `${connector.id}/${connector.merchantVariant}`,
-    ...(connector.id === "stripe" ? {} : { testIgnore: "**/stripe-*.spec.ts" }),
     use: { connector },
   })),
   // API traces may contain credentials or payment-method data.

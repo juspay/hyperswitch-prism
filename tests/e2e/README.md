@@ -328,9 +328,11 @@ scenarios/
 │   ├── 01-create-confirm/
 │   │   ├── card/
 │   │   │   ├── one-time/
+│   │   │   │   ├── confirm-and-capture-card-payment.spec.ts
 │   │   │   │   ├── no3ds/
 │   │   │   │   │   ├── automatic-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── automatic-capture-create-then-confirm.spec.ts
+│   │   │   │   │   ├── card-decline-and-response-fields.spec.ts
 │   │   │   │   │   ├── guest-automatic-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── guest-manual-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── manual-capture-create-confirm.spec.ts
@@ -363,11 +365,12 @@ scenarios/
 ├── refunds/
 │   ├── create/
 │   │   ├── full-refund-captured-payment.spec.ts
-│   │   └── partial-refund-after-capture.spec.ts
+│   │   ├── partial-refund-after-capture.spec.ts
+│   │   └── refund-card-payment-after-capture.spec.ts
 │   ├── reverse/
 │   │   └── reverse-successful-refund-before-settlement.spec.ts
 │   └── sync/
-│       └── stripe-card-refund-sync.spec.ts
+│       └── force-sync-card-refund.spec.ts
 └── webhooks/
     └── payments/
         └── payment-status-update.spec.ts

@@ -22,7 +22,7 @@ The complete decision rules for AI-assisted contributions are in `.skills/e2e-sc
 5. For an asynchronous scenario, use native Playwright `expect.poll` with an explicit timeout and read-only retrieval inside the spec. `retrievePayment` makes one GET. Do not retry mutations. Keep the final selected values in the reported comparison; the current immediate-success scenario does not poll.
 6. Run `npm run check`, `npm run list`, and the new spec against the sandbox. An empty placeholder does not count as coverage.
 
-Use a new variable for each response and pass fields directly to the next operation. Responses are not automatically stored in shared state. Journeys in one connector merchant variant reuse its worker-scoped merchant, API key, profile, base connector account and route. Payments, saved instruments and transaction state remain isolated per test. The Stripe card matrix uses the worker's shared synthetic customer for journeys that require one. Keep request amounts, addresses, and expected outcomes fixed; generated journey identifiers are created only for isolation.
+Use a new variable for each response and pass fields directly to the next operation. Responses are not automatically stored in shared state. Journeys in one connector merchant variant reuse its worker-scoped merchant, API key, profile, base connector account and route. Payments, saved instruments and transaction state remain isolated per test. The shared card journeys can use the worker's synthetic customer. Keep request amounts, addresses, and expected outcomes fixed; generated journey identifiers are created only for isolation.
 
 ## Request data
 
@@ -76,6 +76,8 @@ extending the framework. Do not add connector-name branching or fixed sleeps.
 New endpoints necessarily need a resource-adapter method; adding an ordinary scenario must not require editing a dispatcher or connector execution code. Its catalog entry is only the canonical ID; the spec owns metadata, setup requirements and the journey. Do not add an unimplemented method in anticipation of future coverage.
 
 ## Connector differences
+
+Card scenarios use each project's sandbox card and browser challenge configuration. Set `sandboxCardChecks` in the connector definition after validating the relevant sandbox behavior. Variants that require a synchronous capture or refund, a refund sync, a decline card, a descriptor field mapping, or a Payment Account Reference card show a skip reason when that capability or fixture is absent.
 
 Use the builders exported by `test-data/index.ts` for reusable address, contact, customer, browser, card and order-item values. Call them inside each test to obtain fresh objects and customer IDs. Use `createReference("order")` for an isolated synthetic order reference and `createOrderItem({ quantity: 2, amount: 3000 })` for an order item whose amount and quantity remain explicit. Keep scenario-specific request values, capture mode, metadata and expected results visible in the spec. `createCard(connector.card)` selects the shared sandbox card plus optional connector-specific field overrides. Do not create a builder or helper that silently assembles an entire payment request or performs multiple API calls.
 
