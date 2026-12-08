@@ -208,16 +208,30 @@ function pullHsImage(image) {
   run("docker", ["pull", image]);
   if (image.includes("@sha256:")) return image;
 
-  const repository = image.replace(/:[^/:]+$/, "");
+  const repository = canonicalRepository(image);
   const digests = JSON.parse(
     output("docker", ["image", "inspect", "--format", "{{json .RepoDigests}}", image]),
   );
-  const digest = digests?.find((reference) =>
-    reference.startsWith(`${repository}@sha256:`) &&
-    /@sha256:[0-9a-f]{64}$/.test(reference),
-  );
+  const digest = digests?.find((reference) => {
+    const [name, hash] = reference.split("@");
+    return canonicalRepository(name) === repository && /^sha256:[0-9a-f]{64}$/.test(hash);
+  });
   if (!digest) throw new Error(`Cannot resolve the published digest for ${image}`);
   return digest;
+}
+
+// Docker may omit the Docker Hub registry and the library namespace in RepoDigests.
+function canonicalRepository(image) {
+  const name = image.replace(/:[^/:]+$/, "");
+  const [first, ...path] = name.split("/");
+  if (path.length && first !== "docker.io" && first !== "index.docker.io" &&
+      (first.includes(".") || first.includes(":") || first === "localhost")) {
+    return name;
+  }
+  const repository = first === "docker.io" || first === "index.docker.io"
+    ? path.join("/")
+    : name;
+  return `docker.io/${repository.includes("/") ? repository : `library/${repository}`}`;
 }
 
 function imageId(image) {
