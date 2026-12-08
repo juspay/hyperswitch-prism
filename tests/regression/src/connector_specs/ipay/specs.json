@@ -4,5 +4,14 @@
     "PaymentService/CreateOrder",
     "PaymentService/Authorize",
     "PaymentService/Get"
-  ]
+  ],
+  "supported_payment_methods": [
+    "network_token"
+  ],
+  "unsupported_scenarios": {
+    "PaymentService/Get": {
+      "sync_payment": "Depends on the global card Authorize scenario; iPay Authorize accepts only network tokens and needs an mdOrder from CreateOrder",
+      "sync_payment_with_handle_response": "Depends on the global card Authorize scenario; iPay Authorize accepts only network tokens and needs an mdOrder from CreateOrder"
+    }
+  }
 }

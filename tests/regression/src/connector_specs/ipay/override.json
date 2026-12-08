@@ -1,0 +1,28 @@
+{
+  "PaymentService/CreateOrder": {
+    "create_order_basic": {
+      "grpc_req": {
+        "amount": {
+          "currency": "RON"
+        },
+        "return_url": "https://example.com/payment/return"
+      }
+    },
+    "create_order_with_metadata": {
+      "grpc_req": {
+        "amount": {
+          "currency": "RON"
+        },
+        "return_url": "https://example.com/payment/return"
+      }
+    },
+    "create_order_with_payment_method_type": {
+      "grpc_req": {
+        "amount": {
+          "currency": "RON"
+        },
+        "return_url": "https://example.com/payment/return"
+      }
+    }
+  }
+}
