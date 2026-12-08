@@ -517,6 +517,17 @@ pub struct MonerisPreAuthenticateResponse {
     pub three_d_secure_challenge_data: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonerisAuthenticationPaymentMethod {
+    pub payment_method_id: Option<Secret<String>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(super) struct MonerisPaymentMethodMetadata {
+    pub(super) payment_method_token: Secret<String>,
+}
+
 impl<'a> From<&'a MonerisPreAuthenticateResponse> for MonerisAuthenticationDataFields<'a> {
     fn from(response: &'a MonerisPreAuthenticateResponse) -> Self {
         Self {
@@ -549,6 +560,7 @@ pub struct MonerisPostAuthenticateResponse {
     pub three_d_secure_access_control_server_transaction_id: Option<String>,
     pub three_d_secure_version: Option<String>,
     pub three_d_secure_transaction_status: MonerisThreeDSecureTransactionStatus,
+    pub payment_method: Option<MonerisAuthenticationPaymentMethod>,
 }
 
 impl<'a> From<&'a MonerisPostAuthenticateResponse> for MonerisAuthenticationDataFields<'a> {

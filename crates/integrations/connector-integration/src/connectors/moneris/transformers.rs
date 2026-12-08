@@ -679,6 +679,50 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     three_d_secure_data,
                 })
             }
+            PaymentMethodData::PaymentMethodToken(ref token_data) => {
+                let idempotency_key = format!(
+                    "auth_{}",
+                    item.router_data
+                        .resource_common_data
+                        .connector_request_reference_id
+                );
+                let payment_method = PaymentMethod::PaymentMethodId(PaymentMethodId {
+                    payment_method_source: PaymentMethodSource::PaymentMethodId,
+                    payment_method_id: token_data.token.clone(),
+                    credential_on_file_information: None,
+                });
+                let authentication_data = item.router_data.request.authentication_data.as_ref();
+                let has_external_authentication = authentication_data
+                    .is_some_and(AuthenticationData::has_external_authentication);
+                let is_three_ds = item.router_data.resource_common_data.is_three_ds()
+                    || has_external_authentication;
+                let is_recurring = item.router_data.request.is_mandate_payment();
+                let is_authenticated = authentication_data.is_some_and(|auth| {
+                    auth.trans_status.as_ref().map_or_else(
+                        || auth.cavv.is_some(),
+                        |status| *status == common_enums::TransactionStatus::Success,
+                    )
+                });
+                let amount = item.router_data.request.money.clone();
+                let ecommerce_indicator = Some(derive_ecommerce_indicator(
+                    item.router_data.request.payment_channel.as_ref(),
+                    item.router_data.request.mit_category.as_ref(),
+                    is_three_ds,
+                    is_authenticated,
+                    is_recurring,
+                ));
+                let three_d_secure_data = build_three_d_secure_data(authentication_data)?;
+
+                Ok(Self {
+                    idempotency_key,
+                    amount,
+                    payment_method,
+                    automatic_capture,
+                    incremental_authorization,
+                    ecommerce_indicator,
+                    three_d_secure_data,
+                })
+            }
             PaymentMethodData::Wallet(ref wallet_data) => {
                 let idempotency_key = format!(
                     "auth_{}",
@@ -2511,9 +2555,20 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let authentication_data = Some(build_moneris_authentication_data(response.into()));
 
+        let connector_feature_data = response
+            .payment_method
+            .as_ref()
+            .and_then(|method| method.payment_method_id.clone())
+            .map(|payment_method_id| {
+                Secret::new(serde_json::json!(MonerisPaymentMethodMetadata {
+                    payment_method_token: payment_method_id,
+                }))
+            });
+
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
+                connector_feature_data,
                 ..item.router_data.resource_common_data
             },
             response: Ok(PaymentsResponseData::PostAuthenticateResponse {
