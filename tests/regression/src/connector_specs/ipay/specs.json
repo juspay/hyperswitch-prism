@@ -12,6 +12,9 @@
     "PaymentService/Get": {
       "sync_payment": "Depends on the global card Authorize scenario; iPay Authorize accepts only network tokens and needs an mdOrder from CreateOrder",
       "sync_payment_with_handle_response": "Depends on the global card Authorize scenario; iPay Authorize accepts only network tokens and needs an mdOrder from CreateOrder"
+    },
+    "PaymentService/CreateOrder": {
+      "create_order_with_payment_method_type": "iPay register.do returns only orderId and formUrl; it issues no wallet session token, so the scenario's session_token assertion cannot hold."
     }
   }
 }
