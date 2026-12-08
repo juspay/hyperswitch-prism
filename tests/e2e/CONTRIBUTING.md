@@ -8,7 +8,7 @@ Start with `scenarios/payments/01-create-confirm/card/one-time/no3ds/automatic-c
 
 Keep the suite small and rigorous. One scenario represents one merchant-visible journey from required setup through its meaningful outcome; it can contain several API calls and assertion groups. A manual-capture scenario therefore authorizes and captures, a connector-mandate recurring scenario establishes and consumes the mandate, and a refund scenario creates the payment before proving the refund. Do not split a journey merely by endpoint, setup step, field or assertion. Add another scenario only for a materially different behavior, state transition, integration path or risk. If the existing journey already observes the behavior, strengthen its request and assertions instead.
 
-Derive folders and names from the HS public resource/operation, HS/UCS domain types, established payment terminology and the nearest existing scenario—in that order. Organize broad to narrow, use lowercase kebab-case, and make the full path describe the distinguishing merchant behavior and outcome. Shared paths never use a connector name or internal implementation term. A new folder axis requires an authoritative documented concept and an explanation of why the existing taxonomy cannot represent it.
+Derive folders and names from the HS public resource/operation, HS/UCS domain types, established payment terminology and the nearest existing scenario—in that order. Organize broad to narrow, use lowercase kebab-case, and make the full path describe the distinguishing merchant behavior and outcome. Shared paths never use a connector name or internal implementation term. A new folder axis requires an authoritative documented concept and an explanation of why the existing taxonomy cannot represent it. Before adding a matrix, name the distinct check each case contributes. For example, a full refund after a partial capture verifies that the refund uses the amount captured. Changing how the payment reached the same state is useful when that change exercises a different path in the operation under test.
 
 The complete decision rules for AI-assisted contributions are in `.skills/e2e-scenario-authoring/SKILL.md`.
 
@@ -22,7 +22,7 @@ The complete decision rules for AI-assisted contributions are in `.skills/e2e-sc
 5. For an asynchronous scenario, use native Playwright `expect.poll` with an explicit timeout and read-only retrieval inside the spec. `retrievePayment` makes one GET. Do not retry mutations. Keep the final selected values in the reported comparison; the current immediate-success scenario does not poll.
 6. Run `npm run check`, `npm run list`, and the new spec against the sandbox. An empty placeholder does not count as coverage.
 
-Use a new variable for each response and pass fields directly to the next operation. Responses are not automatically stored in shared state. Journeys in one connector merchant variant reuse its worker-scoped merchant, API key, profile, base connector account and route. Payments, saved instruments and transaction state remain isolated per test. The shared card journeys can use the worker's synthetic customer. Keep request amounts, addresses, and expected outcomes fixed; generated journey identifiers are created only for isolation.
+Use a new variable for each response and pass fields directly to the next operation. Responses are not automatically stored in shared state. Journeys in one connector merchant variant reuse its worker-scoped merchant, API key, profile, base connector account and route. Payments, saved instruments and transaction state remain isolated per test. Give each journey that needs a customer a fresh customer. A test may create one inline with its payment or call the customer API explicitly when it needs an existing customer resource. A guest journey creates no customer. Reuse the same customer within a journey when proving saved-card or mandate reuse. Keep request amounts, addresses, and expected outcomes fixed; generated journey identifiers are created only for isolation.
 
 ## Request data
 
@@ -69,15 +69,19 @@ separate. A challenge requires a real browser action and return to the merchant.
 Frictionless authentication requires evidence from HS that authentication
 actually occurred. External 3DS supplies authentication proof in the payment
 request. A different issuer frame hierarchy does not make a new payment journey.
-Use Playwright locators and observable browser conditions. If neither shared
-interaction can model a real sandbox page, discuss that interaction before
+Use Playwright locators and observable browser conditions. Follow the redirect
+returned by HS as supplied and check the merchant return origin and path. Make
+the HS address reachable through the managed stack configuration. If neither
+shared interaction can model a real sandbox page, discuss it before
 extending the framework. Do not add connector-name branching or fixed sleeps.
 
 New endpoints necessarily need a resource-adapter method; adding an ordinary scenario must not require editing a dispatcher or connector execution code. Its catalog entry is only the canonical ID; the spec owns metadata, setup requirements and the journey. Do not add an unimplemented method in anticipation of future coverage.
 
 ## Connector differences
 
-Card scenarios use each project's sandbox card and browser challenge configuration. Set `sandboxCardChecks` in the connector definition after validating the relevant sandbox behavior. Variants that require a synchronous capture or refund, a refund sync, a decline card, a descriptor field mapping, or a Payment Account Reference card show a skip reason when that capability or fixture is absent.
+Keep sandbox cards, challenge controls, and connector field mappings in the relevant connector definition. Enabling an existing journey for one connector should normally change only that connector's definition. A new shared journey changes the contract for all projects. Explain which behavior is genuinely shared and why any other connector definition or framework API must change.
+
+Every runnable shared case should be eligible by default. Record a reasoned connector exclusion when a project cannot run it. Use a narrow expectation override for a documented difference, such as an asynchronous intermediate response. Keep the final outcome explicit. An omitted capability flag or fixture must not silently remove a case or an assertion. If cases inside a single spec need different exclusions, first keep only the cases that exercise distinct contracts. Use separate specs when they represent distinct journeys. Add case-level configuration only when a shared spec genuinely needs that scope.
 
 Use the builders exported by `test-data/index.ts` for reusable address, contact, customer, browser, card and order-item values. Call them inside each test to obtain fresh objects and customer IDs. Use `createReference("order")` for an isolated synthetic order reference and `createOrderItem({ quantity: 2, amount: 3000 })` for an order item whose amount and quantity remain explicit. Keep scenario-specific request values, capture mode, metadata and expected results visible in the spec. `createCard(connector.card)` selects the shared sandbox card plus optional connector-specific field overrides. Do not create a builder or helper that silently assembles an entire payment request or performs multiple API calls.
 
@@ -85,7 +89,7 @@ Connector definitions contain data only. Every overridable operation call and ex
 
 Shared assertions are the scenario's contract. Connector configuration cannot replace expected outcomes or relax routing checks. If behavior differs materially, model a distinct shared scenario or record an unsupported scenario with a reason. Do not accept a failure status merely to obtain a green test.
 
-A scenario ID is the spec's relative path below `scenarios/`, without `.spec.ts`. It is derived rather than written in the spec. Use the typed catalog key in each synthetic merchant configuration. Every implemented catalog scenario runs for every synthetic merchant variant by default. Exclude only a scenario the variant cannot run, with a nonempty reason; an override and exclusion cannot target the same scenario. Never record a mapping from a synthetic variant to a real merchant.
+Use the spec's exact relative path below `scenarios/`, including any operation number and without `.spec.ts`, as its scenario ID. Use that same ID in the catalog, overrides, and exclusions. Operation numbers control file order. Each journey remains independently runnable. The resolver derives the ID from the spec path. Use the typed catalog key in each synthetic merchant configuration. Every implemented catalog scenario runs for every synthetic merchant variant by default. Exclude only a scenario the variant cannot run, with a nonempty reason; an override and exclusion cannot target the same scenario. Never record a mapping from a synthetic variant to a real merchant.
 
 ## Boundaries
 
@@ -95,7 +99,8 @@ A scenario ID is the spec's relative path below `scenarios/`, without `.spec.ts`
 - Connector webhook payload samples live beside their connector under `connectors/<id>/webhooks/`. Connector protocol adapters under `framework/webhooks/adapters/` insert runtime references and sign the exact submitted bytes. `framework/webhooks/replay.ts` only selects the configured adapter and submits its prepared request.
 - Resource adapters under `framework/api/` own individual API calls. They do not read the database, assert business outcomes, poll, or compose journeys. HTTP retries and redirects are disabled. The HTTP client validates that responses are JSON objects; resource adapters validate fields needed for their returned types.
 - Native Playwright assertions in specs own comparisons. `report.check` only groups the assertion and attaches selected expected/actual values. Database helpers return facts; the spec asserts what those facts must be.
-- The audit collector owns masked event correlation and attachments. It receives HTTP response identifiers through the client's response hook and buffers evidence until the report step finishes. The report helper only controls grouping and attachment order; it has no payment journey. Scenarios do not read Docker logs or implement masking. Audit collection is diagnostic; gateway checks remain required, and missing events cannot prove flow execution.
+- Evidence modules own read-only DB checks and correlation of masked UCS events to the HS request. The report displays evidence for people reading the run. Keep assertions independent of attachment names, bodies, and ordering. When a journey needs connector evidence, use a typed evidence lookup for the selected facts and include an unavailable reason when it cannot obtain them.
+- DB and UCS evidence are optional. External HS targets may not expose either source, and a managed stack can still lack usable evidence. Annotate unavailability and keep API assertions running. If observed facts disagree with the expectation, fail the check. Report which part remains unverified. For example, a successful refund GET proves the refund was retrieved; a correlated refund-sync connector call proves UCS contacted the processor.
 - Request bodies follow HS's API. The suite accepts additional fields instead of mirroring or inventing a complete request schema.
 
 Contributors can deliberately bypass a TypeScript API by importing unrelated modules. Types, the reference spec, and review define the supported approach; source-scanning scripts are not used to police arbitrary code.

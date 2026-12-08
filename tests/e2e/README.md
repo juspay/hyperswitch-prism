@@ -81,7 +81,7 @@ them with their corresponding tag options.
 
 ### Read and run tests in the UI
 
-The left tree follows the scenario folders. Expand a spec-file row, then select
+The left tree follows the scenario folders. Numbered payment operation folders put create and confirm ahead of capture and void in the default single-worker file order. Each journey can run by itself. Expand a spec-file row, then select
 its human-readable test title; selecting the file itself shows TypeScript source
 for developer debugging.
 
@@ -91,7 +91,7 @@ for developer debugging.
   revisions.
 - Read **Actions** for the ordered payment journey and its checks.
 - Read **Attachments** for expected/actual comparisons and correlated,
-  masked UCS evidence.
+  masked UCS evidence when available. Missing optional UCS or DB evidence should be annotated. A passing API call alone does not verify a connector call.
 
 API-only tests leave the browser preview at `about:blank`. A processor page is
 shown only by browser journeys such as redirect-based 3DS.
@@ -385,7 +385,7 @@ Payment retrieval and forced synchronization share `payments/04-retrieve/`, foll
 
 SDK-driven journeys can share these same payment groupings. Make SDK execution explicit in the filename, for example `automatic-capture-create-then-confirm-with-sdk.spec.ts`, and exercise the actual browser checkout. Reuse shared setup, API operations and checks; keep browser interactions and the journey visible in the spec. SDK setup and implementation will be introduced with the first such scenario.
 
-Planned files and `.gitkeep` directories are extension placeholders, not implemented coverage. Rename a planned file to `.spec.ts` only when implementing it and add its canonical path to `scenarioIds` in `scenarios/catalog.ts`. The spec declares its own metadata and connector-account requirements using `scenarioFromFile(import.meta.url, { title, description, verifies, requirements })`. The framework derives its ID from the file path without the payment folder number and fails discovery when the catalog entry is absent or different; blank metadata also fails registration.
+Planned files and `.gitkeep` directories are extension placeholders, not implemented coverage. Rename a planned file to `.spec.ts` only when implementing it and add its canonical path to `scenarioIds` in `scenarios/catalog.ts`. The spec declares its own metadata and connector-account requirements using `scenarioFromFile(import.meta.url, { title, description, verifies, requirements })`. For authoring, use the exact relative spec path, including any operation number, as the scenario ID in the catalog and connector configuration. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules.
 
 The remaining planned inventory reserves standalone mandate-setup CIT, partial
 void, and network-token recurring. Wallet decryption modes
@@ -408,7 +408,7 @@ Connector overrides are ordinary data, keyed by shared scenario ID:
 
 ```ts
 overrides: {
-  "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm": {
+  "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-confirm": {
     requests: {
       createPayment: {
         "initial-payment": {
