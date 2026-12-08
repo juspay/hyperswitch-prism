@@ -2055,41 +2055,55 @@ pub struct PhonepeWebhookRequest {
     pub response: String,
 }
 
-/// Decoded webhook payload from PhonePe (PhonePeV2UpiWebhookRequestData)
+/// Decoded webhook payload from PhonePe: the documented callback envelope
+/// `{ success, code, message, data: { .. } }`. The `data` object is the same
+/// transaction object the status API returns.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct PhonepeWebhookPayload {
+    pub success: bool,
+    /// Absent from the documented UPI callback sample, so it is optional.
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub message: String,
+    pub data: PhonepeWebhookPayloadData,
+}
+
+/// Transaction object carried inside `PhonepeWebhookPayload::data`.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct PhonepeWebhookPayloadData {
     #[serde(rename = "merchantId")]
     pub merchant_id: String,
     #[serde(rename = "merchantTransactionId")]
     pub merchant_transaction_id: String,
     #[serde(rename = "transactionId")]
     pub transaction_id: String,
+    #[serde(default)]
     pub amount: Option<MinorUnit>,
+    /// Transaction state: COMPLETED, FAILED or PENDING.
     pub state: String,
-    #[serde(rename = "responseCode")]
+    #[serde(rename = "responseCode", default)]
     pub response_code: Option<String>,
-    #[serde(rename = "paymentInstrument")]
+    #[serde(rename = "paymentInstrument", default)]
     pub payment_instrument: Option<serde_json::Value>,
 }
 
-/// Map PhonePe webhook state string to UCS EventType
+/// Map the documented `data.state` value (COMPLETED / FAILED / PENDING) to a UCS EventType
 pub fn map_phonepe_webhook_state_to_event_type(state: &str) -> EventType {
     match state {
-        "PAYMENT_SUCCESS" | "SUCCESS" => EventType::PaymentIntentSuccess,
-        "PAYMENT_PENDING" | "PENDING" => EventType::PaymentIntentProcessing,
-        "PAYMENT_ERROR" | "FAILED" | "ERROR" | "PAYMENT_CANCELLED" | "PAYMENT_DECLINED"
-        | "TIMED_OUT" => EventType::PaymentIntentFailure,
+        "COMPLETED" => EventType::PaymentIntentSuccess,
+        "FAILED" => EventType::PaymentIntentFailure,
+        "PENDING" => EventType::PaymentIntentProcessing,
         _ => EventType::PaymentIntentProcessing,
     }
 }
 
-/// Map PhonePe webhook state string to UCS AttemptStatus
+/// Map the documented `data.state` value (COMPLETED / FAILED / PENDING) to a UCS AttemptStatus
 pub fn map_phonepe_webhook_state_to_attempt_status(state: &str) -> common_enums::AttemptStatus {
     match state {
-        "PAYMENT_SUCCESS" | "SUCCESS" => common_enums::AttemptStatus::Charged,
-        "PAYMENT_PENDING" | "PENDING" => common_enums::AttemptStatus::Pending,
-        "PAYMENT_ERROR" | "FAILED" | "ERROR" | "PAYMENT_CANCELLED" | "PAYMENT_DECLINED"
-        | "TIMED_OUT" => common_enums::AttemptStatus::Failure,
+        "COMPLETED" => common_enums::AttemptStatus::Charged,
+        "FAILED" => common_enums::AttemptStatus::Failure,
+        "PENDING" => common_enums::AttemptStatus::Pending,
         _ => common_enums::AttemptStatus::Pending,
     }
 }
@@ -2116,17 +2130,20 @@ pub fn decode_phonepe_webhook_payload(
     Ok(payload)
 }
 
-/// Compute expected PhonePe webhook HMAC checksum:
-/// sha256(base64Body + apiPath + saltKey) + "###" + keyIndex
+/// Compute the expected PhonePe callback X-VERIFY value:
+/// sha256(base64Response + saltKey) + "###" + keyIndex
+///
+/// The documented callback formula covers only the base64 `response` string and the
+/// salt key, with no endpoint path. The request-side X-VERIFY is a different formula
+/// that does include the endpoint path, and it is unchanged.
 pub fn compute_phonepe_webhook_checksum(
     base64_body: &str,
-    api_path: &str,
     salt_key: &Secret<String>,
     key_index: &str,
 ) -> Result<String, error_stack::Report<WebhookError>> {
     use hyperswitch_masking::PeekInterface;
 
-    let checksum_input = format!("{}{}{}", base64_body, api_path, salt_key.peek());
+    let checksum_input = format!("{}{}", base64_body, salt_key.peek());
     let sha256 = crypto::Sha256;
     let hash_bytes = sha256
         .generate_digest(checksum_input.as_bytes())
@@ -2442,5 +2459,82 @@ impl TryFrom<ResponseRouterData<PhonepeVoidResponse, Self>>
             });
             Ok(router_data)
         }
+    }
+}
+
+#[cfg(test)]
+mod webhook_tests {
+    use base64::Engine;
+    use hyperswitch_masking::Secret;
+
+    use super::{
+        compute_phonepe_webhook_checksum, decode_phonepe_webhook_payload,
+        map_phonepe_webhook_state_to_attempt_status, map_phonepe_webhook_state_to_event_type,
+    };
+
+    fn wrap(decoded: &str) -> (String, Vec<u8>) {
+        let response = base64::engine::general_purpose::STANDARD.encode(decoded.as_bytes());
+        let body = serde_json::json!({ "response": response }).to_string();
+        (response, body.into_bytes())
+    }
+
+    #[test]
+    fn decodes_documented_upi_callback_without_code() {
+        // PhonePe's documented decoded UPI callback carries no top-level `code`.
+        let (_, body) = wrap(
+            r#"{"success":true,"message":"Your request has been successfully completed.",
+            "data":{"merchantId":"FKRT","merchantTransactionId":"MT7850590068188104",
+            "transactionId":"T2111221437456190170379","amount":100,"state":"COMPLETED",
+            "responseCode":"SUCCESS","paymentInstrument":{"type":"UPI","utr":"206378866112"}}}"#,
+        );
+        let payload = decode_phonepe_webhook_payload(&body).expect("documented callback decodes");
+        assert!(payload.code.is_none());
+        assert_eq!(payload.data.transaction_id, "T2111221437456190170379");
+        assert_eq!(
+            map_phonepe_webhook_state_to_attempt_status(&payload.data.state),
+            common_enums::AttemptStatus::Charged
+        );
+    }
+
+    #[test]
+    fn maps_failed_and_pending_states() {
+        let (_, body) = wrap(
+            r#"{"success":false,"code":"PAYMENT_ERROR","message":"Payment Failed",
+            "data":{"merchantId":"PGTESTPAYUAT","merchantTransactionId":"MT7850590068188104",
+            "transactionId":"T2111221437456190170379","amount":100,"state":"FAILED",
+            "responseCode":"ZM"}}"#,
+        );
+        let payload = decode_phonepe_webhook_payload(&body).expect("failed callback decodes");
+        assert_eq!(
+            map_phonepe_webhook_state_to_attempt_status(&payload.data.state),
+            common_enums::AttemptStatus::Failure
+        );
+        assert_eq!(
+            map_phonepe_webhook_state_to_attempt_status("PENDING"),
+            common_enums::AttemptStatus::Pending
+        );
+        assert_eq!(
+            map_phonepe_webhook_state_to_event_type("COMPLETED"),
+            domain_types::connector_types::EventType::PaymentIntentSuccess
+        );
+    }
+
+    #[test]
+    fn callback_checksum_excludes_the_endpoint_path() {
+        use sha2::{Digest, Sha256};
+
+        let (response, _) = wrap(r#"{"success":true,"data":{}}"#);
+        let salt = "test-salt-key";
+        let expected = format!(
+            "{}###1",
+            Sha256::digest(format!("{response}{salt}").as_bytes())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
+        let actual =
+            compute_phonepe_webhook_checksum(&response, &Secret::new(salt.to_string()), "1")
+                .expect("checksum computes");
+        assert_eq!(actual, expected);
     }
 }
