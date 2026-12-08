@@ -128,14 +128,15 @@ function applyManagedTargetMetadata(
   const versions = JSON.parse(
     readFileSync(resolve(root, ".runtime/versions.json"), "utf8"),
   ) as {
-    hsImageId: string;
+    hsImage: string;
+    hsImageDigest: string;
     hsRevision: string;
     ucsImageId: string | null;
   };
   env.E2E_TARGET_MODE = command.ucsBaseUrl
     ? "Managed HS with developer-run UCS"
     : "Managed HS with managed UCS";
-  env.E2E_HS_REVISION = `${versions.hsRevision} (${versions.hsImageId})`;
+  env.E2E_HS_REVISION = `${versions.hsRevision} (${versions.hsImage} → ${versions.hsImageDigest})`;
   env.E2E_UCS_REVISION = command.ucsBaseUrl
     ? (process.env.UCS_REVISION ?? "Developer process; revision not provided")
     : (versions.ucsImageId ?? "Managed UCS image ID unavailable");

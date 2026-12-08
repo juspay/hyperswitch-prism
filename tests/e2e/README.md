@@ -4,8 +4,8 @@ These tests exercise payment flows through Hyperswitch and UCS against processor
 
 ## Quick start
 
-After the one-time setup below, the minimal command starts the tested local HS
-and UCS images and opens Playwright UI for every configured connector:
+After the one-time setup below, the minimal command starts the latest published HS nightly
+and the default UCS image and opens Playwright UI for every configured connector:
 
 ```sh
 npm run e2e
@@ -25,13 +25,14 @@ connector to UCS. All commands below still require the one-time setup and
 
 | Target | Command | What the runner starts or configures |
 | --- | --- | --- |
-| Tested local images | `npm run e2e` | Starts HS, UCS and their dependencies; sets HS's UCS-only connector list from the discovered connector folders. |
+| Managed local images | `npm run e2e` | Starts HS, UCS and their dependencies; sets HS's UCS-only connector list from the discovered connector folders. |
 | Developer's running UCS | `npm run e2e -- adyen --ucs http://localhost:8000` | Starts managed HS and dependencies; points HS to that UCS and sets the UCS-only connector list. |
 | Already running local HS | `npm run e2e -- adyen --hs http://localhost:8080` | Starts no services; uses that HS's existing UCS routing and configuration. |
 | Already running integ/sandbox HS | `npm run e2e -- adyen --hs https://sandbox-hs.example` | Starts no services; uses that HS's existing UCS routing and configuration. |
 
 For either `--hs` command, supply `HS_ADMIN_API_KEY` through the environment
-when the target requires it. The target must allow creation of disposable test
+when the target requires it. The target must accept the current HS admin
+header (`Authorization: admin-api-key=…`) and allow creation of disposable test
 merchants. Do not use a production HS target.
 
 ### One-time setup
@@ -73,8 +74,7 @@ already running HS on a different port, pass its URL with `--hs`, for example
 `npm run e2e -- stripe --hs http://localhost:8088`. The existing deployment's
 advertised redirect URL must be reachable by the browser.
 
-To select published images by tag instead of the repository's tested default
-digests:
+To select specific published images by tag:
 
 ```sh
 npm run e2e -- adyen --hs-tag <tag> --ucs-tag <tag>
@@ -110,7 +110,7 @@ npm test -- --project adyen/merchant_01
 
 Open its HTML report with `npx playwright show-report`.
 
-`HS_IMAGE` and `UCS_IMAGE` select container images. Defaults are pinned to tested immutable digests in `stack/stack.mjs`; supporting service images and the gRPC health probe are also pinned. Update pins deliberately and rerun the sandbox scenario. The versioned Diesel installer is checked against its recorded SHA-256 before execution; that installer also verifies the platform binary checksum. Configuration and migrations come from the matching Hyperswitch source revision, cached after the first run. `HS_SOURCE_DIR` can supply an existing matching checkout; `HS_REF` can explicitly select its revision. Use reviewed versions or digests for image overrides in Jenkins.
+`HS_IMAGE` and `UCS_IMAGE` select container images. The managed stack pulls the published HS `nightly` tag on startup. It uses the resolved image digest for both source revision discovery and the router container, and records the original image reference and resolved digest in the report. The default UCS image, supporting service images, and gRPC health probe remain pinned. The versioned Diesel installer is checked against its recorded SHA-256 before execution; that installer also verifies the platform binary checksum. Configuration and migrations come from the matching Hyperswitch source revision, cached after the first run. `HS_SOURCE_DIR` can supply an existing matching checkout; `HS_REF` can explicitly select its revision. Use reviewed versions or digests for image overrides in Jenkins.
 
 HS uses its supported `ROUTER__...` environment overrides; upstream TOML is unchanged. The UCS wrapper adds the standard gRPC health probe, and Compose starts HS after UCS is healthy. Redis is internal to the Compose network; PostgreSQL binds to loopback on `HS_DB_PORT` (default `15432`). `HS_PORT` overrides the published port when calling `stack:up` directly. The managed `npm run e2e` runner uses `8080` for browser redirects.
 

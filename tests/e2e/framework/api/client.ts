@@ -88,14 +88,10 @@ export class HyperswitchClient {
     authentication: Authentication,
     data?: Json,
   ): Promise<APIResponse> {
-    const apiKey =
-      typeof authentication === "string" ? authentication : authentication.adminApiKey;
-    // The pinned managed router reads admin credentials from api-key.
-    // External HS targets use Authorization for admin calls.
     const headers: Record<string, string> =
-      typeof authentication !== "string" && process.env.E2E_EXTERNAL_HS
-        ? { Authorization: `admin-api-key=${apiKey}` }
-        : { "api-key": apiKey };
+      typeof authentication === "string"
+        ? { "api-key": authentication }
+        : { Authorization: `admin-api-key=${authentication.adminApiKey}` };
     try {
       return await this.api.fetch(path, {
         method,
