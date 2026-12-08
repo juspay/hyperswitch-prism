@@ -38,11 +38,11 @@
       },
       "ApplePay": {
         "status": "error",
-        "error": "Stuck on field: decrypted apple pay data — Missing required field: decrypted apple pay data"
+        "error": "Stuck on field: decrypted apple pay data. Tesouro accepts decrypted Apple Pay network tokens — Missing required field: decrypted apple pay data. Tesouro accepts decrypted Apple Pay network tokens"
       },
       "ApplePayDecrypted": {
         "status": "error",
-        "error": "Failed to obtain authentication type"
+        "error": "Stuck on field: access_token — Missing required field: access_token"
       },
       "ApplePayThirdPartySdk": {
         "status": "not_implemented",
@@ -98,7 +98,7 @@
       },
       "Card": {
         "status": "error",
-        "error": "Failed to obtain authentication type"
+        "error": "Stuck on field: access_token — Missing required field: access_token"
       },
       "CashappQr": {
         "status": "not_implemented",
@@ -174,11 +174,11 @@
       },
       "GooglePay": {
         "status": "error",
-        "error": "Stuck on field: decrypted google pay data — Missing required field: decrypted google pay data"
+        "error": "Stuck on field: decrypted google pay data. Tesouro accepts decrypted Google Pay network tokens — Missing required field: decrypted google pay data. Tesouro accepts decrypted Google Pay network tokens"
       },
       "GooglePayDecrypted": {
         "status": "error",
-        "error": "Failed to obtain authentication type"
+        "error": "Stuck on field: access_token — Missing required field: access_token"
       },
       "GooglePayThirdPartySdk": {
         "status": "not_implemented",
@@ -455,8 +455,8 @@
     },
     "capture": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: capture flow for tesouro"
+        "status": "error",
+        "error": "Invalid connector configuration: connector_feature_data.paymentId. Tesouro capture, increment and refund require the original paymentId"
       }
     },
     "create_client_authentication_token": {
@@ -536,7 +536,7 @@
     "get": {
       "default": {
         "status": "error",
-        "error": "Failed to obtain authentication type"
+        "error": "Stuck on field: access_token — Missing required field: access_token"
       }
     },
     "handle_event": {
@@ -546,8 +546,8 @@
     },
     "incremental_authorization": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: incremental_authorization flow for tesouro"
+        "status": "error",
+        "error": "Stuck on field: additional_money. Tesouro requires the increment amount, not the new authorized total — Missing required field: additional_money. Tesouro requires the increment amount, not the new authorized total"
       }
     },
     "parse_event": {
@@ -575,19 +575,19 @@
     "proxy_authorize": {
       "default": {
         "status": "error",
-        "error": "Failed to obtain authentication type"
+        "error": "Stuck on field: access_token — Missing required field: access_token"
       }
     },
     "proxy_setup_recurring": {
       "default": {
         "status": "error",
-        "error": "Failed to obtain authentication type"
+        "error": "Stuck on field: access_token — Missing required field: access_token"
       }
     },
     "recurring_charge": {
       "default": {
         "status": "error",
-        "error": "Failed to obtain authentication type"
+        "error": "Stuck on field: connector_request_reference_id. Tesouro requires a stable operation reference for idempotency — Missing required field: connector_request_reference_id. Tesouro requires a stable operation reference for idempotency"
       }
     },
     "recurring_revoke": {
@@ -603,14 +603,14 @@
     },
     "refund": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: refund flow for tesouro"
+        "status": "error",
+        "error": "Invalid connector configuration: connector_feature_data.paymentId. Tesouro capture, increment and refund require the original paymentId"
       }
     },
     "refund_get": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: refund_sync flow for tesouro"
+        "status": "error",
+        "error": "Stuck on field: access_token — Missing required field: access_token"
       }
     },
     "reverse": {
@@ -622,7 +622,7 @@
     "setup_recurring": {
       "default": {
         "status": "error",
-        "error": "Failed to obtain authentication type"
+        "error": "Stuck on field: access_token — Missing required field: access_token"
       }
     },
     "token_authorize": {
@@ -670,8 +670,8 @@
     },
     "void": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: void flow for tesouro"
+        "status": "error",
+        "error": "Stuck on field: access_token — Missing required field: access_token"
       }
     }
   }
