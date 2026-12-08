@@ -40,23 +40,30 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     submitSelector: "#buttonSubmit",
   },
   exclude: {
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-declined-card": { reason: "No validated sandbox decline card and processor error code are configured." },
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-billing-descriptor": { reason: "No validated billing descriptor mapping is configured for this sandbox." },
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-payment-account-reference": { reason: "No validated Visa and Amex sandbox cards with Payment Account References are configured." },
+    "payments/02-capture/manual-capture-after-redirect-challenge": { reason: "Adyen manual capture is asynchronous and the terminal webhook is not available in this sandbox journey." },
+    "refunds/create/full-refund-after-partial-capture": { reason: "Adyen partial capture is asynchronous and this journey requires a terminal capture before refunding." },
+    "refunds/create/partial-refund-after-3ds": { reason: "Adyen refunds complete asynchronously and this journey requires a terminal refund response." },
+    "refunds/sync/force-sync-card-refund": { reason: "The processor-backed card refund sync is not certified in this sandbox." },
     "webhooks/payments/payment-status-update": {
       reason: "Adyen signed replay requires its own sandbox webhook signing configuration and event profile.",
     },
-    "payments/create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm": {
+    "payments/01-create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm": {
       reason: "External 3DS validation is owned by Stripe using documented sandbox data.",
     },
     "refunds/reverse/reverse-successful-refund-before-settlement": {
       reason:
         "Adyen does not expose the HS refund-reversal operation; TSYS Transit owns this connector-backed certification.",
     },
-    "payments/retrieve/force-sync-payment": {
+    "payments/04-retrieve/force-sync-payment": {
       reason:
         "Adyen PSync requires customer-returned redirect encoded_data; an unfinished 3DS payment is rejected by UCS pre-flight without calling Adyen.",
     },
   },
   overrides: {
-    "payments/incremental-authorization/increase-authorized-amount": {
+    "payments/05-incremental-authorization/increase-authorized-amount": {
       expectations: {
         "incremental-authorization-capture-fields": {
           reason:
@@ -74,7 +81,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
         },
       },
     },
-    "payments/capture/partial-capture-authorized-payment": {
+    "payments/02-capture/partial-capture-authorized-payment": {
       expectations: {
         "partial-capture-fields": {
           reason:
@@ -92,7 +99,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
         },
       },
     },
-    "payments/capture/overcapture-authorized-payment": {
+    "payments/02-capture/overcapture-authorized-payment": {
       expectations: {
         "overcapture-fields": {
           reason:
@@ -110,7 +117,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
         },
       },
     },
-    "payments/cancel/full-void-authorized-payment": {
+    "payments/03-cancel/full-void-authorized-payment": {
       expectations: {
         "cancellation-fields": {
           reason:
@@ -124,13 +131,13 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
         },
       },
     },
-    "payments/create-confirm/card/one-time/no3ds/manual-capture-create-confirm":
+    "payments/01-create-confirm/card/one-time/no3ds/manual-capture-create-confirm":
       asynchronousCapture,
-    "payments/create-confirm/card/one-time/no3ds/manual-capture-create-then-confirm":
+    "payments/01-create-confirm/card/one-time/no3ds/manual-capture-create-then-confirm":
       asynchronousCapture,
-    "payments/create-confirm/card/one-time/no3ds/guest-manual-capture-create-confirm":
+    "payments/01-create-confirm/card/one-time/no3ds/guest-manual-capture-create-confirm":
       asynchronousCapture,
-    "payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-manual-capture-setup-mandate-then-recurring":
+    "payments/01-create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-manual-capture-setup-mandate-then-recurring":
       {
         expectations: {
           "setup-capture-fields": {
@@ -177,6 +184,10 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
         "partial-refund-submission-fields": {
           reason:
             "Adyen accepts partial refunds asynchronously before webhook completion",
+          patch: { status: "pending" },
+        },
+        "remaining-refund-status": {
+          reason: "Adyen accepts a refund asynchronously before webhook completion.",
           patch: { status: "pending" },
         },
         "partial-refund-recorded-outcome": {

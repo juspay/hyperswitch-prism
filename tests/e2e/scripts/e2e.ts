@@ -95,7 +95,7 @@ function commandEnvironment(
     ...process.env,
     ...(command.hsBaseUrl
       ? { HS_BASE_URL: command.hsBaseUrl, E2E_EXTERNAL_HS: "true" }
-      : {}),
+      : { HS_BASE_URL: "http://127.0.0.1:8080", HS_PORT: "8080" }),
     ...(command.ucsBaseUrl
       ? { E2E_UCS_BASE_URL: ucsUrlForHsContainer(command.ucsBaseUrl) }
       : {}),
@@ -142,6 +142,11 @@ function applyManagedTargetMetadata(
 }
 
 function validateTarget(command: ReturnType<typeof parseE2eCommand>): void {
+  if (!command.hsBaseUrl && process.env.HS_PORT && process.env.HS_PORT !== "8080") {
+    throw new Error(
+      "The managed HS stack advertises port 8080 for browser redirects. Use port 8080 or select a configured external target with --hs.",
+    );
+  }
   if (command.hsBaseUrl) {
     const host = new URL(command.hsBaseUrl).hostname;
     const loopback = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);

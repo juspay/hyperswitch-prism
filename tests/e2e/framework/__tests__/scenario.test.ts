@@ -3,7 +3,7 @@ import test from "node:test";
 import { createScenarioResolver } from "../scenario.js";
 
 const catalog = [
-  "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm",
+  "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-confirm",
 ] as const;
 const metadata = {
   title: "Example",
@@ -23,7 +23,7 @@ test("derives the canonical scenario ID from its spec path", () => {
 
   assert.equal(
     scenario.id,
-    "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm",
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-confirm",
   );
   assert.equal(scenario.title, "Example");
 });

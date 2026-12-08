@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { expectMerchantReturn } from "../../../../../../framework/browser/three-ds/challenge.js";
 import { test } from "../../../../../../framework/fixtures.js";
 import { request } from "../../../../../../framework/request.js";
 import type { Json } from "../../../../../../framework/json.js";
@@ -65,11 +66,7 @@ test(scenario.title, async ({ connector, merchant, payments, databaseEvidence, r
           throw new Error("Expected a browser URL for the pending 3DS authentication");
         }
         await page.goto(redirectUrl);
-        const merchantReturn = new URL(testReturnUrl);
-        await expect(page).toHaveURL(
-          url => url.origin === merchantReturn.origin && url.pathname === merchantReturn.pathname,
-          { timeout: 30_000 },
-        );
+        await expectMerchantReturn(page, testReturnUrl, 30_000);
         return payments.retrievePayment(confirmed.payment_id, { force_sync: false });
       })
     : confirmed;

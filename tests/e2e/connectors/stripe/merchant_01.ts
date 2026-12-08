@@ -26,10 +26,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     frameSelectors: ['iframe[src*="/three-ds-2-challenge-"]', "iframe"],
     approvalSelector: "#test-source-authorize-3ds",
   },
-  sandboxCardChecks: {
-    synchronousCapture: true,
-    synchronousRefund: true,
-    refundSync: true,
+  sandboxCardFixtures: {
     decline: {
       card: {
         card_number: "4000000000000002",
@@ -50,7 +47,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     },
   },
   overrides: {
-    "payments/retrieve/force-sync-payment": {
+    "payments/04-retrieve/force-sync-payment": {
       requests: {
         createPayment: {
           "payment-for-sync": {
@@ -62,16 +59,16 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     },
   },
   exclude: {
-    "payments/create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm": {
+    "payments/01-create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm": {
       reason: "The Stripe sandbox returns HTTP 400 in the saved-card repeat CIT journey. Stripe certification is deferred.",
     },
-    "payments/capture/overcapture-authorized-payment": {
+    "payments/02-capture/overcapture-authorized-payment": {
       reason: "The current Stripe sandbox setup rejects capture above the authorization with HTTP 422.",
     },
-    "payments/incremental-authorization/increase-authorized-amount": {
+    "payments/05-incremental-authorization/increase-authorized-amount": {
       reason: "Stripe reports that the sandbox account is ineligible for the requested card features.",
     },
-    "payments/create-confirm/card/recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring": {
+    "payments/01-create-confirm/card/recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring": {
       reason: "The current sandbox stack rejects the zero-amount mandate setup request with HTTP 400 in both capture modes.",
     },
     "refunds/reverse/reverse-successful-refund-before-settlement": {

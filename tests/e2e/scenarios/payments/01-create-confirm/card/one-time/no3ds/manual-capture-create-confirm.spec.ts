@@ -210,6 +210,17 @@ test(
       );
     });
 
+    const expectedCapture = expected("capture-fields", {
+      status: "succeeded",
+      amount: 6000,
+      currency: "USD",
+      amount_capturable: 0,
+      amount_received: 6000,
+      error_code: null,
+      error_message: null,
+      connector: connector.id,
+      capture_method: "manual",
+    });
     await report.step("Capture the full authorized amount", async () => {
       const response = await payments.capturePayment(
         "full-capture",
@@ -220,17 +231,6 @@ test(
           statement_descriptor_suffix: "E2E",
         }),
       );
-      const expectedCapture = expected("capture-fields", {
-        status: "succeeded",
-        amount: 6000,
-        currency: "USD",
-        amount_capturable: 0,
-        amount_received: 6000,
-        error_code: null,
-        error_message: null,
-        connector: connector.id,
-        capture_method: "manual",
-      });
       await report.check(
         "Capture response",
         {
@@ -254,15 +254,15 @@ test(
       );
     });
 
-    if (connector.sandboxCardChecks?.synchronousCapture) {
-      await report.step("Retrieve the fully captured payment", async () => {
-        const response = await payments.retrievePayment(payment.payment_id, { force_sync: false });
-        expect(response).toMatchObject({
-          payment_id: payment.payment_id, status: "succeeded",
-          amount_received: 6000, amount_capturable: 0,
-        });
+    await report.step("Retrieve the capture state", async () => {
+      const response = await payments.retrievePayment(payment.payment_id, { force_sync: false });
+      expect(response).toMatchObject({
+        payment_id: payment.payment_id,
+        status: expectedCapture.status,
+        amount_received: expectedCapture.amount_received,
+        amount_capturable: expectedCapture.amount_capturable,
       });
-    }
+    });
 
     await report.step("Verify recorded capture response", async () => {
       const recorded = await databaseEvidence.readPayment(payment.payment_id);

@@ -67,7 +67,10 @@ query that returns an incorrect value still fails.
 
 For UCS started by a connector developer with `cargo run`, the runner translates
 its loopback address for the containerized HS. Testers can pass `localhost` as
-shown above; no Docker-specific hostname is required.
+shown above; no Docker-specific hostname is required. The managed E2E runner
+uses HS port 8080 to match its advertised browser redirect URL. For an
+existing HS deployment, the advertised redirect URL must be reachable by the
+browser.
 
 To select published images by tag instead of the repository's tested default
 digests:
@@ -331,6 +334,9 @@ scenarios/
 │   │   │   │   ├── no3ds/
 │   │   │   │   │   ├── automatic-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── automatic-capture-create-then-confirm.spec.ts
+│   │   │   │   │   ├── automatic-capture-declined-card.spec.ts
+│   │   │   │   │   ├── automatic-capture-with-billing-descriptor.spec.ts
+│   │   │   │   │   ├── automatic-capture-with-payment-account-reference.spec.ts
 │   │   │   │   │   ├── guest-automatic-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── guest-manual-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── manual-capture-create-confirm.spec.ts
@@ -351,6 +357,7 @@ scenarios/
 │   │   │               └── setup-mandate-then-recurring.spec.ts
 │   │   └── wallet/
 │   ├── 02-capture/
+│   │   ├── manual-capture-after-redirect-challenge.spec.ts
 │   │   ├── overcapture-authorized-payment.spec.ts
 │   │   └── partial-capture-authorized-payment.spec.ts
 │   ├── 03-cancel/
@@ -362,10 +369,14 @@ scenarios/
 │       └── increase-authorized-amount.spec.ts
 ├── refunds/
 │   ├── create/
+│   │   ├── full-refund-after-partial-capture.spec.ts
 │   │   ├── full-refund-captured-payment.spec.ts
+│   │   ├── partial-refund-after-3ds.spec.ts
 │   │   └── partial-refund-after-capture.spec.ts
-│   └── reverse/
-│       └── reverse-successful-refund-before-settlement.spec.ts
+│   ├── reverse/
+│   │   └── reverse-successful-refund-before-settlement.spec.ts
+│   └── sync/
+│       └── force-sync-card-refund.spec.ts
 └── webhooks/
     └── payments/
         └── payment-status-update.spec.ts
@@ -381,7 +392,7 @@ Recurring specs belong under their reference mechanism and mandate-setup authent
 
 Later operations have separate directories. Their specs declare required payment state and history, including authentication where relevant, rather than repeating every authorization dimension. Keep capture, cancel, retrieve and refund scenarios flat until implemented method-specific behavior warrants grouping. Wallets use wallet-specific variations instead of universally inheriting card's authentication tree.
 
-Payment retrieval and forced synchronization share `payments/04-retrieve/`, following HS's GET payment endpoint and its `force_sync` option. The partial-refund spec includes a separate force-sync test for connectors with a verified refund-sync flow.
+Payment retrieval and forced synchronization share `payments/04-retrieve/`, following HS's GET payment endpoint and its `force_sync` option. The refund sync spec verifies retrieval and checks for a correlated processor call when UCS evidence is available.
 
 SDK-driven journeys can share these same payment groupings. Make SDK execution explicit in the filename, for example `automatic-capture-create-then-confirm-with-sdk.spec.ts`, and exercise the actual browser checkout. Reuse shared setup, API operations and checks; keep browser interactions and the journey visible in the spec. SDK setup and implementation will be introduced with the first such scenario.
 

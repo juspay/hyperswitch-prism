@@ -1,5 +1,4 @@
 import { expect } from "@playwright/test";
-import { ucsAuditAvailable } from "../../../../../../framework/evidence/ucs-audit.js";
 import { test } from "../../../../../../framework/fixtures.js";
 import { request } from "../../../../../../framework/request.js";
 import { scenarioFromFile } from "../../../../../catalog.js";
@@ -19,7 +18,7 @@ const scenario = scenarioFromFile(import.meta.url, {
   description:
     "Create and confirm a one-time No3DS card payment with a new customer, billing, shipping and order details in one API request. Verify succeeded status, the full amount received and the recorded charged attempt through UCS.",
   verifies:
-    "Verify customer creation and association, request details preserved in the response, full amount received with nothing left capturable, merchant and profile ownership, a single charged attempt routed through UCS, and, where configured, a decline without capture and persistence of the Payment Account Reference.",
+    "Verify customer creation and association, request details preserved in the response, full amount received with nothing left capturable, merchant and profile ownership, a single charged attempt routed through UCS.",
   requirements: {
     connectorAccount: {
       paymentMethodsEnabled: [
@@ -214,102 +213,3 @@ test(
     });
   },
 );
-
-test.describe(() => {
-  test.skip(
-    ({ connector }) => !connector.sandboxCardChecks?.decline,
-    "The sandbox has no configured decline card and expected error code",
-  );
-  test("Decline a Non-3DS card without capturing funds", async ({
-    connector, customer, merchant, payments, databaseEvidence, report,
-  }, info) => {
-    const decline = connector.sandboxCardChecks?.decline;
-    if (!decline) throw new Error("Configure a sandbox decline card");
-    const response = await report.step("Confirm with the sandbox decline card", async () => {
-      const declined = await payments.createPayment("declined-payment", request("payments/card-payment.json", {
-        profile_id: merchant.profileId,
-        customer_id: customer.id,
-        confirm: true,
-        authentication_type: "no_three_ds",
-        capture_method: "automatic",
-        payment_method_data: { card: createCard({ ...connector.card, ...decline.card }) },
-        billing: { address: createAddress(), email: customer.email },
-      }));
-      await report.check("Decline outcome", {
-        actual: {
-          status: declined.status, error_code: declined.error_code,
-          amount_received: declined.amount_received, customer_id: declined.customer_id,
-        },
-        expected: {
-          status: "failed", error_code: decline.errorCode,
-          amount_received: null, customer_id: customer.id,
-        },
-      }, ({ actual, expected }) => expect(actual).toEqual(expected));
-      return declined;
-    });
-    if (ucsAuditAvailable()) {
-      expect(info.attachments.map(({ name }) => name)).toContain(
-        "POST /payments / Authorize / ConnectorCall",
-      );
-    }
-    await report.check("Recorded payment outcome", {
-      actual: await databaseEvidence.readPayment(response.payment_id),
-      expected: {
-        gateway: "unified_connector_service", customerRecordExists: true,
-      },
-    }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
-  });
-});
-
-for (const brand of ["Visa", "Amex"] as const) {
-  test.describe(() => {
-    test.skip(
-      ({ connector }) => !connector.sandboxCardChecks?.paymentAccountReferenceCards?.[brand],
-      "The sandbox has no configured card with a Payment Account Reference",
-    );
-    test(`Preserve the ${brand} Payment Account Reference`, async ({
-      connector, customer, merchant, payments, databaseEvidence, report,
-    }) => {
-      const card = connector.sandboxCardChecks?.paymentAccountReferenceCards?.[brand];
-      if (!card) throw new Error(`Configure a sandbox ${brand} card with a Payment Account Reference`);
-      const payment = await report.step("Confirm the card payment and check PAR", async () => {
-        const response = await payments.createPayment("par-payment", request("payments/card-payment.json", {
-          profile_id: merchant.profileId,
-          customer_id: customer.id,
-          confirm: true,
-          authentication_type: "no_three_ds",
-          capture_method: "automatic",
-          payment_method_data: { card: createCard({ ...connector.card, ...card }) },
-          billing: { address: createAddress(), email: customer.email },
-          setup_future_usage: "on_session",
-        }));
-        await report.check("Captured payment and PAR presence", {
-          actual: {
-            status: response.status,
-            customer_id: response.customer_id,
-            hasPAR: typeof response.payment_account_reference === "string" &&
-              response.payment_account_reference.trim().length > 0,
-          },
-          expected: { status: "succeeded", customer_id: customer.id, hasPAR: true },
-        }, ({ actual, expected }) => expect(actual).toEqual(expected));
-        return response;
-      });
-      await report.step("Retrieve the payment and check PAR continuity", async () => {
-        const response = await payments.retrievePayment(payment.payment_id, { force_sync: false });
-        await report.check("Retrieved PAR matches the confirmation", {
-          actual: {
-            samePAR: response.payment_account_reference === payment.payment_account_reference,
-            customer_id: response.customer_id,
-          },
-          expected: { samePAR: true, customer_id: customer.id },
-        }, ({ actual, expected }) => expect(actual).toEqual(expected));
-      });
-      await report.check("Recorded payment outcome", {
-        actual: await databaseEvidence.readPayment(payment.payment_id),
-        expected: {
-          gateway: "unified_connector_service", attemptStatus: "charged",
-        },
-      }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
-    });
-  });
-}

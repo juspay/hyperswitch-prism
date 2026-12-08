@@ -49,10 +49,7 @@ export type ConnectorAccountConfiguration = {
   paymentMethodsEnabled: readonly JsonObject[];
 };
 
-type SandboxCardChecks = {
-  synchronousCapture?: true;
-  synchronousRefund?: true;
-  refundSync?: true;
+type SandboxCardFixtures = {
   decline?: {
     card: Partial<CardData>;
     errorCode: string;
@@ -84,7 +81,7 @@ export type ConnectorDefinition<TScenarioId extends string = string> = {
   credentialKey?: string;
   credentialEntry?: string;
   card?: Partial<CardData>;
-  sandboxCardChecks?: SandboxCardChecks;
+  sandboxCardFixtures?: SandboxCardFixtures;
   threeDsChallenge?: ThreeDsChallenge;
   threeDsFrictionlessCard?: Partial<CardData>;
   webhookReplay?: "stripe-payment-intent";

@@ -7,53 +7,60 @@ import type { ScenarioId } from "../../scenarios/catalog.js";
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
   exclude: {
-    "payments/create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm": {
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-declined-card": { reason: "No validated sandbox decline card and processor error code are configured." },
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-billing-descriptor": { reason: "No validated billing descriptor mapping is configured for this sandbox." },
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-payment-account-reference": { reason: "No validated Visa and Amex sandbox cards with Payment Account References are configured." },
+    "payments/02-capture/manual-capture-after-redirect-challenge": { reason: "Terminal manual capture after a browser challenge is not certified in this sandbox." },
+    "refunds/create/full-refund-after-partial-capture": { reason: "A completed full refund following partial capture is not certified in this sandbox." },
+    "refunds/create/partial-refund-after-3ds": { reason: "A completed partial refund following browser 3DS is not certified in this sandbox." },
+    "refunds/sync/force-sync-card-refund": { reason: "The processor-backed card refund sync is not certified in this sandbox." },
+    "payments/01-create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm": {
       reason: "External 3DS validation is owned by Stripe using documented sandbox data.",
     },
     "refunds/reverse/reverse-successful-refund-before-settlement": {
       reason: "Refund-reversal validation is owned by TSYS Transit in this coverage change.",
     },
-    "payments/create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm": {
+    "payments/01-create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm": {
       reason: "Saved-card repeat CIT validation is owned by Adyen in this coverage change.",
     },
     "refunds/create/partial-refund-after-capture": {
       reason: "Partial-refund validation is owned by Adyen in this coverage change.",
     },
-    "payments/incremental-authorization/increase-authorized-amount": {
+    "payments/05-incremental-authorization/increase-authorized-amount": {
       reason: "Incremental-authorization validation is owned by Adyen in this coverage change.",
     },
-    "payments/capture/overcapture-authorized-payment": { reason: "Overcapture validation is owned by Adyen in this coverage change." },
-    "payments/capture/partial-capture-authorized-payment": { reason: "Partial-capture validation is owned by Adyen in this coverage change." },
-    "payments/cancel/full-void-authorized-payment": {
+    "payments/02-capture/overcapture-authorized-payment": { reason: "Overcapture validation is owned by Adyen in this coverage change." },
+    "payments/02-capture/partial-capture-authorized-payment": { reason: "Partial-capture validation is owned by Adyen in this coverage change." },
+    "payments/03-cancel/full-void-authorized-payment": {
       reason:
         "Sandbox certification for this connector is deferred to its follow-up coverage change.",
     },
-    "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-redirect-challenge":
+    "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-redirect-challenge":
       {
         reason:
           "Completed browser 3DS sandbox certification is deferred to its follow-up coverage change.",
       },
-    "payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-setup-mandate-then-recurring":
+    "payments/01-create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-setup-mandate-then-recurring":
       {
         reason:
           "Connector-mandate recurring sandbox certification is deferred to its follow-up coverage change.",
       },
-    "payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-manual-capture-setup-mandate-then-recurring":
+    "payments/01-create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-manual-capture-setup-mandate-then-recurring":
       {
         reason:
           "Connector-mandate manual-capture recurring sandbox certification is deferred to its follow-up coverage change.",
       },
-    "payments/create-confirm/card/recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring":
+    "payments/01-create-confirm/card/recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring":
       {
         reason:
           "Connector-mandate zero-amount recurring sandbox certification is deferred to its follow-up coverage change.",
       },
-    "payments/create-confirm/card/recurring/network-transaction-id/no3ds/setup-mandate-then-recurring":
+    "payments/01-create-confirm/card/recurring/network-transaction-id/no3ds/setup-mandate-then-recurring":
       {
         reason:
           "Card-with-NTI recurring sandbox certification is deferred to its follow-up coverage change.",
       },
-    "payments/retrieve/force-sync-payment": {
+    "payments/04-retrieve/force-sync-payment": {
       reason:
         "3DS PSync sandbox certification for this connector is deferred to its follow-up coverage change.",
     },
@@ -61,34 +68,34 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       reason:
         "Sandbox certification for this connector is deferred to its follow-up coverage change.",
     },
-    "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-then-confirm":
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-then-confirm":
       {
         reason:
           "Sandbox certification for this connector is deferred to its follow-up coverage change.",
       },
-    "payments/create-confirm/card/one-time/no3ds/manual-capture-create-confirm":
+    "payments/01-create-confirm/card/one-time/no3ds/manual-capture-create-confirm":
       {
         reason:
           "Sandbox certification for this connector is deferred to its follow-up coverage change.",
       },
-    "payments/create-confirm/card/one-time/no3ds/manual-capture-create-then-confirm":
+    "payments/01-create-confirm/card/one-time/no3ds/manual-capture-create-then-confirm":
       {
         reason:
           "Sandbox certification for this connector is deferred to its follow-up coverage change.",
       },
-    "payments/create-confirm/card/one-time/no3ds/guest-automatic-capture-create-confirm":
+    "payments/01-create-confirm/card/one-time/no3ds/guest-automatic-capture-create-confirm":
       {
         reason:
           "Sandbox certification for this connector is deferred to its follow-up coverage change.",
       },
-    "payments/create-confirm/card/one-time/no3ds/guest-manual-capture-create-confirm":
+    "payments/01-create-confirm/card/one-time/no3ds/guest-manual-capture-create-confirm":
       {
         reason:
           "Sandbox certification for this connector is deferred to its follow-up coverage change.",
       },
   },
   overrides: {
-    "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm":
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-confirm":
       {
         requests: {
           createPayment: {

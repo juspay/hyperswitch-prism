@@ -1,5 +1,5 @@
 import { test, type TestInfo } from "@playwright/test";
-import type { UcsAudit } from "../evidence/ucs-audit.js";
+import type { ConnectorCallEvidence, ConnectorCallQuery, UcsAudit } from "../evidence/ucs-audit.js";
 import { isUnavailableEvidence } from "../evidence/database.js";
 
 export class Report {
@@ -35,6 +35,23 @@ export class Report {
         });
       }
     });
+  }
+
+  async checkUcs(
+    name: string,
+    query: ConnectorCallQuery,
+    expected: ConnectorCallEvidence,
+    assertion: (values: { actual: ConnectorCallEvidence; expected: ConnectorCallEvidence }) => void,
+  ): Promise<void> {
+    const actual = this.audit.connectorCall(query);
+    if (isUnavailableEvidence(actual)) {
+      this.info.annotations.push({
+        type: "Optional UCS check unavailable",
+        description: `${name}: ${actual.reason}`,
+      });
+      return;
+    }
+    await this.check(name, { actual, expected }, assertion);
   }
 
   // The scenario owns the call and checks. Evidence follows them, even on failure.

@@ -12,7 +12,6 @@ import { DatabaseEvidence } from "./evidence/database.js";
 import { Report } from "./reporting/report.js";
 import { UcsAudit } from "./evidence/ucs-audit.js";
 import type { JsonObject, JsonValue } from "./json.js";
-import { configuration } from "./runtime/configuration.js";
 import type { Scenario } from "./scenario.js";
 import { setupMerchant, type TestMerchant } from "./setup/merchant.js";
 import { WebhookReplay } from "./webhooks/replay.js";
@@ -32,7 +31,7 @@ export type ScenarioFixtures = {
   webhooks: WebhookReplay;
   refunds: RefundsApi;
   databaseEvidence: DatabaseEvidence;
-  report: Pick<Report, "step" | "check">;
+  report: Pick<Report, "step" | "check" | "checkUcs">;
   expected: <T extends JsonObject>(checkId: string, base: T) => T;
 };
 
@@ -49,7 +48,6 @@ type InternalFixtures = {
 
 type ConnectorEnvironment = {
   merchant: (hs: HyperswitchClient) => Promise<TestMerchant>;
-  customer: (customers: CustomersApi) => Promise<CardCustomer>;
 };
 
 type CardCustomer = Readonly<ReturnType<typeof createCustomer>>;
@@ -79,23 +77,6 @@ const fixtures = base.extend<
     },
     { option: true },
   ],
-  page: async ({ page }, use) => {
-    const hs = new URL(configuration.hyperswitchBaseUrl);
-    const loopbackHosts = ["localhost", "127.0.0.1"];
-    if (hs.protocol === "http:" && loopbackHosts.includes(hs.hostname) && hs.port !== "8080") {
-      // The local HS image can advertise port 8080 even when Compose publishes another port.
-      await page.route(
-        (url) => url.protocol === "http:" && loopbackHosts.includes(url.hostname) &&
-          url.port === "8080" && url.pathname.startsWith("/payments/"),
-        (route) => {
-          const url = new URL(route.request().url());
-          url.host = hs.host;
-          return route.continue({ url: url.href });
-        },
-      );
-    }
-    await use(page);
-  },
   _overrides: [
     async ({ connector, scenario }, use, info) => {
       const exclusion = connector.exclude?.[scenario.id];
@@ -176,15 +157,10 @@ const fixtures = base.extend<
   _connectorEnvironment: [
     async ({ connector }, use) => {
       let merchant: Promise<TestMerchant> | undefined;
-      let customer: Promise<CardCustomer> | undefined;
       await use({
         merchant: (hs) => {
           merchant ??= setupMerchant(hs, connector);
           return merchant;
-        },
-        customer: (customers) => {
-          customer ??= createCardCustomer(customers);
-          return customer;
         },
       });
     },
@@ -230,10 +206,13 @@ const fixtures = base.extend<
   customers: async ({ _hs, _merchant }, use) => {
     await use(new CustomersApi(_hs, _merchant));
   },
-  customer: async ({ _connectorEnvironment, customers }, use) => {
-    await use(await base.step("Prepare shared card customer", () =>
-      _connectorEnvironment.customer(customers),
-    ));
+  customer: async ({ customers }, use) => {
+    const customer = await base.step("Create a customer for this test", async () => {
+      const { id, ...contact } = createCustomer();
+      const created = await customers.createCustomer({ customer_id: id, ...contact });
+      return { id: created.customer_id, ...contact };
+    });
+    await use(customer);
   },
   webhooks: async ({ _hs, _merchant, connector }, use) => {
     await use(
@@ -257,12 +236,6 @@ const fixtures = base.extend<
 
 // Publish only the supported scenario API. This assignment is checked by TypeScript.
 export const test: TestType<ScenarioFixtures, ScenarioWorkerFixtures> = fixtures;
-
-async function createCardCustomer(customers: CustomersApi): Promise<CardCustomer> {
-  const { id, ...contact } = createCustomer();
-  const customer = await customers.createCustomer({ customer_id: id, ...contact });
-  return { id: customer.customer_id, ...contact };
-}
 
 function assertConnectorAccountSupportsScenario(
   connector: ConnectorDefinition,
