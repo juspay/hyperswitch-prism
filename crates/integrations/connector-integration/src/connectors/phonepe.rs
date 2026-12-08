@@ -889,6 +889,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+static PHONEPE_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
+    display_name: "PhonePe",
+    description: "PhonePe is an Indian digital payments and financial services company. Its Payment Gateway supports UPI, cards, net banking and wallets, and posts a server-to-server callback when a payment reaches a terminal state.",
+    connector_type: domain_types::types::PaymentConnectorCategory::PaymentGateway,
+};
+
+/// PhonePe documents a payment callback for this API version; it documents no refund
+/// callback, so refunds are not listed here.
+static PHONEPE_SUPPORTED_WEBHOOK_FLOWS: &[enums::EventClass] = &[enums::EventClass::Payments];
+
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     ConnectorSpecifications for Phonepe<T>
 {
@@ -899,11 +909,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
-        None // TODO: Add webhook support
+        Some(PHONEPE_SUPPORTED_WEBHOOK_FLOWS)
     }
 
     fn get_connector_about(&self) -> Option<&'static ConnectorInfo> {
-        None // TODO: Add connector info
+        Some(&PHONEPE_CONNECTOR_INFO)
     }
 }
 
