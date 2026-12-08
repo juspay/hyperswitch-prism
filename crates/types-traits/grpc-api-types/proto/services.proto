@@ -390,7 +390,7 @@ service SettlementService {
   // A closed batch is sent for settlement; it is not yet funded.
   rpc SettleBatch(SettlementServiceSettleBatchRequest) returns (SettlementServiceSettleBatchResponse);
   // Read the details and totals of the connector's open batch without closing it.
-  rpc GetBatchDetails(SettlementServiceGetBatchDetailsRequest) returns (SettlementServiceGetBatchDetailsResponse);
+  rpc GetBatch(SettlementServiceGetBatchRequest) returns (SettlementServiceGetBatchResponse);
 }
 
 // ============================================================================

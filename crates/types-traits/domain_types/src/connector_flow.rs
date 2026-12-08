@@ -124,7 +124,7 @@ pub struct SettleBatch;
 
 /// Read the connector's open batch without closing it.
 #[derive(Debug, Clone)]
-pub struct GetBatchDetails;
+pub struct GetBatch;
 
 #[derive(Debug, Clone)]
 pub struct Recharge;
@@ -205,7 +205,7 @@ pub enum FlowName {
     SurchargePaymentSucceeded,
     SurchargeRefundSucceeded,
     SettleBatch,
-    GetBatchDetails,
+    GetBatch,
     Recharge,
     CreatePaymentMethod,
     GetPaymentMethod,

@@ -1,10 +1,10 @@
 use crate::{
-    connector_flow::{GetBatchDetails, SettleBatch},
+    connector_flow::{GetBatch, SettleBatch},
     errors::{ConnectorError, IntegrationError},
     router_data::ErrorResponse,
     router_data_v2::RouterDataV2,
     settlement::settlement_types::{
-        BatchSettlementStatus, GetBatchDetailsRequest, GetBatchDetailsResponse, SettleBatchRequest,
+        BatchSettlementStatus, GetBatchRequest, GetBatchResponse, SettleBatchRequest,
         SettleBatchResponse, SettlementFlowData, SettlementTotals,
     },
     types::Connectors,
@@ -15,13 +15,14 @@ use crate::{
 use common_utils::metadata::MaskedMetadata;
 
 fn settlement_flow_data(
-    reference: &Option<String>,
     connectors: Connectors,
     metadata: &MaskedMetadata,
 ) -> Result<SettlementFlowData, error_stack::Report<IntegrationError>> {
     Ok(SettlementFlowData {
         merchant_id: extract_merchant_id_from_metadata(metadata)?,
-        connector_request_reference_id: extract_connector_request_reference_id(reference),
+        // Settlement requests carry no caller reference; the connector reference
+        // comes from request metadata (header), defaulting when absent.
+        connector_request_reference_id: extract_connector_request_reference_id(&None),
         connectors: connectors.into(),
         raw_connector_response: None,
         raw_connector_request: None,
@@ -46,13 +47,14 @@ impl
             &MaskedMetadata,
         ),
     ) -> Result<Self, error_stack::Report<Self::Error>> {
-        settlement_flow_data(&value.merchant_settlement_id, connectors, metadata)
+        let _ = value;
+        settlement_flow_data(connectors, metadata)
     }
 }
 
 impl
     ForeignTryFrom<(
-        grpc_api_types::settlement::SettlementServiceGetBatchDetailsRequest,
+        grpc_api_types::settlement::SettlementServiceGetBatchRequest,
         Connectors,
         &MaskedMetadata,
     )> for SettlementFlowData
@@ -60,12 +62,13 @@ impl
     type Error = IntegrationError;
     fn foreign_try_from(
         (value, connectors, metadata): (
-            grpc_api_types::settlement::SettlementServiceGetBatchDetailsRequest,
+            grpc_api_types::settlement::SettlementServiceGetBatchRequest,
             Connectors,
             &MaskedMetadata,
         ),
     ) -> Result<Self, error_stack::Report<Self::Error>> {
-        settlement_flow_data(&value.merchant_request_id, connectors, metadata)
+        let _ = value;
+        settlement_flow_data(connectors, metadata)
     }
 }
 
@@ -77,22 +80,20 @@ impl ForeignTryFrom<grpc_api_types::settlement::SettlementServiceSettleBatchRequ
         value: grpc_api_types::settlement::SettlementServiceSettleBatchRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            merchant_settlement_id: value.merchant_settlement_id,
             terminal_id: non_empty(value.terminal_id),
             connector_batch_id: non_empty(value.connector_batch_id),
         })
     }
 }
 
-impl ForeignTryFrom<grpc_api_types::settlement::SettlementServiceGetBatchDetailsRequest>
-    for GetBatchDetailsRequest
+impl ForeignTryFrom<grpc_api_types::settlement::SettlementServiceGetBatchRequest>
+    for GetBatchRequest
 {
     type Error = IntegrationError;
     fn foreign_try_from(
-        value: grpc_api_types::settlement::SettlementServiceGetBatchDetailsRequest,
+        value: grpc_api_types::settlement::SettlementServiceGetBatchRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            merchant_request_id: value.merchant_request_id,
             terminal_id: non_empty(value.terminal_id),
             connector_batch_id: non_empty(value.connector_batch_id),
         })
@@ -130,34 +131,43 @@ fn settle_error_status(error: &ErrorResponse) -> BatchSettlementStatus {
 fn totals_to_proto(
     totals: SettlementTotals,
 ) -> Result<grpc_api_types::settlement::SettlementTotals, error_stack::Report<ConnectorError>> {
-    let buckets = totals
-        .buckets
-        .into_iter()
-        .map(|bucket| {
-            let currency = bucket
+    let summary = totals
+        .summary
+        .map(|summary| {
+            let currency = summary
                 .currency
                 .map(|currency| {
                     grpc_api_types::payments::Currency::foreign_try_from(currency).map(i32::from)
                 })
                 .transpose()?;
-            Ok(grpc_api_types::settlement::SettlementTotalsBucket {
-                currency,
-                net_amount: bucket.net_amount,
-                entries: bucket
-                    .entries
-                    .into_iter()
-                    .map(|entry| grpc_api_types::settlement::SettlementTotalsEntry {
-                        category: entry.category,
-                        card_network: entry.card_network,
-                        metric: entry.metric,
-                        amount: entry.amount,
-                        count: entry.count,
-                    })
-                    .collect(),
-            })
+            Ok::<_, error_stack::Report<ConnectorError>>(
+                grpc_api_types::settlement::BatchTotalsSummary {
+                    gross_sales_amount: summary
+                        .gross_sales_amount
+                        .map(|amount| amount.get_amount_as_i64()),
+                    gross_sales_count: summary.gross_sales_count,
+                    gross_refund_amount: summary
+                        .gross_refund_amount
+                        .map(|amount| amount.get_amount_as_i64()),
+                    gross_refund_count: summary.gross_refund_count,
+                    net_amount: summary.net_amount.map(|amount| amount.get_amount_as_i64()),
+                    currency,
+                },
+            )
         })
-        .collect::<Result<Vec<_>, error_stack::Report<ConnectorError>>>()?;
-    Ok(grpc_api_types::settlement::SettlementTotals { buckets })
+        .transpose()?;
+    let breakdown = totals
+        .breakdown
+        .into_iter()
+        .map(|entry| grpc_api_types::settlement::SettlementTotalsEntry {
+            category: entry.category,
+            card_network: entry.card_network,
+            entry_type: entry.entry_type,
+            total_amount: entry.total_amount.map(|amount| amount.get_amount_as_i64()),
+            transaction_count: entry.transaction_count,
+        })
+        .collect();
+    Ok(grpc_api_types::settlement::SettlementTotals { summary, breakdown })
 }
 
 pub fn generate_settle_batch_response(
@@ -166,11 +176,9 @@ pub fn generate_settle_batch_response(
     grpc_api_types::settlement::SettlementServiceSettleBatchResponse,
     error_stack::Report<ConnectorError>,
 > {
-    let reference = data.request.merchant_settlement_id.clone();
     match data.response {
         Ok(response) => Ok(
             grpc_api_types::settlement::SettlementServiceSettleBatchResponse {
-                merchant_settlement_id: reference,
                 status: grpc_api_types::settlement::BatchSettlementStatus::from(response.status)
                     .into(),
                 connector_settlement_id: response.connector_settlement_id,
@@ -183,7 +191,6 @@ pub fn generate_settle_batch_response(
         ),
         Err(error) => Ok(
             grpc_api_types::settlement::SettlementServiceSettleBatchResponse {
-                merchant_settlement_id: reference,
                 status: grpc_api_types::settlement::BatchSettlementStatus::from(
                     settle_error_status(&error),
                 )
@@ -199,22 +206,15 @@ pub fn generate_settle_batch_response(
     }
 }
 
-pub fn generate_get_batch_details_response(
-    data: RouterDataV2<
-        GetBatchDetails,
-        SettlementFlowData,
-        GetBatchDetailsRequest,
-        GetBatchDetailsResponse,
-    >,
+pub fn generate_get_batch_response(
+    data: RouterDataV2<GetBatch, SettlementFlowData, GetBatchRequest, GetBatchResponse>,
 ) -> Result<
-    grpc_api_types::settlement::SettlementServiceGetBatchDetailsResponse,
+    grpc_api_types::settlement::SettlementServiceGetBatchResponse,
     error_stack::Report<ConnectorError>,
 > {
-    let reference = data.request.merchant_request_id.clone();
     match data.response {
         Ok(response) => Ok(
-            grpc_api_types::settlement::SettlementServiceGetBatchDetailsResponse {
-                merchant_request_id: reference,
+            grpc_api_types::settlement::SettlementServiceGetBatchResponse {
                 status: grpc_api_types::settlement::BatchSettlementStatus::from(response.status)
                     .into(),
                 connector_batch_id: response.connector_batch_id,
@@ -225,8 +225,7 @@ pub fn generate_get_batch_details_response(
             },
         ),
         Err(error) => Ok(
-            grpc_api_types::settlement::SettlementServiceGetBatchDetailsResponse {
-                merchant_request_id: reference,
+            grpc_api_types::settlement::SettlementServiceGetBatchResponse {
                 status: grpc_api_types::settlement::BatchSettlementStatus::Failed.into(),
                 connector_batch_id: None,
                 settlement_date: None,

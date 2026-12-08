@@ -36,7 +36,7 @@ option go_package = "github.com/juspay/connector-service/crates/types-traits/grp
 // payment.proto, which is the per-payment settled / not-settled flag.
 // Each RPC returns a subset:
 //   SettleBatch     -> CLOSED, PENDING, NO_OPEN_BATCH, FAILED, UNKNOWN
-//   GetBatchDetails -> OPEN, CLOSED, SETTLED, NO_OPEN_BATCH, FAILED
+//   GetBatch -> OPEN, CLOSED, SETTLED, NO_OPEN_BATCH, FAILED
 enum BatchSettlementStatus {
   BATCH_SETTLEMENT_STATUS_UNSPECIFIED = 0;
   BATCH_SETTLEMENT_STATUS_OPEN = 1;           // Batch is accepting transactions
@@ -45,7 +45,7 @@ enum BatchSettlementStatus {
   BATCH_SETTLEMENT_STATUS_PENDING = 4;        // Processor still working; check again later
   BATCH_SETTLEMENT_STATUS_NO_OPEN_BATCH = 5;  // Nothing open to read or settle
   BATCH_SETTLEMENT_STATUS_FAILED = 6;         // Close rejected, or batch errored/declined
-  BATCH_SETTLEMENT_STATUS_UNKNOWN = 7;        // Outcome unclear; check GetBatchDetails before any retry
+  BATCH_SETTLEMENT_STATUS_UNKNOWN = 7;        // Outcome unclear; check GetBatch before any retry
   // BATCH_SETTLEMENT_STATUS_SUBMITTED is reserved for processors that accept
   // a close and seal the batch asynchronously.
 }
@@ -54,26 +54,39 @@ enum BatchSettlementStatus {
 // SETTLEMENT TOTALS
 // ============================================================================
 
-// One total line, e.g. category=credit, card_network=visa, metric=sales.
-// card_network is absent for a category aggregate. Aggregates and per-network
-// lines overlap and must not be added together.
+// Headline totals for a batch. Amounts are in the minor units of `currency`;
+// every amount field shares that one currency. Fields are optional because
+// connectors report different subsets (e.g. Worldpay RAFT has no net amount).
+message BatchTotalsSummary {
+  optional int64 gross_sales_amount = 1;     // Gross sales, minor units of `currency`
+  optional int64 gross_sales_count = 2;      // Number of sale transactions
+  optional int64 gross_refund_amount = 3;    // Gross refunds, minor units of `currency`
+  optional int64 gross_refund_count = 4;     // Number of refund transactions
+  // The connector's own net (sales minus refunds). When present it is
+  // authoritative and must be used verbatim, NOT recomputed from the gross
+  // fields; when absent the consumer may derive it from gross_sales_amount -
+  // gross_refund_amount. Set only when the connector reports a net directly.
+  optional int64 net_amount = 5;
+  optional Currency currency = 6;            // Currency of the amounts above; absent only when unknown
+}
+
+// One line of the connector-specific breakdown, e.g. category=credit,
+// card_network=visa, entry_type=sales. card_network is absent for a category
+// aggregate. Aggregate and per-network lines overlap and must not be summed.
+// Amounts are in the minor units of the summary's `currency`.
 message SettlementTotalsEntry {
   string category = 1;                 // e.g. "credit", "debit", "gift"
   optional string card_network = 2;    // e.g. "visa"; absent for an aggregate
-  string metric = 3;                   // e.g. "sales", "refunds"
-  optional string amount = 4;          // Decimal string in major units, e.g. "123.45"
-  optional int64 count = 5;            // Number of transactions
+  string entry_type = 3;               // e.g. "sales", "refunds"
+  optional int64 total_amount = 4;     // Minor units of the summary's currency
+  optional int64 transaction_count = 5; // Number of transactions
 }
 
-// Totals for one currency.
-message SettlementTotalsBucket {
-  optional Currency currency = 1;      // Absent when the connector does not report one
-  optional string net_amount = 2;      // Only when the connector supplies a net amount
-  repeated SettlementTotalsEntry entries = 3;
-}
-
+// Batch totals: a common headline summary plus an optional connector-specific
+// breakdown. A connector that cannot break totals down leaves `breakdown` empty.
 message SettlementTotals {
-  repeated SettlementTotalsBucket buckets = 1;
+  optional BatchTotalsSummary summary = 1;
+  repeated SettlementTotalsEntry breakdown = 2;
 }
 
 // ============================================================================
@@ -82,25 +95,20 @@ message SettlementTotals {
 
 // Close the connector's open batch and send it for settlement.
 message SettlementServiceSettleBatchRequest {
-  // Caller reference for this close request. Generated and stored by the
-  // caller before the call.
-  optional string merchant_settlement_id = 1;
   // Terminal / lane / device whose batch is closed. Connectors that scope
   // batches per terminal use it; others ignore it.
-  optional string terminal_id = 2;
+  optional string terminal_id = 1;
   // Connector batch id, for connectors that close a specific batch by id.
   // Connectors that only close the current batch ignore it.
-  optional string connector_batch_id = 3;
+  optional string connector_batch_id = 2;
 }
 
 // Read the details and totals of the connector's open batch without closing it.
-message SettlementServiceGetBatchDetailsRequest {
-  // Caller reference for this request. Use a new value on every call.
-  optional string merchant_request_id = 1;
+message SettlementServiceGetBatchRequest {
   // Terminal / lane / device whose batch is read.
-  optional string terminal_id = 2;
+  optional string terminal_id = 1;
   // Connector batch id, for connectors that look up a batch by id.
-  optional string connector_batch_id = 3;
+  optional string connector_batch_id = 2;
 }
 
 // ============================================================================
@@ -108,22 +116,20 @@ message SettlementServiceGetBatchDetailsRequest {
 // ============================================================================
 
 message SettlementServiceSettleBatchResponse {
-  optional string merchant_settlement_id = 1;    // Echo of the request reference
-  BatchSettlementStatus status = 2;
-  optional string connector_settlement_id = 3;   // Connector id of this close operation
-  optional string connector_batch_id = 4;        // Id of the closed batch, when returned
-  optional string settlement_date = 5;           // Business date the batch settles under (YYYY-MM-DD)
-  optional SettlementTotals totals = 6;          // Final totals of the closed batch, when returned
-  uint32 status_code = 7;                        // HTTP status code from the connector
-  optional ErrorInfo error = 8;                  // Error details when status is FAILED or UNKNOWN
+  BatchSettlementStatus status = 1;
+  optional string connector_settlement_id = 2;   // Connector id of this close operation
+  optional string connector_batch_id = 3;        // Id of the closed batch, when returned
+  optional string settlement_date = 4;           // Business date the batch settles under (YYYY-MM-DD)
+  optional SettlementTotals totals = 5;          // Final totals of the closed batch, when returned
+  uint32 status_code = 6;                        // HTTP status code from the connector
+  optional ErrorInfo error = 7;                  // Error details when status is FAILED or UNKNOWN
 }
 
-message SettlementServiceGetBatchDetailsResponse {
-  optional string merchant_request_id = 1;       // Echo of the request reference
-  BatchSettlementStatus status = 2;
-  optional string connector_batch_id = 3;        // Id of the batch, when returned
-  optional string settlement_date = 4;           // Business date the batch settles under (YYYY-MM-DD)
-  optional SettlementTotals totals = 5;          // Current totals; a preview, not the final amount
-  uint32 status_code = 6;                        // HTTP status code from the connector
-  optional ErrorInfo error = 7;                  // Error details when the read failed
+message SettlementServiceGetBatchResponse {
+  BatchSettlementStatus status = 1;
+  optional string connector_batch_id = 2;        // Id of the batch, when returned
+  optional string settlement_date = 3;           // Business date the batch settles under (YYYY-MM-DD)
+  optional SettlementTotals totals = 4;          // Current totals; a preview, not the final amount
+  uint32 status_code = 5;                        // HTTP status code from the connector
+  optional ErrorInfo error = 6;                  // Error details when the read failed
 }

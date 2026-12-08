@@ -3,6 +3,7 @@ use crate::{
     types::Connectors,
 };
 use common_enums::Currency;
+use common_utils::types::MinorUnit;
 use hyperswitch_masking::Secret;
 use std::sync::Arc;
 
@@ -104,37 +105,54 @@ impl From<BatchSettlementStatus> for grpc_api_types::settlement::BatchSettlement
 }
 
 /// One total line, e.g. category = credit, card network = visa, metric = sales.
+/// Headline totals for a batch. Every amount is paired with `currency`.
+/// Fields are optional because connectors report different subsets.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BatchTotalsSummary {
+    /// Gross sales, in the minor units of `currency`.
+    pub gross_sales_amount: Option<MinorUnit>,
+    pub gross_sales_count: Option<i64>,
+    /// Gross refunds, in the minor units of `currency`.
+    pub gross_refund_amount: Option<MinorUnit>,
+    pub gross_refund_count: Option<i64>,
+    /// The connector's own net (sales minus refunds). When `Some`, it is
+    /// authoritative and must be used verbatim, not recomputed from the gross
+    /// fields; when `None`, a consumer may derive it from
+    /// `gross_sales_amount - gross_refund_amount`. Set only when the connector
+    /// reports a net directly.
+    pub net_amount: Option<MinorUnit>,
+    /// Currency these totals are expressed in. `None` only when the connector
+    /// reports neither a currency nor a known default.
+    pub currency: Option<Currency>,
+}
+
+/// One line of the connector-specific breakdown, e.g. category = credit,
+/// card network = visa, entry_type = sales. Amounts share the summary's
+/// `currency`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementTotalsEntry {
     pub category: String,
     /// `None` marks a category aggregate. Aggregates overlap per-network
     /// lines and must not be added to them.
     pub card_network: Option<String>,
-    pub metric: String,
-    /// Decimal string in major units, e.g. "123.45".
-    pub amount: Option<String>,
-    pub count: Option<i64>,
+    /// e.g. "sales", "refunds".
+    pub entry_type: String,
+    /// In the minor units of the summary's `currency`.
+    pub total_amount: Option<MinorUnit>,
+    pub transaction_count: Option<i64>,
 }
 
-/// Totals for one currency.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SettlementTotalsBucket {
-    /// `None` when the connector does not report a currency.
-    pub currency: Option<Currency>,
-    /// Only when the connector supplies a net amount.
-    pub net_amount: Option<String>,
-    pub entries: Vec<SettlementTotalsEntry>,
-}
-
+/// Batch totals: a common headline summary plus an optional connector-specific
+/// breakdown.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SettlementTotals {
-    pub buckets: Vec<SettlementTotalsBucket>,
+    pub summary: Option<BatchTotalsSummary>,
+    pub breakdown: Vec<SettlementTotalsEntry>,
 }
 
 /// Request data for closing the connector's open batch.
 #[derive(Debug, Clone)]
 pub struct SettleBatchRequest {
-    pub merchant_settlement_id: Option<String>,
     pub terminal_id: Option<String>,
     pub connector_batch_id: Option<String>,
 }
@@ -155,15 +173,14 @@ pub struct SettleBatchResponse {
 
 /// Request data for reading the connector's open batch.
 #[derive(Debug, Clone)]
-pub struct GetBatchDetailsRequest {
-    pub merchant_request_id: Option<String>,
+pub struct GetBatchRequest {
     pub terminal_id: Option<String>,
     pub connector_batch_id: Option<String>,
 }
 
 /// Response data from reading a batch.
 #[derive(Debug, Clone)]
-pub struct GetBatchDetailsResponse {
+pub struct GetBatchResponse {
     pub status: BatchSettlementStatus,
     pub connector_batch_id: Option<String>,
     /// Business date the batch settles under (YYYY-MM-DD).
