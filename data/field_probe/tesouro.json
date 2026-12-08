@@ -41,8 +41,60 @@
         "error": "Stuck on field: decrypted apple pay data. Tesouro accepts decrypted Apple Pay network tokens — Missing required field: decrypted apple pay data. Tesouro accepts decrypted Apple Pay network tokens"
       },
       "ApplePayDecrypted": {
-        "status": "error",
-        "error": "Stuck on field: access_token — Missing required field: access_token"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "apple_pay_sdk": {
+              "payment_data": {
+                "decrypted_data": {
+                  "application_primary_account_number": "4111111111111111",
+                  "application_expiration_month": "03",
+                  "application_expiration_year": "2030",
+                  "payment_data": {
+                    "online_payment_cryptogram": "AAAAAA==",
+                    "eci_indicator": "05"
+                  },
+                  "merchant_token_identifier": "probe_merchant_token_id",
+                  "device_manufacturer_identifier": "040010030273"
+                }
+              },
+              "payment_method": {
+                "display_name": "Visa 1111",
+                "network": "Visa",
+                "type": "debit"
+              },
+              "transaction_identifier": "probe_txn_id"
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return",
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"mutation AuthorizeCustomerInitiatedTransaction(\\n    $authorizeCustomerInitiatedTransactionInput: AuthorizeCustomerInitiatedTransactionInput!\\n) {\\n    authorizeCustomerInitiatedTransaction(\\n        authorizeCustomerInitiatedTransactionInput: $authorizeCustomerInitiatedTransactionInput\\n    ) {\\n        authorizationResponse {\\n            paymentId\\n            transactionId\\n            processorResponseCode\\n            message\\n            tokenDetails { token }\\n            activityDate\\n            networkTransactionId\\n            networkResponseDetails { networkResponseCode }\\n            advice { networkAdviceCode }\\n        }\\n        errors {\\n            ... on InternalServiceError { message transactionId processorResponseCode }\\n            ... on AcceptorNotFoundError { message transactionId processorResponseCode }\\n            ... on RuleInViolationError { message transactionId processorResponseCode }\\n            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on ValidationFailureError { message processorResponseCode transactionId }\\n            ... on UnknownCardError { message processorResponseCode transactionId }\\n            ... on TokenNotFoundError { message processorResponseCode transactionId }\\n            ... on InvalidTokenError { message processorResponseCode transactionId }\\n            ... on RouteNotFoundError { message processorResponseCode transactionId }\\n        }\\n    }\\n}\",\"variables\":{\"authorizeCustomerInitiatedTransactionInput\":{\"acceptorId\":\"probe_key\",\"transactionReference\":\"probe_txn_001\",\"paymentMethodDetails\":{\"networkTokenPassThroughDetails\":{\"cryptogram\":\"AAAAAA==\",\"expirationMonth\":\"03\",\"expirationYear\":\"2030\",\"tokenValue\":\"4111111111111111\",\"walletType\":\"APPLE_PAY\",\"ecommerceIndicator\":\"05\"}},\"transactionAmountDetails\":{\"totalAmount\":10.0,\"currency\":\"USD\"},\"automaticCapture\":\"ON_APPROVAL\",\"authorizationIntent\":\"FINAL_AUTHORIZATION\",\"billToAddress\":{}}}}"
+        }
       },
       "ApplePayThirdPartySdk": {
         "status": "not_implemented",
@@ -97,8 +149,46 @@
         "error": "This feature is not implemented: Only Card, Apple Pay and Google Pay payment methods are supported for Tesouro Authorize"
       },
       "Card": {
-        "status": "error",
-        "error": "Stuck on field: access_token — Missing required field: access_token"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return",
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"mutation AuthorizeCustomerInitiatedTransaction(\\n    $authorizeCustomerInitiatedTransactionInput: AuthorizeCustomerInitiatedTransactionInput!\\n) {\\n    authorizeCustomerInitiatedTransaction(\\n        authorizeCustomerInitiatedTransactionInput: $authorizeCustomerInitiatedTransactionInput\\n    ) {\\n        authorizationResponse {\\n            paymentId\\n            transactionId\\n            processorResponseCode\\n            message\\n            tokenDetails { token }\\n            activityDate\\n            networkTransactionId\\n            networkResponseDetails { networkResponseCode }\\n            advice { networkAdviceCode }\\n        }\\n        errors {\\n            ... on InternalServiceError { message transactionId processorResponseCode }\\n            ... on AcceptorNotFoundError { message transactionId processorResponseCode }\\n            ... on RuleInViolationError { message transactionId processorResponseCode }\\n            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on ValidationFailureError { message processorResponseCode transactionId }\\n            ... on UnknownCardError { message processorResponseCode transactionId }\\n            ... on TokenNotFoundError { message processorResponseCode transactionId }\\n            ... on InvalidTokenError { message processorResponseCode transactionId }\\n            ... on RouteNotFoundError { message processorResponseCode transactionId }\\n        }\\n    }\\n}\",\"variables\":{\"authorizeCustomerInitiatedTransactionInput\":{\"acceptorId\":\"probe_key\",\"transactionReference\":\"probe_txn_001\",\"paymentMethodDetails\":{\"cardWithPanDetails\":{\"expirationMonth\":\"03\",\"expirationYear\":\"2030\",\"accountNumber\":\"4111111111111111\",\"paymentEntryMode\":\"KEYED\",\"securityCode\":{\"value\":\"737\"}}},\"transactionAmountDetails\":{\"totalAmount\":10.0,\"currency\":\"USD\"},\"automaticCapture\":\"ON_APPROVAL\",\"authorizationIntent\":\"FINAL_AUTHORIZATION\",\"billToAddress\":{}}}}"
+        }
       },
       "CashappQr": {
         "status": "not_implemented",
@@ -177,8 +267,56 @@
         "error": "Stuck on field: decrypted google pay data. Tesouro accepts decrypted Google Pay network tokens — Missing required field: decrypted google pay data. Tesouro accepts decrypted Google Pay network tokens"
       },
       "GooglePayDecrypted": {
-        "status": "error",
-        "error": "Stuck on field: access_token — Missing required field: access_token"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "google_pay_sdk": {
+              "type": "CARD",
+              "description": "Visa 1111",
+              "info": {
+                "card_network": "VISA",
+                "card_details": "1111"
+              },
+              "tokenization_data": {
+                "decrypted_data": {
+                  "card_exp_month": "03",
+                  "card_exp_year": "2030",
+                  "application_primary_account_number": "4111111111111111",
+                  "cryptogram": "AAAAAA==",
+                  "eci_indicator": "05"
+                }
+              }
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return",
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"mutation AuthorizeCustomerInitiatedTransaction(\\n    $authorizeCustomerInitiatedTransactionInput: AuthorizeCustomerInitiatedTransactionInput!\\n) {\\n    authorizeCustomerInitiatedTransaction(\\n        authorizeCustomerInitiatedTransactionInput: $authorizeCustomerInitiatedTransactionInput\\n    ) {\\n        authorizationResponse {\\n            paymentId\\n            transactionId\\n            processorResponseCode\\n            message\\n            tokenDetails { token }\\n            activityDate\\n            networkTransactionId\\n            networkResponseDetails { networkResponseCode }\\n            advice { networkAdviceCode }\\n        }\\n        errors {\\n            ... on InternalServiceError { message transactionId processorResponseCode }\\n            ... on AcceptorNotFoundError { message transactionId processorResponseCode }\\n            ... on RuleInViolationError { message transactionId processorResponseCode }\\n            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on ValidationFailureError { message processorResponseCode transactionId }\\n            ... on UnknownCardError { message processorResponseCode transactionId }\\n            ... on TokenNotFoundError { message processorResponseCode transactionId }\\n            ... on InvalidTokenError { message processorResponseCode transactionId }\\n            ... on RouteNotFoundError { message processorResponseCode transactionId }\\n        }\\n    }\\n}\",\"variables\":{\"authorizeCustomerInitiatedTransactionInput\":{\"acceptorId\":\"probe_key\",\"transactionReference\":\"probe_txn_001\",\"paymentMethodDetails\":{\"networkTokenPassThroughDetails\":{\"cryptogram\":\"AAAAAA==\",\"expirationMonth\":\"03\",\"expirationYear\":\"2030\",\"tokenValue\":\"4111111111111111\",\"walletType\":\"GOOGLE_PAY\",\"ecommerceIndicator\":\"05\"}},\"transactionAmountDetails\":{\"totalAmount\":10.0,\"currency\":\"USD\"},\"automaticCapture\":\"ON_APPROVAL\",\"authorizationIntent\":\"FINAL_AUTHORIZATION\",\"billToAddress\":{}}}}"
+        }
       },
       "GooglePayThirdPartySdk": {
         "status": "not_implemented",
@@ -455,8 +593,33 @@
     },
     "capture": {
       "default": {
-        "status": "error",
-        "error": "Invalid connector configuration: connector_feature_data.paymentId. Tesouro capture, increment and refund require the original paymentId"
+        "status": "supported",
+        "proto_request": {
+          "merchant_capture_id": "probe_capture_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "amount_to_capture": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          },
+          "connector_feature_data": "{\"paymentId\":\"probe_payment_001\"}"
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"mutation CaptureAuthorization($captureAuthorizationInput: CaptureAuthorizationInput!) {\\n    captureAuthorization(captureAuthorizationInput: $captureAuthorizationInput) {\\n        captureAuthorizationResponse {\\n            transactionId\\n            paymentId\\n            processorResponseCode\\n            message\\n            networkResponseDetails { networkResponseCode }\\n        }\\n        errors {\\n            ... on InternalServiceError { message transactionId processorResponseCode }\\n            ... on RuleInViolationError { message transactionId processorResponseCode }\\n            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on ValidationFailureError { message transactionId processorResponseCode }\\n            ... on PriorPaymentNotFoundError { message transactionId processorResponseCode }\\n            ... on RouteNotFoundError { message transactionId processorResponseCode }\\n        }\\n    }\\n}\",\"variables\":{\"captureAuthorizationInput\":{\"acceptorId\":\"probe_key\",\"paymentId\":\"probe_payment_001\",\"transactionReference\":\"capture_probe_capture_001\",\"transactionAmountDetails\":{\"totalAmount\":10.0,\"currency\":\"USD\"}}}}"
+        }
       }
     },
     "create_client_authentication_token": {
@@ -535,8 +698,32 @@
     },
     "get": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: access_token — Missing required field: access_token"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_merchant_txn_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"query PaymentTransaction($paymentTransactionId: UUID!) {\\n    paymentTransaction(id: $paymentTransactionId) {\\n        __typename\\n        id\\n        paymentId\\n        transactionType\\n        processorResponseCode\\n        processorResponseMessage\\n    }\\n}\",\"variables\":{\"paymentTransactionId\":\"probe_connector_txn_001\"}}"
+        }
       }
     },
     "handle_event": {
@@ -546,8 +733,38 @@
     },
     "incremental_authorization": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: additional_money. Tesouro requires the increment amount, not the new authorized total — Missing required field: additional_money. Tesouro requires the increment amount, not the new authorized total"
+        "status": "supported",
+        "proto_request": {
+          "merchant_authorization_id": "probe_auth_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "amount": {
+            "minor_amount": 1100,
+            "currency": "USD"
+          },
+          "reason": "incremental_auth_probe",
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          },
+          "additional_amount": {
+            "minor_amount": 100,
+            "currency": "USD"
+          },
+          "connector_feature_data": "{\"paymentId\":\"probe_payment_001\"}"
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"mutation IncrementAuthorization($incrementAuthorizationInput: IncrementAuthorizationInput!) {\\n    incrementAuthorization(incrementAuthorizationInput: $incrementAuthorizationInput) {\\n        incrementAuthorizationResponse {\\n            transactionId\\n            paymentId\\n            processorResponseCode\\n            message\\n            networkResponseDetails { networkResponseCode }\\n        }\\n        errors {\\n            ... on InternalServiceError { message transactionId processorResponseCode }\\n            ... on RuleInViolationError { message transactionId processorResponseCode }\\n            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on ValidationFailureError { message transactionId processorResponseCode }\\n            ... on PriorPaymentNotFoundError { message transactionId processorResponseCode }\\n            ... on RouteNotFoundError { message transactionId processorResponseCode }\\n        }\\n    }\\n}\",\"variables\":{\"incrementAuthorizationInput\":{\"acceptorId\":\"probe_key\",\"paymentId\":\"probe_payment_001\",\"transactionReference\":\"incr_probe_auth_001\",\"transactionAmountDetails\":{\"totalAmount\":1.0,\"currency\":\"USD\"}}}}"
+        }
       }
     },
     "parse_event": {
@@ -574,20 +791,138 @@
     },
     "proxy_authorize": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: access_token — Missing required field: access_token"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_proxy_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "card_proxy": {
+            "card_number": "4111111111111111",
+            "card_exp_month": "03",
+            "card_exp_year": "2030",
+            "card_cvc": "123",
+            "card_holder_name": "John Doe",
+            "card_network": "VISA"
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return",
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"mutation AuthorizeCustomerInitiatedTransaction(\\n    $authorizeCustomerInitiatedTransactionInput: AuthorizeCustomerInitiatedTransactionInput!\\n) {\\n    authorizeCustomerInitiatedTransaction(\\n        authorizeCustomerInitiatedTransactionInput: $authorizeCustomerInitiatedTransactionInput\\n    ) {\\n        authorizationResponse {\\n            paymentId\\n            transactionId\\n            processorResponseCode\\n            message\\n            tokenDetails { token }\\n            activityDate\\n            networkTransactionId\\n            networkResponseDetails { networkResponseCode }\\n            advice { networkAdviceCode }\\n        }\\n        errors {\\n            ... on InternalServiceError { message transactionId processorResponseCode }\\n            ... on AcceptorNotFoundError { message transactionId processorResponseCode }\\n            ... on RuleInViolationError { message transactionId processorResponseCode }\\n            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on ValidationFailureError { message processorResponseCode transactionId }\\n            ... on UnknownCardError { message processorResponseCode transactionId }\\n            ... on TokenNotFoundError { message processorResponseCode transactionId }\\n            ... on InvalidTokenError { message processorResponseCode transactionId }\\n            ... on RouteNotFoundError { message processorResponseCode transactionId }\\n        }\\n    }\\n}\",\"variables\":{\"authorizeCustomerInitiatedTransactionInput\":{\"acceptorId\":\"probe_key\",\"transactionReference\":\"probe_proxy_txn_001\",\"paymentMethodDetails\":{\"cardWithPanDetails\":{\"expirationMonth\":\"03\",\"expirationYear\":\"2030\",\"accountNumber\":\"{{$card_number}}\",\"paymentEntryMode\":\"KEYED\",\"securityCode\":{\"value\":\"{{$card_cvc}}\"}}},\"transactionAmountDetails\":{\"totalAmount\":10.0,\"currency\":\"USD\"},\"automaticCapture\":\"ON_APPROVAL\",\"authorizationIntent\":\"FINAL_AUTHORIZATION\",\"billToAddress\":{}}}}"
+        }
       }
     },
     "proxy_setup_recurring": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: access_token — Missing required field: access_token"
+        "status": "supported",
+        "proto_request": {
+          "merchant_recurring_payment_id": "probe_proxy_mandate_001",
+          "amount": {
+            "minor_amount": 0,
+            "currency": "USD"
+          },
+          "card_proxy": {
+            "card_number": "4111111111111111",
+            "card_exp_month": "03",
+            "card_exp_year": "2030",
+            "card_cvc": "123",
+            "card_holder_name": "John Doe",
+            "card_network": "VISA"
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          },
+          "customer_acceptance": {
+            "acceptance_type": "OFFLINE",
+            "accepted_at": 0
+          },
+          "auth_type": "NO_THREE_DS",
+          "setup_future_usage": "OFF_SESSION"
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"mutation VerifyAccount(\\n    $verifyAccountInput: VerifyAccountInput!\\n) {\\n    verifyAccount(\\n        verifyAccountInput: $verifyAccountInput\\n    ) {\\n        verifyAccountResponse {\\n            paymentId\\n            transactionId\\n            processorResponseCode\\n            message\\n            tokenDetails { token }\\n            activityDate\\n            networkTransactionId\\n            networkResponseDetails { networkResponseCode }\\n            advice { networkAdviceCode }\\n        }\\n        errors {\\n            ... on InternalServiceError { message transactionId processorResponseCode }\\n            ... on AcceptorNotFoundError { message transactionId processorResponseCode }\\n            ... on RuleInViolationError { message transactionId processorResponseCode }\\n            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on ValidationFailureError { message processorResponseCode transactionId }\\n            ... on UnknownCardError { message processorResponseCode transactionId }\\n            ... on TokenNotFoundError { message processorResponseCode transactionId }\\n            ... on InvalidTokenError { message processorResponseCode transactionId }\\n            ... on RouteNotFoundError { message processorResponseCode transactionId }\\n        }\\n    }\\n}\",\"variables\":{\"verifyAccountInput\":{\"acceptorId\":\"probe_key\",\"transactionReference\":\"probe_proxy_mandate_001\",\"billToAddress\":{},\"paymentMethodDetails\":{\"cardWithPanDetails\":{\"expirationMonth\":\"03\",\"expirationYear\":\"2030\",\"accountNumber\":\"{{$card_number}}\",\"paymentEntryMode\":\"KEYED\",\"securityCode\":{\"value\":\"{{$card_cvc}}\"},\"storageIntent\":\"STORE_ON_FILE\"}}}}}"
+        }
       }
     },
     "recurring_charge": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: connector_request_reference_id. Tesouro requires a stable operation reference for idempotency — Missing required field: connector_request_reference_id. Tesouro requires a stable operation reference for idempotency"
+        "status": "supported",
+        "proto_request": {
+          "merchant_charge_id": "probe_recurring_charge_001",
+          "connector_recurring_payment_id": {
+            "mandate_id_type": {
+              "connector_mandate_id": {
+                "connector_mandate_id": "probe-mandate-123",
+                "connector_mandate_request_reference_id": "probe_payment_001",
+                "mandate_metadata": "{\"activityDate\":\"2024-01-01\",\"expirationMonth\":\"03\",\"expirationYear\":\"2030\"}"
+              }
+            }
+          },
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "token": {
+              "token": "probe_pm_token"
+            }
+          },
+          "return_url": "https://example.com/recurring-return",
+          "connector_customer_id": "cust_probe_123",
+          "payment_method_type": "CREDIT",
+          "off_session": true,
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"mutation AuthorizeRecurring(\\n    $authorizeRecurringInput: AuthorizeRecurringInput!\\n) {\\n    authorizeRecurring(\\n        authorizeRecurringInput: $authorizeRecurringInput\\n    ) {\\n        authorizationResponse {\\n            paymentId\\n            transactionId\\n            processorResponseCode\\n            message\\n            tokenDetails { token }\\n            activityDate\\n            networkTransactionId\\n            networkResponseDetails { networkResponseCode }\\n            advice { networkAdviceCode }\\n        }\\n        errors {\\n            ... on InternalServiceError { message transactionId processorResponseCode }\\n            ... on AcceptorNotFoundError { message transactionId processorResponseCode }\\n            ... on RuleInViolationError { message transactionId processorResponseCode }\\n            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on ValidationFailureError { message processorResponseCode transactionId }\\n            ... on UnknownCardError { message processorResponseCode transactionId }\\n            ... on TokenNotFoundError { message processorResponseCode transactionId }\\n            ... on InvalidTokenError { message processorResponseCode transactionId }\\n            ... on RouteNotFoundError { message processorResponseCode transactionId }\\n            ... on PriorPaymentNotFoundError { message processorResponseCode transactionId }\\n        }\\n    }\\n}\",\"variables\":{\"authorizeRecurringInput\":{\"acceptorId\":\"probe_key\",\"transactionReference\":\"probe_recurring_charge_001\",\"paymentMethodDetails\":{\"acquirerTokenDetails\":{\"expirationMonth\":\"03\",\"expirationYear\":\"2030\",\"token\":\"probe-mandate-123\",\"securityCode\":{\"omissionReason\":\"VERIFICATION_NOT_REQUESTED\"}}},\"transactionAmountDetails\":{\"totalAmount\":10.0,\"currency\":\"USD\"},\"automaticCapture\":\"ON_APPROVAL\",\"billToAddress\":{},\"citReference\":{\"citPaymentId\":\"probe_payment_001\"},\"originalPurchaseDate\":\"2024-01-01\"}}}"
+        }
       }
     },
     "recurring_revoke": {
@@ -603,14 +938,62 @@
     },
     "refund": {
       "default": {
-        "status": "error",
-        "error": "Invalid connector configuration: connector_feature_data.paymentId. Tesouro capture, increment and refund require the original paymentId"
+        "status": "supported",
+        "proto_request": {
+          "merchant_refund_id": "probe_refund_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "payment_amount": 1000,
+          "refund_amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "reason": "customer_request",
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          },
+          "connector_feature_data": "{\"paymentId\":\"probe_payment_001\"}"
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"mutation RefundPreviousPayment($refundPreviousPaymentInput: RefundPreviousPaymentInput!) {\\n    refundPreviousPayment(refundPreviousPaymentInput: $refundPreviousPaymentInput) {\\n        refundPreviousPaymentResponse {\\n            transactionId\\n            paymentId\\n            processorResponseCode\\n            message\\n            networkResponseDetails { networkResponseCode }\\n        }\\n        errors {\\n            ... on InternalServiceError { message transactionId processorResponseCode }\\n            ... on RuleInViolationError { message transactionId processorResponseCode }\\n            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on ValidationFailureError { message transactionId processorResponseCode }\\n            ... on PriorPaymentNotFoundError { message transactionId processorResponseCode }\\n            ... on RouteNotFoundError { message transactionId processorResponseCode }\\n        }\\n    }\\n}\",\"variables\":{\"refundPreviousPaymentInput\":{\"acceptorId\":\"probe_key\",\"paymentId\":\"probe_payment_001\",\"transactionReference\":\"refund_probe_refund_001\",\"transactionAmountDetails\":{\"totalAmount\":10.0,\"currency\":\"USD\"}}}}"
+        }
       }
     },
     "refund_get": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: access_token — Missing required field: access_token"
+        "status": "supported",
+        "proto_request": {
+          "merchant_refund_id": "probe_refund_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "refund_id": "probe_refund_id_001",
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"query PaymentTransaction($paymentTransactionId: UUID!) {\\n    paymentTransaction(id: $paymentTransactionId) {\\n        __typename\\n        id\\n        paymentId\\n        transactionType\\n        processorResponseCode\\n        processorResponseMessage\\n    }\\n}\",\"variables\":{\"paymentTransactionId\":\"probe_refund_id_001\"}}"
+        }
       }
     },
     "reverse": {
@@ -621,8 +1004,52 @@
     },
     "setup_recurring": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: access_token — Missing required field: access_token"
+        "status": "supported",
+        "proto_request": {
+          "merchant_recurring_payment_id": "probe_mandate_001",
+          "amount": {
+            "minor_amount": 0,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "enrolled_for_3ds": false,
+          "return_url": "https://example.com/mandate-return",
+          "setup_future_usage": "OFF_SESSION",
+          "request_incremental_authorization": false,
+          "customer_acceptance": {
+            "acceptance_type": "OFFLINE",
+            "accepted_at": 0
+          },
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"mutation VerifyAccount(\\n    $verifyAccountInput: VerifyAccountInput!\\n) {\\n    verifyAccount(\\n        verifyAccountInput: $verifyAccountInput\\n    ) {\\n        verifyAccountResponse {\\n            paymentId\\n            transactionId\\n            processorResponseCode\\n            message\\n            tokenDetails { token }\\n            activityDate\\n            networkTransactionId\\n            networkResponseDetails { networkResponseCode }\\n            advice { networkAdviceCode }\\n        }\\n        errors {\\n            ... on InternalServiceError { message transactionId processorResponseCode }\\n            ... on AcceptorNotFoundError { message transactionId processorResponseCode }\\n            ... on RuleInViolationError { message transactionId processorResponseCode }\\n            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on ValidationFailureError { message processorResponseCode transactionId }\\n            ... on UnknownCardError { message processorResponseCode transactionId }\\n            ... on TokenNotFoundError { message processorResponseCode transactionId }\\n            ... on InvalidTokenError { message processorResponseCode transactionId }\\n            ... on RouteNotFoundError { message processorResponseCode transactionId }\\n        }\\n    }\\n}\",\"variables\":{\"verifyAccountInput\":{\"acceptorId\":\"probe_key\",\"transactionReference\":\"probe_mandate_001\",\"billToAddress\":{},\"paymentMethodDetails\":{\"cardWithPanDetails\":{\"expirationMonth\":\"03\",\"expirationYear\":\"2030\",\"accountNumber\":\"4111111111111111\",\"paymentEntryMode\":\"KEYED\",\"securityCode\":{\"value\":\"737\"},\"storageIntent\":\"STORE_ON_FILE\"}}}}}"
+        }
       }
     },
     "token_authorize": {
@@ -670,8 +1097,28 @@
     },
     "void": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: access_token — Missing required field: access_token"
+        "status": "supported",
+        "proto_request": {
+          "merchant_void_id": "probe_void_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://api.sandbox.tesouro.com/graphql",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"query\":\"mutation ReverseTransaction($reverseTransactionInput: ReverseTransactionInput!) {\\n    reverseTransaction(reverseTransactionInput: $reverseTransactionInput) {\\n        reverseTransactionResponse {\\n            transactionId\\n            paymentId\\n            processorResponseCode\\n            message\\n            networkResponseDetails { networkResponseCode }\\n        }\\n        errors {\\n            ... on InternalServiceError { message transactionId processorResponseCode }\\n            ... on RuleInViolationError { message transactionId processorResponseCode }\\n            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }\\n            ... on ValidationFailureError { message transactionId processorResponseCode }\\n            ... on PriorTransactionNotFoundError { message transactionId processorResponseCode }\\n            ... on RouteNotFoundError { message transactionId processorResponseCode }\\n        }\\n    }\\n}\",\"variables\":{\"reverseTransactionInput\":{\"acceptorId\":\"probe_key\",\"transactionId\":\"probe_connector_txn_001\",\"transactionReference\":\"rev_probe_void_001\"}}}"
+        }
       }
     }
   }
