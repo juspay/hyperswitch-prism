@@ -6,20 +6,14 @@ const threeDsCard = {
   card_exp_month: "10",
   card_exp_year: "50",
   card_cvc: "737",
-  card_holder_name: "morino",
 } as const;
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
   webhookReplay: "stripe-payment-intent",
   threeDsFrictionlessCard: { card_number: "4000000032200000" },
-  card: {
-    card_number: "378282246310005",
-    card_exp_month: "10",
-    card_exp_year: "50",
-    card_cvc: "737",
-    card_holder_name: "morino",
-  },
+  // https://docs.stripe.com/testing#cards
+  card: { card_number: "4242424242424242" },
   threeDsChallenge: {
     kind: "click-approval",
     card: threeDsCard,
@@ -43,7 +37,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     },
     paymentAccountReferenceCards: {
       Visa: { card_number: "4242424242424242" },
-      Amex: { card_number: "378282246310005" },
+      Amex: { card_number: "378282246310005", card_cvc: "1234" },
     },
   },
   overrides: {

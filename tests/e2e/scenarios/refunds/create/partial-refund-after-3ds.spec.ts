@@ -33,6 +33,7 @@ test(scenario.title, async ({ connector, customer, merchant, payments, refunds, 
       payment_method_data: { card: createCard({ ...connector.card, ...challenge.card }) },
       billing: { address: createAddress(), email: customer.email },
       browser_info: createBrowserInfo(),
+      return_url: testReturnUrl,
     }));
     expect(response).toMatchObject({
       status: "requires_customer_action", customer_id: customer.id,

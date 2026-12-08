@@ -54,9 +54,10 @@ test(scenario.title, async ({ connector, customer, merchant, payments, refunds, 
   }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
 
   const refunded = await report.step("Refund the entire captured amount by default", async () => {
-    const body = request("refunds/create.json", { payment_id: payment.payment_id });
-    delete body.amount;
-    const response = await refunds.createRefund("card-refund", body);
+    // Omit amount so HS derives the refund from the captured balance.
+    const response = await refunds.createRefund("card-refund", request("refunds/create.json", {
+      payment_id: payment.payment_id,
+    }));
     expect(response).toMatchObject({
       payment_id: payment.payment_id, amount: 2000, currency: "USD", status: "succeeded",
     });

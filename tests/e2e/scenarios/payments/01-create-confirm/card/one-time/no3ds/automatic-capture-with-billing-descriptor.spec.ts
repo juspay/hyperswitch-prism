@@ -50,7 +50,6 @@ test("Capture a card payment with a billing descriptor", async ({
       payment_method_type: "credit",
       payment_method_data: { card: createCard(connector.card) },
       billing: { address: createAddress(), email: customer.email },
-      setup_future_usage: "on_session",
       return_url: testReturnUrl,
     });
     expect(response).toMatchObject({

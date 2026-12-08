@@ -68,9 +68,10 @@ query that returns an incorrect value still fails.
 For UCS started by a connector developer with `cargo run`, the runner translates
 its loopback address for the containerized HS. Testers can pass `localhost` as
 shown above; no Docker-specific hostname is required. The managed E2E runner
-uses HS port 8080 to match its advertised browser redirect URL. For an
-existing HS deployment, the advertised redirect URL must be reachable by the
-browser.
+uses HS port 8080 to match its advertised browser redirect URL. To use an
+already running HS on a different port, pass its URL with `--hs`, for example
+`npm run e2e -- stripe --hs http://localhost:8088`. The existing deployment's
+advertised redirect URL must be reachable by the browser.
 
 To select published images by tag instead of the repository's tested default
 digests:
@@ -111,7 +112,7 @@ Open its HTML report with `npx playwright show-report`.
 
 `HS_IMAGE` and `UCS_IMAGE` select container images. Defaults are pinned to tested immutable digests in `stack/stack.mjs`; supporting service images and the gRPC health probe are also pinned. Update pins deliberately and rerun the sandbox scenario. The versioned Diesel installer is checked against its recorded SHA-256 before execution; that installer also verifies the platform binary checksum. Configuration and migrations come from the matching Hyperswitch source revision, cached after the first run. `HS_SOURCE_DIR` can supply an existing matching checkout; `HS_REF` can explicitly select its revision. Use reviewed versions or digests for image overrides in Jenkins.
 
-HS uses its supported `ROUTER__...` environment overrides; upstream TOML is unchanged. The UCS wrapper adds the standard gRPC health probe, and Compose starts HS after UCS is healthy. Redis is internal to the Compose network; PostgreSQL binds to loopback on `HS_DB_PORT` (default `15432`). `HS_PORT` sets the local HS port (default `8080`).
+HS uses its supported `ROUTER__...` environment overrides; upstream TOML is unchanged. The UCS wrapper adds the standard gRPC health probe, and Compose starts HS after UCS is healthy. Redis is internal to the Compose network; PostgreSQL binds to loopback on `HS_DB_PORT` (default `15432`). `HS_PORT` overrides the published port when calling `stack:up` directly. The managed `npm run e2e` runner uses `8080` for browser redirects.
 
 Stack startup discovers synthetic merchant definitions under `connectors/<connector>/merchant_XX.ts` and configures HS's `ucs_only_connectors` from their connector folders. Adding a merchant file therefore also selects UCS-only execution for its connector; there is no separate connector list or merchant rollout configuration. Restart the stack after changing merchant files. Playwright and stack startup use the same loader.
 
