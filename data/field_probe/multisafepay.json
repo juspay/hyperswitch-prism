@@ -40,9 +40,6 @@
             "ali_pay_redirect": {}
           },
           "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
           "address": {
             "billing_address": {}
           },
@@ -51,13 +48,14 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"ALIPAY\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
+          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"ALIPAY\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{}}"
         }
       },
       "AmazonPayRedirect": {
@@ -142,24 +140,35 @@
             }
           },
           "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
           "address": {
             "billing_address": {}
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
+          "browser_info": {
+            "color_depth": 24,
+            "screen_height": 900,
+            "screen_width": 1440,
+            "java_enabled": false,
+            "java_script_enabled": true,
+            "language": "en-US",
+            "time_zone_offset_minutes": -480,
+            "accept_header": "application/json",
+            "user_agent": "Mozilla/5.0 (probe-bot)",
+            "accept_language": "en-US,en;q=0.9",
+            "ip_address": "1.2.3.4"
+          },
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"type\":\"direct\",\"order_id\":\"probe_txn_001\",\"gateway\":\"VISA\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"gateway_info\":{\"card_number\":\"4111111111111111\",\"card_expiry_date\":3003,\"card_cvc\":\"737\",\"card_holder_name\":null,\"flexible_3d\":null,\"moto\":null,\"term_url\":null},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
+          "body": "{\"type\":\"direct\",\"order_id\":\"probe_txn_001\",\"gateway\":\"VISA\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"ip_address\":\"1.2.3.4\",\"browser\":{\"ip_address\":\"1.2.3.4\",\"javascript_enabled\":1,\"java_enabled\":0,\"language\":\"en-US\",\"screen_color_depth\":\"24\",\"screen_height\":\"900\",\"screen_width\":\"1440\",\"time_zone\":\"-480\",\"user_agent\":\"Mozilla/5.0 (probe-bot)\",\"accept_header\":\"application/json\"},\"user_agent\":\"Mozilla/5.0 (probe-bot)\"},\"gateway_info\":{\"card_number\":\"4111111111111111\",\"card_expiry_date\":3003,\"card_cvc\":\"737\",\"card_holder_name\":\"John Doe\",\"flexible_3d\":false,\"moto\":false}}"
         }
       },
       "CashappQr": {
@@ -222,9 +231,6 @@
             "eps": {}
           },
           "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
           "address": {
             "billing_address": {}
           },
@@ -233,13 +239,14 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"EPS\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
+          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"EPS\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{}}"
         }
       },
       "FamilyMart": {
@@ -262,9 +269,6 @@
             "giropay": {}
           },
           "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
           "address": {
             "billing_address": {}
           },
@@ -273,13 +277,14 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"GIROPAY\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
+          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"GIROPAY\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{}}"
         }
       },
       "Givex": {
@@ -315,9 +320,6 @@
             }
           },
           "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
           "address": {
             "billing_address": {}
           },
@@ -326,62 +328,19 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"type\":\"direct\",\"order_id\":\"probe_txn_001\",\"gateway\":\"GOOGLEPAY\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
+          "body": "{\"type\":\"direct\",\"order_id\":\"probe_txn_001\",\"gateway\":\"GOOGLEPAY\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{},\"gateway_info\":{\"payment_token\":\"{\\\"id\\\":\\\"tok_probe_gpay\\\",\\\"object\\\":\\\"token\\\",\\\"type\\\":\\\"card\\\"}\"}}"
         }
       },
       "GooglePayDecrypted": {
-        "status": "supported",
-        "proto_request": {
-          "merchant_transaction_id": "probe_txn_001",
-          "amount": {
-            "minor_amount": 1000,
-            "currency": "USD"
-          },
-          "payment_method": {
-            "google_pay_sdk": {
-              "type": "CARD",
-              "description": "Visa 1111",
-              "info": {
-                "card_network": "VISA",
-                "card_details": "1111"
-              },
-              "tokenization_data": {
-                "decrypted_data": {
-                  "card_exp_month": "03",
-                  "card_exp_year": "2030",
-                  "application_primary_account_number": "4111111111111111",
-                  "cryptogram": "AAAAAA==",
-                  "eci_indicator": "05"
-                }
-              }
-            }
-          },
-          "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
-          "address": {
-            "billing_address": {}
-          },
-          "auth_type": "NO_THREE_DS",
-          "return_url": "https://example.com/return",
-          "description": "Probe payment"
-        },
-        "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
-          "method": "Post",
-          "headers": {
-            "content-type": "application/json",
-            "via": "HyperSwitch"
-          },
-          "body": "{\"type\":\"direct\",\"order_id\":\"probe_txn_001\",\"gateway\":\"GOOGLEPAY\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
-        }
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Selected payment method through multisafepay. MultiSafepay direct Google Pay orders require the encrypted gateway token"
       },
       "GooglePayThirdPartySdk": {
         "status": "not_implemented",
@@ -399,9 +358,6 @@
             "ideal": {}
           },
           "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
           "address": {
             "billing_address": {}
           },
@@ -410,13 +366,14 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"type\":\"direct\",\"order_id\":\"probe_txn_001\",\"gateway\":\"IDEAL\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
+          "body": "{\"type\":\"direct\",\"order_id\":\"probe_txn_001\",\"gateway\":\"IDEAL\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{}}"
         }
       },
       "Indomaret": {
@@ -569,9 +526,6 @@
             }
           },
           "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
           "address": {
             "billing_address": {}
           },
@@ -580,13 +534,14 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"PAYPAL\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
+          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"PAYPAL\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{}}"
         }
       },
       "PaypalSdk": {
@@ -660,9 +615,6 @@
             }
           },
           "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
           "address": {
             "billing_address": {}
           },
@@ -671,13 +623,14 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"type\":\"direct\",\"order_id\":\"probe_txn_001\",\"gateway\":\"DIRDEB\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"gateway_info\":{\"account_id\":\"DE89370400440532013000\",\"account_holder_name\":\"John Doe\",\"account_holder_iban\":\"DE89370400440532013000\"},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
+          "body": "{\"type\":\"direct\",\"order_id\":\"probe_txn_001\",\"gateway\":\"DIRDEB\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{},\"gateway_info\":{\"account_id\":\"DE89370400440532013000\",\"account_holder_name\":\"John Doe\",\"account_holder_iban\":\"DE89370400440532013000\"}}"
         }
       },
       "SepaBankTransfer": {
@@ -708,9 +661,6 @@
             "sofort": {}
           },
           "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
           "address": {
             "billing_address": {}
           },
@@ -719,13 +669,14 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"SOFORT\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
+          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"SOFORT\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{}}"
         }
       },
       "Swish": {
@@ -748,9 +699,6 @@
             "trustly": {}
           },
           "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
           "address": {
             "billing_address": {}
           },
@@ -759,13 +707,14 @@
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"TRUSTLY\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
+          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"TRUSTLY\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{}}"
         }
       },
       "Twint": {
@@ -793,38 +742,8 @@
         "error": "This feature is not implemented: Selected payment method through multisafepay"
       },
       "Webpay": {
-        "status": "supported",
-        "proto_request": {
-          "merchant_transaction_id": "probe_txn_001",
-          "amount": {
-            "minor_amount": 1000,
-            "currency": "USD"
-          },
-          "payment_method": {
-            "card_redirect": {
-              "type": "WEBPAY"
-            }
-          },
-          "capture_method": "AUTOMATIC",
-          "customer": {
-            "email": "test@example.com"
-          },
-          "address": {
-            "billing_address": {}
-          },
-          "auth_type": "NO_THREE_DS",
-          "return_url": "https://example.com/return",
-          "description": "Probe payment"
-        },
-        "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
-          "method": "Post",
-          "headers": {
-            "content-type": "application/json",
-            "via": "HyperSwitch"
-          },
-          "body": "{\"type\":\"redirect\",\"order_id\":\"probe_txn_001\",\"gateway\":\"CREDITCARD\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_txn_001\",\"email\":\"test@example.com\"},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
-        }
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Selected payment method through multisafepay"
       },
       "Wero": {
         "status": "not_implemented",
@@ -833,8 +752,25 @@
     },
     "capture": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: capture flow for multisafepay"
+        "status": "supported",
+        "proto_request": {
+          "merchant_capture_id": "probe_capture_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "amount_to_capture": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          }
+        },
+        "sample": {
+          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_capture_001/capture",
+          "method": "Post",
+          "headers": {
+            "api_key": "probe_key",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"amount\":1000,\"new_order_status\":\"completed\"}"
+        }
       }
     },
     "create_client_authentication_token": {
@@ -853,9 +789,10 @@
           }
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/auth/api_token?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/auth/api_token",
           "method": "Get",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -934,9 +871,10 @@
           }
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_connector_txn_001?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_connector_txn_001",
           "method": "Get",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -994,25 +932,36 @@
             "card_holder_name": "John Doe",
             "card_network": "VISA"
           },
-          "customer": {
-            "email": "test@example.com"
-          },
           "address": {
             "billing_address": {}
           },
           "capture_method": "AUTOMATIC",
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
+          "browser_info": {
+            "color_depth": 24,
+            "screen_height": 900,
+            "screen_width": 1440,
+            "java_enabled": false,
+            "java_script_enabled": true,
+            "language": "en-US",
+            "time_zone_offset_minutes": -480,
+            "accept_header": "application/json",
+            "user_agent": "Mozilla/5.0 (probe-bot)",
+            "accept_language": "en-US,en;q=0.9",
+            "ip_address": "1.2.3.4"
+          },
           "description": "Probe payment"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"type\":\"direct\",\"order_id\":\"probe_proxy_txn_001\",\"gateway\":\"VISA\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"reference\":\"probe_proxy_txn_001\",\"email\":\"test@example.com\"},\"gateway_info\":{\"card_number\":\"{{$card_number}}\",\"card_expiry_date\":3003,\"card_cvc\":\"{{$card_cvc}}\",\"card_holder_name\":null,\"flexible_3d\":null,\"moto\":null,\"term_url\":null},\"delivery\":{},\"days_active\":30,\"seconds_active\":259200}"
+          "body": "{\"type\":\"direct\",\"order_id\":\"probe_proxy_txn_001\",\"gateway\":\"VISA\",\"currency\":\"USD\",\"amount\":1000,\"description\":\"Probe payment\",\"payment_options\":{\"redirect_url\":\"https://example.com/return\",\"cancel_url\":\"https://example.com/return\"},\"customer\":{\"ip_address\":\"1.2.3.4\",\"browser\":{\"ip_address\":\"1.2.3.4\",\"javascript_enabled\":1,\"java_enabled\":0,\"language\":\"en-US\",\"screen_color_depth\":\"24\",\"screen_height\":\"900\",\"screen_width\":\"1440\",\"time_zone\":\"-480\",\"user_agent\":\"Mozilla/5.0 (probe-bot)\",\"accept_header\":\"application/json\"},\"user_agent\":\"Mozilla/5.0 (probe-bot)\"},\"gateway_info\":{\"card_number\":\"{{$card_number}}\",\"card_expiry_date\":3003,\"card_cvc\":\"{{$card_cvc}}\",\"card_holder_name\":\"John Doe\",\"flexible_3d\":false,\"moto\":false}}"
         }
       }
     },
@@ -1053,9 +1002,10 @@
           "reason": "customer_request"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_connector_txn_001/refunds?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_connector_txn_001/refunds",
           "method": "Post",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -1072,9 +1022,10 @@
           "refund_id": "probe_refund_id_001"
         },
         "sample": {
-          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_refund_id_001?api_key=probe_key",
+          "url": "https://testapi.multisafepay.com/v1/json/orders/probe_refund_id_001",
           "method": "Get",
           "headers": {
+            "api_key": "probe_key",
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
@@ -1139,8 +1090,22 @@
     },
     "void": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: void flow for multisafepay"
+        "status": "supported",
+        "proto_request": {
+          "merchant_void_id": "probe_void_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "cancellation_reason": "requested_by_customer"
+        },
+        "sample": {
+          "url": "https://testapi.multisafepay.com/v1/json/capture/probe_void_001",
+          "method": "Patch",
+          "headers": {
+            "api_key": "probe_key",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"status\":\"cancelled\",\"reason\":\"requested_by_customer\"}"
+        }
       }
     }
   }

@@ -9,7 +9,8 @@ import {
   createCustomerAcceptance,
   createReference,
   testReturnUrl,
-} from "../../../test-data.js";
+} from "../../../test-data/index.js";
+import { request } from "../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Increase an authorized card-payment amount",
@@ -32,7 +33,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, databaseEvidence, report, expected }) => {
     const customer = createCustomer();
     const billingAddress = createAddress();
 
@@ -41,7 +42,7 @@ test(
       async () => {
         const response = await payments.createPayment(
           "incremental-authorization-payment",
-          {
+          request("payments/card-payment.json", {
             profile_id: merchant.profileId,
             amount: 6000,
             currency: "USD",
@@ -61,7 +62,7 @@ test(
             metadata: { operation: "incremental_authorization" },
             merchant_order_reference_id: createReference("order"),
             return_url: testReturnUrl,
-          },
+          }),
         );
         await report.check(
           "Initial incremental authorization fields",
@@ -147,7 +148,7 @@ test(
       const response = await payments.capturePayment(
         "capture-increased-authorization",
         payment.payment_id,
-        { amount_to_capture: 8000 },
+        request("payments/capture.json", { amount_to_capture: 8000 }),
       );
       await report.check(
         "Incremental authorization capture fields",
@@ -173,7 +174,7 @@ test(
       );
     });
 
-    const recorded = await payments.readRecordedPayment(payment.payment_id);
+    const recorded = await databaseEvidence.readPayment(payment.payment_id);
     await report.check(
       "Recorded incremental authorization outcome",
       {

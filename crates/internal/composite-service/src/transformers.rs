@@ -1476,6 +1476,7 @@ impl
             billing_document_data: item.billing_document_data.clone(),
             shipping_document_data: item.shipping_document_data.clone(),
             domain_data: item.domain_data.clone(),
+            device_data_handling: item.device_data_handling,
         }
     }
 }

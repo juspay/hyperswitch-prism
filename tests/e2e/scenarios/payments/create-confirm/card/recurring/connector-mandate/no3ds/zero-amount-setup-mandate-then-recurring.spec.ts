@@ -1,5 +1,8 @@
 import { expect } from "@playwright/test";
-import { test } from "../../../../../../../framework/fixtures.js";
+import {
+  test,
+  type ScenarioFixtures,
+} from "../../../../../../../framework/fixtures.js";
 import { scenarioFromFile } from "../../../../../../catalog.js";
 import {
   createAddress,
@@ -9,7 +12,8 @@ import {
   createCustomerAcceptance,
   createReference,
   testReturnUrl,
-} from "../../../../../../../test-data.js";
+} from "../../../../../../../test-data/index.js";
+import { request } from "../../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "No3DS card mandate — zero-amount setup then recurring charge",
@@ -36,6 +40,7 @@ for (const captureMethod of ["automatic", "manual"] as const) {
     connector,
     merchant,
     payments,
+    databaseEvidence,
     report,
     expected,
   }) => {
@@ -44,6 +49,7 @@ for (const captureMethod of ["automatic", "manual"] as const) {
       connector,
       merchant,
       payments,
+      databaseEvidence,
       report,
       expected,
     });
@@ -55,15 +61,17 @@ async function runZeroAmountSetupAndRecurring({
   connector,
   merchant,
   payments,
+  databaseEvidence,
   report,
   expected,
 }: {
   captureMethod: "automatic" | "manual";
-  connector: import("../../../../../../../framework/types.js").ConnectorDefinition;
-  merchant: { merchantId: string; profileId: string; merchantConnectorId: string };
-  payments: import("../../../../../../../framework/payment-operations.js").PaymentOperations;
-  report: import("../../../../../../../framework/fixtures.js").ScenarioFixtures["report"];
-  expected: import("../../../../../../../framework/fixtures.js").ScenarioFixtures["expected"];
+  connector: ScenarioFixtures["connector"];
+  merchant: ScenarioFixtures["merchant"];
+  payments: ScenarioFixtures["payments"];
+  databaseEvidence: ScenarioFixtures["databaseEvidence"];
+  report: ScenarioFixtures["report"];
+  expected: ScenarioFixtures["expected"];
 }): Promise<void> {
   const billingAddress = createAddress();
   const shippingAddress = createAddress({ line1: "2" });
@@ -81,7 +89,7 @@ async function runZeroAmountSetupAndRecurring({
   const setupPayment = await report.step(
     `Create and confirm zero-amount setup (${captureMethod} capture setting)`,
     async () => {
-      const response = await payments.createPayment("mandate-setup", {
+      const response = await payments.createPayment("mandate-setup", request("payments/card-mandate-payment.json", {
         profile_id: merchant.profileId,
         amount: 0,
         currency: "USD",
@@ -113,7 +121,7 @@ async function runZeroAmountSetupAndRecurring({
         metadata: setupMetadata,
         merchant_order_reference_id: setupOrderReference,
         return_url: testReturnUrl,
-      });
+      }));
       const manualCapture = captureMethod === "manual";
       const expectedSetup = expected(`zero-setup-fields-${captureMethod}`, {
         status: manualCapture ? "requires_capture" : "succeeded",
@@ -211,7 +219,7 @@ async function runZeroAmountSetupAndRecurring({
 
   const mandateId = requiredString(setupPayment.mandate_id, "mandate_id");
   await report.step("Verify the recorded zero-value setup payment", async () => {
-    const recorded = await payments.readRecordedPayment(setupPayment.payment_id);
+    const recorded = await databaseEvidence.readPayment(setupPayment.payment_id);
     await report.check(
       "Recorded zero-value setup outcome",
       {
@@ -229,7 +237,7 @@ async function runZeroAmountSetupAndRecurring({
   });
 
   await report.step("Verify the active connector mandate", async () => {
-    const recorded = await payments.readRecordedMandate(mandateId);
+    const recorded = await databaseEvidence.readMandate(mandateId);
     await report.check(
       "Recorded zero-value setup mandate",
       {
@@ -252,7 +260,7 @@ async function runZeroAmountSetupAndRecurring({
       const description = "Synthetic recurring charge";
       const metadata = { payment_purpose: "recurring_charge" };
       const orderReference = createReference("order");
-      const response = await payments.createPayment("recurring-payment", {
+      const response = await payments.createPayment("recurring-payment", request("payments/card-recurring-payment.json", {
         profile_id: merchant.profileId,
         amount: 2500,
         currency: "USD",
@@ -266,7 +274,7 @@ async function runZeroAmountSetupAndRecurring({
         metadata,
         merchant_order_reference_id: orderReference,
         return_url: testReturnUrl,
-      });
+      }));
       const expectedRecurring = expected(
         `recurring-payment-fields-${captureMethod}`,
         {
@@ -334,7 +342,7 @@ async function runZeroAmountSetupAndRecurring({
   );
 
   await report.step("Verify the recorded recurring payment", async () => {
-    const recorded = await payments.readRecordedPayment(
+    const recorded = await databaseEvidence.readPayment(
       recurringPayment.payment_id,
     );
     await report.check(

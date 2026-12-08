@@ -913,7 +913,7 @@ connector_base_url = "https://app.eorder.reloadhero.com/"
 # Cryptopay Production
 [[overrides]]
 _context_ = { connector = "cryptopay", environment = "production" }
-connector_base_url = "https://business.cryptopay.me/"
+connector_base_url = "https://business.cryptopay.me"
 
 # Payhound Production
 [[overrides]]
