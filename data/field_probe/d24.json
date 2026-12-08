@@ -479,7 +479,7 @@
           "url": "https://api-stg.eroninternational.com/v3/deposits",
           "method": "Post",
           "headers": {
-            "authorization": "D24 a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
+            "authorization": "ERON a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
             "content-type": "application/json",
             "via": "HyperSwitch",
             "x-date": "2020-01-01T00:00:00+00:00",
@@ -579,7 +579,7 @@
           "url": "https://api-stg.eroninternational.com/v3/deposits/12345",
           "method": "Get",
           "headers": {
-            "authorization": "D24 a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
+            "authorization": "ERON a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
             "content-type": "application/json",
             "via": "HyperSwitch",
             "x-date": "2020-01-01T00:00:00+00:00",
@@ -669,7 +669,7 @@
           "url": "https://api-stg.eroninternational.com/v3/refunds",
           "method": "Post",
           "headers": {
-            "authorization": "D24 a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
+            "authorization": "ERON a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
             "content-type": "application/json",
             "via": "HyperSwitch",
             "x-date": "2020-01-01T00:00:00+00:00",
@@ -691,7 +691,7 @@
           "url": "https://api-stg.eroninternational.com/v3/refunds/probe_refund_id_001",
           "method": "Get",
           "headers": {
-            "authorization": "D24 a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
+            "authorization": "ERON a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
             "content-type": "application/json",
             "via": "HyperSwitch",
             "x-date": "2020-01-01T00:00:00+00:00",
