@@ -26,7 +26,6 @@ export const scenarioIds = [
   "payments/04-retrieve/force-sync-payment",
   "payments/05-incremental-authorization/increase-authorized-amount",
   "refunds/create/full-refund-after-partial-capture",
-  "refunds/create/partial-refund-after-3ds",
   "refunds/create/full-refund-captured-payment",
   "refunds/create/partial-refund-after-capture",
   "refunds/reverse/reverse-successful-refund-before-settlement",

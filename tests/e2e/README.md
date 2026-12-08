@@ -116,7 +116,7 @@ HS uses its supported `ROUTER__...` environment overrides; upstream TOML is unch
 
 Stack startup discovers synthetic merchant definitions under `connectors/<connector>/merchant_XX.ts` and configures HS's `ucs_only_connectors` from their connector folders. Adding a merchant file therefore also selects UCS-only execution for its connector; there is no separate connector list or merchant rollout configuration. Restart the stack after changing merchant files. Playwright and stack startup use the same loader.
 
-Merchant setup enables UCS before payment calls. Merchant, profile, API-key, connector-account, and routing administration remain HS operations. The scenario verifies the payment's recorded UCS gateway. Response metadata and database state describe the payment, so neither alone proves a fresh UCS PSync call. Proving an individual flow requires its correlated UCS events; the current scenario does not assert a fresh PSync call.
+Merchant setup enables UCS before payment calls. Merchant, profile, API-key, connector-account, and routing administration remain HS operations. The scenario verifies the payment's recorded UCS gateway. Response metadata and database state describe the payment, so neither alone proves a fresh UCS PSync call. The force-sync scenario checks for a correlated UCS connector call when evidence is available and annotates when the processor read is unverified.
 
 ## Report
 
@@ -372,7 +372,6 @@ scenarios/
 │   ├── create/
 │   │   ├── full-refund-after-partial-capture.spec.ts
 │   │   ├── full-refund-captured-payment.spec.ts
-│   │   ├── partial-refund-after-3ds.spec.ts
 │   │   └── partial-refund-after-capture.spec.ts
 │   ├── reverse/
 │   │   └── reverse-successful-refund-before-settlement.spec.ts
@@ -393,7 +392,7 @@ Recurring specs belong under their reference mechanism and mandate-setup authent
 
 Later operations have separate directories. Their specs declare required payment state and history, including authentication where relevant, rather than repeating every authorization dimension. Keep capture, cancel, retrieve and refund scenarios flat until implemented method-specific behavior warrants grouping. Wallets use wallet-specific variations instead of universally inheriting card's authentication tree.
 
-Payment retrieval and forced synchronization share `payments/04-retrieve/`, following HS's GET payment endpoint and its `force_sync` option. The refund sync spec verifies retrieval and checks for a correlated processor call when UCS evidence is available.
+Payment retrieval and forced synchronization share `payments/04-retrieve/`, following HS's GET payment endpoint and its `force_sync` option. The payment and refund sync specs verify retrieval and check for correlated processor calls when UCS evidence is available.
 
 SDK-driven journeys can share these same payment groupings. Make SDK execution explicit in the filename, for example `automatic-capture-create-then-confirm-with-sdk.spec.ts`, and exercise the actual browser checkout. Reuse shared setup, API operations and checks; keep browser interactions and the journey visible in the spec. SDK setup and implementation will be introduced with the first such scenario.
 

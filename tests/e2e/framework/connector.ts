@@ -50,17 +50,10 @@ export type ConnectorAccountConfiguration = {
 };
 
 type SandboxCardFixtures = {
-  decline?: {
-    card: Partial<CardData>;
-    errorCode: string;
-  };
   billingDescriptor?: {
     auditNameField: string;
     auditSuffixField: string;
   };
-  paymentAccountReferenceCards?: Partial<
-    Record<"Visa" | "Amex", Partial<CardData>>
-  >;
 };
 
 /** Base MCA configuration shared by this connector's card journeys. */

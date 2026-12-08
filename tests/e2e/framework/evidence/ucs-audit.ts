@@ -15,7 +15,7 @@ type AuditEvent = Record<string, unknown> & {
 export type ConnectorCallQuery = {
   method: CompletedApiCall["method"];
   path: string;
-  flow: "Authorize" | "Refund" | "Rsync";
+  flow: "Authorize" | "Psync" | "Refund" | "Rsync";
   requestFields?: readonly string[];
 };
 

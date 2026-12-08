@@ -21,26 +21,28 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     approvalSelector: "#test-source-authorize-3ds",
   },
   sandboxCardFixtures: {
-    decline: {
-      card: {
-        card_number: "4000000000000002",
-        card_exp_month: "01",
-        card_exp_year: "35",
-        card_holder_name: "joseph Doe",
-        card_cvc: "123",
-      },
-      errorCode: "card_declined",
-    },
     billingDescriptor: {
       auditNameField: "statement_descriptor",
       auditSuffixField: "statement_descriptor_suffix",
     },
-    paymentAccountReferenceCards: {
-      Visa: { card_number: "4242424242424242" },
-      Amex: { card_number: "378282246310005", card_cvc: "1234" },
-    },
   },
   overrides: {
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-declined-card": {
+      requests: {
+        createPayment: {
+          "declined-payment": {
+            reason: "Stripe's sandbox decline card triggers a generic issuer refusal.",
+            patch: { payment_method_data: { card: { card_number: "4000000000000002" } } },
+          },
+        },
+      },
+      expectations: {
+        "decline-error-code": {
+          reason: "HS returns Stripe's card_declined code for this sandbox refusal.",
+          patch: { error_code: "card_declined" },
+        },
+      },
+    },
     "payments/04-retrieve/force-sync-payment": {
       requests: {
         createPayment: {

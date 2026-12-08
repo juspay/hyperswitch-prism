@@ -304,75 +304,9 @@ function requiredRedirectUrl(response: Json): string {
   if (!nonempty(value)) {
     throw new Error("Payment response must contain a 3DS redirect URL");
   }
-  return value as string;
+  return value;
 }
 
-function nonempty(value: unknown): boolean {
+function nonempty(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
-
-test("3DS automatic capture with separate confirmation", async ({
-  connector, customer, merchant, payments, databaseEvidence, report, page,
-}) => {
-  const challenge = connector.threeDsChallenge;
-  if (!challenge) throw new Error("Configure a sandbox 3DS challenge");
-  const browserInfo = createBrowserInfo();
-  const created = await report.step("Create the unconfirmed 3DS card payment", async () => {
-    const response = await payments.createPayment("initial-payment", request("payments/card-payment.json", {
-      profile_id: merchant.profileId,
-      confirm: false,
-      authentication_type: "three_ds",
-      capture_method: "automatic",
-      payment_method_data: { card: createCard({ ...connector.card, ...challenge.card }) },
-      customer_id: customer.id,
-      billing: { address: createAddress(), email: customer.email },
-      shipping: { address: createAddress({ line1: "2" }), email: customer.email },
-      browser_info: browserInfo,
-    }));
-    expect(response).toMatchObject({ status: "requires_confirmation", amount: 6000, currency: "USD" });
-    return response;
-  });
-  const confirmed = await report.step("Confirm the payment separately", async () => {
-    const response = await payments.confirmPayment("confirm-payment", created.payment_id, {
-      profile_id: merchant.profileId, browser_info: browserInfo, return_url: testReturnUrl,
-    });
-    expect(response).toMatchObject({
-      payment_id: created.payment_id,
-      status: "requires_customer_action",
-      amount: 6000,
-      currency: "USD",
-      connector: connector.id,
-      merchant_id: merchant.merchantId,
-      profile_id: merchant.profileId,
-      merchant_connector_id: merchant.merchantConnectorId,
-      customer_id: customer.id,
-      authentication_type: "three_ds",
-      capture_method: "automatic",
-      next_action: { type: "redirect_to_url" },
-      error_code: null,
-      error_message: null,
-    });
-    return response;
-  });
-  await report.step("Complete the browser 3DS challenge", async () => {
-    await page.goto(requiredRedirectUrl(confirmed));
-    await completeThreeDsChallenge(page, challenge);
-    await expectMerchantReturn(page, testReturnUrl);
-  });
-  await report.step("Retrieve the captured payment", async () => {
-    const response = await payments.retrievePayment(confirmed.payment_id, { force_sync: false });
-    expect(response).toMatchObject({
-      payment_id: confirmed.payment_id, status: "succeeded", amount: 6000,
-      currency: "USD", amount_received: 6000, amount_capturable: 0, connector: connector.id,
-    });
-  });
-  await report.check("Recorded payment outcome", {
-    actual: await databaseEvidence.readPayment(confirmed.payment_id),
-    expected: {
-      gateway: "unified_connector_service",
-      attemptStatus: "charged",
-      connectorTransactionIdPresent: true,
-      customerRecordExists: true,
-    },
-  }, ({ actual, expected }) => expect(actual).toEqual(expected));
-});

@@ -46,7 +46,7 @@ export class Report {
     const actual = this.audit.connectorCall(query);
     if (isUnavailableEvidence(actual)) {
       this.info.annotations.push({
-        type: "Optional UCS check unavailable",
+        type: "UCS connector call unverified",
         description: `${name}: ${actual.reason}`,
       });
       return;
