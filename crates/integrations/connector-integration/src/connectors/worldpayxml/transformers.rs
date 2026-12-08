@@ -1480,12 +1480,6 @@ fn build_worldpayxml_funding_transfer<
                 .request
                 .purpose_of_payment
                 .as_deref()
-                .or_else(|| {
-                    additional_details
-                        .worldpayxml
-                        .as_ref()
-                        .and_then(|worldpayxml| worldpayxml.payment_purpose.as_deref())
-                })
                 .map(parse_worldpayxml_payment_purpose)
                 .transpose()?
                 .ok_or_else(utils::missing_field_err("purpose_of_payment"))?
