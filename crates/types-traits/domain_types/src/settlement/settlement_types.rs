@@ -2,7 +2,7 @@ use crate::{
     connector_types::{ConnectorResponseHeaders, RawConnectorRequestResponse},
     types::Connectors,
 };
-use common_enums::Currency;
+use common_enums::{CardNetwork, CardType, Currency};
 use common_utils::types::MinorUnit;
 use hyperswitch_masking::Secret;
 use std::sync::Arc;
@@ -131,10 +131,12 @@ pub struct BatchTotalsSummary {
 /// `currency`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementTotalsEntry {
-    pub category: String,
+    /// Card funding type this line aggregates. `None` when the bucket is not a
+    /// card type (e.g. gift / EBT / loyalty).
+    pub category: Option<CardType>,
     /// `None` marks a category aggregate. Aggregates overlap per-network
     /// lines and must not be added to them.
-    pub card_network: Option<String>,
+    pub card_network: Option<CardNetwork>,
     /// e.g. "sales", "refunds".
     pub entry_type: String,
     /// In the minor units of the summary's `currency`.

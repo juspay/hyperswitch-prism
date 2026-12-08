@@ -25,6 +25,7 @@ package types;
 
 import "common_types.proto";
 import "payment.proto";
+import "payment_methods.proto";
 
 option go_package = "github.com/juspay/connector-service/crates/types-traits/grpc-api-types/proto;proto";
 
@@ -70,14 +71,19 @@ message BatchTotalsSummary {
   optional Currency currency = 6;            // Currency of the amounts above; absent only when unknown
 }
 
-// One line of the connector-specific breakdown, e.g. category=credit,
-// card_network=visa, entry_type=sales. card_network is absent for a category
+// One line of the connector-specific breakdown, e.g. category=CARD_TYPE_CREDIT,
+// card_network=VISA, entry_type=sales. card_network is absent for a category
 // aggregate. Aggregate and per-network lines overlap and must not be summed.
 // Amounts are in the minor units of the summary's `currency`.
 message SettlementTotalsEntry {
-  string category = 1;                 // e.g. "credit", "debit", "gift"
-  optional string card_network = 2;    // e.g. "visa"; absent for an aggregate
-  string entry_type = 3;               // e.g. "sales", "refunds"
+  // Card funding type this line aggregates, when the connector buckets by one.
+  // Absent when the bucket is not a card type (e.g. gift / EBT / loyalty).
+  optional CardType category = 1;
+  // Card network this line aggregates; absent for a category-level aggregate.
+  optional CardNetwork card_network = 2;
+  // Transaction direction, e.g. "sales", "refunds". No shared enum exists for
+  // this across the API, so it stays a string.
+  string entry_type = 3;
   optional int64 total_amount = 4;     // Minor units of the summary's currency
   optional int64 transaction_count = 5; // Number of transactions
 }

@@ -9,7 +9,8 @@ use crate::{
     },
     types::Connectors,
     utils::{
-        extract_connector_request_reference_id, extract_merchant_id_from_metadata, ForeignTryFrom,
+        extract_connector_request_reference_id, extract_merchant_id_from_metadata, ForeignFrom,
+        ForeignTryFrom,
     },
 };
 use common_utils::metadata::MaskedMetadata;
@@ -128,46 +129,55 @@ fn settle_error_status(error: &ErrorResponse) -> BatchSettlementStatus {
     }
 }
 
-fn totals_to_proto(
-    totals: SettlementTotals,
-) -> Result<grpc_api_types::settlement::SettlementTotals, error_stack::Report<ConnectorError>> {
-    let summary = totals
-        .summary
-        .map(|summary| {
-            let currency = summary
-                .currency
-                .map(|currency| {
-                    grpc_api_types::payments::Currency::foreign_try_from(currency).map(i32::from)
-                })
-                .transpose()?;
-            Ok::<_, error_stack::Report<ConnectorError>>(
-                grpc_api_types::settlement::BatchTotalsSummary {
-                    gross_sales_amount: summary
-                        .gross_sales_amount
-                        .map(|amount| amount.get_amount_as_i64()),
-                    gross_sales_count: summary.gross_sales_count,
-                    gross_refund_amount: summary
-                        .gross_refund_amount
-                        .map(|amount| amount.get_amount_as_i64()),
-                    gross_refund_count: summary.gross_refund_count,
-                    net_amount: summary.net_amount.map(|amount| amount.get_amount_as_i64()),
-                    currency,
-                },
-            )
-        })
-        .transpose()?;
-    let breakdown = totals
-        .breakdown
-        .into_iter()
-        .map(|entry| grpc_api_types::settlement::SettlementTotalsEntry {
-            category: entry.category,
-            card_network: entry.card_network,
-            entry_type: entry.entry_type,
-            total_amount: entry.total_amount.map(|amount| amount.get_amount_as_i64()),
-            transaction_count: entry.transaction_count,
-        })
-        .collect();
-    Ok(grpc_api_types::settlement::SettlementTotals { summary, breakdown })
+impl ForeignTryFrom<SettlementTotals> for grpc_api_types::settlement::SettlementTotals {
+    type Error = ConnectorError;
+
+    fn foreign_try_from(
+        totals: SettlementTotals,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let summary = totals
+            .summary
+            .map(|summary| {
+                let currency = summary
+                    .currency
+                    .map(|currency| {
+                        grpc_api_types::payments::Currency::foreign_try_from(currency)
+                            .map(i32::from)
+                    })
+                    .transpose()?;
+                Ok::<_, error_stack::Report<ConnectorError>>(
+                    grpc_api_types::settlement::BatchTotalsSummary {
+                        gross_sales_amount: summary
+                            .gross_sales_amount
+                            .map(|amount| amount.get_amount_as_i64()),
+                        gross_sales_count: summary.gross_sales_count,
+                        gross_refund_amount: summary
+                            .gross_refund_amount
+                            .map(|amount| amount.get_amount_as_i64()),
+                        gross_refund_count: summary.gross_refund_count,
+                        net_amount: summary.net_amount.map(|amount| amount.get_amount_as_i64()),
+                        currency,
+                    },
+                )
+            })
+            .transpose()?;
+        let breakdown = totals
+            .breakdown
+            .into_iter()
+            .map(|entry| grpc_api_types::settlement::SettlementTotalsEntry {
+                category: entry.category.map(|category| {
+                    i32::from(grpc_api_types::payments::CardType::foreign_from(category))
+                }),
+                card_network: entry.card_network.map(|network| {
+                    i32::from(grpc_api_types::payments::CardNetwork::foreign_from(network))
+                }),
+                entry_type: entry.entry_type,
+                total_amount: entry.total_amount.map(|amount| amount.get_amount_as_i64()),
+                transaction_count: entry.transaction_count,
+            })
+            .collect();
+        Ok(Self { summary, breakdown })
+    }
 }
 
 pub fn generate_settle_batch_response(
@@ -184,7 +194,10 @@ pub fn generate_settle_batch_response(
                 connector_settlement_id: response.connector_settlement_id,
                 connector_batch_id: response.connector_batch_id,
                 settlement_date: response.settlement_date,
-                totals: response.totals.map(totals_to_proto).transpose()?,
+                totals: response
+                    .totals
+                    .map(grpc_api_types::settlement::SettlementTotals::foreign_try_from)
+                    .transpose()?,
                 status_code: 200,
                 error: None,
             },
@@ -219,7 +232,10 @@ pub fn generate_get_batch_response(
                     .into(),
                 connector_batch_id: response.connector_batch_id,
                 settlement_date: response.settlement_date,
-                totals: response.totals.map(totals_to_proto).transpose()?,
+                totals: response
+                    .totals
+                    .map(grpc_api_types::settlement::SettlementTotals::foreign_try_from)
+                    .transpose()?,
                 status_code: 200,
                 error: None,
             },
