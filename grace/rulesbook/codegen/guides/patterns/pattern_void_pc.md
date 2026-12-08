@@ -11,7 +11,7 @@ To implement VoidPC in a new connector:
 1. **Add Trait Declaration**: Add `PaymentVoidPostCaptureV2` trait to your connector
 2. **Add VoidPC Flow to Macro**: Include `VoidPC` flow in `create_all_prerequisites!` macro
 3. **Implement Request/Response Types**: Create connector-specific request/response structures
-4. **Handle Status Mapping**: Map connector status to `AttemptStatus::Voided` or `AttemptStatus::VoidFailed`
+4. **Handle Status Mapping**: Map connector status to `common_enums::PostCaptureVoidStatus` (`Succeeded` / `Pending` / `Failed`) and return `PaymentsResponseData::PostCaptureVoidResponse`; a declined void is `Err(ErrorResponse)`
 5. **Test with Real API**: Verify void functionality with actual connector sandbox
 
 ### Example: Adding VoidPC to Existing Connector
@@ -68,7 +68,7 @@ Use VoidPC when:
 - **Flow Type**: `VoidPC` from `connector_flow` module
 - **Request Data**: `PaymentsCancelPostCaptureData`
 - **Response Data**: `PaymentsResponseData`
-- **Status**: Maps to `AttemptStatus::Voided` or `AttemptStatus::VoidFailed`
+- **Status**: `PostCaptureVoidResponse { post_capture_void_status, connector_reference_id, status_code }`. The payment's attempt status is left untouched; if you do set one, `flow_status.rs` only allows `VoidPostCaptureInitiated` / `VoidedPostCapture` / `Failure` / `Pending` for VoidPC (never `Voided` / `VoidFailed`)
 
 ## VoidPC vs Void (Pre-Capture)
 
@@ -433,8 +433,23 @@ impl TryFrom<{ConnectorName}RouterData<RouterDataV2<VoidPC, PaymentFlowData, Pay
         let router_data = &item.router_data;
 
         Ok(Self {
-            amount: router_data.request.minor_amount,
-            currency: router_data.request.currency.to_string(),
+            // `money: Option<Money>` (there is no `minor_amount` / `currency` field).
+            // A connector that requires the amount must reject its absence.
+            amount: domain_types::utils::convert_amount(
+                &common_utils::types::MinorUnitForConnector,
+                router_data.request.money.as_ref().ok_or(
+                    IntegrationError::MissingRequiredField {
+                        field_name: "money",
+                        context: Default::default(),
+                    },
+                )?,
+            )?,
+            currency: router_data
+                .request
+                .money
+                .as_ref()
+                .map(|money| money.currency().to_string())
+                .unwrap_or_default(),
             payment_id: router_data.request.connector_transaction_id.clone(),
             reason: Some("Post-capture void".to_string()),
         })
@@ -504,70 +519,54 @@ impl TryFrom<ResponseRouterData<{ConnectorName}VoidPcResponse, RouterDataV2<Void
         let response = &item.response;
         let router_data = &item.router_data;
 
-        // Map connector status to attempt status
-        let status = match response.status {
+        // VoidPC reports its outcome through `PostCaptureVoidStatus`, not the
+        // payment's attempt status (domain_types/src/types.rs maps it onto
+        // `PaymentServiceReverseResponse.post_capture_void_status`). Real
+        // examples: tsys_transit, twoc_twop_paco, worldpayxml transformers.
+        let post_capture_void_status = match response.status {
             {ConnectorName}VoidPcStatus::Voided | {ConnectorName}VoidPcStatus::Approved => {
-                common_enums::AttemptStatus::Voided
+                common_enums::PostCaptureVoidStatus::Succeeded
             }
             {ConnectorName}VoidPcStatus::Failed | {ConnectorName}VoidPcStatus::Declined => {
-                common_enums::AttemptStatus::VoidFailed
+                common_enums::PostCaptureVoidStatus::Failed
             }
-            {ConnectorName}VoidPcStatus::Pending => {
-                common_enums::AttemptStatus::Pending
-            }
+            {ConnectorName}VoidPcStatus::Pending => common_enums::PostCaptureVoidStatus::Pending,
         };
 
-        // Handle failure cases
-        if matches!(status, common_enums::AttemptStatus::VoidFailed) {
-            let error_response = ErrorResponse {
+        // A declined void (2xx included) is an ErrorResponse. `attempt_status`
+        // stays None: void errors are reported through post_capture_void_status,
+        // never through the payment status.
+        let void_response = if post_capture_void_status.is_post_capture_void_failure() {
+            Err(ErrorResponse {
                 code: response.status.to_string(),
-                // `NO_ERROR_CODE` / `NO_ERROR_MESSAGE` come from `common_utils::consts`
-                // (crates/common/common_utils/src/consts.rs:154-156). Import them:
+                // `NO_ERROR_CODE` / `NO_ERROR_MESSAGE` come from `common_utils::consts`.
+                // Import them:
                 //     use common_utils::consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE};
-                // Real connectors reference them 497 times across 90 files; never `unwrap_or_default()` an error code/message —
-                // an empty string in a log is indistinguishable from "the connector sent nothing".
+                // Never `unwrap_or_default()` an error code/message — an empty
+                // string in a log is indistinguishable from "the connector sent nothing".
                 message: response.message.clone().unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
                 reason: response.message.clone(),
                 status_code: item.http_code,
-                attempt_status: Some(status),
+                attempt_status: None,
                 connector_transaction_id: Some(response.id.clone()),
                 ..Default::default()
-            };
-
-            return Ok(Self {
-                resource_common_data: PaymentFlowData {
-                    status,
-                    ..router_data.resource_common_data.clone()
-                },
-                response: Err(error_response),
-                ..router_data.clone()
-            });
-        }
-
-        // Success response
-        let payments_response_data = PaymentsResponseData::TransactionResponse {
-            // `PaymentsResponseData::TransactionResponse` is an ENUM struct-variant
-            // (connector_types.rs:2009): there is no functional-update (`..`) syntax for
-            // enum variants, so every one of its 11 fields must be listed or it is E0063.
-            resource_id: ResponseId::ConnectorTransactionId(response.id.clone()),
-            redirection_data: None,
-            connector_metadata: None,
-            mandate_reference: None,
-            network_txn_id: None,
-            network_txn_link_id: None,
-            connector_response_reference_id: Some(response.id.clone()),
-            incremental_authorization_allowed: None,
-            splits: None,
-            status_code: item.http_code,
-            payment_account_reference: None,
+            })
+        } else {
+            Ok(PaymentsResponseData::PostCaptureVoidResponse {
+                post_capture_void_status,
+                connector_reference_id: Some(response.id.clone()),
+                status_code: item.http_code,
+            })
         };
 
         Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status,
-                ..router_data.resource_common_data.clone()
+            response: void_response,
+            request: PaymentsCancelPostCaptureData {
+                integrity_object: Some(PaymentVoidPostCaptureIntegrityObject {
+                    connector_transaction_id: router_data.request.connector_transaction_id.clone(),
+                }),
+                ..router_data.request.clone()
             },
-            response: Ok(payments_response_data),
             ..router_data.clone()
         })
     }
@@ -634,23 +633,27 @@ fn get_url(
 
 ### Standard VoidPC Status Mapping
 
-| Connector Status | AttemptStatus | Description |
+| Connector Status | PostCaptureVoidStatus | Response |
 |-----------------|---------------|-------------|
-| `voided`, `approved`, `success` | `Voided` | Void completed successfully |
-| `failed`, `declined`, `error` | `VoidFailed` | Void operation failed |
-| `pending`, `processing` | `Pending` | Void is being processed |
+| `voided`, `approved`, `success` | `Succeeded` | `Ok(PostCaptureVoidResponse { .. })` |
+| `failed`, `declined`, `error` | `Failed` | `Err(ErrorResponse { attempt_status: None, .. })` |
+| `pending`, `processing` | `Pending` | `Ok(PostCaptureVoidResponse { .. })` |
+
+If you also set `resource_common_data.status`, VoidPC only allows
+`VoidPostCaptureInitiated`, `VoidedPostCapture`, `Failure`, `Pending`
+(`impl FlowStatusRules for connector_flow::VoidPC`, domain_types/src/flow_status.rs).
 
 ### Status Mapping Implementation
 
 ```rust
-impl From<{ConnectorName}VoidPcStatus> for common_enums::AttemptStatus {
+impl From<{ConnectorName}VoidPcStatus> for common_enums::PostCaptureVoidStatus {
     fn from(status: {ConnectorName}VoidPcStatus) -> Self {
         match status {
             {ConnectorName}VoidPcStatus::Voided | {ConnectorName}VoidPcStatus::Approved => {
-                Self::Voided
+                Self::Succeeded
             }
             {ConnectorName}VoidPcStatus::Failed | {ConnectorName}VoidPcStatus::Declined => {
-                Self::VoidFailed
+                Self::Failed
             }
             {ConnectorName}VoidPcStatus::Pending => Self::Pending,
         }
@@ -663,16 +666,16 @@ impl From<{ConnectorName}VoidPcStatus> for common_enums::AttemptStatus {
 ```rust
 fn map_void_pc_status(
     connector_status: &str,
-) -> common_enums::AttemptStatus {
+) -> common_enums::PostCaptureVoidStatus {
     match connector_status.to_lowercase().as_str() {
         "voided" | "approved" | "success" | "completed" => {
-            common_enums::AttemptStatus::Voided
+            common_enums::PostCaptureVoidStatus::Succeeded
         }
         "failed" | "declined" | "error" | "refused" | "rejected" => {
-            common_enums::AttemptStatus::VoidFailed
+            common_enums::PostCaptureVoidStatus::Failed
         }
         "pending" | "processing" | "initiated" => {
-            common_enums::AttemptStatus::Pending
+            common_enums::PostCaptureVoidStatus::Pending
         }
         other => {
             // Non-terminal on purpose: an unrecognised status is not proof the void failed.
@@ -680,7 +683,7 @@ fn map_void_pc_status(
             // the match exhaustive with no wildcard — see `TravelhubResult` /
             // `map_travelhub_status`, connectors/travelhub/transformers.rs:494-568.
             router_env::logger::warn!(connector_status = %other, "unmapped VoidPC status");
-            common_enums::AttemptStatus::Pending
+            common_enums::PostCaptureVoidStatus::Pending
         }
     }
 }
@@ -701,11 +704,9 @@ fn handle_void_pc_error(
             message: "Payment has already been voided".to_string(),
             reason: Some(error_message.to_string()),
             status_code: 400,
-            // `FlowStatus` is `domain_types::router_data::FlowStatus` (router_data.rs:4186):
-            //     use domain_types::router_data::FlowStatus;
-            // Variants: Payment(AttemptStatus) | Refund(RefundStatus) | Dispute(DisputeStatus) |
-            // Payout(PayoutStatus). Pick the one matching THIS flow.
-            attempt_status: Some(FlowStatus::Payment(common_enums::AttemptStatus::VoidFailed)),
+            // VoidPC errors never carry a payment attempt status: the outcome is
+            // reported through post_capture_void_status (domain_types/src/types.rs).
+            attempt_status: None,
             connector_transaction_id: None,
             ..Default::default()
         }),
@@ -714,7 +715,7 @@ fn handle_void_pc_error(
             message: "Payment has already been settled, use refund instead".to_string(),
             reason: Some(error_message.to_string()),
             status_code: 400,
-            attempt_status: Some(FlowStatus::Payment(common_enums::AttemptStatus::VoidFailed)),
+            attempt_status: None,
             connector_transaction_id: None,
             ..Default::default()
         }),
@@ -723,7 +724,7 @@ fn handle_void_pc_error(
             message: "Void operation not supported for this payment".to_string(),
             reason: Some(error_message.to_string()),
             status_code: 400,
-            attempt_status: Some(FlowStatus::Payment(common_enums::AttemptStatus::VoidFailed)),
+            attempt_status: None,
             connector_transaction_id: None,
             ..Default::default()
         }),
@@ -929,7 +930,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 **Error**: `ALREADY_SETTLED` or similar error from connector
 
 **Solution**:
-- Map to `VoidFailed` status
+- Return `Err(ErrorResponse { attempt_status: None, .. })` (post_capture_void_status `Failed`)
 - Return error suggesting to use Refund flow
 - Check settlement status before attempting void
 

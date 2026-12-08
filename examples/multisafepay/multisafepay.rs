@@ -16,11 +16,13 @@ use std::str::FromStr;
 #[allow(dead_code)]
 pub const SUPPORTED_FLOWS: &[&str] = &[
     "authorize",
+    "capture",
     "create_client_authentication_token",
     "get",
     "proxy_authorize",
     "refund",
     "refund_get",
+    "void",
 ];
 
 #[allow(dead_code)]
@@ -68,11 +70,6 @@ pub fn build_authorize_request(capture_method: &str) -> PaymentServiceAuthorizeR
                 .unwrap_or_default()
                 .into(),
         ), // Method for capturing the payment.
-        customer: Some(Customer {
-            // Customer Information.
-            email: Some(Secret::new("test@example.com".to_string())),
-            ..Default::default()
-        }),
         address: Some(PaymentAddress {
             // Address Information.
             billing_address: Some(Address {
@@ -82,7 +79,34 @@ pub fn build_authorize_request(capture_method: &str) -> PaymentServiceAuthorizeR
         }),
         auth_type: AuthenticationType::NoThreeDs.into(), // Authentication Details.
         return_url: Some("https://example.com/return".to_string()), // URLs for Redirection and Webhooks.
+        browser_info: Some(BrowserInformation {
+            color_depth: Some(24), // Display Information.
+            screen_height: Some(900),
+            screen_width: Some(1440),
+            java_enabled: Some(false), // Browser Settings.
+            java_script_enabled: Some(true),
+            language: Some("en-US".to_string()),
+            time_zone_offset_minutes: Some(-480),
+            accept_header: Some("application/json".to_string()), // Browser Headers.
+            user_agent: Some("Mozilla/5.0 (probe-bot)".to_string()),
+            accept_language: Some("en-US,en;q=0.9".to_string()),
+            ip_address: Some("1.2.3.4".to_string()), // Device Information.
+            ..Default::default()
+        }),
         description: Some("Probe payment".to_string()),
+        ..Default::default()
+    }
+}
+
+pub fn build_capture_request(connector_transaction_id: &str) -> PaymentServiceCaptureRequest {
+    PaymentServiceCaptureRequest {
+        merchant_capture_id: Some("probe_capture_001".to_string()), // Identification.
+        connector_transaction_id: connector_transaction_id.to_string(),
+        amount_to_capture: Some(Money {
+            // Capture Details.
+            minor_amount: 1000,
+            currency: Currency::Usd.into(),
+        }),
         ..Default::default()
     }
 }
@@ -91,7 +115,7 @@ pub fn build_create_client_authentication_token_request(
 ) -> MerchantAuthenticationServiceCreateClientAuthenticationTokenRequest {
     MerchantAuthenticationServiceCreateClientAuthenticationTokenRequest {
         merchant_client_session_id: "probe_sdk_session_001".to_string(), // Infrastructure.
-        // domain_context: {"payment": {"amount": {"minor_amount": 1000, "currency": "USD"}}}
+        // domain_context: {"payment": {"amount": {"minor_amount": 1000, "currency": "USD"}, "return_url": "https://example.com/return"}}
         ..Default::default()
     }
 }
@@ -126,10 +150,6 @@ pub fn build_proxy_authorize_request() -> PaymentServiceProxyAuthorizeRequest {
             card_network: Some(CardNetwork::Visa.into()),
             ..Default::default()
         }),
-        customer: Some(Customer {
-            email: Some(Secret::new("test@example.com".to_string())),
-            ..Default::default()
-        }),
         address: Some(PaymentAddress {
             billing_address: Some(Address {
                 ..Default::default()
@@ -139,6 +159,20 @@ pub fn build_proxy_authorize_request() -> PaymentServiceProxyAuthorizeRequest {
         capture_method: Some(CaptureMethod::Automatic.into()),
         auth_type: AuthenticationType::NoThreeDs.into(),
         return_url: Some("https://example.com/return".to_string()),
+        browser_info: Some(BrowserInformation {
+            color_depth: Some(24), // Display Information.
+            screen_height: Some(900),
+            screen_width: Some(1440),
+            java_enabled: Some(false), // Browser Settings.
+            java_script_enabled: Some(true),
+            language: Some("en-US".to_string()),
+            time_zone_offset_minutes: Some(-480),
+            accept_header: Some("application/json".to_string()), // Browser Headers.
+            user_agent: Some("Mozilla/5.0 (probe-bot)".to_string()),
+            accept_language: Some("en-US,en;q=0.9".to_string()),
+            ip_address: Some("1.2.3.4".to_string()), // Device Information.
+            ..Default::default()
+        }),
         description: Some("Probe payment".to_string()), // Description of the transaction.
         ..Default::default()
     }
@@ -167,6 +201,15 @@ pub fn build_refund_get_request() -> RefundServiceGetRequest {
     }
 }
 
+pub fn build_void_request(connector_transaction_id: &str) -> PaymentServiceVoidRequest {
+    PaymentServiceVoidRequest {
+        merchant_void_id: Some("probe_void_001".to_string()), // Identification.
+        connector_transaction_id: connector_transaction_id.to_string(),
+        cancellation_reason: Some("requested_by_customer".to_string()), // Void Details.
+        ..Default::default()
+    }
+}
+
 // Scenario: One-step Payment (Authorize + Capture)
 // Simple payment that authorizes and captures in one call. Use for immediate charges.
 #[allow(dead_code)]
@@ -190,6 +233,53 @@ pub async fn process_checkout_autocapture(
     Ok(format!(
         "Payment: {:?} — {}",
         authorize_response.status(),
+        authorize_response
+            .connector_transaction_id
+            .as_deref()
+            .unwrap_or("")
+    ))
+}
+
+// Scenario: Card Payment (Authorize + Capture)
+// Two-step card payment. First authorize, then capture. Use when you need to verify funds before finalizing.
+#[allow(dead_code)]
+pub async fn process_checkout_card(
+    client: &ConnectorClient,
+    _merchant_transaction_id: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    // Step 1: Authorize — reserve funds on the payment method
+    let authorize_response = client
+        .authorize(build_authorize_request("MANUAL"), &HashMap::new(), None)
+        .await?;
+
+    match authorize_response.status() {
+        PaymentStatus::Failure | PaymentStatus::AuthorizationFailed => {
+            return Err(format!("Payment failed: {:?}", authorize_response.error).into())
+        }
+        PaymentStatus::Pending => return Ok("pending — awaiting webhook".to_string()),
+        _ => {}
+    }
+
+    // Step 2: Capture — settle the reserved funds
+    let capture_response = client
+        .capture(
+            build_capture_request(
+                authorize_response
+                    .connector_transaction_id
+                    .as_deref()
+                    .unwrap_or(""),
+            ),
+            &HashMap::new(),
+            None,
+        )
+        .await?;
+
+    if capture_response.status() == PaymentStatus::Failure {
+        return Err(format!("Capture failed: {:?}", capture_response.error).into());
+    }
+
+    Ok(format!(
+        "Payment completed: {}",
         authorize_response
             .connector_transaction_id
             .as_deref()
@@ -236,6 +326,43 @@ pub async fn process_refund(
     }
 
     Ok(format!("Refunded: {:?}", refund_response.status()))
+}
+
+// Scenario: Void Payment
+// Cancel an authorized but not-yet-captured payment.
+#[allow(dead_code)]
+pub async fn process_void_payment(
+    client: &ConnectorClient,
+    _merchant_transaction_id: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    // Step 1: Authorize — reserve funds on the payment method
+    let authorize_response = client
+        .authorize(build_authorize_request("MANUAL"), &HashMap::new(), None)
+        .await?;
+
+    match authorize_response.status() {
+        PaymentStatus::Failure | PaymentStatus::AuthorizationFailed => {
+            return Err(format!("Payment failed: {:?}", authorize_response.error).into())
+        }
+        PaymentStatus::Pending => return Ok("pending — awaiting webhook".to_string()),
+        _ => {}
+    }
+
+    // Step 2: Void — release reserved funds (cancel authorization)
+    let void_response = client
+        .void(
+            build_void_request(
+                authorize_response
+                    .connector_transaction_id
+                    .as_deref()
+                    .unwrap_or(""),
+            ),
+            &HashMap::new(),
+            None,
+        )
+        .await?;
+
+    Ok(format!("Voided: {:?}", void_response.status()))
 }
 
 // Scenario: Get Payment Status
@@ -296,6 +423,22 @@ pub async fn process_authorize(
     }
 }
 
+// Flow: PaymentService.Capture
+#[allow(dead_code)]
+pub async fn process_capture(
+    client: &ConnectorClient,
+    _merchant_transaction_id: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let response = client
+        .capture(
+            build_capture_request("probe_connector_txn_001"),
+            &HashMap::new(),
+            None,
+        )
+        .await?;
+    Ok(format!("status: {:?}", response.status()))
+}
+
 // Flow: MerchantAuthenticationService.CreateClientAuthenticationToken
 #[allow(dead_code)]
 pub async fn process_create_client_authentication_token(
@@ -352,6 +495,22 @@ pub async fn process_refund_get(
     Ok(format!("status: {:?}", response.status()))
 }
 
+// Flow: PaymentService.Void
+#[allow(dead_code)]
+pub async fn process_void(
+    client: &ConnectorClient,
+    _merchant_transaction_id: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let response = client
+        .void(
+            build_void_request("probe_connector_txn_001"),
+            &HashMap::new(),
+            None,
+        )
+        .await?;
+    Ok(format!("status: {:?}", response.status()))
+}
+
 #[allow(dead_code)]
 #[tokio::main]
 async fn main() {
@@ -361,17 +520,21 @@ async fn main() {
         .unwrap_or_else(|| "process_checkout_autocapture".to_string());
     let result: Result<String, Box<dyn std::error::Error>> = match flow.as_str() {
         "process_checkout_autocapture" => process_checkout_autocapture(&client, "order_001").await,
+        "process_checkout_card" => process_checkout_card(&client, "order_001").await,
         "process_refund" => process_refund(&client, "order_001").await,
+        "process_void_payment" => process_void_payment(&client, "order_001").await,
         "process_get_payment" => process_get_payment(&client, "order_001").await,
         "process_authorize" => process_authorize(&client, "txn_001").await,
+        "process_capture" => process_capture(&client, "txn_001").await,
         "process_create_client_authentication_token" => {
             process_create_client_authentication_token(&client, "txn_001").await
         }
         "process_get" => process_get(&client, "txn_001").await,
         "process_proxy_authorize" => process_proxy_authorize(&client, "txn_001").await,
         "process_refund_get" => process_refund_get(&client, "txn_001").await,
+        "process_void" => process_void(&client, "txn_001").await,
         _ => {
-            eprintln!("Unknown flow: {}. Available: process_checkout_autocapture, process_refund, process_get_payment, process_authorize, process_create_client_authentication_token, process_get, process_proxy_authorize, process_refund_get", flow);
+            eprintln!("Unknown flow: {}. Available: process_checkout_autocapture, process_checkout_card, process_refund, process_void_payment, process_get_payment, process_authorize, process_capture, process_create_client_authentication_token, process_get, process_proxy_authorize, process_refund_get, process_void", flow);
             return;
         }
     };

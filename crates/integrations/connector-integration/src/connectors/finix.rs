@@ -6,7 +6,7 @@ use std::fmt::Debug;
 use common_enums::CurrencyUnit;
 use common_enums::{PaymentMethod, PaymentMethodType};
 use common_utils::{
-    crypto::{self, SignMessage},
+    crypto::{self, VerifySignature},
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
@@ -151,6 +151,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         payment_method: PaymentMethod,
         payment_method_type: Option<PaymentMethodType>,
         _is_wallet_decrypted_network_token: bool,
+        _payment_method_data: Option<
+            &domain_types::payment_method_data::PaymentMethodData<
+                domain_types::payment_method_data::DefaultPCIHolder,
+            >,
+        >,
     ) -> bool {
         // Check for specific wallet types that need tokenization
         let is_google_pay_wallet = payment_method == PaymentMethod::Wallet
@@ -214,12 +219,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         )
         .into_bytes();
 
-        let signed_message = crypto::HmacSha256
-            .sign_message(&connector_webhook_secrets.secret, &message)
+        crypto::HmacSha256
+            .verify_signature(&connector_webhook_secrets.secret, &signature, &message)
             .change_context(WebhookError::WebhookSourceVerificationFailed)
-            .attach_printable("failed to compute the HMAC-SHA256 over the Finix webhook message")?;
-
-        Ok(signed_message.eq(&signature))
+            .attach_printable("failed to verify the HMAC-SHA256 over the Finix webhook message")
     }
 
     fn get_event_type(
