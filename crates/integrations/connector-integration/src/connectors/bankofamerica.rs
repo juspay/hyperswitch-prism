@@ -2,9 +2,10 @@ pub mod transformers;
 use super::macros;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
+    crypto::{self, VerifySignature},
     errors::CustomResult,
     events,
-    ext_traits::BytesExt,
+    ext_traits::{ByteSliceExt, BytesExt},
     request::Method,
     types::StringMajorUnit,
 };
@@ -14,12 +15,18 @@ pub const BASE64_ENGINE: base64::engine::GeneralPurpose = base64::engine::genera
 const UNAUTHORIZED_STATUS_CODE: u16 = 401;
 
 use domain_types::{
-    connector_flow::{Authorize, Capture, PSync, RSync, Refund, SetupMandate, Void, VoidPC},
-    connector_types::{
-        PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
-        PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData, RefundFlowData,
-        RefundSyncData, RefundsData, RefundsResponseData, SetupMandateRequestData,
+    connector_flow::{
+        Authorize, Capture, PSync, RSync, Refund, RepeatPayment, SetupMandate, Void, VoidPC,
     },
+    connector_types::{
+        ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentVoidData,
+        PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
+        PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData, RefundFlowData,
+        RefundSyncData, RefundWebhookDetailsResponse, RefundWebhookReference, RefundsData,
+        RefundsResponseData, RepeatPaymentData, RequestDetails, ResponseId,
+        SetupMandateRequestData, WebhookDetailsResponse, WebhookResourceReference,
+    },
+    errors::WebhookError,
     payment_method_data::PaymentMethodDataTypes,
     router_data::ErrorResponse,
     router_data_v2::RouterDataV2,
@@ -44,14 +51,15 @@ use crate::types::ResponseRouterData;
 use domain_types::errors::ConnectorError;
 use domain_types::errors::IntegrationError;
 use transformers::{
-    BankOfAmericaAuthType, BankOfAmericaPaymentsResponseForSetupMandate,
+    self as bankofamerica, BankOfAmericaAuthType, BankOfAmericaPaymentsResponseForSetupMandate,
     BankOfAmericaPaymentsResponseForVoid, BankOfAmericaPaymentsResponseForVoidPC,
     BankOfAmericaRefundRequestForRefund, BankOfAmericaRefundResponseForRefund,
     BankOfAmericaRsyncResponseForRSync, BankOfAmericaTransactionResponse,
     BankofamericaCaptureRequest, BankofamericaErrorResponse, BankofamericaPaymentsRequest,
     BankofamericaPaymentsRequestForSetupMandate, BankofamericaPaymentsResponse,
-    BankofamericaPaymentsResponseForCapture, BankofamericaVoidPCRequestForVoidPC,
-    BankofamericaVoidRequestForVoid,
+    BankofamericaPaymentsResponse as BankofamericaRepeatPaymentResponse,
+    BankofamericaPaymentsResponseForCapture, BankofamericaRepeatPaymentRequest,
+    BankofamericaVoidPCRequestForVoidPC, BankofamericaVoidRequestForVoid,
 };
 
 pub(crate) mod headers {
@@ -101,8 +109,198 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 {
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::RepeatPaymentV2<T> for Bankofamerica<T>
+{
+}
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Bankofamerica<T>
 {
+    fn get_webhook_source_verification_signature(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secret: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, Report<WebhookError>> {
+        let signature = get_bankofamerica_webhook_signature(request)?;
+
+        BASE64_ENGINE
+            .decode(signature.signature)
+            .change_context(WebhookError::WebhookSignatureNotFound)
+            .attach_printable("Bank of America webhook: `sig` is not valid Base64")
+    }
+
+    fn get_webhook_source_verification_message(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secret: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, Report<WebhookError>> {
+        let signature = get_bankofamerica_webhook_signature(request)?;
+
+        let mut message = signature.timestamp.into_bytes();
+        message.push(b'.');
+        message.extend_from_slice(&request.body);
+        Ok(message)
+    }
+
+    fn verify_webhook_source(
+        &self,
+        request: RequestDetails,
+        connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<bool, Report<WebhookError>> {
+        let connector_webhook_secret = connector_webhook_secret
+            .ok_or_else(|| Report::new(WebhookError::WebhookVerificationSecretNotFound))?;
+
+        let key = BASE64_ENGINE
+            .decode(&connector_webhook_secret.secret)
+            .change_context(WebhookError::WebhookVerificationSecretInvalid)
+            .attach_printable("Bank of America webhook: the webhook secret is not valid Base64")?;
+        if key.is_empty() {
+            return Err(Report::new(WebhookError::WebhookVerificationSecretInvalid))
+                .attach_printable("Bank of America webhook: the webhook secret is empty");
+        }
+
+        let signature =
+            self.get_webhook_source_verification_signature(&request, &connector_webhook_secret)?;
+        let message =
+            self.get_webhook_source_verification_message(&request, &connector_webhook_secret)?;
+
+        crypto::HmacSha256
+            .verify_signature(&key, &signature, &message)
+            .change_context(WebhookError::WebhookSourceVerificationFailed)
+    }
+
+    fn get_event_type(&self, request: RequestDetails) -> Result<EventType, Report<WebhookError>> {
+        let body = parse_bankofamerica_webhook_body(&request)?;
+
+        EventType::try_from(body.event_type)
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Option<WebhookResourceReference>, Report<WebhookError>> {
+        let body = parse_bankofamerica_webhook_body(&request)?;
+        let merchant_reference_id = body.merchant_reference_id();
+
+        if body.event_type.is_payment_event() {
+            Ok(Some(WebhookResourceReference::Payment(
+                PaymentWebhookReference {
+                    connector_transaction_id: Some(body.object_reference_id()?),
+                    merchant_transaction_id: merchant_reference_id,
+                    connector_preprocessing_id: None,
+                },
+            )))
+        } else if body.event_type.refund_status().is_some() {
+            Ok(Some(WebhookResourceReference::Refund(
+                RefundWebhookReference {
+                    connector_refund_id: Some(body.object_reference_id()?),
+                    merchant_refund_id: merchant_reference_id,
+                    connector_transaction_id: None,
+                    merchant_transaction_id: None,
+                },
+            )))
+        } else {
+            Err(Report::new(WebhookError::WebhookEventTypeNotFound))
+                .attach_printable("Bank of America webhook: unsupported eventType")
+        }
+    }
+
+    fn process_payment_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+        event_context: Option<EventContext>,
+    ) -> Result<WebhookDetailsResponse, Report<WebhookError>> {
+        let body = parse_bankofamerica_webhook_body(&request)?;
+
+        let status = body
+            .event_type
+            .payment_status(event_context.as_ref())
+            .attach_printable(
+                "Bank of America webhook: an accepted authorization is ambiguous without the \
+                 payment context: AUTOMATIC (or omitted) capture means the payment was Charged, \
+                 MANUAL means Authorized.",
+            )?
+            .ok_or_else(|| Report::new(WebhookError::WebhookEventTypeNotFound))
+            .attach_printable("Bank of America webhook: eventType is not a payment event")?;
+        let connector_transaction_id = body.object_reference_id()?;
+
+        Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
+            resource_id: Some(ResponseId::ConnectorTransactionId(connector_transaction_id)),
+            status,
+            connector_response_reference_id: None,
+            connector_request_reference_id: None,
+            mandate_reference: None,
+            error_code: None,
+            error_message: None,
+            error_reason: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            status_code: 200,
+            response_headers: None,
+            captured_money: None,
+            network_txn_id: None,
+            payment_method_update: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+        })
+    }
+
+    fn process_refund_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<RefundWebhookDetailsResponse, Report<WebhookError>> {
+        let body = parse_bankofamerica_webhook_body(&request)?;
+
+        let status = body
+            .event_type
+            .refund_status()
+            .ok_or_else(|| Report::new(WebhookError::WebhookEventTypeNotFound))
+            .attach_printable("Bank of America webhook: eventType is not a refund event")?;
+        let connector_refund_id = body.object_reference_id()?;
+
+        Ok(RefundWebhookDetailsResponse {
+            raw_connector_status: None,
+            connector_refund_id: Some(connector_refund_id),
+            merchant_transaction_id: None,
+            status,
+            connector_response_reference_id: None,
+            error_code: None,
+            error_message: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            status_code: 200,
+            response_headers: None,
+        })
+    }
+}
+
+fn parse_bankofamerica_webhook_body(
+    request: &RequestDetails,
+) -> Result<bankofamerica::BankOfAmericaWebhookBody, Report<WebhookError>> {
+    request
+        .body
+        .parse_struct("BankOfAmericaWebhookBody")
+        .change_context(WebhookError::WebhookBodyDecodingFailed)
+}
+
+fn get_bankofamerica_webhook_signature(
+    request: &RequestDetails,
+) -> Result<bankofamerica::BankOfAmericaWebhookSignature, Report<WebhookError>> {
+    let header = request
+        .headers
+        .iter()
+        .find(|(name, _)| {
+            name.eq_ignore_ascii_case(bankofamerica::BANK_OF_AMERICA_WEBHOOK_SIGNATURE_HEADER)
+        })
+        .map(|(_, value)| value.as_str())
+        .ok_or_else(|| Report::new(WebhookError::WebhookSignatureNotFound))
+        .attach_printable("Bank of America webhook: v-c-signature header is missing")?;
+
+    bankofamerica::parse_bankofamerica_webhook_signature(header)
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::VerifyRedirectResponse for Bankofamerica<T>
@@ -314,6 +512,12 @@ macros::create_all_prerequisites!(
             flow: RSync,
             response_body: BankOfAmericaRsyncResponseForRSync,
             router_data: RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+        ),
+        (
+            flow: RepeatPayment,
+            request_body: BankofamericaRepeatPaymentRequest,
+            response_body: BankofamericaRepeatPaymentResponse,
+            router_data: RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
         )
     ],
     amount_converters: [
@@ -734,6 +938,38 @@ macros::macro_connector_implementation!(
     }
 );
 
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Bankofamerica,
+    curl_request: Json(BankofamericaRepeatPaymentRequest),
+    curl_response: BankofamericaRepeatPaymentResponse,
+    flow_name: RepeatPayment,
+    resource_common_data: PaymentFlowData,
+    flow_request: RepeatPaymentData<T>,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            Ok(format!(
+                "{}pts/v2/payments/",
+                self.connector_base_url_payments(req)
+            ))
+        }
+    }
+);
+
 macros::macro_connector_flow_status_impls!(
     connector: Bankofamerica,
     generic_type: T,
@@ -744,7 +980,6 @@ macros::macro_connector_flow_status_impls!(
         SubmitEvidence,
         DefendDispute,
         Accept,
-        RepeatPayment,
         ServerSessionAuthenticationToken,
         ServerAuthenticationToken,
         PaymentMethodToken,

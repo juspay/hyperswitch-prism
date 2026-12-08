@@ -2373,7 +2373,7 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 api_key: bambora.api_key.ok_or_else(err)?,
                 base_url: bambora.base_url,
             }),
-            AuthType::Bankofamerica(bankofamerica) => Ok(Self::BankOfAmerica {
+            AuthType::BankOfAmerica(bankofamerica) => Ok(Self::BankOfAmerica {
                 api_key: bankofamerica.api_key.ok_or_else(err)?,
                 merchant_account: bankofamerica.merchant_account.ok_or_else(err)?,
                 api_secret: bankofamerica.api_secret.ok_or_else(err)?,

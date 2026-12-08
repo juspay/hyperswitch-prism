@@ -6642,7 +6642,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Adyen(_) => Ok(Self::Payment(ConnectorEnum::Adyen)),
             AuthType::Airwallex(_) => Ok(Self::Payment(ConnectorEnum::Airwallex)),
             AuthType::Bambora(_) => Ok(Self::Payment(ConnectorEnum::Bambora)),
-            AuthType::Bankofamerica(_) => Ok(Self::Payment(ConnectorEnum::Bankofamerica)),
+            AuthType::BankOfAmerica(_) => Ok(Self::Payment(ConnectorEnum::Bankofamerica)),
             AuthType::Billwerk(_) => Ok(Self::Payment(ConnectorEnum::Billwerk)),
             AuthType::Bluesnap(_) => Ok(Self::Payment(ConnectorEnum::Bluesnap)),
             AuthType::Braintree(_) => Ok(Self::Payment(ConnectorEnum::Braintree)),

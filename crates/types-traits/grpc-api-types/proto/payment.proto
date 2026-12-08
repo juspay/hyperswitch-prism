@@ -6399,7 +6399,7 @@ message ConnectorSpecificConfig {
     BamboraConfig bambora = 3;
 
     // BANKOFAMERICA = 8
-    BankOfAmericaConfig bankofamerica = 4;
+    BankOfAmericaConfig bank_of_america = 4;
 
     // BILLWERK = 9
     BillwerkConfig billwerk = 5;
