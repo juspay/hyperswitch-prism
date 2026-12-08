@@ -171,6 +171,7 @@ worldpayxml.base_url = "https://secure.worldpay.com/jsp/merchant/xml/paymentServ
 tsys.base_url = "https://gateway.transit-pass.com/"
 bankofamerica.base_url = "https://api.merchant-services.bankofamerica.com/"
 powertranz.base_url = "https://staging.ptranz.com/api"
+revolut.secondary_base_url = "https://checkout.revolut.com"
 revolut.base_url = "https://merchant.revolut.com/"
 wellsfargo.base_url = "https://api.cybersource.com/"
 zift.base_url = "https://secure.zift.io/"

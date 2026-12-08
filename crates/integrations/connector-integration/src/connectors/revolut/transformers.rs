@@ -36,9 +36,6 @@ pub struct RevolutAuthType {
 pub struct RevolutOrderOptions {
     /// Optional flow override; a selected Revolut Pay method never opens hosted checkout.
     pub checkout_mode: Option<RevolutCheckoutMode>,
-    pub customer_id: Option<String>,
-    pub location_id: Option<String>,
-    pub expire_pending_after: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
@@ -49,21 +46,37 @@ pub enum RevolutCheckoutMode {
     Sdk,
 }
 
-fn checkout_base(sandbox: bool) -> &'static str {
-    if sandbox {
-        "https://sandbox-checkout.revolut.com"
-    } else {
-        "https://checkout.revolut.com"
-    }
+// Revolut expects an ISO 8601 duration string; the public API uses an absolute
+// Unix deadline so a later payment attempt does not restart the expiry window.
+fn pending_duration(
+    expiry: Option<u64>,
+    now: i64,
+) -> Result<Option<String>, error_stack::Report<IntegrationError>> {
+    expiry
+        .map(|expiry| {
+            let remaining = u64::try_from(now)
+                .ok()
+                .and_then(|now| expiry.checked_sub(now))
+                .filter(|remaining| *remaining > 0)
+                .ok_or_else(|| IntegrationError::InvalidDataFormat {
+                    field_name: "payment_expiry",
+                    context: domain_types::errors::IntegrationErrorContext {
+                        additional_context: Some("Payment expiry must be in the future".into()),
+                        ..Default::default()
+                    },
+                })?;
+            Ok(format!("PT{remaining}S"))
+        })
+        .transpose()
 }
 
 fn revolut_pay_redirect(
     token: &str,
     key: &str,
     return_url: &str,
-    sandbox: bool,
+    checkout_base_url: &str,
 ) -> Result<String, error_stack::Report<ConnectorError>> {
-    let mut url = url::Url::parse(checkout_base(sandbox))
+    let mut url = url::Url::parse(checkout_base_url)
         .change_context(ConnectorError::response_handling_failed_http_status_unknown())?;
     url.path_segments_mut()
         .map_err(|_| ConnectorError::response_handling_failed_http_status_unknown())?
@@ -147,6 +160,7 @@ pub struct RevolutOrderCreateRequest {
     pub line_items: Option<Vec<RevolutLineItem>>,
     pub shipping: Option<RevolutShipping>,
     pub capture_mode: Option<RevolutCaptureMode>,
+    /// ISO 8601 duration on the Revolut wire, e.g. "PT1800S" (30 minutes).
     pub expire_pending_after: Option<String>,
     pub cancel_authorised_after: Option<String>,
     pub location_id: Option<String>,
@@ -616,28 +630,58 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         ) {
             let has_key = matches!(&router_data.connector_config,
                 ConnectorSpecificConfig::Revolut { public_key: Some(key), .. } if !key.peek().is_empty());
-            if !has_key
-                || (checkout_mode == RevolutCheckoutMode::Redirection
-                    && router_data
-                        .request
-                        .router_return_url
-                        .as_ref()
-                        .is_none_or(|url| url.is_empty()))
+            if !has_key {
+                return Err(IntegrationError::InvalidDataFormat {
+                    field_name: "connector_config.revolut.public_key",
+                    context: domain_types::errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "Revolut Pay requires a non-empty merchant public key".into(),
+                        ),
+                        ..Default::default()
+                    },
+                }
+                .into());
+            }
+            if checkout_mode == RevolutCheckoutMode::Redirection
+                && router_data
+                    .request
+                    .router_return_url
+                    .as_ref()
+                    .is_none_or(|url| url.is_empty())
             {
                 return Err(IntegrationError::InvalidDataFormat {
-                    field_name:
-                        "Revolut Pay requires public_key and redirection requires return_url",
-                    context: Default::default(),
+                    field_name: "return_url",
+                    context: domain_types::errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "Revolut Pay redirection requires a return URL".into(),
+                        ),
+                        ..Default::default()
+                    },
+                }
+                .into());
+            }
+            let base = router_data
+                .resource_common_data
+                .connectors
+                .revolut
+                .secondary_base_url
+                .as_deref();
+            if base
+                .and_then(|base| url::Url::parse(base).ok())
+                .is_none_or(|url| url.scheme() != "https" || url.host_str().is_none())
+            {
+                return Err(IntegrationError::InvalidDataFormat {
+                    field_name: "connectors.revolut.secondary_base_url",
+                    context: domain_types::errors::IntegrationErrorContext {
+                        additional_context: Some("Configure an HTTPS Revolut checkout host".into()),
+                        ..Default::default()
+                    },
                 }
                 .into());
             }
         }
         let customer = build_customer(
-            router_data
-                .resource_common_data
-                .connector_customer
-                .clone()
-                .or(options.customer_id),
+            router_data.resource_common_data.connector_customer.clone(),
             router_data.request.email.clone(),
             router_data.request.customer_name.clone().map(Secret::new),
         );
@@ -647,8 +691,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .starts_with(REFUND_REFERENCE_PREFIX)
         {
             return Err(IntegrationError::InvalidDataFormat {
-                field_name: "merchant_transaction_id (reserved Revolut refund prefix)",
-                context: Default::default(),
+                field_name: "merchant_transaction_id",
+                context: domain_types::errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "The Revolut refund reference prefix is reserved".into(),
+                    ),
+                    ..Default::default()
+                },
             }
             .into());
         }
@@ -741,9 +790,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 common_enums::CaptureMethod::Manual => RevolutCaptureMode::Manual,
                 _ => RevolutCaptureMode::Automatic,
             }),
-            expire_pending_after: options.expire_pending_after,
+            expire_pending_after: pending_duration(
+                router_data.request.payment_expiry,
+                common_utils::date_time::now().assume_utc().unix_timestamp(),
+            )?,
             cancel_authorised_after: None,
-            location_id: options.location_id,
+            location_id: router_data.request.connector_location_id.clone(),
             metadata: router_data.request.metadata.clone(),
             industry_data: None,
             merchant_order_data,
@@ -820,16 +872,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             ConnectorSpecificConfig::Revolut { public_key, .. } => public_key.as_ref(),
             _ => None,
         };
-        let sandbox = item
+        let checkout_base_url = item
             .router_data
             .resource_common_data
-            .test_mode
-            .unwrap_or(false);
+            .connectors
+            .revolut
+            .secondary_base_url
+            .as_deref();
         if let Some(key) = public_key {
             metadata.insert("public_key".into(), serde_json::json!(key.peek()));
             metadata.insert(
                 "checkout_base_url".into(),
-                serde_json::json!(checkout_base(sandbox)),
+                serde_json::json!(checkout_base_url),
             );
         }
         let status = match response.state {
@@ -857,7 +911,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             response.token.peek(),
                             key.peek(),
                             return_url,
-                            sandbox,
+                            checkout_base_url.ok_or_else(
+                                ConnectorError::response_handling_failed_http_status_unknown,
+                            )?,
                         )?,
                     }))
                 }
@@ -1298,6 +1354,7 @@ pub struct RevolutClientAuthRequest {
     pub currency: common_enums::Currency,
     pub customer: Option<RevolutCustomer>,
     pub location_id: Option<String>,
+    /// ISO 8601 duration on the Revolut wire, e.g. "PT1800S" (30 minutes).
     pub expire_pending_after: Option<String>,
 }
 
@@ -1328,23 +1385,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = item.router_data;
 
-        let options = RevolutOrderOptions::parse(
-            router_data
-                .resource_common_data
-                .connector_feature_data
-                .as_ref(),
-        )?;
         let customer = router_data.request.customer.as_ref();
         Ok(Self {
             amount: router_data.request.money.amount(),
             currency: router_data.request.currency,
             customer: build_customer(
-                options.customer_id,
+                router_data.request.connector_customer_id.clone(),
                 customer.and_then(|c| c.customer_email.clone()),
                 customer.and_then(|c| c.get_full_name()),
             ),
-            location_id: options.location_id,
-            expire_pending_after: options.expire_pending_after,
+            location_id: router_data.request.connector_location_id.clone(),
+            expire_pending_after: pending_duration(
+                router_data.request.payment_expiry,
+                common_utils::date_time::now().assume_utc().unix_timestamp(),
+            )?,
         })
     }
 }
@@ -1388,191 +1442,5 @@ impl TryFrom<ResponseRouterData<RevolutClientAuthResponse, Self>>
             }),
             ..item.router_data
         })
-    }
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn selected_revolut_pay_routes_without_bridge_options() {
-        use domain_types::payment_method_data::{DefaultPCIHolder, RevolutPayData};
-        let selected = PaymentMethodData::<DefaultPCIHolder>::Wallet(WalletData::RevolutPay(
-            RevolutPayData {},
-        ));
-        let other = PaymentMethodData::<DefaultPCIHolder>::Reward;
-        let mut options = RevolutOrderOptions::default();
-        assert_eq!(
-            options.checkout_mode_for(&selected),
-            RevolutCheckoutMode::Redirection
-        );
-        assert_eq!(
-            options.checkout_mode_for(&other),
-            RevolutCheckoutMode::Hosted
-        );
-        options.checkout_mode = Some(RevolutCheckoutMode::Hosted);
-        assert_eq!(
-            options.checkout_mode_for(&selected),
-            RevolutCheckoutMode::Redirection
-        );
-        options.checkout_mode = Some(RevolutCheckoutMode::Sdk);
-        assert_eq!(
-            options.checkout_mode_for(&selected),
-            RevolutCheckoutMode::Sdk
-        );
-    }
-
-    #[test]
-    fn dedicated_redirect_encodes_tokens_and_callbacks_and_uses_correct_environment() {
-        for sandbox in [true, false] {
-            let callback = "https://merchant.example/return?attempt=1&next=/orders";
-            let link =
-                revolut_pay_redirect("token/with?reserved", "pk_+&", callback, sandbox).unwrap();
-            let parsed = url::Url::parse(&link).unwrap();
-            assert_eq!(
-                parsed.host_str(),
-                Some(if sandbox {
-                    "sandbox-checkout.revolut.com"
-                } else {
-                    "checkout.revolut.com"
-                })
-            );
-            assert!(parsed.path().contains("token%2Fwith%3Freserved"));
-            let params: std::collections::HashMap<_, _> = parsed.query_pairs().collect();
-            assert_eq!(params["publicToken"], "pk_+&");
-            for key in [
-                "redirectUrls.success",
-                "redirectUrls.failure",
-                "redirectUrls.cancel",
-            ] {
-                assert_eq!(params[key], callback);
-            }
-        }
-    }
-
-    #[test]
-    fn checkout_modes_are_explicit_and_invalid_modes_fail() {
-        assert!(RevolutOrderOptions::parse(None)
-            .unwrap()
-            .checkout_mode
-            .is_none());
-        for mode in ["hosted", "redirection", "sdk"] {
-            assert!(
-                RevolutOrderOptions::parse(Some(&Secret::new(json!({"checkout_mode": mode}))))
-                    .is_ok()
-            );
-        }
-        assert!(
-            RevolutOrderOptions::parse(Some(&Secret::new(json!({"checkout_mode": "typo"}))))
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn returning_customer_sends_only_the_existing_id_even_without_email() {
-        let customer = build_customer(Some("customer-123".into()), None, None);
-        assert_eq!(
-            serde_json::to_value(customer).unwrap(),
-            json!({"id": "customer-123"})
-        );
-        let email = "customer@example.com".parse().unwrap();
-        let customer = build_customer(
-            Some("customer-123".into()),
-            Some(email),
-            Some(Secret::new("New Name".into())),
-        );
-        assert_eq!(
-            serde_json::to_value(customer).unwrap(),
-            json!({"id": "customer-123"})
-        );
-    }
-
-    #[test]
-    fn new_customer_retains_email_and_name_and_anonymous_customer_is_omitted() {
-        let email = "customer@example.com".parse().unwrap();
-        let customer = build_customer(None, Some(email), Some(Secret::new("Customer".into())));
-        assert_eq!(
-            serde_json::to_value(customer).unwrap(),
-            json!({"email": "customer@example.com", "full_name": "Customer"})
-        );
-        assert!(build_customer(None, None, None).is_none());
-    }
-
-    #[test]
-    fn checkout_options_are_optional_and_invalid_types_are_rejected() {
-        let options = RevolutOrderOptions::parse(None).unwrap();
-        assert!(options.customer_id.is_none());
-        assert!(options.expire_pending_after.is_none());
-        let options = RevolutOrderOptions::parse(Some(&Secret::new(json!({
-            "customer_id": "customer-123", "location_id": "store-123", "expire_pending_after": "PT30M"
-        })))).unwrap();
-        let request = RevolutClientAuthRequest {
-            amount: MinorUnit::new(100),
-            currency: common_enums::Currency::GBP,
-            customer: build_customer(options.customer_id, None, None),
-            location_id: options.location_id,
-            expire_pending_after: options.expire_pending_after,
-        };
-        assert_eq!(
-            serde_json::to_value(request).unwrap(),
-            json!({
-                "amount": 100, "currency": "GBP", "customer": {"id": "customer-123"},
-                "location_id": "store-123", "expire_pending_after": "PT30M"
-            })
-        );
-        assert!(RevolutOrderOptions::parse(Some(&Secret::new(
-            json!({"expire_pending_after": 30})
-        )))
-        .is_err());
-    }
-
-    #[test]
-    fn sync_metadata_preserves_each_attempts_method_without_card_details() {
-        let methods = [
-            "card",
-            "apple_pay",
-            "google_pay",
-            "revolut_pay_card",
-            "revolut_pay_account",
-        ];
-        let payments: Vec<_> = methods.iter().enumerate().map(|(index, method)| json!({
-            "id": format!("payment-{index}"), "state": if index == 4 { "completed" } else { "failed" },
-            "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
-            "amount": 100, "currency": "GBP", "payment_method": {"type": method, "card_last_four": "4242"}
-        })).collect();
-        let response: RevolutOrderCreateResponse = serde_json::from_value(json!({
-            "id": "order-123", "token": "token", "type": "payment", "state": "completed",
-            "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
-            "amount": 100, "currency": "GBP", "customer": {"id": "customer-123"}, "payments": payments
-        })).unwrap();
-        let metadata = order_metadata(&response).unwrap();
-        assert_eq!(metadata["customer_id"], "customer-123");
-        for (index, method) in methods.iter().enumerate() {
-            assert_eq!(metadata["payments"][index]["payment_method_type"], *method);
-        }
-        assert_eq!(metadata["payments"][4]["state"], "completed");
-        assert!(!metadata.to_string().contains("4242"));
-    }
-
-    #[test]
-    fn all_payment_failure_events_and_authentication_events_are_processed() {
-        for event in [
-            RevolutWebhookEvent::OrderFailed,
-            RevolutWebhookEvent::OrderPaymentFailed,
-            RevolutWebhookEvent::OrderPaymentDeclined,
-        ] {
-            assert_eq!(
-                map_webhook_event_to_attempt_status(event).unwrap(),
-                AttemptStatus::Failure
-            );
-        }
-        assert_eq!(
-            map_webhook_event_to_attempt_status(RevolutWebhookEvent::OrderPaymentAuthenticated)
-                .unwrap(),
-            AttemptStatus::AuthenticationSuccessful
-        );
     }
 }

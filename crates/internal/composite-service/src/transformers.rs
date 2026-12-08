@@ -387,6 +387,7 @@ impl
             enable_account_name_verification: item.enable_account_name_verification,
             purpose_of_payment: item.purpose_of_payment.clone(),
             payment_expiry: item.payment_expiry,
+            connector_location_id: item.connector_location_id.clone(),
         }
     }
 }
@@ -1376,6 +1377,7 @@ impl
             enable_account_name_verification: request.enable_account_name_verification,
             purpose_of_payment: request.purpose_of_payment.clone(),
             payment_expiry: request.payment_expiry,
+            connector_location_id: request.connector_location_id.clone(),
         }
     }
 }

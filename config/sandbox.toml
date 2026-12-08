@@ -169,6 +169,7 @@ worldpayxml.base_url = "https://secure-test.worldpay.com/jsp/merchant/xml/paymen
 tsys.base_url = "https://stagegw.transnox.com/"
 bankofamerica.base_url = "https://apitest.merchant-services.bankofamerica.com/"
 powertranz.base_url = "https://staging.ptranz.com/api"
+revolut.secondary_base_url = "https://sandbox-checkout.revolut.com"
 revolut.base_url = "https://sandbox-merchant.revolut.com/"
 wellsfargo.base_url = "https://apitest.cybersource.com/"
 zift.base_url = "https://sandbox-secure.zift.io/"

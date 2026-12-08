@@ -1820,6 +1820,7 @@ pub struct PaymentsAuthorizeData<T: PaymentMethodDataTypes> {
     /// Payment-request expiry, in Unix epoch seconds, for connectors that
     /// support an expiry on the payment request (e.g. Fire).
     pub payment_expiry: Option<u64>,
+    pub connector_location_id: Option<String>,
 }
 
 /// A request sets up a mandate with the customer present when the shopper has
@@ -2667,6 +2668,9 @@ pub struct PaymentsIncrementalAuthorizationData {
 
 #[derive(Debug, Clone)]
 pub struct ClientAuthenticationTokenRequestData {
+    pub connector_customer_id: Option<String>,
+    pub connector_location_id: Option<String>,
+    pub payment_expiry: Option<u64>,
     pub money: Money,
     pub currency: Currency,
     pub country: Option<common_enums::CountryAlpha2>,

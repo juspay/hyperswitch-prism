@@ -4,31 +4,33 @@
 
 On `PaymentService.Authorize`, pass the previously returned Revolut ID in
 `customer.connector_customer_id`. This is the **Revolut customer ID**, not your
-application's customer ID. It takes precedence over the optional
-`connector_feature_data.customer_id` fallback. The outbound request then contains
-only `customer: {"id": "..."}`; an email is not required for returning customers.
+application's customer ID. The outbound request contains only
+`customer: {"id": "..."}`; an email is not required for returning customers.
 For a new customer, email and optional name retain the existing behavior.
 
-Both Authorize and CreateClientAuthenticationToken accept this JSON in
-`connector_feature_data` (serialize it into the API's SecretString field):
+Use typed request fields rather than `connector_feature_data` for customer,
+location, and expiry. Authorize accepts the following fields; SDK initialization
+accepts the same fields inside its `payment` context:
 
 ```json
 {
-  "customer_id": "PREVIOUSLY_RETURNED_REVOLUT_CUSTOMER_ID",
-  "location_id": "REVOLUT_LOCATION_UUID",
-  "expire_pending_after": "PT30M"
+  "customer": {
+    "connector_customer_id": "PREVIOUSLY_RETURNED_REVOLUT_CUSTOMER_ID"
+  },
+  "connector_location_id": "REVOLUT_LOCATION_UUID",
+  "payment_expiry": 1893456000
 }
 ```
 
-For CreateClientAuthenticationToken, supply the existing customer ID through this
-feature-data field. Its generic CustomerInfo currently does not retain the
-connector-specific customer ID. New customers can supply email/name through the
-payment context's customer object.
+`payment_expiry` is an absolute Unix timestamp in seconds; choose a future deadline
+for the actual order. Prism converts the remaining time to Revolut's ISO 8601
+`expire_pending_after` string (for example, `PT1800S` for 30 minutes). Expired
+or current deadlines are rejected. All three settings are optional; omitting
+expiry preserves the provider default. Location IDs must already exist in Revolut.
+The former `connector_feature_data` input fields are no longer consumed.
 
-All three settings are optional. Location IDs must be configured in Revolut;
-expiry uses Revolut's ISO 8601 duration format. Omitting expiry preserves the
-provider default; this change does not impose a new timeout on existing callers.
-Malformed field types fail request construction rather than being silently ignored.
+Dedicated Revolut Pay checkout uses `revolut.secondary_base_url` from the server's
+environment configuration, alongside the API host in `revolut.base_url`.
 
 Persist the customer ID returned in Authorize/Get/Capture's
 `connector_feature_data.customer_id`. SDK initialization returns it as the optional

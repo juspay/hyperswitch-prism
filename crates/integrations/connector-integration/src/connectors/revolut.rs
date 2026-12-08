@@ -1111,14 +1111,22 @@ mod tests {
         let connector = Revolut::<DefaultPCIHolder>::new();
         let proto = grpc_api_types::payments::PaymentServiceAuthorizeRequest {
             payment_method: Some(grpc_api_types::payments::PaymentMethod {
-                payment_method: Some(grpc_api_types::payments::payment_method::PaymentMethod::Card(Default::default())),
+                payment_method: Some(
+                    grpc_api_types::payments::payment_method::PaymentMethod::Card(
+                        Default::default(),
+                    ),
+                ),
             }),
             amount: Some(grpc_api_types::payments::Money {
-                minor_amount: 100, currency: grpc_api_types::payments::Currency::Gbp.into(),
+                minor_amount: 100,
+                currency: grpc_api_types::payments::Currency::Gbp.into(),
             }),
-            connector_feature_data: Some(Secret::new(json!({
-                "customer_id": "fallback-customer", "location_id": "store-id", "expire_pending_after": "PT30M"
-            }).to_string())),
+            connector_location_id: Some("store-id".into()),
+            payment_expiry: Some(
+                u64::try_from(common_utils::date_time::now().assume_utc().unix_timestamp())
+                    .unwrap()
+                    + 1800,
+            ),
             ..Default::default()
         };
         let request = PaymentsAuthorizeData::<DefaultPCIHolder>::foreign_try_from((
@@ -1144,11 +1152,15 @@ mod tests {
         let body = serde_json::to_value(transform(data.clone()).unwrap()).unwrap();
         assert_eq!(body["customer"], json!({"id": "existing-customer"}));
         assert_eq!(body["location_id"], "store-id");
-        assert_eq!(body["expire_pending_after"], "PT30M");
+        assert!(body["expire_pending_after"]
+            .as_str()
+            .unwrap()
+            .starts_with("PT"));
         data.resource_common_data.connector_customer = None;
         let body = serde_json::to_value(transform(data.clone()).unwrap()).unwrap();
-        assert_eq!(body["customer"], json!({"id": "fallback-customer"}));
-        data.request.connector_feature_data = None;
+        assert!(body.get("customer").is_none());
+        data.request.connector_location_id = None;
+        data.request.payment_expiry = None;
         let body = serde_json::to_value(transform(data.clone()).unwrap()).unwrap();
         assert!(body.get("customer").is_none());
         assert!(body.get("location_id").is_none());
@@ -1157,12 +1169,34 @@ mod tests {
             PaymentMethodData::Wallet(domain_types::payment_method_data::WalletData::RevolutPay(
                 domain_types::payment_method_data::RevolutPayData {},
             ));
-        assert!(transform(data.clone()).is_err()); // missing merchant public key
+        assert!(matches!(
+            transform(data.clone()).err().unwrap().current_context(),
+            IntegrationError::InvalidDataFormat {
+                field_name: "connector_config.revolut.public_key",
+                ..
+            }
+        ));
         if let ConnectorSpecificConfig::Revolut { public_key, .. } = &mut data.connector_config {
             *public_key = Some(Secret::new("pk_test".into()));
         }
-        assert!(transform(data.clone()).is_err()); // missing callback
+        assert!(matches!(
+            transform(data.clone()).err().unwrap().current_context(),
+            IntegrationError::InvalidDataFormat {
+                field_name: "return_url",
+                ..
+            }
+        ));
         data.request.router_return_url = Some("https://merchant.example/return".into());
+        assert!(matches!(
+            transform(data.clone()).err().unwrap().current_context(),
+            IntegrationError::InvalidDataFormat {
+                field_name: "connectors.revolut.secondary_base_url",
+                ..
+            }
+        ));
+        std::sync::Arc::make_mut(&mut data.resource_common_data.connectors)
+            .revolut
+            .secondary_base_url = Some("https://sandbox-checkout.revolut.com".into());
         assert!(transform(data.clone()).is_ok());
         let response: revolut::RevolutOrderCreateResponse = serde_json::from_value(json!({
             "id": "order-123", "token": "token-123", "type": "payment", "state": "pending",

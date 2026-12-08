@@ -2303,7 +2303,7 @@ message NexixpayClientAuthenticationResponse {
 
 // Revolut SDK initialization data — order_id and token for Revolut Pay widget initialization
 message RevolutClientAuthenticationResponse {
-  // Persist and reuse as connector_feature_data.customer_id on subsequent sessions.
+  // Persist and reuse as customer.connector_customer_id on subsequent sessions.
   optional string customer_id = 3;
   // The order ID created on Revolut
   string order_id = 1;
@@ -2816,6 +2816,8 @@ message PaymentServiceAuthorizeRequest {
   // Payment-request expiry, in Unix epoch seconds. Connectors that support an
   // expiry on the payment request (e.g. Fire) send it to the connector.
   optional uint64 payment_expiry = 65;
+  // Connector-assigned storefront/location identifier.
+  optional string connector_location_id = 66;
 }
 
 // Customer risk-assessment signals supplied by the merchant, used by
@@ -3368,6 +3370,10 @@ message PaymentClientAuthenticationContext {
   optional Customer customer = 6;
   optional SecretString metadata = 7;
   optional string return_url = 8;
+  // Connector-assigned storefront/location identifier.
+  optional string connector_location_id = 9;
+  // Payment-request expiry in Unix epoch seconds.
+  optional uint64 payment_expiry = 10;
 }
 
 enum ClientPlatform {
