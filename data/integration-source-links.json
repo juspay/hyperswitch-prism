@@ -926,6 +926,21 @@
     "https://docs.payhound.com/v1/prices",
     "https://docs.payhound.com/v1/test"
   ],
+  "Kgp": [
+    "https://api.omise.co/schema",
+    "https://docs.omise.co/using-API-schema",
+    "https://docs.omise.co/api-webhooks",
+    "https://docs.omise.co/events-api",
+    "https://docs.omise.co/charges-api",
+    "https://docs.omise.co/refunds-api",
+    "https://docs.omise.co/charging-cards",
+    "https://docs.omise.co/tokens-api",
+    "https://docs.omise.co/cards-api",
+    "https://docs.omise.co/api-authentication",
+    "https://docs.omise.co/errors-api",
+    "https://docs.omise.co/api-errors",
+    "https://docs.omise.co/api-versioning"
+  ],
   "Amex": [
     "https://developer.cybersource.com/content/dam/docs/cybs/en-us/payments/developer/amexdirect/so/payments.pdf",
     "https://developer.cybersource.com/docs/cybs/en-us/txn-search/developer/all/rest/txn-search.html",

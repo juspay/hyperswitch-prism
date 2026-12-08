@@ -147,6 +147,10 @@ pub struct Card<T: PaymentMethodDataTypes> {
 pub trait PaymentMethodDataTypes: Clone {
     type Inner: Default + Debug + Send + Eq + PartialEq + Serialize + DeserializeOwned + Clone;
 
+    /// Whether the card number is a vault alias rather than a validated PAN.
+    /// Describes the data representation, not the vault's transport capabilities.
+    const IS_VAULT_TOKEN: bool;
+
     fn peek_inner(inner: &Self::Inner) -> &str;
     fn is_cobadged_inner(inner: &Self::Inner) -> Result<bool, IntegrationError>;
 
@@ -198,6 +202,8 @@ impl<T: PaymentMethodDataTypes> RawCardNumber<T> {
 impl PaymentMethodDataTypes for DefaultPCIHolder {
     type Inner = cards::CardNumber;
 
+    const IS_VAULT_TOKEN: bool = false;
+
     fn peek_inner(inner: &Self::Inner) -> &str {
         inner.peek()
     }
@@ -228,6 +234,8 @@ impl PaymentMethodDataTypes for DefaultPCIHolder {
 
 impl PaymentMethodDataTypes for VaultTokenHolder {
     type Inner = Secret<String>; //Token
+
+    const IS_VAULT_TOKEN: bool = true;
 
     fn peek_inner(inner: &Self::Inner) -> &str {
         inner.peek()
@@ -564,6 +572,7 @@ pub struct NetworkTokenData {
     pub bank_code: Option<String>,
     pub nick_name: Option<Secret<String>>,
     pub eci: Option<String>,
+    pub card_holder_name: Option<Secret<String>>,
 }
 
 impl NetworkTokenData {
@@ -596,6 +605,24 @@ impl NetworkTokenData {
 
     pub fn get_network_token_expiry_month(&self) -> Secret<String> {
         self.token_exp_month.clone()
+    }
+
+    pub fn get_token_expiry_month_2_digit(&self) -> Result<Secret<String>, IntegrationError> {
+        let invalid_month = || IntegrationError::InvalidDataFormat {
+            field_name: "payment_method_data.network_token.token_exp_month",
+            context: IntegrationErrorContext {
+                additional_context: Some("Expected format: MM".to_owned()),
+                ..Default::default()
+            },
+        };
+        let exp_month = self
+            .token_exp_month
+            .peek()
+            .parse::<u8>()
+            .map_err(|_| invalid_month())?;
+        let month = cards::validate::CardExpirationMonth::try_from(exp_month)
+            .map_err(|_| invalid_month())?;
+        Ok(Secret::new(month.two_digits()))
     }
 
     pub fn get_network_token_expiry_year(&self) -> Secret<String> {
@@ -636,6 +663,25 @@ pub struct PaymentMethodToken {
 pub enum TokenPaymentMethod {
     ApplePay,
     GooglePay,
+    Klarna,
+}
+
+impl TokenPaymentMethod {
+    pub fn payment_method_type(self) -> Option<common_enums::PaymentMethodType> {
+        match self {
+            Self::Klarna => Some(common_enums::PaymentMethodType::Klarna),
+            // Kept `None`: to ensure backward compatibility. As it was sent none and   reporting ApplePay / GooglePay here changes how connectors that branch on it
+            Self::ApplePay | Self::GooglePay => None,
+        }
+    }
+
+    /// The payment method category a token of this kind belongs to.
+    pub fn payment_method(self) -> common_enums::PaymentMethod {
+        match self {
+            Self::Klarna => common_enums::PaymentMethod::PayLater,
+            Self::ApplePay | Self::GooglePay => common_enums::PaymentMethod::Wallet,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2210,6 +2256,8 @@ pub struct BankAccount {
     pub available_balance_money: Option<common_utils::types::Money>,
     pub account_details: Option<BankAccountRoutingDetails>,
     pub bank_name: Option<String>,
+    #[serde(default)]
+    pub account_holder_names: Vec<Secret<String>>,
 }
 
 /// A collection of bank accounts returned by a bank-linking flow (matches proto `BankAccountDetails`)

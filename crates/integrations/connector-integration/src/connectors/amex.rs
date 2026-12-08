@@ -264,6 +264,7 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         CreateConnectorCustomer,
         DefendDispute,
         GetConnectorCustomer,
+        GetPaymentMethodAccountDetails,
         MandateRevoke,
         Authenticate,
         Authorize,

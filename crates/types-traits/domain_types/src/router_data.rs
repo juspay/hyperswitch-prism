@@ -368,6 +368,17 @@ pub enum ConnectorSpecificConfig {
         api_key: Secret<String>,
         base_url: Option<String>,
     },
+    /// Netcetera 3DS Server. Transport auth is mTLS; the certificate pair is optional
+    /// because an external vault (e.g. VGS) may terminate TLS on the outbound route.
+    /// The base URL is the shared 3DS Server host, with an optional per-request override.
+    Netcetera {
+        certificate: Option<Secret<String>>,
+        private_key: Option<Secret<String>>,
+        base_url: Option<String>,
+        merchant_configuration_id: Option<String>,
+        three_ds_requestor_id: Option<String>,
+        three_ds_requestor_name: Option<String>,
+    },
     Imerchantsolutions {
         api_key: Secret<String>,
         merchant_id: Option<Secret<String>>,
@@ -902,7 +913,9 @@ pub enum ConnectorSpecificConfig {
     },
     GotymeSanlam {
         api_key: Secret<String>,
-        profile_id: Secret<String>,
+        profile_id: String,
+        merchant_id: String,
+        connector_id: String,
         base_url: Option<String>,
     },
     PinelabsOnline {
@@ -1205,6 +1218,24 @@ pub enum ConnectorSpecificConfig {
         key_index: Secret<String>,
         base_url: Option<String>,
     },
+    Fire {
+        client_id: Secret<String>,
+        client_key: Secret<String>,
+        refresh_token: Secret<String>,
+        ican_to: Secret<String>,
+        base_url: Option<String>,
+    },
+    Kgp {
+        api_key: Secret<String>,
+        public_key: Option<Secret<String>>,
+        base_url: Option<String>,
+        secondary_base_url: Option<String>,
+    },
+    Ipay {
+        username: Secret<String>,
+        password: Secret<String>,
+        base_url: Option<String>,
+    },
     /// American Express Payment Gateway (MPGS-family). HTTP Basic auth:
     /// `Authorization: Basic base64("merchant.<merchant_id>:<shared_secret>")`.
     /// `merchant_id` is the gateway merchant id (used as `merchant.<id>` for
@@ -1364,7 +1395,9 @@ impl ConnectorSpecificConfig {
             AbsaSanlam { api_key, base_url },
             GotymeSanlam {
                 api_key,
-                profile_id
+                profile_id,
+                merchant_id,
+                connector_id
             },
             Bamboraapac {
                 username,
@@ -1684,6 +1717,15 @@ impl ConnectorSpecificConfig {
                 merchant_key,
                 key_index
             },
+            Fire {
+                client_id,
+                client_key,
+                refresh_token,
+                ican_to,
+                base_url
+            },
+            Kgp { api_key },
+            Ipay { username, password },
             Amex {
                 merchant_id,
                 shared_secret
@@ -1691,6 +1733,7 @@ impl ConnectorSpecificConfig {
             Imerchantsolutions { api_key },
             Interpayments { api_key },
             Paydotcom { api_key },
+            Netcetera {},
             TwocTwopPaco {
                 access_token,
                 office_id,
@@ -1758,6 +1801,9 @@ impl ConnectorSpecificConfig {
                 secondary_base_url, ..
             }
             | Self::Mollie {
+                secondary_base_url, ..
+            }
+            | Self::Kgp {
                 secondary_base_url, ..
             }
             | Self::Truelayer {
@@ -2036,7 +2082,9 @@ impl ConnectorSpecificConfig {
                 AbsaSanlam { api_key, base_url },
                 GotymeSanlam {
                     api_key,
-                    profile_id
+                    profile_id,
+                    merchant_id,
+                    connector_id
                 },
                 Trustpay {
                     api_key,
@@ -2252,6 +2300,15 @@ impl ConnectorSpecificConfig {
                     merchant_key,
                     key_index
                 },
+                Fire {
+                    client_id,
+                    client_key,
+                    refresh_token,
+                    ican_to,
+                    base_url
+                },
+                Kgp { api_key },
+                Ipay { username, password },
                 Amex {
                     merchant_id,
                     shared_secret
@@ -2259,6 +2316,7 @@ impl ConnectorSpecificConfig {
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
                 Paydotcom { api_key },
+                Netcetera {},
                 TwocTwopPaco {
                     access_token,
                     office_id,
@@ -2611,7 +2669,9 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
             }),
             AuthType::GotymeSanlam(gotyme_sanlam) => Ok(Self::GotymeSanlam {
                 api_key: gotyme_sanlam.api_key.ok_or_else(err)?,
-                profile_id: gotyme_sanlam.profile_id.ok_or_else(err)?,
+                merchant_id: gotyme_sanlam.merchant_id,
+                profile_id: gotyme_sanlam.profile_id,
+                connector_id: gotyme_sanlam.connector_id,
                 base_url: gotyme_sanlam.base_url,
             }),
             AuthType::Redsys(redsys) => Ok(Self::Redsys {
@@ -3009,6 +3069,14 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 api_key: paydotcom.api_key.ok_or_else(err)?,
                 base_url: paydotcom.base_url,
             }),
+            AuthType::Netcetera(netcetera) => Ok(Self::Netcetera {
+                certificate: netcetera.certificate,
+                private_key: netcetera.private_key,
+                base_url: netcetera.base_url,
+                merchant_configuration_id: netcetera.merchant_configuration_id,
+                three_ds_requestor_id: netcetera.three_ds_requestor_id,
+                three_ds_requestor_name: netcetera.three_ds_requestor_name,
+            }),
             AuthType::Saferpay(saferpay) => Ok(Self::Saferpay {
                 api_key: saferpay.api_key.ok_or_else(err)?,
                 key1: saferpay.key1.ok_or_else(err)?,
@@ -3108,6 +3176,24 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                     .key_index
                     .unwrap_or_else(|| Secret::new("1".to_string())),
                 base_url: revpay.base_url,
+            }),
+            AuthType::Fire(fire) => Ok(Self::Fire {
+                client_id: fire.client_id.ok_or_else(err)?,
+                client_key: fire.client_key.ok_or_else(err)?,
+                refresh_token: fire.refresh_token.ok_or_else(err)?,
+                ican_to: fire.ican_to.ok_or_else(err)?,
+                base_url: fire.base_url,
+            }),
+            AuthType::Kgp(kgp) => Ok(Self::Kgp {
+                api_key: kgp.api_key.ok_or_else(err)?,
+                public_key: kgp.public_key,
+                base_url: kgp.base_url,
+                secondary_base_url: kgp.secondary_base_url,
+            }),
+            AuthType::Ipay(ipay) => Ok(Self::Ipay {
+                username: ipay.username.ok_or_else(err)?,
+                password: ipay.password.ok_or_else(err)?,
+                base_url: ipay.base_url,
             }),
             AuthType::Amex(amex) => Ok(Self::Amex {
                 merchant_id: amex.merchant_id.ok_or_else(err)?,
@@ -4628,6 +4714,46 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
+                ConnectorEnum::Fire => match auth {
+                    ConnectorAuthType::MultiAuthKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                        key2,
+                    } => Ok(Self::Fire {
+                        client_id: api_key.clone(),
+                        client_key: key1.clone(),
+                        refresh_token: api_secret.clone(),
+                        ican_to: key2.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Kgp => match auth {
+                    // api_key = Omise secret key (api.omise.co)
+                    // key1    = Omise public key (vault.omise.co tokens)
+                    ConnectorAuthType::HeaderKey { api_key } => Ok(Self::Kgp {
+                        api_key: api_key.clone(),
+                        public_key: None,
+                        base_url: None,
+                        secondary_base_url: None,
+                    }),
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Kgp {
+                        api_key: api_key.clone(),
+                        public_key: Some(key1.clone()),
+                        base_url: None,
+                        secondary_base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Ipay => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ipay {
+                        username: key1.clone(),
+                        password: api_key.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
                 // Legacy x-auth path: BodyKey's two secret slots carry
                 // merchant_id (api_key) / shared_secret (key1) — HeaderKey has
                 // only one slot, not enough for Amex's Basic-auth pair.
@@ -4718,13 +4844,6 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                 // is not used for Qwikcilver — configure via the proto
                 // QwikcilverConfig path instead.
                 ConnectorEnum::Qwikcilver => Err(err().into()),
-                // Netcetera is an authentication-only (3DS) no-key connector (mTLS is
-                // handled on the VGS outbound route, merchant fields ride
-                // `connector_feature_data`). Its `connector_config` is set to
-                // `ConnectorSpecificConfig::NoKey` via the `X_AUTH = "NoKey"` shortcut in
-                // `request.rs`, so it never flows through this deprecated auth-credentials
-                // -> config conversion (same opt-out as Qwikcilver above).
-                ConnectorEnum::Netcetera => Err(err().into()),
                 // Flywire requires `recipient_id` (drives currency, payout target
                 // and required institutional fields), which the legacy BodyKey
                 // creds path cannot supply. Configure Flywire via the proto
@@ -4786,6 +4905,8 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
             },
             connector_types::ConnectorVariant::Authenticator(connector_enum) => {
                 match connector_enum {
+                    // Legacy credential headers cannot represent NetceteraConfig.
+                    connector_types::AuthenticatorConnectorEnum::Netcetera => Err(err().into()),
                     connector_types::AuthenticatorConnectorEnum::Plaid => match auth {
                         ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Plaid {
                             client_id: api_key.clone(),
@@ -4943,14 +5064,7 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     _ => Err(err().into()),
                 },
                 PayoutConnectorEnum::Santander => Err(err().into()),
-                PayoutConnectorEnum::GotymeSanlam => match auth {
-                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::GotymeSanlam {
-                        api_key: api_key.clone(),
-                        profile_id: key1.clone(),
-                        base_url: None,
-                    }),
-                    _ => Err(err().into()),
-                },
+                PayoutConnectorEnum::GotymeSanlam => Err(err().into()),
                 PayoutConnectorEnum::Truelayer => Err(err().into()),
                 PayoutConnectorEnum::Mifinity => match auth {
                     ConnectorAuthType::HeaderKey { api_key } => Ok(Self::Mifinity {
@@ -4971,6 +5085,15 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         password: key1.clone(),
                         private_key: api_secret.clone(),
                         base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                PayoutConnectorEnum::Paysafe => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Paysafe {
+                        username: api_key.clone(),
+                        password: key1.clone(),
+                        base_url: None,
+                        account_id: None,
                     }),
                     _ => Err(err().into()),
                 },
