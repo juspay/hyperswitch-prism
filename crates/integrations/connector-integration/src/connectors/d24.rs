@@ -46,7 +46,7 @@ pub(crate) mod headers {
 
 /// Literal scheme prefix of the `Authorization` header. Case sensitive, single
 /// trailing space.
-const D24_AUTHORIZATION_SCHEME: &str = "D24 ";
+const D24_AUTHORIZATION_SCHEME: &str = "ERON ";
 
 /// `X-Date` must be an ISO-8601 UTC datetime formatted exactly as
 /// `yyyy-MM-dd'T'HH:mm:ss'Z'` — **no sub-second component**. `time`'s Iso8601
@@ -107,7 +107,7 @@ macros::create_all_prerequisites!(
     member_functions: {
         /// Builds the Directa24 request headers, including the HMAC signature.
         ///
-        /// `Authorization = "D24 " + lowercase_hex(HMAC_SHA256(api_secret, X-Date || X-Login || JSONPayload))`
+        /// `Authorization = "ERON " + lowercase_hex(HMAC_SHA256(api_secret, X-Date || X-Login || JSONPayload))`
         ///
         /// The signed `JSONPayload` MUST be byte-identical to the transmitted
         /// body. `get_request_body` yields the very same

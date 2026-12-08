@@ -1112,12 +1112,12 @@ connector_base_url = "https://cert.merchante-solutions.com/mes-api/tridentApi"
 # D24
 [[overrides]]
 _context_ = { connector = "d24" }
-connector_base_url = "https://api-stg.directa24.com"
+connector_base_url = "https://api-stg.eroninternational.com"
 
 # D24 Production
 [[overrides]]
 _context_ = { connector = "d24", environment = "production" }
-connector_base_url = "https://api.directa24.com"
+connector_base_url = "https://api.eroninternational.com"
 # Elavon Payment Gateway (EPG) — sandbox host.
 [[overrides]]
 _context_ = { connector = "elavon_pg" }

@@ -476,7 +476,7 @@
           "return_url": "https://example.com/return"
         },
         "sample": {
-          "url": "https://api-stg.directa24.com/v3/deposits",
+          "url": "https://api-stg.eroninternational.com/v3/deposits",
           "method": "Post",
           "headers": {
             "authorization": "D24 a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
@@ -576,7 +576,7 @@
           }
         },
         "sample": {
-          "url": "https://api-stg.directa24.com/v3/deposits/12345",
+          "url": "https://api-stg.eroninternational.com/v3/deposits/12345",
           "method": "Get",
           "headers": {
             "authorization": "D24 a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
@@ -666,7 +666,7 @@
           "connector_order_id": "connector_order_id"
         },
         "sample": {
-          "url": "https://api-stg.directa24.com/v3/refunds",
+          "url": "https://api-stg.eroninternational.com/v3/refunds",
           "method": "Post",
           "headers": {
             "authorization": "D24 a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
@@ -688,7 +688,7 @@
           "refund_id": "probe_refund_id_001"
         },
         "sample": {
-          "url": "https://api-stg.directa24.com/v3/refunds/probe_refund_id_001",
+          "url": "https://api-stg.eroninternational.com/v3/refunds/probe_refund_id_001",
           "method": "Get",
           "headers": {
             "authorization": "D24 a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
