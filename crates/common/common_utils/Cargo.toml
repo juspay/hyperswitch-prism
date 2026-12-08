@@ -19,6 +19,10 @@ once_cell = "1.19"
 chrono = "0.4.31"
 
 hyperswitch_masking = { version = "0.0.1", default-features = false, features = ["alloc", "serde", "time"] }
+# Shared vault-proxy transformation vocabulary, generated from a proto that is
+# the single source of truth across producer (this crate) and executor (the
+# vault proxy). See https://github.com/AmitsinghTanwar007/vault-transform.
+vault-transform-proto = { git = "https://github.com/AmitsinghTanwar007/vault-transform", rev = "c25800b046a90ce48185ffc34780a1aa73305273" }
 
 error-stack = "0.4.1"
 serde = { workspace = true }
