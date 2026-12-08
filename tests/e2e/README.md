@@ -198,7 +198,7 @@ actually uses a customer.
 
 The implemented Adyen scenario requires `succeeded` in the create/confirm response, the full amount received, and zero amount left capturable. It includes inline customer creation, full billing and shipping, browser information, description, metadata, a merchant order reference and order items. It checks their returned values, merchant/profile ownership, one attempt, a normalized return URL, null error/mandate fields, generated reference presence, then verifies the recorded charged attempt through UCS and existence of the associated customer record. Generated processor references are reported only as presence checks. It does not retrieve or synchronize the payment, accept `processing`, poll through intermediate states, or exercise failure scenarios.
 
-Each file contains one complete shared scenario. Read it top to bottom to see the requests, response checks, polling, and database evidence. Calls run in the order written.
+Each shared test describes a complete merchant journey. Read the test top to bottom to see its requests, response checks, and optional evidence. A spec may group related cases that cover distinct behavior. Each case runs independently.
 
 ```ts
 const payment = await report.step("Create and confirm payment", async () => {
@@ -314,7 +314,7 @@ Read the payment and its active attempt from the test HS database
 
 `databaseEvidence.readPayment(payment.payment_id)` returns the recorded `gateway`, `attemptStatus`, `connectorTransactionIdPresent`, and `customerRecordExists`. `databaseEvidence.readMandate(mandateId)` returns only mandate status/type, connector name, and boolean presence checks for processor and payment-method references. Customer contact data and generated reference values are not read into reports. Status is asserted in the spec rather than used to filter the query. Both queries use a read-only session.
 
-Database evidence is automatic only when this runner starts the managed HS stack and its PostgreSQL service. Supplying any `--hs` URL, including localhost, selects an externally managed HS target; database checks then become non-blocking unavailable annotations unless the advanced `HS_DATABASE_URL` override is deliberately supplied. Testers do not need to discover or enter a database URL for integration or sandbox runs. A scenario that needs a database value to construct its next request, such as network-transaction-ID recurring, is skipped when that value is unavailable.
+Database evidence is automatic only when this runner starts the managed HS stack and its PostgreSQL service. Supplying any `--hs` URL, including localhost, selects an externally managed HS target; database checks then become non-blocking unavailable annotations unless the advanced `HS_DATABASE_URL` override is deliberately supplied. Testers do not need to discover or enter a database URL for integration or sandbox runs. If a journey needs a value to construct its next request, that value is a prerequisite. For example, network-transaction-ID recurring needs the transaction reference to submit the next payment. The report identifies the missing prerequisite when the target cannot provide it.
 
 The database read does not trigger or prove a fresh processor PSync call. It requires the corresponding HS database schema.
 
