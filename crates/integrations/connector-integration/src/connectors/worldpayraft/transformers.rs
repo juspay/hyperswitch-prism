@@ -5143,17 +5143,17 @@ fn normalize_settlement_date(date: &str) -> String {
 }
 
 /// Extract the card network from a product token, or None for an aggregate.
-fn split_product_network(product: &str) -> Option<String> {
+fn split_product_network(product: &str) -> Option<CardNetwork> {
     let network = match product {
-        p if p.starts_with("Visa") => "visa",
-        p if p.starts_with("Mcrd") || p.starts_with("MasterCard") => "mastercard",
-        p if p.starts_with("Amex") => "amex",
-        p if p.starts_with("Discover") => "discover",
-        p if p.starts_with("Jcbc") || p.starts_with("Jcb") => "jcb",
-        p if p.starts_with("Diners") => "diners",
+        p if p.starts_with("Visa") => CardNetwork::Visa,
+        p if p.starts_with("Mcrd") || p.starts_with("MasterCard") => CardNetwork::Mastercard,
+        p if p.starts_with("Amex") => CardNetwork::AmericanExpress,
+        p if p.starts_with("Discover") => CardNetwork::Discover,
+        p if p.starts_with("Jcbc") || p.starts_with("Jcb") => CardNetwork::JCB,
+        p if p.starts_with("Diners") => CardNetwork::DinersClub,
         _ => return None,
     };
-    Some(network.to_string())
+    Some(network)
 }
 
 /// Strip the leading network prefix to find the metric (Sales / Refunds).
@@ -5297,7 +5297,8 @@ fn parse_store_totals(data: &std::collections::HashMap<String, String>) -> Settl
         .filter_map(|(product, (amount, count))| {
             let card_network = split_product_network(&product)?;
             Some(SettlementTotalsEntry {
-                category: "credit".to_string(),
+                // RAFT's breakdown is credit-card networks only.
+                category: Some(CardType::Credit),
                 card_network: Some(card_network),
                 entry_type: product_metric(&product),
                 total_amount: to_minor(&amount),
