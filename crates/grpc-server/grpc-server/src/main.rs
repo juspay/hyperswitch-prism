@@ -51,6 +51,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // buffered — the source line and the fallback warning below are the signals that
     // say where policy comes from, and they must not vanish. (Only the déjà hook
     // install above genuinely needs to precede the logger.)
+    config.resolve_secrets().await?;
     let superposition_config_path = format!(
         "{}/config/superposition.toml",
         configs::workspace_path().display()

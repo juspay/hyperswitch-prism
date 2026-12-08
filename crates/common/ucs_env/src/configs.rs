@@ -70,6 +70,10 @@ pub struct Config {
     #[serde(default)]
     #[patch(ignore)]
     pub superposition: SuperpositionClientConfig,
+    /// Deployment-only secrets backend, matching Hyperswitch.
+    #[serde(default)]
+    #[patch(ignore)]
+    pub secrets_management: external_services::secrets_management::SecretsManagementConfig,
     /// The initialised Superposition provider (connector URL resolution, the déjà
     /// sampler). Built at startup from `superposition` + `config/superposition.toml`.
     #[serde(skip)]
@@ -389,6 +393,25 @@ fn is_known_connector(name: &str) -> bool {
 }
 
 impl Config {
+    /// Resolve deployment secrets once after loading config and before initializing
+    /// their consumers. File-only Superposition does not need a secrets client.
+    pub async fn resolve_secrets(&mut self) -> Result<(), String> {
+        if self.superposition.source != SuperpositionSource::Remote {
+            return Ok(());
+        }
+
+        let client = self
+            .secrets_management
+            .get_secret_management_client()
+            .await
+            .map_err(|error| format!("Failed to initialize secrets management: {error}"))?;
+        self.superposition.token = client
+            .get_secret(self.superposition.token.clone())
+            .await
+            .map_err(|error| format!("Failed to decrypt Superposition token: {error}"))?;
+        Ok(())
+    }
+
     /// Recompute derived / cached fields from the raw config values.
     ///
     /// Call this after deserialization **and** after applying a config-override patch.

@@ -283,6 +283,18 @@ keys = ["x-request-id","x-merchant-id","x-lineage-ids","x-reference-id","x-conne
 enabled = false
 
 [connector_response_masking.connector_keys]
+
+# --- Secrets management: optional per-stack decryption ---
+# Defaults to no_encryption.
+# For a stack using KMS, build grpc-server with --features aws_kms and set only
+# that stack's deployment overrides (or uncomment the equivalent TOML below):
+# [secrets_management]
+# secrets_manager = "aws_kms" # Secrets manager client to be used (no_encryption | aws_kms)
+# Required only if `secrets_manager` above is set to "aws_kms"
+# [secrets_management.aws_kms]
+# key_id = "kms_key_id" # The AWS key ID used by the KMS SDK for decrypting data.
+# region = "kms_region" # The AWS region used by the KMS SDK for decrypting data.
+
 # --- Superposition: where policy comes from ---------------------------------
 # source = "file" (default): the baked config/superposition.toml, watched for
 # changes. source = "remote": the same provider over a remote workspace, polled

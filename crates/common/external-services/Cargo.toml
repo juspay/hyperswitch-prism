@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+aws-config = { version = "1.8.14", optional = true, default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-kms = { version = "1.100.0", optional = true, default-features = false, features = ["default-https-client", "rt-tokio"] }
 error-stack = "0.4.1"
 serde = { workspace = true }
 thiserror = { workspace = true }
@@ -76,6 +78,7 @@ opentelemetry = { version = "0.32", optional = true, default-features = false, f
 deja = { git = "https://github.com/juspay/deja", rev = "8da135688c353e2536386274819b37de12eb3113", optional = true, default-features = false }
 
 [features]
+aws_kms = ["dep:aws-config", "dep:aws-sdk-kms"]
 # injector-client pulls in Hyperswitch's injector and HTTP client stack. Only
 # the gRPC server path that makes outbound HTTP calls to connectors needs this.
 # The FFI build (connector_service_ffi.dylib) only uses response-processing

@@ -109,6 +109,7 @@ serial_test = "3.2.0"
 
 
 [features]
+aws_kms = ["ucs_env/aws_kms", "external-services/aws_kms"]
 default = []
 kafka = ["tracing-kafka", "common_utils/kafka"]
 connector-request-kafka = ["dep:connector_request_kafka", "external-services/connector-request-kafka"]
