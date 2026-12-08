@@ -23,7 +23,9 @@ use domain_types::{
     mandates::CustomerAcceptance,
     payment_address::PaymentAddress,
     payment_method_data::{
-        Card, DefaultPCIHolder, NetworkTokenData, PaymentMethodData, RawCardNumber,
+        ApplePayPaymentData, Card, DecryptedWalletTokenDetailsForNetworkTransactionId,
+        DefaultPCIHolder, GpayTokenizationData, NetworkTokenData, PaymentMethodData, RawCardNumber,
+        TokenSource, WalletData,
     },
     router_data::{ConnectorSpecificConfig, FlowStatus},
     router_data_v2::RouterDataV2,
@@ -38,7 +40,7 @@ use super::{
     TesouroRefundRequest, TesouroRefundResponse, TesouroRefundSyncRequest,
     TesouroRefundSyncResponse, TesouroRepeatPaymentRequest, TesouroRepeatPaymentResponse,
     TesouroSetupMandateRequest, TesouroSetupMandateResponse, TesouroSyncResponse,
-    TesouroVoidRequest, TesouroVoidResponse,
+    TesouroVoidRequest, TesouroVoidResponse, TesouroWalletType,
 };
 use crate::{
     connectors::tesouro::{Tesouro, TesouroRouterData},
@@ -696,7 +698,7 @@ fn lifecycle_validation_errors_include_actionable_context() {
         .additional_context
         .as_deref()
         .expect("capture method detail")
-        .contains("single capture"));
+        .contains("single manual capture"));
     assert!(context
         .suggested_action
         .as_deref()
@@ -1480,13 +1482,578 @@ fn on_session_charge_uses_cit_and_needs_no_original_purchase_date() {
     }
 }
 
+fn wallet_data(wallet: TesouroWalletType) -> PaymentMethodData<DefaultPCIHolder> {
+    PaymentMethodData::Wallet(match wallet {
+        TesouroWalletType::ApplePay => WalletData::ApplePay(serde_json::from_value(json!({
+            "payment_data": {
+                "application_primary_account_number": "4111111111111111",
+                "application_expiration_month": "7",
+                "application_expiration_year": "30",
+                "payment_data": {"online_payment_cryptogram": "fresh-cryptogram", "eci_indicator": "05"}
+            },
+            "payment_method": {"display_name": "Visa", "network": "Visa", "type": "debit"},
+            "transaction_identifier": "wallet-transaction"
+        })).expect("Apple Pay fixture")),
+        TesouroWalletType::GooglePay => WalletData::GooglePay(serde_json::from_value(json!({
+            "type": "CARD", "description": "Visa",
+            "info": {"card_network": "VISA", "card_details": "1111"},
+            "tokenization_data": {
+                "cardExpMonth": "7", "cardExpYear": "30",
+                "applicationPrimaryAccountNumber": "4111111111111111",
+                "cryptogram": "fresh-cryptogram", "eciIndicator": "05"
+            }
+        })).expect("Google Pay fixture")),
+    })
+}
+
+fn wallet_mandate(wallet: TesouroWalletType) -> MandateReferenceId {
+    MandateReferenceId::ConnectorMandateId(ConnectorMandateReferenceId::new(
+        Some("saved-wallet-token".to_string()), None, None,
+        Some(json!({"walletType": wallet, "activityDate": "2026-01-15", "expirationMonth": "07", "expirationYear": "2030"}).into()),
+        Some("original-wallet-cit".to_string()), None, None,
+    ))
+}
+
+fn wallet_transaction() -> Value {
+    let mut value = transaction("A0000");
+    let object = value.as_object_mut().expect("transaction");
+    object.insert(
+        "tokenDetails".to_string(),
+        json!({"token": "saved-wallet-token"}),
+    );
+    object.insert("activityDate".to_string(), json!("2026-12-08"));
+    object.insert("networkTransactionId".to_string(), json!("wallet-nti"));
+    value
+}
+
 #[test]
-fn wallet_backed_mandate_keeps_its_recurring_shape() {
-    let mut data = repeat_data();
-    data.off_session = Some(false);
-    data.payment_method_type = Some(common_enums::PaymentMethodType::ApplePay);
-    let request = recurring_request(data.clone()).expect("wallet MIT remains supported");
-    assert_eq!(request.pointer("/variables/authorizeRecurringInput/paymentMethodDetails/acquirerTokenDetails/walletType"),Some(&json!("APPLE_PAY")));
-    data.capture_method = Some(CaptureMethod::Manual);
-    assert!(recurring_request(data).is_err());
+fn wallet_guest_one_time_and_nonzero_setup_support_both_capture_modes() {
+    for wallet in [TesouroWalletType::ApplePay, TesouroWalletType::GooglePay] {
+        for mode in [CaptureMethod::Manual, CaptureMethod::Automatic] {
+            for (has_customer, save) in [(false, false), (true, false), (true, true)] {
+                let mut data = authorize_data(mode);
+                data.payment_method_data = wallet_data(wallet);
+                if has_customer {
+                    data.customer_id =
+                        Some(serde_json::from_value(json!("customer")).expect("customer ID"));
+                }
+                if save {
+                    data.setup_future_usage = Some(FutureUsage::OffSession);
+                    data.customer_acceptance = Some(CustomerAcceptance::default());
+                }
+                let request = authorize_request(data.clone());
+                let input = request
+                    .pointer("/variables/authorizeCustomerInitiatedTransactionInput")
+                    .expect("CIT input");
+                assert_eq!(
+                    input.get("automaticCapture"),
+                    Some(&json!(if mode == CaptureMethod::Manual {
+                        "NEVER"
+                    } else {
+                        "ON_APPROVAL"
+                    }))
+                );
+                assert_eq!(
+                    input.get("authorizationIntent"),
+                    Some(&json!(if mode == CaptureMethod::Manual {
+                        "PRE_AUTHORIZATION"
+                    } else {
+                        "FINAL_AUTHORIZATION"
+                    }))
+                );
+                let token = input
+                    .pointer("/paymentMethodDetails/networkTokenPassThroughDetails")
+                    .expect("wallet token");
+                assert_eq!(token.get("walletType"), Some(&json!(wallet)));
+                assert_eq!(token.get("cryptogram"), Some(&json!("fresh-cryptogram")));
+                assert_eq!(token.get("expirationMonth"), Some(&json!("07")));
+                assert_eq!(token.get("expirationYear"), Some(&json!("2030")));
+                assert_eq!(token.get("ecommerceIndicator"), Some(&json!("05")));
+                let mut router = router_data::<Authorize, _>(data);
+                router.resource_common_data.payment_method = common_enums::PaymentMethod::Wallet;
+                let result = RouterDataV2::try_from(ResponseRouterData {
+                    response: serde_json::from_value::<TesouroAuthorizeResponse>(json!({"data":{"authorizeCustomerInitiatedTransaction":{"authorizationResponse":wallet_transaction()}}})).expect("wallet response"),
+                    router_data: router, http_code: 200,
+                }).expect("map wallet response");
+                assert_eq!(
+                    result.resource_common_data.status,
+                    if mode == CaptureMethod::Manual {
+                        AttemptStatus::Authorized
+                    } else {
+                        AttemptStatus::Charged
+                    }
+                );
+                match result.response.expect("approved wallet") {
+                    PaymentsResponseData::TransactionResponse {
+                        mandate_reference: Some(reference),
+                        network_txn_id,
+                        incremental_authorization_allowed,
+                        ..
+                    } => {
+                        let metadata = reference
+                            .mandate_metadata
+                            .expect("mandate metadata")
+                            .expose();
+                        assert_eq!(metadata.get("walletType"), Some(&json!(wallet)));
+                        assert_eq!(metadata.get("activityDate"), Some(&json!("2026-12-08")));
+                        assert_eq!(network_txn_id.as_deref(), Some("wallet-nti"));
+                        assert_eq!(
+                            incremental_authorization_allowed,
+                            Some(mode == CaptureMethod::Manual)
+                        );
+                        assert!(metadata.get("cryptogram").is_none());
+                        assert!(metadata.get("tokenValue").is_none());
+                    }
+                    _ => panic!("wallet transaction"),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn wallet_zero_setup_persists_a_mandate_usable_without_the_wallet_payload() {
+    for wallet in [TesouroWalletType::ApplePay, TesouroWalletType::GooglePay] {
+        for mode in [CaptureMethod::Manual, CaptureMethod::Automatic] {
+            let mut data = setup_data();
+            data.payment_method_data = wallet_data(wallet);
+            data.capture_method = Some(mode);
+            let request = TesouroSetupMandateRequest::try_from(TesouroRouterData {
+                connector: Tesouro::<DefaultPCIHolder>::new().clone(),
+                router_data: router_data::<SetupMandate, _>(data.clone()),
+            })
+            .expect("wallet verification request");
+            let request = serde_json::to_value(request).expect("serialize verification");
+            let input = request
+                .pointer("/variables/verifyAccountInput")
+                .expect("verification");
+            assert!(input.get("transactionAmountDetails").is_none());
+            assert!(input.get("automaticCapture").is_none());
+            assert_eq!(
+                input.pointer("/paymentMethodDetails/networkTokenPassThroughDetails/walletType"),
+                Some(&json!(wallet))
+            );
+            let result = RouterDataV2::try_from(ResponseRouterData {
+                response: serde_json::from_value::<TesouroSetupMandateResponse>(json!({"data":{"verifyAccount":{"verifyAccountResponse":wallet_transaction()}}})).expect("verify response"),
+                router_data: router_data::<SetupMandate, _>(data), http_code: 200,
+            }).expect("map verification");
+            match result.response.expect("verified") {
+                PaymentsResponseData::TransactionResponse {
+                    mandate_reference: Some(reference),
+                    ..
+                } => {
+                    let mut repeat = repeat_data();
+                    repeat.capture_method = Some(mode);
+                    repeat.mandate_reference =
+                        MandateReferenceId::ConnectorMandateId(ConnectorMandateReferenceId::new(
+                            reference.connector_mandate_id,
+                            None,
+                            None,
+                            reference.mandate_metadata,
+                            reference.connector_mandate_request_reference_id,
+                            None,
+                            None,
+                        ));
+                    let request = recurring_request(repeat).expect("charge verified wallet");
+                    let input = request
+                        .pointer("/variables/authorizeRecurringInput")
+                        .expect("MIT");
+                    assert_eq!(
+                        input.pointer("/paymentMethodDetails/acquirerTokenDetails/walletType"),
+                        Some(&json!(wallet))
+                    );
+                    assert_eq!(
+                        input.pointer("/paymentMethodDetails/acquirerTokenDetails/expirationMonth"),
+                        Some(&json!("07"))
+                    );
+                    assert_eq!(
+                        input.pointer("/paymentMethodDetails/acquirerTokenDetails/expirationYear"),
+                        Some(&json!("2030"))
+                    );
+                    assert_eq!(
+                        input.get("originalPurchaseDate"),
+                        Some(&json!("2026-12-08"))
+                    );
+                }
+                _ => panic!("verified wallet mandate"),
+            }
+        }
+    }
+}
+
+#[test]
+fn saved_wallet_cit_and_mit_use_explicit_session_semantics_and_preserve_metadata() {
+    for wallet in [TesouroWalletType::ApplePay, TesouroWalletType::GooglePay] {
+        for off_session in [None, Some(true), Some(false)] {
+            for mode in [CaptureMethod::Manual, CaptureMethod::Automatic] {
+                let mut data = repeat_data();
+                data.mandate_reference = wallet_mandate(wallet);
+                data.off_session = off_session;
+                data.capture_method = Some(mode);
+                let request = recurring_request(data.clone()).expect("saved wallet charge");
+                let cit = off_session == Some(false);
+                let input = request
+                    .pointer(if cit {
+                        "/variables/authorizeCustomerInitiatedTransactionInput"
+                    } else {
+                        "/variables/authorizeRecurringInput"
+                    })
+                    .expect("charge input");
+                let token = input
+                    .pointer("/paymentMethodDetails/acquirerTokenDetails")
+                    .expect("saved credential");
+                assert_eq!(token.get("walletType"), Some(&json!(wallet)));
+                assert_eq!(token.get("token"), Some(&json!("saved-wallet-token")));
+                assert!(token.get("cryptogram").is_none());
+                if cit {
+                    assert!(input.get("originalPurchaseDate").is_none());
+                    assert!(input.get("citReference").is_none());
+                } else {
+                    assert_eq!(
+                        input.get("originalPurchaseDate"),
+                        Some(&json!("2026-01-15"))
+                    );
+                    assert_eq!(
+                        input.pointer("/citReference/citPaymentId"),
+                        Some(&json!("original-wallet-cit"))
+                    );
+                }
+                let operation = if cit {
+                    "authorizeCustomerInitiatedTransaction"
+                } else {
+                    "authorizeRecurring"
+                };
+                let result = RouterDataV2::try_from(ResponseRouterData {
+                    response: serde_json::from_value::<TesouroRepeatPaymentResponse>(
+                        json!({"data":{operation:{"authorizationResponse":wallet_transaction()}}}),
+                    )
+                    .expect("charge response"),
+                    router_data: router_data::<RepeatPayment, _>(data),
+                    http_code: 200,
+                })
+                .expect("map charge");
+                assert_eq!(
+                    result.resource_common_data.status,
+                    if mode == CaptureMethod::Manual {
+                        AttemptStatus::Authorized
+                    } else {
+                        AttemptStatus::Charged
+                    }
+                );
+                match result.response.expect("approved charge") {
+                    PaymentsResponseData::TransactionResponse {
+                        mandate_reference: Some(reference),
+                        ..
+                    } => {
+                        assert_eq!(
+                            reference.connector_mandate_request_reference_id.as_deref(),
+                            Some(if cit {
+                                "payment-id"
+                            } else {
+                                "original-wallet-cit"
+                            })
+                        );
+                        let metadata = reference.mandate_metadata.expect("metadata").expose();
+                        assert_eq!(
+                            metadata.get("activityDate"),
+                            Some(&json!(if cit { "2026-12-08" } else { "2026-01-15" }))
+                        );
+                        assert_eq!(metadata.get("walletType"), Some(&json!(wallet)));
+                        assert_eq!(metadata.get("expirationYear"), Some(&json!("2030")));
+                    }
+                    _ => panic!("charge mandate"),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn wallet_nti_recurring_accepts_both_reference_types_without_a_cryptogram() {
+    for wallet in [TesouroWalletType::ApplePay, TesouroWalletType::GooglePay] {
+        for network_token_reference in [false, true] {
+            for mode in [CaptureMethod::Manual, CaptureMethod::Automatic] {
+                let mut data = repeat_data();
+                data.capture_method = Some(mode);
+                data.metadata = Some(json!({"originalPurchaseDate": "2026-01-15"}).into());
+                data.mandate_reference = if network_token_reference {
+                    MandateReferenceId::NetworkTokenWithNTI(NetworkTokenWithNTIRef {
+                        network_transaction_id: "wallet-nti".to_string(),
+                        transaction_link_id: None,
+                        token_exp_month: None,
+                        token_exp_year: None,
+                    })
+                } else {
+                    MandateReferenceId::NetworkMandateId(NetworkMandateIdRef {
+                        network_transaction_id: "wallet-nti".to_string(),
+                        transaction_link_id: None,
+                    })
+                };
+                data.payment_method_data =
+                    PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
+                        DecryptedWalletTokenDetailsForNetworkTransactionId {
+                            decrypted_token: "4111111111111111".parse().expect("wallet token"),
+                            token_exp_month: "7".to_string().into(),
+                            token_exp_year: "30".to_string().into(),
+                            eci: Some("05".to_string()),
+                            token_source: Some(match wallet {
+                                TesouroWalletType::ApplePay => TokenSource::ApplePay,
+                                TesouroWalletType::GooglePay => TokenSource::GooglePay,
+                            }),
+                            ..Default::default()
+                        },
+                    );
+                let request = recurring_request(data.clone()).expect("wallet NTI charge");
+                let input = request
+                    .pointer("/variables/authorizeRecurringInput")
+                    .expect("MIT");
+                assert_eq!(
+                    input.pointer("/citReference/mitPassThrough/citNetworkTransactionId"),
+                    Some(&json!("wallet-nti"))
+                );
+                assert_eq!(
+                    input.get("automaticCapture"),
+                    Some(&json!(if mode == CaptureMethod::Manual {
+                        "NEVER"
+                    } else {
+                        "ON_APPROVAL"
+                    }))
+                );
+                let token = input
+                    .pointer("/paymentMethodDetails/networkTokenPassThroughDetails")
+                    .expect("network token");
+                assert_eq!(token.get("walletType"), Some(&json!(wallet)));
+                assert_eq!(token.get("expirationMonth"), Some(&json!("07")));
+                assert_eq!(token.get("expirationYear"), Some(&json!("2030")));
+                assert_eq!(token.get("ecommerceIndicator"), Some(&json!("05")));
+                assert!(token.get("cryptogram").is_none());
+                if let PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
+                    token,
+                ) = &mut data.payment_method_data
+                {
+                    token.token_source = None;
+                }
+                assert!(recurring_request(data).is_err());
+            }
+        }
+    }
+}
+
+#[test]
+fn wallet_cit_and_verification_reject_encrypted_invalid_or_incomplete_credentials() {
+    for wallet in [TesouroWalletType::ApplePay, TesouroWalletType::GooglePay] {
+        for invalid in ["encrypted", "cryptogram", "month", "year"] {
+            let mut payment_method = wallet_data(wallet);
+            match &mut payment_method {
+                PaymentMethodData::Wallet(WalletData::ApplePay(wallet)) => {
+                    if invalid == "encrypted" {
+                        wallet.payment_data =
+                            ApplePayPaymentData::Encrypted("encrypted-token".to_string());
+                    } else if let ApplePayPaymentData::Decrypted(data) = &mut wallet.payment_data {
+                        match invalid {
+                            "cryptogram" => {
+                                data.payment_data.online_payment_cryptogram = " ".to_string().into()
+                            }
+                            "month" => data.application_expiration_month = "13".to_string().into(),
+                            "year" => data.application_expiration_year = "20xx".to_string().into(),
+                            _ => panic!("unexpected wallet fixture"),
+                        }
+                    }
+                }
+                PaymentMethodData::Wallet(WalletData::GooglePay(wallet)) => {
+                    if invalid == "encrypted" {
+                        wallet.tokenization_data = GpayTokenizationData::Encrypted(
+                            serde_json::from_value(
+                                json!({"type": "PAYMENT_GATEWAY", "token": "encrypted-token"}),
+                            )
+                            .expect("encrypted fixture"),
+                        );
+                    } else if let GpayTokenizationData::Decrypted(data) =
+                        &mut wallet.tokenization_data
+                    {
+                        match invalid {
+                            "cryptogram" => data.cryptogram = None,
+                            "month" => data.card_exp_month = "13".to_string().into(),
+                            "year" => data.card_exp_year = "20xx".to_string().into(),
+                            _ => panic!("unexpected wallet fixture"),
+                        }
+                    }
+                }
+                _ => panic!("unexpected wallet fixture"),
+            }
+            let mut authorize = authorize_data(CaptureMethod::Automatic);
+            authorize.payment_method_data = payment_method.clone();
+            let error = TesouroAuthorizeRequest::try_from(TesouroRouterData {
+                connector: Tesouro::<DefaultPCIHolder>::new().clone(),
+                router_data: router_data::<Authorize, _>(authorize),
+            })
+            .expect_err("invalid wallet authorization");
+            assert!(error
+                .current_context()
+                .integration_context()
+                .suggested_action
+                .is_some());
+            let mut setup = setup_data();
+            setup.payment_method_data = payment_method;
+            assert!(TesouroSetupMandateRequest::try_from(TesouroRouterData {
+                connector: Tesouro::<DefaultPCIHolder>::new().clone(),
+                router_data: router_data::<SetupMandate, _>(setup),
+            })
+            .is_err());
+        }
+    }
+}
+
+#[test]
+fn unsupported_wallet_capture_modes_are_rejected_before_submission() {
+    for wallet in [TesouroWalletType::ApplePay, TesouroWalletType::GooglePay] {
+        for mode in [CaptureMethod::Scheduled, CaptureMethod::ManualMultiple] {
+            let mut data = authorize_data(mode);
+            data.payment_method_data = wallet_data(wallet);
+            assert!(TesouroAuthorizeRequest::try_from(TesouroRouterData {
+                connector: Tesouro::<DefaultPCIHolder>::new().clone(),
+                router_data: router_data::<Authorize, _>(data),
+            })
+            .is_err());
+            let mut repeat = repeat_data();
+            repeat.mandate_reference = wallet_mandate(wallet);
+            repeat.capture_method = Some(mode);
+            assert!(recurring_request(repeat).is_err());
+        }
+    }
+}
+
+#[test]
+fn legacy_wallet_mandates_use_the_request_subtype_and_cit_needs_no_prior_transaction() {
+    for (wallet, subtype) in [
+        (
+            TesouroWalletType::ApplePay,
+            common_enums::PaymentMethodType::ApplePay,
+        ),
+        (
+            TesouroWalletType::GooglePay,
+            common_enums::PaymentMethodType::GooglePay,
+        ),
+    ] {
+        let mut data = repeat_data();
+        data.payment_method_type = Some(subtype);
+        let request = recurring_request(data.clone()).expect("legacy wallet MIT");
+        assert_eq!(request.pointer("/variables/authorizeRecurringInput/paymentMethodDetails/acquirerTokenDetails/walletType"), Some(&json!(wallet)));
+        data.off_session = Some(false);
+        data.mandate_reference =
+            MandateReferenceId::ConnectorMandateId(ConnectorMandateReferenceId::new(
+                Some("token".to_string()),
+                None,
+                None,
+                Some(json!({"expirationMonth":"07", "expirationYear":"2030"}).into()),
+                None,
+                None,
+                None,
+            ));
+        let request = recurring_request(data).expect("wallet CIT without original date/reference");
+        let input = request
+            .pointer("/variables/authorizeCustomerInitiatedTransactionInput")
+            .expect("CIT");
+        assert_eq!(
+            input.pointer("/paymentMethodDetails/acquirerTokenDetails/walletType"),
+            Some(&json!(wallet))
+        );
+        assert!(input.get("citReference").is_none());
+    }
+}
+
+#[test]
+fn wallet_follow_up_flows_use_payment_and_operation_ids_without_wallet_credentials() {
+    for wallet in [TesouroWalletType::ApplePay, TesouroWalletType::GooglePay] {
+        let mut initial = authorize_data(CaptureMethod::Manual);
+        initial.payment_method_data = wallet_data(wallet);
+        let result = RouterDataV2::try_from(ResponseRouterData {
+            response: serde_json::from_value::<TesouroAuthorizeResponse>(json!({"data":{"authorizeCustomerInitiatedTransaction":{"authorizationResponse":wallet_transaction()}}})).expect("authorization response"),
+            router_data: router_data::<Authorize, _>(initial), http_code: 200,
+        }).expect("wallet authorization");
+        let (metadata, transaction_id) = match result.response.expect("approved") {
+            PaymentsResponseData::TransactionResponse {
+                connector_metadata: Some(metadata),
+                resource_id: ResponseId::ConnectorTransactionId(id),
+                ..
+            } => (metadata, id),
+            _ => panic!("approved wallet identifiers"),
+        };
+        for amount in [500, 1234] {
+            let amount_money: Money =
+                serde_json::from_value(json!({"amount": amount, "currency": "USD"}))
+                    .expect("amount");
+            let mut capture = capture_data();
+            capture.capture_money = amount_money.clone();
+            capture.connector_feature_data = Some(metadata.clone().into());
+            capture.connector_transaction_id =
+                ResponseId::ConnectorTransactionId(transaction_id.clone());
+            let mut router = router_data::<Capture, _>(capture);
+            router.resource_common_data.payment_method = common_enums::PaymentMethod::Wallet;
+            let request = TesouroCaptureRequest::try_from(TesouroRouterData {
+                connector: Tesouro::<DefaultPCIHolder>::new().clone(),
+                router_data: router,
+            })
+            .expect("capture wallet");
+            let request = serde_json::to_value(request).expect("capture JSON");
+            let input = request
+                .pointer("/variables/captureAuthorizationInput")
+                .expect("capture");
+            assert_eq!(input.get("paymentId"), Some(&json!("payment-id")));
+            assert_eq!(
+                input.pointer("/transactionAmountDetails/totalAmount"),
+                Some(&json!(if amount == 500 { 5.0 } else { 12.34 }))
+            );
+            let mut refund = refund_data();
+            refund.refund_money = amount_money;
+            refund.connector_feature_data = Some(metadata.clone().into());
+            let request = TesouroRefundRequest::try_from(TesouroRouterData {
+                connector: Tesouro::<DefaultPCIHolder>::new().clone(),
+                router_data: refund_router::<Refund, _>(refund),
+            })
+            .expect("refund wallet");
+            let request = serde_json::to_value(request).expect("refund JSON");
+            assert_eq!(
+                request.pointer("/variables/refundPreviousPaymentInput/paymentId"),
+                Some(&json!("payment-id"))
+            );
+        }
+        let mut void = void_data();
+        void.connector_transaction_id = transaction_id.clone();
+        let mut router = router_data::<Void, _>(void);
+        router.resource_common_data.payment_method = common_enums::PaymentMethod::Wallet;
+        let request = TesouroVoidRequest::try_from(TesouroRouterData {
+            connector: Tesouro::<DefaultPCIHolder>::new().clone(),
+            router_data: router,
+        })
+        .expect("void wallet");
+        let request = serde_json::to_value(request).expect("void JSON");
+        assert_eq!(
+            request.pointer("/variables/reverseTransactionInput/transactionId"),
+            Some(&json!(transaction_id))
+        );
+        assert!(request
+            .pointer("/variables/reverseTransactionInput/transactionAmountDetails")
+            .is_none());
+        let mut increment = increment_data();
+        increment.connector_feature_data = Some(metadata.into());
+        let mut router = router_data::<IncrementalAuthorization, _>(increment);
+        router.resource_common_data.payment_method = common_enums::PaymentMethod::Wallet;
+        let request = TesouroIncrementRequest::try_from(TesouroRouterData {
+            connector: Tesouro::<DefaultPCIHolder>::new().clone(),
+            router_data: router,
+        })
+        .expect("increment wallet");
+        let request = serde_json::to_value(request).expect("increment JSON");
+        assert_eq!(
+            request.pointer("/variables/incrementAuthorizationInput/paymentId"),
+            Some(&json!("payment-id"))
+        );
+        assert_eq!(
+            request.pointer(
+                "/variables/incrementAuthorizationInput/transactionAmountDetails/totalAmount"
+            ),
+            Some(&json!(2.66))
+        );
+    }
 }

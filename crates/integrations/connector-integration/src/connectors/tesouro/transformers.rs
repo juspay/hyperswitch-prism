@@ -21,7 +21,7 @@ use domain_types::{
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::{
         ApplePayPaymentData, ApplePayWalletData, Card, GooglePayWalletData, GpayTokenizationData,
-        PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, WalletData,
+        PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, TokenSource, WalletData,
     },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
@@ -118,7 +118,7 @@ pub enum TesouroOmissionReason {
     VerificationNotRequested,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum TesouroWalletType {
     ApplePay,
@@ -167,7 +167,7 @@ pub struct TesouroAcquirerTokenDetails {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TesouroNetworkTokenPassThroughDetails {
-    pub cryptogram: Option<Secret<String>>,
+    pub cryptogram: Secret<String>,
     pub expiration_month: Secret<String>,
     pub expiration_year: Secret<String>,
     pub token_value: cards::CardNumber,
@@ -337,21 +337,25 @@ fn get_apple_pay_payment_method<T: PaymentMethodDataTypes>(
         ApplePayPaymentData::Encrypted(_) => {
             return Err(IntegrationError::MissingRequiredField {
                 field_name: "decrypted apple pay data",
-                context: Default::default(),
+                context: integration_ctx("Tesouro accepts decrypted Apple Pay network tokens", "Decrypt the wallet through Hyperswitch or the merchant before calling Prism; connector decryption is not supported"),
             }
             .into())
         }
     };
 
+    let (expiration_month, expiration_year) = normalize_expiry(
+        Some(apple_pay_data.application_expiration_month.clone()),
+        Some(apple_pay_data.application_expiration_year.clone()),
+    )?;
     let network_token_details = TesouroNetworkTokenPassThroughDetails {
-        cryptogram: Some(
+        cryptogram: required_wallet_cryptogram(Some(
             apple_pay_data
                 .payment_data
                 .online_payment_cryptogram
                 .clone(),
-        ),
-        expiration_month: apple_pay_data.get_expiry_month(),
-        expiration_year: apple_pay_data.get_four_digit_expiry_year(),
+        ))?,
+        expiration_month,
+        expiration_year,
         token_value: apple_pay_data.application_primary_account_number.clone(),
         wallet_type: TesouroWalletType::ApplePay,
         ecommerce_indicator: apple_pay_data.payment_data.eci_indicator.clone(),
@@ -372,20 +376,20 @@ fn get_google_pay_payment_method<T: PaymentMethodDataTypes>(
         GpayTokenizationData::Encrypted(_) => {
             return Err(IntegrationError::MissingRequiredField {
                 field_name: "decrypted google pay data",
-                context: Default::default(),
+                context: integration_ctx("Tesouro accepts decrypted Google Pay network tokens", "Decrypt the wallet through Hyperswitch or the merchant before calling Prism; connector decryption is not supported"),
             }
             .into())
         }
     };
 
+    let (expiration_month, expiration_year) = normalize_expiry(
+        Some(google_pay_data.card_exp_month.clone()),
+        Some(google_pay_data.card_exp_year.clone()),
+    )?;
     let network_token_details = TesouroNetworkTokenPassThroughDetails {
-        cryptogram: google_pay_data.cryptogram.clone(),
-        expiration_month: google_pay_data.card_exp_month.clone(),
-        expiration_year: google_pay_data
-            .get_four_digit_expiry_year()
-            .change_context(IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
-            })?,
+        cryptogram: required_wallet_cryptogram(google_pay_data.cryptogram.clone())?,
+        expiration_month,
+        expiration_year,
         token_value: google_pay_data.application_primary_account_number.clone(),
         wallet_type: TesouroWalletType::GooglePay,
         ecommerce_indicator: google_pay_data.eci_indicator.clone(),
@@ -644,21 +648,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .into());
         }
         let auto_capture = router_data.request.is_auto_capture();
-        if !(auto_capture
-            || ((router_data.request.is_card()
-                || (matches!(
-                    router_data.request.payment_method_data,
-                    PaymentMethodData::MandatePayment
-                ) && router_data.resource_common_data.payment_method
-                    == common_enums::PaymentMethod::Card))
-                && router_data.request.capture_method == Some(CaptureMethod::Manual)))
-        {
+        if !auto_capture && router_data.request.capture_method != Some(CaptureMethod::Manual) {
             return Err(IntegrationError::CaptureMethodNotSupported {
                 context: integration_ctx(
-                    "Tesouro manual authorization supports cards with a single capture",
-                    "Use Manual for card authorization, or Automatic for card and wallet payments; Scheduled and ManualMultiple are not implemented",
+                    "Tesouro supports automatic or single manual capture for cards and wallets",
+                    "Use Automatic or Manual; Scheduled and ManualMultiple are not implemented",
                 ),
-            }.into());
+            }
+            .into());
         }
         let is_mandate = router_data.request.is_customer_initiated_mandate_payment();
 
@@ -668,18 +665,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .as_ref()
             .and_then(|ids| ids.mandate_reference_id.as_ref())
             .and_then(|reference| match reference {
-                MandateReferenceId::ConnectorMandateId(reference)
-                    if router_data.resource_common_data.payment_method
-                        == common_enums::PaymentMethod::Card =>
-                {
-                    Some(reference)
-                }
+                MandateReferenceId::ConnectorMandateId(reference) => Some(reference),
                 _ => None,
             });
         let payment_method_details = if let Some(reference) = saved_reference {
-            get_saved_card_payment_method(
+            get_saved_payment_method(
                 reference,
                 &router_data.request.payment_method_data,
+                router_data.request.payment_method_type,
                 router_data.resource_common_data.auth_type,
             )?
         } else {
@@ -794,6 +787,8 @@ pub struct TesouroMandateMetadata {
     pub expiration_month: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expiration_year: Option<Secret<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wallet_type: Option<TesouroWalletType>,
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -832,24 +827,21 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         )?;
 
         let request = &router_data.request;
-        if !request.is_auto_capture()
-            && (request.capture_method != Some(CaptureMethod::Manual)
-                || !is_recurring_card(request))
-        {
+        if !request.is_auto_capture() && request.capture_method != Some(CaptureMethod::Manual) {
             return Err(IntegrationError::CaptureMethodNotSupported {
                 context: integration_ctx(
-                    "Tesouro recurring card payments support automatic or single manual capture",
+                    "Tesouro recurring card and wallet payments support automatic or single manual capture",
                     "Use Automatic or Manual; Scheduled and ManualMultiple are not supported",
                 ),
             }
             .into());
         }
-        if request.off_session == Some(false) && is_recurring_card(request) {
+        if request.off_session == Some(false) {
             let reference = match &request.mandate_reference {
                 MandateReferenceId::ConnectorMandateId(reference) => reference,
                 _ => return Err(IntegrationError::NotSupported {
                     message: "On-session network-reference charge".to_string(), connector: "Tesouro",
-                    context: integration_ctx("A network reference describes an MIT; repeat cardholder-initiated PAN payments use Authorize", "Use Authorize with the saved card, or supply a connector mandate for an on-session token charge"),
+                    context: integration_ctx("A network reference describes an MIT; fresh card or wallet customer-initiated payments use Authorize", "Use Authorize with card or decrypted wallet data, or supply a connector mandate for an on-session token charge"),
                 }.into()),
             };
             return Ok(Self {
@@ -860,9 +852,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             AuthorizeCustomerInitiatedTransactionInput {
                                 acceptor_id: auth.acceptor_id,
                                 transaction_reference,
-                                payment_method_details: get_saved_card_payment_method(
+                                payment_method_details: get_saved_payment_method(
                                     reference,
                                     &request.payment_method_data,
+                                    request.payment_method_type,
                                     router_data.resource_common_data.auth_type,
                                 )?,
                                 transaction_amount_details: TransactionAmountDetails {
@@ -902,6 +895,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 context: integration_ctx("Tesouro recurring charges require original CIT metadata", "Supply activityDate (or originalPurchaseDate) in mandate metadata, connector_feature_data or request metadata; connector tokens also require their stored expiry"),
             })?;
         let original_purchase_date = get_original_purchase_date(&metadata)?;
+        let wallet_type =
+            get_wallet_type(&request.payment_method_data, request.payment_method_type)
+                .or(metadata.wallet_type);
         let (payment_method_details, cit_reference) = match &request.mandate_reference {
             MandateReferenceId::ConnectorMandateId(reference) => {
                 let token =
@@ -921,18 +917,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     month.or_else(|| metadata.expiration_month.clone()),
                     year.or_else(|| metadata.expiration_year.clone()),
                 )?;
-                let wallet_type = match (&request.payment_method_data, request.payment_method_type)
-                {
-                    (PaymentMethodData::Wallet(WalletData::ApplePay(_)), _)
-                    | (_, Some(common_enums::PaymentMethodType::ApplePay)) => {
-                        Some(TesouroWalletType::ApplePay)
-                    }
-                    (PaymentMethodData::Wallet(WalletData::GooglePay(_)), _)
-                    | (_, Some(common_enums::PaymentMethodType::GooglePay)) => {
-                        Some(TesouroWalletType::GooglePay)
-                    }
-                    _ => None,
-                };
                 (
                     TesouroRecurringPaymentMethodDetails::AcquirerTokenDetails(
                         TesouroAcquirerTokenDetails {
@@ -949,6 +933,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         cit_payment_id: Some(cit_payment_id.into()),
                         mit_pass_through: None,
                     },
+                )
+            }
+            MandateReferenceId::NetworkMandateId(reference)
+                if matches!(
+                    request.payment_method_data,
+                    PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+                        | PaymentMethodData::NetworkToken(_)
+                ) =>
+            {
+                (
+                    TesouroRecurringPaymentMethodDetails::NetworkTokenPassThroughDetails(
+                        get_recurring_network_token(&request.payment_method_data, wallet_type)?,
+                    ),
+                    network_cit_reference(&reference.network_transaction_id)?,
                 )
             }
             MandateReferenceId::NetworkMandateId(reference) => {
@@ -991,30 +989,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     network_cit_reference(&reference.network_transaction_id)?,
                 )
             }
-            MandateReferenceId::NetworkTokenWithNTI(reference) => {
-                let token = match &request.payment_method_data {
-                    PaymentMethodData::NetworkToken(token) => token,
-                    _ => return Err(IntegrationError::MissingRequiredField {
-                        field_name: "payment_method_data.network_token",
-                        context: integration_ctx("Tesouro network-token recurring payments require the token credential", "Supply NetworkToken payment data with NetworkTokenWithNTI; the reference alone cannot be charged"),
-                    }.into()),
-                };
-                let (expiration_month, expiration_year) = normalize_expiry(
-                    Some(token.token_exp_month.clone()),
-                    Some(token.token_exp_year.clone()),
-                )?;
-                (
-                    TesouroRecurringPaymentMethodDetails::NetworkTokenPassThroughDetails(
-                        TesouroRecurringNetworkToken {
-                            token_value: token.token_number.clone(),
-                            expiration_month,
-                            expiration_year,
-                            ecommerce_indicator: token.eci.clone(),
-                        },
-                    ),
-                    network_cit_reference(&reference.network_transaction_id)?,
-                )
-            }
+            MandateReferenceId::NetworkTokenWithNTI(reference) => (
+                TesouroRecurringPaymentMethodDetails::NetworkTokenPassThroughDetails(
+                    get_recurring_network_token(&request.payment_method_data, wallet_type)?,
+                ),
+                network_cit_reference(&reference.network_transaction_id)?,
+            ),
         };
         Ok(Self {
             query: tesouro_queries::AUTHORIZE_RECURRING.to_string(),
@@ -1176,6 +1156,18 @@ fn get_credential_expiry<T: PaymentMethodDataTypes>(
                 .ok(),
             Some(card.get_expiry_year_4_digit()),
         ),
+        PaymentMethodData::CardDetailsForNetworkTransactionId(card) => (
+            Some(card.card_exp_month.clone()),
+            Some(card.card_exp_year.clone()),
+        ),
+        PaymentMethodData::NetworkToken(token) => (
+            Some(token.token_exp_month.clone()),
+            Some(token.token_exp_year.clone()),
+        ),
+        PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(token) => (
+            Some(token.token_exp_month.clone()),
+            Some(token.token_exp_year.clone()),
+        ),
         PaymentMethodData::Wallet(WalletData::ApplePay(apple_pay)) => {
             match &apple_pay.payment_data {
                 ApplePayPaymentData::Decrypted(decrypted) => (
@@ -1225,7 +1217,7 @@ fn repeat_payment_credential_expiry<T: PaymentMethodDataTypes>(
         MandateReferenceId::ConnectorMandateId(mandate_ref) => mandate_ref
             .get_mandate_metadata()
             .and_then(|metadata| {
-                serde_json::from_value::<TesouroMandateMetadata>(metadata.expose()).ok()
+                to_connector_meta_from_secret::<TesouroMandateMetadata>(Some(metadata)).ok()
             })
             .map_or((None, None), |metadata| {
                 (metadata.expiration_month, metadata.expiration_year)
@@ -1241,6 +1233,7 @@ fn build_mandate_reference(
     payment_id: Option<String>,
     activity_date: Option<String>,
     credential_expiry: (Option<Secret<String>>, Option<Secret<String>>),
+    wallet_type: Option<TesouroWalletType>,
 ) -> Option<MandateReference> {
     // Only surface a mandate when the connector actually returned a token to store; a
     // MandateReference with a `None` connector_mandate_id is unusable for later MITs.
@@ -1253,15 +1246,18 @@ fn build_mandate_reference(
         // object on `activity_date` would drop the credential expiry on an approval where
         // Tesouro omits `activityDate` (it is optional on the Authorize response), and the
         // later MIT would then fail Tesouro's required `expirationMonth`/`expirationYear`.
-        let mandate_metadata =
-            (activity_date.is_some() || expiration_month.is_some() || expiration_year.is_some())
-                .then(|| {
-                    SecretSerdeValue::new(serde_json::json!(TesouroMandateMetadata {
-                        activity_date,
-                        expiration_month,
-                        expiration_year,
-                    }))
-                });
+        let mandate_metadata = (activity_date.is_some()
+            || expiration_month.is_some()
+            || expiration_year.is_some()
+            || wallet_type.is_some())
+        .then(|| {
+            SecretSerdeValue::new(serde_json::json!(TesouroMandateMetadata {
+                activity_date,
+                expiration_month,
+                expiration_year,
+                wallet_type,
+            }))
+        });
         MandateReference {
             connector_mandate_id: Some(connector_mandate_id),
             payment_method_id: None,
@@ -1409,6 +1405,10 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TesouroSetupMandateRe
         let (status, response) = result.into_payment_outcome(
             TesouroLifecycleFlow::Verification,
             get_credential_expiry(&item.router_data.request.payment_method_data),
+            get_wallet_type(
+                &item.router_data.request.payment_method_data,
+                item.router_data.request.payment_method_type,
+            ),
             item.http_code,
         );
         Ok(Self {
@@ -1450,6 +1450,18 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TesouroAuthorizeRespo
         let (status, mut response) = result.into_payment_outcome(
             TesouroLifecycleFlow::Authorize { auto_capture },
             authorize_credential_expiry(&item.router_data.request),
+            get_wallet_type(
+                &item.router_data.request.payment_method_data,
+                item.router_data.request.payment_method_type,
+            )
+            .or_else(|| {
+                item.router_data
+                    .request
+                    .mandate_id
+                    .as_ref()
+                    .and_then(|ids| ids.mandate_reference_id.as_ref())
+                    .and_then(mandate_wallet_type)
+            }),
             item.http_code,
         );
         if let Ok(PaymentsResponseData::TransactionResponse {
@@ -1457,9 +1469,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TesouroAuthorizeRespo
             ..
         }) = &mut response
         {
-            if item.router_data.request.is_card() {
-                *incremental_authorization_allowed = Some(!auto_capture);
-            }
+            *incremental_authorization_allowed = Some(!auto_capture);
         }
         Ok(Self {
             response,
@@ -1500,10 +1510,21 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TesouroRepeatPaymentR
         let (status, mut response) = result.into_payment_outcome(
             TesouroLifecycleFlow::Authorize { auto_capture },
             repeat_payment_credential_expiry(&item.router_data.request),
+            get_wallet_type(
+                &item.router_data.request.payment_method_data,
+                item.router_data.request.payment_method_type,
+            )
+            .or_else(|| mandate_wallet_type(&item.router_data.request.mandate_reference)),
             item.http_code,
         );
-        let is_customer_initiated = item.router_data.request.off_session == Some(false)
-            && is_recurring_card(&item.router_data.request);
+        if let Ok(PaymentsResponseData::TransactionResponse {
+            incremental_authorization_allowed,
+            ..
+        }) = &mut response
+        {
+            *incremental_authorization_allowed = Some(!auto_capture);
+        }
+        let is_customer_initiated = item.router_data.request.off_session == Some(false);
         if !is_customer_initiated {
             if let (
                 MandateReferenceId::ConnectorMandateId(reference),
@@ -1926,7 +1947,7 @@ impl TesouroLifecycleFlow {
             http_code,
             TesouroResponseKind::Payment,
         )?;
-        Ok(result.into_payment_outcome(self, (None, None), http_code))
+        Ok(result.into_payment_outcome(self, (None, None), None, http_code))
     }
 }
 
@@ -2570,6 +2591,8 @@ pub struct TesouroMitPassThrough {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TesouroRecurringNetworkToken {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wallet_type: Option<TesouroWalletType>,
     token_value: cards::NetworkToken,
     expiration_month: Secret<String>,
     expiration_year: Secret<String>,
@@ -2676,6 +2699,7 @@ impl TesouroTransactionResult {
         self,
         flow: TesouroLifecycleFlow,
         credential_expiry: (Option<Secret<String>>, Option<Secret<String>>),
+        wallet_type: Option<TesouroWalletType>,
         http_code: u16,
     ) -> PaymentOutcome {
         let status = match self.status {
@@ -2691,6 +2715,7 @@ impl TesouroTransactionResult {
                     Some(transaction.payment_id.clone()),
                     transaction.activity_date.clone(),
                     credential_expiry,
+                    wallet_type,
                 );
                 let mut response = success_transaction_response(
                     transaction.transaction_id,
@@ -2765,9 +2790,10 @@ fn validate_external_authentication(has_authentication_data: bool) -> Result<(),
     Ok(())
 }
 
-fn get_saved_card_payment_method<T: PaymentMethodDataTypes>(
+fn get_saved_payment_method<T: PaymentMethodDataTypes>(
     reference: &ConnectorMandateReferenceId,
     payment_method: &PaymentMethodData<T>,
+    payment_method_type: Option<common_enums::PaymentMethodType>,
     auth_type: common_enums::AuthenticationType,
 ) -> Result<TesouroPaymentMethodDetails<T>, Error> {
     if auth_type == common_enums::AuthenticationType::ThreeDs {
@@ -2776,7 +2802,7 @@ fn get_saved_card_payment_method<T: PaymentMethodDataTypes>(
             connector: "Tesouro",
             context: integration_ctx(
                 "Tesouro card authentication is not implemented",
-                "Use NoThreeDs for a supported saved-card CIT",
+                "Use NoThreeDs for a supported saved-credential CIT",
             ),
         }
         .into());
@@ -2815,23 +2841,108 @@ fn get_saved_card_payment_method<T: PaymentMethodDataTypes>(
             expiration_month: Some(expiration_month),
             expiration_year: Some(expiration_year),
             security_code,
-            wallet_type: None,
+            wallet_type: get_wallet_type(payment_method, payment_method_type)
+                .or_else(|| metadata.and_then(|metadata| metadata.wallet_type)),
         },
     ))
 }
 
-fn is_recurring_card<T: PaymentMethodDataTypes>(request: &RepeatPaymentData<T>) -> bool {
-    match &request.payment_method_data {
-        PaymentMethodData::Card(_)
-        | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
-        | PaymentMethodData::NetworkToken(_) => true,
-        PaymentMethodData::MandatePayment => !matches!(
-            request.payment_method_type,
-            Some(
-                common_enums::PaymentMethodType::ApplePay
-                    | common_enums::PaymentMethodType::GooglePay
-            )
-        ),
-        _ => false,
+fn get_wallet_type<T: PaymentMethodDataTypes>(
+    payment_method: &PaymentMethodData<T>,
+    payment_method_type: Option<common_enums::PaymentMethodType>,
+) -> Option<TesouroWalletType> {
+    let credential_wallet_type = match payment_method {
+        PaymentMethodData::Wallet(WalletData::ApplePay(_)) => Some(TesouroWalletType::ApplePay),
+        PaymentMethodData::Wallet(WalletData::GooglePay(_)) => Some(TesouroWalletType::GooglePay),
+        PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(token) => {
+            match token.token_source {
+                Some(TokenSource::ApplePay) => Some(TesouroWalletType::ApplePay),
+                Some(TokenSource::GooglePay) => Some(TesouroWalletType::GooglePay),
+                None => None,
+            }
+        }
+        _ => None,
+    };
+    credential_wallet_type.or(match payment_method_type {
+        Some(common_enums::PaymentMethodType::ApplePay) => Some(TesouroWalletType::ApplePay),
+        Some(common_enums::PaymentMethodType::GooglePay) => Some(TesouroWalletType::GooglePay),
+        _ => None,
+    })
+}
+
+fn mandate_wallet_type(reference: &MandateReferenceId) -> Option<TesouroWalletType> {
+    match reference {
+        MandateReferenceId::ConnectorMandateId(reference) => reference
+            .get_mandate_metadata()
+            .and_then(|metadata| {
+                to_connector_meta_from_secret::<TesouroMandateMetadata>(Some(metadata)).ok()
+            })
+            .and_then(|metadata| metadata.wallet_type),
+        _ => None,
     }
+}
+
+fn required_wallet_cryptogram(cryptogram: Option<Secret<String>>) -> Result<Secret<String>, Error> {
+    cryptogram
+        .filter(|value| !value.peek().trim().is_empty())
+        .ok_or_else(|| {
+            IntegrationError::MissingRequiredField {
+                field_name: "wallet.cryptogram",
+                context: integration_ctx(
+                    "Tesouro wallet authorization and verification require a fresh network-token cryptogram",
+                    "Supply decrypted Apple Pay or Google Pay CRYPTOGRAM_3DS data; Google Pay PAN_ONLY is not supported by this mapping",
+                ),
+            }
+            .into()
+        })
+}
+
+fn get_recurring_network_token<T: PaymentMethodDataTypes>(
+    payment_method: &PaymentMethodData<T>,
+    wallet_type: Option<TesouroWalletType>,
+) -> Result<TesouroRecurringNetworkToken, Error> {
+    let (token_value, month, year, ecommerce_indicator) = match payment_method {
+        PaymentMethodData::NetworkToken(token) => (
+            token.token_number.clone(),
+            token.token_exp_month.clone(),
+            token.token_exp_year.clone(),
+            token.eci.clone(),
+        ),
+        PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(token) => {
+            if wallet_type.is_none() {
+                return Err(IntegrationError::MissingRequiredField {
+                    field_name: "token_source",
+                    context: integration_ctx(
+                        "Tesouro needs the provider of a saved wallet token",
+                        "Supply ApplePay or GooglePay in token_source, payment_method_type or stored walletType metadata",
+                    ),
+                }
+                .into());
+            }
+            (
+                token.decrypted_token.clone(),
+                token.token_exp_month.clone(),
+                token.token_exp_year.clone(),
+                token.eci.clone(),
+            )
+        }
+        _ => {
+            return Err(IntegrationError::MissingRequiredField {
+                field_name: "payment_method_data.network_token",
+                context: integration_ctx(
+                    "Tesouro network-token recurring payments require the saved token credential",
+                    "Supply NetworkToken or DecryptedWalletTokenDetailsForNetworkTransactionId with the original network transaction reference",
+                ),
+            }
+            .into())
+        }
+    };
+    let (expiration_month, expiration_year) = normalize_expiry(Some(month), Some(year))?;
+    Ok(TesouroRecurringNetworkToken {
+        token_value,
+        expiration_month,
+        expiration_year,
+        ecommerce_indicator,
+        wallet_type,
+    })
 }
