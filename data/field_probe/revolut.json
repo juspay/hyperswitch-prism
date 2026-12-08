@@ -2639,7 +2639,7 @@
       },
       "RevolutPay": {
         "status": "error",
-        "error": "Invalid data format: Revolut Pay requires public_key and redirection requires return_url"
+        "error": "Invalid data format: connector_config.revolut.public_key. Revolut Pay requires a non-empty merchant public key"
       },
       "SamsungPay": {
         "status": "supported",
