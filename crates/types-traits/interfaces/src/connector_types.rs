@@ -48,7 +48,7 @@ use domain_types::{
     router_request_types::VerifyWebhookSourceRequestData,
     router_response_types::VerifyWebhookSourceResponseData,
     settlement::settlement_types::{
-        GetBatchDetailsRequest, GetBatchDetailsResponse, SettleBatchRequest, SettleBatchResponse,
+        GetBatchRequest, GetBatchResponse, SettleBatchRequest, SettleBatchResponse,
         SettlementFlowData,
     },
     surcharge::surcharge_types::{
@@ -156,7 +156,7 @@ pub trait SurchargeServiceTrait:
 }
 
 pub trait SettlementServiceTrait:
-    ConnectorCommon + ValidationTrait + SettleBatchV2 + GetBatchDetailsV2
+    ConnectorCommon + ValidationTrait + SettleBatchV2 + GetBatchV2
 {
 }
 
@@ -999,12 +999,12 @@ pub trait SettleBatchV2:
 {
 }
 
-pub trait GetBatchDetailsV2:
+pub trait GetBatchV2:
     ConnectorIntegrationV2<
-    connector_flow::GetBatchDetails,
+    connector_flow::GetBatch,
     SettlementFlowData,
-    GetBatchDetailsRequest,
-    GetBatchDetailsResponse,
+    GetBatchRequest,
+    GetBatchResponse,
 >
 {
 }
