@@ -142,6 +142,19 @@ impl ConnectorAuthType {
 ///
 /// Each variant holds the exact credentials a specific connector needs,
 /// as opposed to the generic `ConnectorAuthType` which uses positional fields.
+/// How a Rapid Connect terminal takes payments.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+pub enum RapidconnectPaymentChannel {
+    Ecommerce {
+        /// Ecommerce Merchant ID, sent as MerchID.
+        merchant_id: Secret<String>,
+        /// Ecommerce Datawire ID, sent as DID.
+        datawire_id: Secret<String>,
+    },
+    // Not implemented yet.
+    Moto,
+}
+
 #[derive(Debug, Default, Clone, serde::Deserialize, serde::Serialize)]
 pub struct PaysafePaymentMethodDetails {
     pub card: Option<HashMap<common_enums::enums::Currency, PaysafeCardAccountId>>,
@@ -1231,6 +1244,20 @@ pub enum ConnectorSpecificConfig {
         base_url: Option<String>,
         secondary_base_url: Option<String>,
     },
+    Rapidconnect {
+        group_id: Secret<String>,
+        terminal_id: Secret<String>,
+        tpp_id: Secret<String>,
+        payment_channel: RapidconnectPaymentChannel,
+        customer_service_phone_number: Option<Secret<String>>,
+        merchant_category_code: Option<String>,
+        merchant_name: Option<String>,
+        merchant_street_address: Option<Secret<String>>,
+        merchant_city: Option<String>,
+        merchant_state: Option<String>,
+        merchant_postal_code: Option<String>,
+        base_url: Option<String>,
+    },
 }
 
 /// Config-patch key for a `ConnectorSpecificConfig` variant.
@@ -1710,6 +1737,12 @@ impl ConnectorSpecificConfig {
                 base_url
             },
             Kgp { api_key },
+            Rapidconnect {
+                group_id,
+                terminal_id,
+                tpp_id,
+                payment_channel
+            },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
             Paydotcom { api_key },
@@ -2288,6 +2321,12 @@ impl ConnectorSpecificConfig {
                     base_url
                 },
                 Kgp { api_key },
+                Rapidconnect {
+                    group_id,
+                    terminal_id,
+                    tpp_id,
+                    payment_channel
+                },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
                 Paydotcom { api_key },
@@ -3164,6 +3203,30 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 public_key: kgp.public_key,
                 base_url: kgp.base_url,
                 secondary_base_url: kgp.secondary_base_url,
+            }),
+            AuthType::Rapidconnect(rapidconnect) => Ok(Self::Rapidconnect {
+                group_id: rapidconnect.group_id.ok_or_else(err)?,
+                terminal_id: rapidconnect.terminal_id.ok_or_else(err)?,
+                tpp_id: rapidconnect.tpp_id.ok_or_else(err)?,
+                payment_channel: match rapidconnect.payment_channel.ok_or_else(err)? {
+                    grpc_api_types::payments::rapidconnect_config::PaymentChannel::Ecommerce(
+                        ecommerce,
+                    ) => RapidconnectPaymentChannel::Ecommerce {
+                        merchant_id: ecommerce.merchant_id.ok_or_else(err)?,
+                        datawire_id: ecommerce.datawire_id.ok_or_else(err)?,
+                    },
+                    grpc_api_types::payments::rapidconnect_config::PaymentChannel::Moto(_) => {
+                        RapidconnectPaymentChannel::Moto
+                    }
+                },
+                customer_service_phone_number: rapidconnect.customer_service_phone_number,
+                merchant_category_code: rapidconnect.merchant_category_code,
+                merchant_name: rapidconnect.merchant_name,
+                merchant_street_address: rapidconnect.merchant_street_address,
+                merchant_city: rapidconnect.merchant_city,
+                merchant_state: rapidconnect.merchant_state,
+                merchant_postal_code: rapidconnect.merchant_postal_code,
+                base_url: rapidconnect.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4711,6 +4774,9 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
+                // The legacy creds path cannot carry the payment channel,
+                // so Rapidconnect is configured only via RapidconnectConfig.
+                ConnectorEnum::Rapidconnect => Err(err().into()),
                 ConnectorEnum::PinelabsOnline => match auth {
                     ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::PinelabsOnline {
                         client_id: api_key.clone(),

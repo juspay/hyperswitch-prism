@@ -32,6 +32,7 @@ bypass_hosts = ["localhost", "local"]
 bypass_urls = ["localhost", "local"]
 
 [connectors]
+rapidconnect.base_url = "https://stg.dw.us.fdcnet.biz/rc"
 # fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host
 fire.base_url = "https://api-preprod.fire.com"
 fire.secondary_base_url = "https://preprod.securebankpay.com"

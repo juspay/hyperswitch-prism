@@ -118,6 +118,9 @@
     "powertranz": {},
     "ppro": {},
     "qwikcilver": {},
+    "rapidconnect": {
+      "reason": "Rapidconnect sandbox credentials are not configured in CI, so live certification of the declared suites cannot run. Remove this entry once CI credentials are added so certification runs."
+    },
     "rapyd": {},
     "razorpay": {},
     "razorpayv2": {},

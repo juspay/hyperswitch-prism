@@ -356,3 +356,6 @@ pub mod fire;
 pub use self::fire::Fire;
 pub mod kgp;
 pub use self::kgp::Kgp;
+
+pub mod rapidconnect;
+pub use self::rapidconnect::Rapidconnect;

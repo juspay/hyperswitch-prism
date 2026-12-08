@@ -487,6 +487,7 @@ pub struct Connectors {
     pub revpay: ConnectorParams,
     pub fire: ConnectorParams,
     pub kgp: ConnectorParams,
+    pub rapidconnect: ConnectorParams,
 }
 
 #[derive(Clone, Deserialize, Serialize, Debug, Default, PartialEq, config_patch_derive::Patch)]
@@ -1020,6 +1021,7 @@ impl Connectors {
             ConnectorEnum::Kgp => {
                 patched.kgp.apply(params_patch);
             }
+            ConnectorEnum::Rapidconnect => patched.rapidconnect.apply(params_patch),
         }
 
         Ok(patched)

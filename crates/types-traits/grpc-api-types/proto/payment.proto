@@ -889,6 +889,7 @@ enum Connector {
   REVPAY = 158;
   KGP = 159;
   FIRE = 160;
+  RAPIDCONNECT = 161;
 }
 
 // Payment method types
@@ -6384,6 +6385,46 @@ message FireConfig {
   optional string base_url = 50;
 }
 
+message RapidconnectConfig {
+  // Fiserv Group ID, sent as GroupID and in the Datawire Auth.
+  SecretString group_id = 1;
+  // Terminal ID, sent as TermID.
+  SecretString terminal_id = 2;
+  // Third party processor ID, sent as TPPID.
+  SecretString tpp_id = 3;
+  // How the terminal takes payments; exactly one must be set.
+  oneof payment_channel {
+    RapidconnectEcommerceConfig ecommerce = 4;
+    // Not implemented yet.
+    RapidconnectMotoConfig moto = 5;
+  }
+  // Sent as CustSvcPhoneNumber (digits only, max 10).
+  optional SecretString customer_service_phone_number = 6;
+  // Sent as MerchCatCode.
+  optional string merchant_category_code = 7;
+  // Sent as MerchName.
+  optional string merchant_name = 8;
+  // Sent as MerchAddr.
+  optional SecretString merchant_street_address = 9;
+  // Sent as MerchCity.
+  optional string merchant_city = 10;
+  // Sent as MerchState (2 characters).
+  optional string merchant_state = 11;
+  // Sent as MerchPostalCode (max 9).
+  optional string merchant_postal_code = 12;
+  optional string base_url = 50;
+}
+
+message RapidconnectEcommerceConfig {
+  // Ecommerce Merchant ID, sent as MerchID.
+  SecretString merchant_id = 1;
+  // Ecommerce Datawire ID, sent as DID.
+  SecretString datawire_id = 2;
+}
+
+// Mail order / telephone order channel; carries no identifiers.
+message RapidconnectMotoConfig {}
+
 // ConnectorSpecificConfig message with oneof containing all connector
 // configurations. Comment above each field (e.g. "// PAYPAL = 62") is the
 // Connector enum value from this file;
@@ -6754,6 +6795,8 @@ message ConnectorSpecificConfig {
     KgpConfig kgp = 171;
     // FIRE = 160
     FireConfig fire = 172;
+    // RAPIDCONNECT = 161
+    RapidconnectConfig rapidconnect = 173;
   }
 }
 
