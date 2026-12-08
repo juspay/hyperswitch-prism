@@ -325,7 +325,7 @@ Organize scenarios by resource, operation under test, payment method, and releva
 ```text
 scenarios/
 ├── payments/
-│   ├── create-confirm/
+│   ├── 01-create-confirm/
 │   │   ├── card/
 │   │   │   ├── one-time/
 │   │   │   │   ├── no3ds/
@@ -350,15 +350,15 @@ scenarios/
 │   │   │           └── no3ds/
 │   │   │               └── setup-mandate-then-recurring.spec.ts
 │   │   └── wallet/
-│   ├── capture/
+│   ├── 02-capture/
 │   │   ├── overcapture-authorized-payment.spec.ts
 │   │   └── partial-capture-authorized-payment.spec.ts
-│   ├── cancel/
+│   ├── 03-cancel/
 │   │   ├── full-void-authorized-payment.spec.ts
 │   │   └── partial-void-authorized-payment.planned.ts
-│   ├── retrieve/
+│   ├── 04-retrieve/
 │   │   └── force-sync-payment.spec.ts
-│   └── incremental-authorization/
+│   └── 05-incremental-authorization/
 │       └── increase-authorized-amount.spec.ts
 ├── refunds/
 │   ├── create/
@@ -375,17 +375,17 @@ scenarios/
 
 Order item `amount` is per unit: the sum of `amount * quantity` must equal the payment amount. The scenario sends two units at 3000 minor units each and checks the returned item fields. Inline customer creation supplies a fresh customer ID; processor-side customer creation is connector-dependent and is not universally required.
 
-`create-confirm/` groups initial payment journeys. In filenames, `create-confirm` means creation with `confirm: true`; `create-then-confirm` means separate requests. Use the explicit filename prefixes `automatic-capture` and `manual-capture`.
+`01-create-confirm/` groups initial payment journeys. In filenames, `create-confirm` means creation with `confirm: true`; `create-then-confirm` means separate requests. Use the explicit filename prefixes `automatic-capture` and `manual-capture`.
 
 Recurring specs belong under their reference mechanism and mandate-setup authentication, for example `recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring.spec.ts`. Each owns mandate setup followed by a subsequent payment. The `no3ds` and `three-ds` branches describe setup authentication, not authentication repeated on the subsequent recurring payment. Add network-transaction-ID variants only where supported.
 
 Later operations have separate directories. Their specs declare required payment state and history, including authentication where relevant, rather than repeating every authorization dimension. Keep capture, cancel, retrieve and refund scenarios flat until implemented method-specific behavior warrants grouping. Wallets use wallet-specific variations instead of universally inheriting card's authentication tree.
 
-Payment retrieval and forced synchronization share `payments/retrieve/`, following HS's GET payment endpoint and its `force_sync` option. The partial-refund spec includes a separate force-sync test for connectors with a verified refund-sync flow.
+Payment retrieval and forced synchronization share `payments/04-retrieve/`, following HS's GET payment endpoint and its `force_sync` option. The partial-refund spec includes a separate force-sync test for connectors with a verified refund-sync flow.
 
 SDK-driven journeys can share these same payment groupings. Make SDK execution explicit in the filename, for example `automatic-capture-create-then-confirm-with-sdk.spec.ts`, and exercise the actual browser checkout. Reuse shared setup, API operations and checks; keep browser interactions and the journey visible in the spec. SDK setup and implementation will be introduced with the first such scenario.
 
-Planned files and `.gitkeep` directories are extension placeholders, not implemented coverage. Rename a planned file to `.spec.ts` only when implementing it and add its canonical path to `scenarioIds` in `scenarios/catalog.ts`. The spec declares its own metadata and connector-account requirements using `scenarioFromFile(import.meta.url, { title, description, verifies, requirements })`. The framework derives its ID from the file path and fails discovery when the catalog entry is absent or different; blank metadata also fails registration.
+Planned files and `.gitkeep` directories are extension placeholders, not implemented coverage. Rename a planned file to `.spec.ts` only when implementing it and add its canonical path to `scenarioIds` in `scenarios/catalog.ts`. The spec declares its own metadata and connector-account requirements using `scenarioFromFile(import.meta.url, { title, description, verifies, requirements })`. The framework derives its ID from the file path without the payment folder number and fails discovery when the catalog entry is absent or different; blank metadata also fails registration.
 
 The remaining planned inventory reserves standalone mandate-setup CIT, partial
 void, and network-token recurring. Wallet decryption modes

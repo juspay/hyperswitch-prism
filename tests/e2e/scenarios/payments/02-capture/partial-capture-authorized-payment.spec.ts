@@ -153,22 +153,17 @@ test.describe(() => {
         const browserInfo = createBrowserInfo();
 
         const payment = await report.step("Create the 3DS card payment", async () => {
-          const response = await payments.createPayment("initial-payment", {
+          const response = await payments.createPayment("initial-payment", request("payments/card-payment.json", {
             profile_id: merchant.profileId,
-            amount: 6000,
-            currency: "USD",
             confirm: !separate,
             authentication_type: "three_ds",
             capture_method: "manual",
-            payment_method: "card",
-            payment_method_type: "credit",
             payment_method_data: { card: createCard({ ...connector.card, ...challenge.card }) },
             customer_id: customer.id,
             billing: { address: createAddress(), email: customer.email },
             shipping: { address: createAddress({ line1: "2" }), email: customer.email },
             browser_info: browserInfo,
-            return_url: testReturnUrl,
-          });
+          }));
           expect(response.status).toBe(separate ? "requires_confirmation" : "requires_customer_action");
           return response;
         });
@@ -224,9 +219,9 @@ test.describe(() => {
           connector: connector.id,
         };
         await report.step("Capture the authorization", async () => {
-          const response = await payments.capturePayment("capture-payment", payment.payment_id, {
+          const response = await payments.capturePayment("capture-payment", payment.payment_id, request("payments/capture.json", {
             amount_to_capture: captureAmount,
-          });
+          }));
           expect(response).toMatchObject({
             ...capturedFields, error_code: null, error_message: null,
           });

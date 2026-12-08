@@ -226,20 +226,15 @@ test.describe(() => {
     const decline = connector.sandboxCardChecks?.decline;
     if (!decline) throw new Error("Configure a sandbox decline card");
     const response = await report.step("Confirm with the sandbox decline card", async () => {
-      const declined = await payments.createPayment("declined-payment", {
+      const declined = await payments.createPayment("declined-payment", request("payments/card-payment.json", {
         profile_id: merchant.profileId,
         customer_id: customer.id,
-        amount: 6000,
-        currency: "USD",
         confirm: true,
         authentication_type: "no_three_ds",
         capture_method: "automatic",
-        payment_method: "card",
-        payment_method_type: "credit",
         payment_method_data: { card: createCard({ ...connector.card, ...decline.card }) },
         billing: { address: createAddress(), email: customer.email },
-        return_url: testReturnUrl,
-      });
+      }));
       await report.check("Decline outcome", {
         actual: {
           status: declined.status, error_code: declined.error_code,
@@ -278,20 +273,16 @@ for (const brand of ["Visa", "Amex"] as const) {
       const card = connector.sandboxCardChecks?.paymentAccountReferenceCards?.[brand];
       if (!card) throw new Error(`Configure a sandbox ${brand} card with a Payment Account Reference`);
       const payment = await report.step("Confirm the card payment and check PAR", async () => {
-        const response = await payments.createPayment("par-payment", {
+        const response = await payments.createPayment("par-payment", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           customer_id: customer.id,
-          amount: 6000,
-          currency: "USD",
           confirm: true,
           authentication_type: "no_three_ds",
           capture_method: "automatic",
-          payment_method: "card",
-          payment_method_type: "credit",
           payment_method_data: { card: createCard({ ...connector.card, ...card }) },
           billing: { address: createAddress(), email: customer.email },
           setup_future_usage: "on_session",
-        });
+        }));
         await report.check("Captured payment and PAR presence", {
           actual: {
             status: response.status,

@@ -302,16 +302,19 @@ test.describe(() => {
       statement_descriptor_suffix: "SUFFIX1",
     };
     const created = await report.step("Create the payment with a billing descriptor", () =>
-      payments.createPayment("descriptor-payment", {
+      payments.createPayment("descriptor-payment", request("payments/card-payment.json", {
         profile_id: merchant.profileId,
         customer_id: customer.id,
         amount: 6540,
-        currency: "USD",
         confirm: false,
         authentication_type: "no_three_ds",
         capture_method: "automatic",
+        payment_method: null,
+        payment_method_type: null,
+        statement_descriptor_name: null,
+        statement_descriptor_suffix: null,
         billing_descriptor: billingDescriptor,
-      }),
+      })),
     );
     expect(created.status).toBe("requires_payment_method");
     await report.step("Confirm the card payment", async () => {
@@ -374,23 +377,18 @@ test("No3DS automatic capture with shipping cost", async ({
 }) => {
   const browserInfo = createBrowserInfo();
   const payment = await report.step("Create the payment with a shipping cost", async () => {
-    const response = await payments.createPayment("shipping-payment", {
+    const response = await payments.createPayment("shipping-payment", request("payments/card-payment.json", {
       profile_id: merchant.profileId,
-      amount: 6000,
-      currency: "USD",
       shipping_cost: 50,
       confirm: false,
       authentication_type: "no_three_ds",
       capture_method: "automatic",
-      payment_method: "card",
-      payment_method_type: "credit",
       payment_method_data: { card: createCard(connector.card) },
       customer_id: customer.id,
       billing: { address: createAddress(), email: customer.email },
       shipping: { address: createAddress({ line1: "2" }), email: customer.email },
       browser_info: browserInfo,
-      return_url: testReturnUrl,
-    });
+    }));
     expect(response).toMatchObject({ status: "requires_confirmation", amount: 6000, currency: "USD" });
     return response;
   });

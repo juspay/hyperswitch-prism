@@ -329,22 +329,17 @@ test.describe(() => {
     if (!challenge?.card) throw new Error("Configure a sandbox 3DS challenge card");
     const browserInfo = createBrowserInfo();
     const created = await report.step("Create the unconfirmed 3DS card payment", async () => {
-      const response = await payments.createPayment("initial-payment", {
+      const response = await payments.createPayment("initial-payment", request("payments/card-payment.json", {
         profile_id: merchant.profileId,
-        amount: 6000,
-        currency: "USD",
         confirm: false,
         authentication_type: "three_ds",
         capture_method: "automatic",
-        payment_method: "card",
-        payment_method_type: "credit",
         payment_method_data: { card: createCard({ ...connector.card, ...challenge.card }) },
         customer_id: customer.id,
         billing: { address: createAddress(), email: customer.email },
         shipping: { address: createAddress({ line1: "2" }), email: customer.email },
         browser_info: browserInfo,
-        return_url: testReturnUrl,
-      });
+      }));
       expect(response).toMatchObject({ status: "requires_confirmation", amount: 6000, currency: "USD" });
       return response;
     });

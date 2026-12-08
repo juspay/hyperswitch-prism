@@ -22,6 +22,22 @@ export type Scenario<TId extends string = string> = ScenarioDefinition & {
   readonly [scenarioBrand]: true;
 };
 
+const paymentFolders = new Map([
+  ["01-create-confirm", "create-confirm"],
+  ["02-capture", "capture"],
+  ["03-cancel", "cancel"],
+  ["04-retrieve", "retrieve"],
+  ["05-incremental-authorization", "incremental-authorization"],
+]);
+
+function canonicalScenarioPath(physicalId: string): string {
+  const parts = physicalId.split("/");
+  if (parts[0] === "payments") {
+    parts[1] = paymentFolders.get(parts[1]) ?? parts[1];
+  }
+  return parts.join("/");
+}
+
 /** Binds scenario construction to the one catalog supplied by its catalog module. */
 export function createScenarioResolver<const T extends readonly string[]>(
   catalog: T,
@@ -54,9 +70,10 @@ function resolveScenarioFromFile<const T extends readonly string[]>(
     );
   }
 
-  const id = relativeFile.slice(0, -suffix.length);
+  const physicalId = relativeFile.slice(0, -suffix.length);
+  const id = canonicalScenarioPath(physicalId);
   if (!catalog.includes(id)) {
-    throw new Error(`No catalog entry for scenario: ${id}`);
+    throw new Error(`No catalog entry for scenario: ${physicalId}`);
   }
 
   for (const field of ["title", "description", "verifies"] as const) {

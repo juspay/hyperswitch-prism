@@ -189,21 +189,16 @@ for (const capture of captures) {
       connector, customer, merchant, payments, refunds, databaseEvidence, report, page,
     }, info) => {
       const payment = await report.step("Create and confirm the card payment", async () => {
-        const response = await payments.createPayment("refund-payment", {
+        const response = await payments.createPayment("refund-payment", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           customer_id: customer.id,
-          amount: 6000,
-          currency: "USD",
           confirm: true,
           authentication_type: capture.threeDs ? "three_ds" : "no_three_ds",
           capture_method: capture.manual ? "manual" : "automatic",
-          payment_method: "card",
-          payment_method_type: "credit",
           payment_method_data: { card: createCard({ ...connector.card, ...(capture.threeDs ? connector.threeDsChallenge?.card : {}) }) },
           billing: { address: createAddress(), email: customer.email },
           browser_info: createBrowserInfo(),
-          return_url: testReturnUrl,
-        });
+        }));
         expect(response.status).toBe(
           capture.threeDs ? "requires_customer_action" : "requires_capture",
         );
@@ -230,9 +225,9 @@ for (const capture of captures) {
           const authorized = await payments.retrievePayment(payment.payment_id, { force_sync: false });
           expect(authorized.status).toBe("requires_capture");
           expect(authorized.amount_capturable).toBe(6000);
-          const response = await payments.capturePayment("capture-before-refund", payment.payment_id, {
+          const response = await payments.capturePayment("capture-before-refund", payment.payment_id, request("payments/capture.json", {
             amount_to_capture: capture.amount,
-          });
+          }));
           expect(response.status).toBe(capture.amount === 6000 ? "succeeded" : "partially_captured");
           expect(response.amount_received).toBe(capture.amount);
         });
@@ -253,10 +248,10 @@ for (const capture of captures) {
       });
 
       const submitted = await report.step("Refund the captured card payment", async () => {
-        const response = await refunds.createRefund("card-refund", {
+        const response = await refunds.createRefund("card-refund", request("refunds/create.json", {
           payment_id: payment.payment_id,
           amount: capture.amount,
-        });
+        }));
         await report.check("Card refund outcome", {
           actual: {
             payment_id: response.payment_id, amount: response.amount,
