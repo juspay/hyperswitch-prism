@@ -498,3 +498,48 @@ fn nonzero_capture_intent_is_preserved() {
         assert_eq!(payload.get("capture"), Some(&json!(capture)));
     }
 }
+
+#[test]
+fn business_failure_preserves_gateway_messages_and_falls_back_to_result() {
+    for (messages, code, message, reason) in [
+        (
+            json!({"code":"1010", "description":"declined payment with status REJECTED",
+                "message":[{"code":"430900", "level":"ERROR", "description":"No valid providers found for property combination"}]}),
+            "1010",
+            "declined payment with status REJECTED",
+            Some("430900: No valid providers found for property combination"),
+        ),
+        (Value::Null, "DECLINED", "DECLINED", None),
+        (json!({"code":"1010"}), "1010", "DECLINED", None),
+        (
+            json!({"description":"declined", "message":[]}),
+            "DECLINED",
+            "declined",
+            None,
+        ),
+    ] {
+        let response: TravelhubPaymentsResponse = serde_json::from_value(json!({
+            "transactionId":"FU7CBZH3LGGA79T", "result":"DECLINED", "messages": messages
+        }))
+        .unwrap();
+        let result = AuthorizeData::try_from(ResponseRouterData {
+            response,
+            router_data: authorize_data(),
+            http_code: 200,
+        })
+        .unwrap();
+        assert_eq!(result.resource_common_data.status, AttemptStatus::Failure);
+        let raw = result.resource_common_data.raw_connector_status.unwrap();
+        assert_eq!(raw.code.as_deref(), Some(code));
+        assert_eq!(raw.message.as_deref(), Some(message));
+        assert_eq!(raw.reason.as_deref(), reason);
+        let error = result.response.unwrap_err();
+        assert_eq!(error.code, code);
+        assert_eq!(error.message, message);
+        assert_eq!(error.reason.as_deref(), reason);
+        assert_eq!(
+            error.connector_transaction_id.as_deref(),
+            Some("FU7CBZH3LGGA79T")
+        );
+    }
+}
