@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { useSelection } from '../state'
 import { resolveColor } from '../theme'
 import type { Atlas } from '../types'
-import { buildGraph, type NodeKind } from './graph'
+import { buildGraph, searchCommit, type NodeKind } from './graph'
 
 cytoscape.use(fcose)
 
@@ -68,7 +68,8 @@ const resolved = (els: ElementDefinition[]) =>
 /** The knowledge graph: calls, types, auth schemes, formats, pm families, and the connectors you add. */
 export default function Explore({ atlas }: { atlas: Atlas }) {
   const { connector, set } = useSelection()
-  const [added, setAdded] = useState<string[]>([])
+  const [added, setAdded] = useState<string[]>(connector ? [connector] : [])
+  const [miss, setMiss] = useState<string>() // text Enter found nothing for
   const [focus, setFocus] = useState<string>()
   const [query, setQuery] = useState('')
   const dark = useSyncExternalStore(subscribeScheme, isDark)
@@ -78,10 +79,17 @@ export default function Explore({ atlas }: { atlas: Atlas }) {
   const focusRef = useRef(focus)
   focusRef.current = focus
 
-  // The app's selected connector is always on the graph.
-  const shown = useMemo(() => [...new Set([...added, ...(connector ? [connector] : [])])], [added, connector])
+  // The app's selected connector joins the graph and stays until its chip's × takes it off.
+  useEffect(() => {
+    if (connector) setAdded(a => (a.includes(connector) ? a : [...a, connector]))
+  }, [connector])
+  const shown = added
   const elements = useMemo(() => resolved(buildGraph(atlas, { connectors: shown, focus })),
     [atlas, shown, focus, dark]) // dark: re-resolve var() colours when the scheme flips
+  // A focus whose node left the graph (its connector was taken off) is no focus.
+  useEffect(() => {
+    if (focus && !elements.some(e => e.data.id === focus)) setFocus(undefined)
+  }, [elements, focus])
 
   const options = useMemo(() => {
     const m = new Map<string, string>()
@@ -90,7 +98,7 @@ export default function Explore({ atlas }: { atlas: Atlas }) {
     for (const s of atlas.stations) m.set(s.id, `st:${s.id}`)
     return m
   }, [atlas])
-  const lookup = useMemo(() => new Map([...options].map(([k, id]) => [k.toLowerCase(), id])), [options])
+  const optionNames = useMemo(() => [...options.keys()], [options])
 
   /** Fit the view to a node and its neighbours. */
   const reveal = (id: string) => {
@@ -170,9 +178,11 @@ export default function Explore({ atlas }: { atlas: Atlas }) {
     } as LayoutOptions).run()
   }, [elements]) // focus arrives through elements' classes
 
-  const onSearch = (text: string) => {
-    const id = lookup.get(text.trim().toLowerCase())
-    if (!id) return setQuery(text)
+  const onSearch = (text: string, how: 'enter' | 'select' | 'type') => {
+    const hit = searchCommit(text, optionNames, how)
+    setMiss(how === 'enter' && !hit && text.trim() ? text.trim() : undefined)
+    if (!hit) return setQuery(text)
+    const id = options.get(hit)!
     setQuery('')
     if (id.startsWith('cn:')) setAdded(a => (a.includes(id.slice(3)) ? a : [...a, id.slice(3)]))
     pick(id)
@@ -181,20 +191,28 @@ export default function Explore({ atlas }: { atlas: Atlas }) {
   const remove = (id: string) => {
     setAdded(a => a.filter(x => x !== id))
     if (connector === id) set({ connector: undefined })
-    if (focus === `cn:${id}`) setFocus(undefined)
   }
   const name = (id: string) => atlas.connectors.find(c => c.id === id)?.name ?? id
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-5 py-2.5">
-        <label htmlFor="kg-search" className="sr-only">Find a connector, payment type or prism call</label>
-        <input id="kg-search" type="search" list="kg-options" value={query} onChange={e => onSearch(e.target.value)}
-          placeholder="Find a connector, type or call" autoComplete="off" spellCheck={false}
-          className="h-8 w-72 rounded-[4px] border border-control bg-field px-2 text-sm text-ink placeholder:text-muted" />
-        <datalist id="kg-options">
-          {[...options.keys()].map(k => <option key={k} value={k} />)}
-        </datalist>
+        <form role="search" onSubmit={e => { e.preventDefault(); onSearch(query, 'enter') }} className="flex items-center gap-2">
+          <label htmlFor="kg-search" className="sr-only">Find a connector, payment type or prism call</label>
+          {/* A datalist pick fires a plain Event (Chrome) or inputType insertReplacementText (Firefox); typing is an InputEvent. */}
+          <input id="kg-search" type="search" list="kg-options" value={query} autoComplete="off" spellCheck={false}
+            onChange={e => {
+              const ne = e.nativeEvent
+              const select = !(ne instanceof InputEvent) || ne.inputType === 'insertReplacementText'
+              onSearch(e.target.value, select ? 'select' : 'type')
+            }}
+            placeholder="Find a connector, type or call" aria-describedby={miss ? 'kg-miss' : undefined}
+            className="h-8 w-72 rounded-[4px] border border-control bg-field px-2 text-sm text-ink placeholder:text-muted" />
+          <datalist id="kg-options">
+            {optionNames.map(k => <option key={k} value={k} />)}
+          </datalist>
+          {miss && <p id="kg-miss" role="status" className="text-xs text-warn-ink">Nothing is named “{miss}”.</p>}
+        </form>
         {shown.length > 0 && (
           <ul aria-label="Connectors on the graph" className="flex flex-wrap gap-1.5">
             {shown.map(id => (

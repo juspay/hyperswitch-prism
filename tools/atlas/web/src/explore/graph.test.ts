@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Atlas, Connector, ConnectorStation, PaymentType, PhaseId, Station } from '../types'
-import { buildGraph } from './graph'
+import { buildGraph, searchCommit } from './graph'
 
 const SRC = { file: 'x.proto', line: 1 }
 const station = (id: string, phase: PhaseId): Station => ({
@@ -107,5 +107,25 @@ describe('buildGraph', () => {
     expect(cls('cn:stripe')).not.toContain('faded')
     expect(cls('auth:bearer')).not.toContain('faded')
     expect(cls('pt:repeat-cit')).toContain('faded')
+  })
+})
+
+describe('searchCommit', () => {
+  const opts = ['Worldpay', 'WorldpayVantiv', 'Payme', 'PaymentService.Authorize', 'Paypal']
+  it('typing a name that prefixes another picks nothing until Enter', () => {
+    expect(searchCommit('Worldpay', opts, 'type')).toBeUndefined()
+    expect(searchCommit('payme', opts, 'type')).toBeUndefined()
+    expect(searchCommit('worldpay', opts, 'enter')).toBe('Worldpay')
+  })
+  it('a datalist selection picks at once, even a prefix of another name', () => {
+    expect(searchCommit('Worldpay', opts, 'select')).toBe('Worldpay')
+    expect(searchCommit('WorldpayVantiv', opts, 'select')).toBe('WorldpayVantiv')
+  })
+  it('typing a name nothing else starts with picks it', () => {
+    expect(searchCommit('paypal', opts, 'type')).toBe('Paypal')
+  })
+  it('partial or unknown text never picks, even on Enter', () => {
+    expect(searchCommit('World', opts, 'type')).toBeUndefined()
+    expect(searchCommit('nope', opts, 'enter')).toBeUndefined()
   })
 })

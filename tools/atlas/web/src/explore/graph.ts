@@ -14,6 +14,18 @@ const FORMAT_LABEL: Record<string, string> = {
 }
 
 /**
+ * The search option a search box's text commits to, or undefined. Text must equal an option (any case). An explicit
+ * commit (Enter, or a datalist selection) takes it at once; plain typing takes it only when no other option starts with
+ * it, so "Worldpay" waits while "WorldpayVantiv" is still being typed.
+ */
+export function searchCommit(text: string, options: readonly string[], how: 'enter' | 'select' | 'type'): string | undefined {
+  const t = text.trim().toLowerCase()
+  const hit = options.find(o => o.toLowerCase() === t)
+  if (!hit || how !== 'type') return hit
+  return options.some(o => o !== hit && o.toLowerCase().startsWith(t)) ? undefined : hit
+}
+
+/**
  * The knowledge graph's elements. Node ids are prefixed by kind (st:, pt:, auth:, fmt:, pmf:, cn:). Connectors appear only
  * when listed in `connectors`. `color` is a CSS value that may be var(): resolve it before Cytoscape sees it.
  * With `focus`, everything outside the focus node's closed neighbourhood (and every edge not touching it) is "faded".
