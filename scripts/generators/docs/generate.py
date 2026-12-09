@@ -339,15 +339,16 @@ def _to_snake(name: str) -> str:
     return s.lower()
 
 
-def _build_proto_metadata(proto_dir: Path) -> tuple[list[dict], dict]:
+def _build_descriptor_set(proto_dir: Path):
     """
-    Build flow_metadata and message_schemas from proto files via grpc_tools.protoc.
-    Returns (flow_metadata_list, message_schemas_dict).
+    Compile the documented proto files via grpc_tools.protoc, with source info
+    (comments and line spans). Returns a FileDescriptorSet.
+    Shared with tools/atlas/scan_protos.py.
     """
     import tempfile
     import os
     from grpc_tools import protoc
-    from google.protobuf.descriptor_pb2 import FileDescriptorSet, FieldDescriptorProto
+    from google.protobuf.descriptor_pb2 import FileDescriptorSet
 
     grpc_include = os.path.join(os.path.dirname(protoc.__file__), "_proto")
     protos = ["services.proto", "dispute.proto", "payment.proto", "payment_methods.proto",
@@ -375,9 +376,16 @@ def _build_proto_metadata(proto_dir: Path) -> tuple[list[dict], dict]:
     finally:
         os.unlink(desc_path)
 
-    flow_metadata = _extract_flow_metadata(desc_set)
-    message_schemas = _extract_message_schemas(desc_set)
-    return flow_metadata, message_schemas
+    return desc_set
+
+
+def _build_proto_metadata(proto_dir: Path) -> tuple[list[dict], dict]:
+    """
+    Build flow_metadata and message_schemas from proto files via grpc_tools.protoc.
+    Returns (flow_metadata_list, message_schemas_dict).
+    """
+    ds = _build_descriptor_set(proto_dir)
+    return _extract_flow_metadata(ds), _extract_message_schemas(ds)
 
 
 def _extract_flow_metadata(desc_set) -> list[dict]:
