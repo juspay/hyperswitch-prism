@@ -31,7 +31,7 @@
 extern crate connector_service_ffi as ffi;
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 
@@ -97,8 +97,10 @@ fn main() {
         })
         .collect();
 
-    // Determine output directory
-    let output_dir = if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
+    // Determine output directory (FIELD_PROBE_OUT_DIR overrides the tracked data/field_probe)
+    let output_dir = if let Ok(dir) = std::env::var("FIELD_PROBE_OUT_DIR") {
+        PathBuf::from(dir)
+    } else if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
         Path::new(&manifest_dir)
             .parent()
             .and_then(|p| p.parent())
