@@ -59,8 +59,7 @@ hyperswitch_masking = { version = "0.0.1", default-features = false, features = 
     "serde",
     "time",
 ] }
-# The merge commit of #15430 on main. TODO! move to the first Hyperswitch release tag that includes it (after 2026.12.09.0)
-injector = { git = "https://github.com/juspay/hyperswitch", rev = "780f2a3cc5f090ac5ffb9cbbe19a54c7103668e4", optional = true }
+injector = { git = "https://github.com/juspay/hyperswitch", tag = "2026.12.09.1", optional = true }
 connector_request_kafka = { path = "../connector_request_kafka", optional = true }
 url = "2.5.0"
 chrono = "0.4.31"
