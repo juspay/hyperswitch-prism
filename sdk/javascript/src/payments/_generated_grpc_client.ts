@@ -377,7 +377,6 @@ const _SECRET_STRING_FIELDS: Record<string, readonly string[]> = {
   KgpConfig: ["apiKey", "publicKey"],
   FireConfig: ["clientId", "clientKey", "refreshToken", "icanTo"],
   IpayConfig: ["username", "password"],
-  AmexConfig: ["merchantId", "sharedSecret"],
   PaymentServiceTokenAuthorizeRequest: ["connectorToken", "metadata", "connectorFeatureData"],
   PaymentServiceTokenSetupRecurringRequest: ["connectorToken", "metadata", "connectorFeatureData"],
   PaymentServiceProxyAuthorizeRequest: ["metadata", "connectorFeatureData"],

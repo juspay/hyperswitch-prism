@@ -65,10 +65,10 @@ examples_python: examples/airwallex/airwallex.py
 ## Amex
 connector_id: amex
 doc: docs/connectors/amex.md
-scenarios: none
-payment_methods: none
-flows: 
-examples_python: none
+scenarios: checkout_autocapture
+payment_methods: ApplePayDecrypted, Card, GooglePayDecrypted
+flows: authorize, proxy_authorize
+examples_python: examples/amex/amex.py
 
 ## Authipay
 connector_id: authipay
