@@ -38,6 +38,14 @@ export function prettyBody(body: string, format: Format | null): string {
   return body
 }
 
+/**
+ * Which sample the Request tab shows: the pm picked in the drawer, else the selected pm, even when that pm has no
+ * sample (the tab then says so). Never another pm's sample. Non-pm stations have one sample, "default".
+ */
+export function sampleKey(pmAware: boolean, pick: string | undefined, pm: string): string {
+  return pmAware ? (pick ?? pm) : 'default'
+}
+
 /** A source line as a GitHub permalink at the build commit, and a vscode:// link into the local checkout. */
 export function codeLinks(src: Src, repoUrl: string, commit: string, repoDir: string) {
   return {

@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { codeLinks, formLines, prettyBody, swapBase } from './format'
+import { codeLinks, formLines, prettyBody, sampleKey, swapBase } from './format'
+
+describe('sampleKey', () => {
+  it('keeps the selected pm even when it has no sample, never falling back to another pm', () => {
+    expect(sampleKey(true, undefined, 'Card')).toBe('Card')
+  })
+  it('prefers the pm picked in the drawer; non-pm stations read "default"', () => {
+    expect(sampleKey(true, 'Ideal', 'Card')).toBe('Ideal')
+    expect(sampleKey(false, 'Ideal', 'Card')).toBe('default')
+  })
+})
 
 describe('swapBase', () => {
   it('swaps the probe base prefix for the env base', () => {

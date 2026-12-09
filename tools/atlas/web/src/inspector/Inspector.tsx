@@ -5,7 +5,7 @@ import { pmState, stationState } from '../support'
 import type { Atlas, Connector, ConnectorStation, Detail, Ev as Evidence, PaymentType, Src, Station } from '../types'
 import { Ev } from '../ui/Ev'
 import { STATE_LABEL, StateGlyph } from '../ui/StateGlyph'
-import { codeLinks, prettyBody, swapBase } from './format'
+import { codeLinks, prettyBody, sampleKey, swapBase } from './format'
 
 declare const __REPO_DIR__: string
 
@@ -43,7 +43,8 @@ export function Inspector({ atlas, station }: { atlas: Atlas; station: string })
   const [tab, setTab] = useState<Tab>('call')
   const st = atlas.stations.find(s => s.id === station)
   const con = atlas.connectors.find(c => c.id === connector)
-  const type = atlas.payment_types.find(t => t.id === typeId)
+  // An authenticator has no payment-type roll-up (R39): it shows station facts only, in every tab.
+  const type = con?.authenticator ? undefined : atlas.payment_types.find(t => t.id === typeId)
 
   // Opening (or switching station from outside the drawer) moves focus in; Esc / Close hands it back to the opener.
   useEffect(focusInspector, [station])
@@ -177,8 +178,8 @@ function CallTab({ atlas, st, con, type, pm }: { atlas: Atlas; st: Station; con?
   const phase = atlas.phases.find(p => p.id === st.phase)?.label ?? st.phase
   // a type is judged at the selected pm when it applies, else at its own default pm (as the metro does)
   const typePm = type && (type.pms.includes(pm) ? pm : type.pms[0])
-  const support = type && con && !con.authenticator ? con.support[type.id]?.[typePm!] : undefined
-  const reason = type && con && !con.authenticator ? con.reasons[type.id]?.[typePm!] : undefined
+  const support = type && con ? con.support[type.id]?.[typePm!] : undefined
+  const reason = type && con ? con.reasons[type.id]?.[typePm!] : undefined
   const stationName = (id: string | null) => atlas.stations.find(s => s.id === id)?.label ?? id
   return (
     <>
@@ -253,9 +254,9 @@ function RequestTab({ atlas, st, con, pm }: { atlas: Atlas; st: Station; con?: C
   const byPm = loaded.detail!.samples[st.id] ?? {}
   const keys = Object.keys(byPm)
   const pmAware = !!cs?.pms || keys.some(k => k !== 'default')
-  const key = pmAware ? (pick ?? (byPm[pm] ? pm : keys[0])) : 'default'
-  const sample = key ? byPm[key] : undefined
-  const pmOptions = pmAware ? [...new Set([...keys, ...Object.keys(cs?.pms ?? {})])].sort() : []
+  const key = sampleKey(pmAware, pick, pm)
+  const sample = byPm[key]
+  const pmOptions = pmAware ? [...new Set([key, ...keys, ...Object.keys(cs?.pms ?? {})])].sort() : []
 
   const pmSelect = pmAware && (
     <label className="mb-3 flex items-center gap-2 text-sm text-ink-2">
@@ -264,11 +265,13 @@ function RequestTab({ atlas, st, con, pm }: { atlas: Atlas; st: Station; con?: C
         className="h-8 rounded-[4px] border border-control bg-field px-2 text-sm text-ink">
         {pmOptions.map(p => <option key={p} value={p}>{p}</option>)}
       </select>
-      {cs?.pms && <StateGlyph state={pmState(cs, key ?? pm)} />}
+      {cs?.pms && <StateGlyph state={pmState(cs, key)} />}
     </label>
   )
   if (!sample?.url) {
-    const why = sample?.error ?? (key && cs?.pms?.[key]) ?? cs?.probe ?? 'the probe produced no request for this call'
+    const status = sample?.error ?? (pmAware ? cs?.pms?.[key] : cs?.probe) ?? 'not probed'
+    // a probe gap is shown as ? (R36), so its status must not read as a verdict
+    const why = cs?.probe_gaps?.includes(key) ? `${status}, a refusal the probe can't judge` : status
     return <>{pmSelect}<Empty>No sample: {why.replace(/_/g, ' ')}</Empty></>
   }
 
