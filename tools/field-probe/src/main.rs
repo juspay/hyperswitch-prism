@@ -97,8 +97,9 @@ fn main() {
         })
         .collect();
 
-    // Determine output directory (FIELD_PROBE_OUT_DIR overrides the tracked data/field_probe)
-    let output_dir = if let Ok(dir) = std::env::var("FIELD_PROBE_OUT_DIR") {
+    // Determine output directory (FIELD_PROBE_OUT_DIR overrides the tracked data/field_probe; an empty value is
+    // ignored, since PathBuf::from("") would write into the current directory)
+    let output_dir = if let Some(dir) = std::env::var_os("FIELD_PROBE_OUT_DIR").filter(|d| !d.is_empty()) {
         PathBuf::from(dir)
     } else if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
         Path::new(&manifest_dir)

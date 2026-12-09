@@ -19,7 +19,7 @@ From the repo root:
 
 ```
 make atlas                 # probe → build data → check → build web app → serve
-make atlas SKIP_PROBE=1    # reuse this tree's cached probe run when there is one (much faster)
+make atlas SKIP_PROBE=1    # reuse this tree's cached probe run when a complete one exists (much faster)
 make atlas-data            # data only (probe → build → check), no web app or server
 ```
 
@@ -27,7 +27,8 @@ Then open **http://127.0.0.1:4317**. It only listens on localhost. Stop it with 
 
 The first run compiles and runs `field-probe`, which takes a while. Probe output goes to `tools/atlas/.cache/probe/<commit>`
 (git-ignored), never to the tracked `data/field_probe/`. The cache key is HEAD plus a hash of any uncommitted changes to
-tracked files, so edits you haven't committed get a fresh probe run. New untracked files don't change the key.
+tracked files, so edits you haven't committed get a fresh probe run. New untracked files don't change the key. A run
+is reused only when it finished (`.complete` marker); a killed or failed run is probed again.
 
 You need Python 3, Node/npm, and the Rust toolchain plus `protoc`, the same setup as `make docs`.
 
@@ -55,20 +56,21 @@ python3 tools/atlas/atlas.py serve [--port 4317]
   connectors. Search for a node, tap it, and everything unrelated fades out.
 
 The top bar shows the commit the map was built from. It also shows a chip when the map may be stale: "N behind main",
-or "freshness unknown" when `origin/main` couldn't be fetched at build time.
+or "freshness unknown" when `origin/main` couldn't be fetched at build time. "dirty" includes untracked files.
 
 ## The four states
 
 | Mark | Meaning |
 |---|---|
-| ● | **Works.** Every step is implemented and the probe built a request for each, and the connector code reads what makes this type different. |
+| ● | **Works.** Every step is implemented and the probe built a request for each, and the connector code names one of the type's signal identifiers outside comments and strings (a name match, not a trace; Plan 2 traces it). A type with no identifiers (guest-*, wallets, cit-zero-auto, mit-mandate-id) rests on the probe alone. |
 | ◑ | **Works, but sends the same request as the base type.** Every step runs, but the connector never reads the field that sets this type apart (for example `is_stored_credential` for repeat CIT), so the connector sees the same request it would for the simpler base type. The reason says which field. |
-| ✕ | **Not supported.** A step is a stub or declared unsupported in the connector source, or the probe refused this payment method there. The reason names the step. |
+| ✕ | **Not supported.** A step is a stub or declared unsupported in the connector source, the probe refused this payment method there, or every code reference to the type's field is an explicit refusal. The reason names the step or the refusal. A field the code merely never names is ◑ or ?, never ✕. |
 | ? | **Unknown.** The probe couldn't confirm every step, for example because it errored or produced no request. **"?" never means "no".** It means "not proven either way": check the reason and the source link. |
 
 ## Evidence badges
 
-Every fact carries one `ev` badge, strongest first:
+Every fact carries one `ev` badge, strongest first. A support cell's badge says what decided that cell: `ran` (the
+probe steps alone), `declared` (a signal reference, linked to its line) or `inferred` (a convergence with the base type).
 
 | Badge | Meaning |
 |---|---|
@@ -93,7 +95,7 @@ Every fact carries one `ev` badge, strongest first:
 | Credential fields | the connector's `*Config` message in `ConnectorSpecificConfig` (protos) | declared |
 | Pre-steps (access token, customer create, tokenize…) | the connector's `ValidationTrait` hooks | declared |
 | Webhooks | the connector's `impl IncomingWebhook` | declared |
-| Signals: does the connector read `is_stored_credential`, `customer_id`, …? | identifier references in the connector's non-test source files | declared |
+| Signals: does the connector read `is_stored_credential`, `customer_id`, …? | identifier references in the connector's non-test source files, comments and string literals excluded | declared |
 | Named payment types and their steps | `tools/atlas/catalog.json` | tested / inferred |
 | A type's request difference from its base | diff of regression scenarios in `tests/regression/src/global_suites/`, or the catalog's explicit `patch` | tested / inferred |
 | Supported test suites | `tests/regression/src/connector_specs/<connector>/specs.json` | declared |
@@ -110,7 +112,8 @@ Payment types live in `tools/atlas/catalog.json`. To add one, copy a similar ent
 - `pms`: the payment methods it applies to
 - `base`: the simpler type it builds on, or `null`
 - `signal.identifiers`: the fields that make it different. If the connector reads none of them, the type is ◑
-  (`missing: "same"`) or ✕ (`missing: "no"`). If every code reference to them is a refusal, the connector refuses the
+  (`missing: "same"`) or ? (`missing: "unknown"`, for a variant the probe never runs). A name miss is never ✕.
+  Leave it `[]` when the probe's base request already is this type (mit-mandate-id): the probe then decides. If every code reference to them is a refusal, the connector refuses the
   type: ✕ "connector refuses <field>". A refusal is an existence check (`.is_some()`, `if let Some(…)`) followed within
   4 lines by an `…Error::NotSupported` / `NotImplemented` (or a `not_supported(` / `not_implemented(` helper call), or
   a match arm naming the field that binds nothing (`X(_) =>`) and whose body, within 3 lines, is such an error.

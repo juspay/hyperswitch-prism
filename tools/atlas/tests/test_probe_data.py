@@ -1,4 +1,6 @@
+import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -8,7 +10,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools/atlas"))
 
-from probe_data import infer_auth, load_probe, run_probe, wire_format  # noqa: E402
+from probe_data import COMPLETE, infer_auth, load_probe, probe_complete, run_probe, wire_format  # noqa: E402
 
 PROBE_DIR = REPO / "tools/atlas/.cache/probe-test"
 
@@ -95,6 +97,30 @@ class ProbeDataTest(unittest.TestCase):
                     run_probe(REPO, out)
         self.assertEqual(sorted((p.name, p.stat().st_mtime_ns) for p in tracked.iterdir()), before)
 
+    def test_run_probe_redirects_output(self):  # I7: the only guard that cargo never writes tracked data/field_probe
+        ok = mock.Mock(returncode=0, stderr="")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, "tools/atlas/.cache/probe/abc")
+            out.mkdir(parents=True)
+            with mock.patch("probe_data.subprocess.run", return_value=ok) as run, \
+                    mock.patch.dict("os.environ", {"PATH": "/usr/bin:/x"}):
+                run_probe(Path(tmp), out)
+            env = run.call_args.kwargs["env"]
+            self.assertEqual((env["FIELD_PROBE_OUT_DIR"], env["PATH"]), (str(out.resolve()), "/usr/bin:/x"))
+            self.assertTrue(probe_complete(out))
+
+    def test_partial_run_is_never_complete(self):  # I5: a killed or failed run must not be reused by --skip-probe
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, "tools/atlas/.cache/probe/abc")
+            out.mkdir(parents=True)
+            (out / COMPLETE).touch()  # an earlier run's marker
+            failed = mock.Mock(returncode=101, stderr="error: could not compile")
+            with mock.patch("probe_data.subprocess.run", return_value=failed):
+                with self.assertRaises(RuntimeError):
+                    run_probe(Path(tmp), out)
+            self.assertFalse(probe_complete(out))
+            self.assertFalse(probe_complete(Path(tmp, "nowhere")))
+
     @unittest.skipUnless(PROBE_DIR.exists(), "run the probe into tools/atlas/.cache/probe-test first")
     def test_real_probe(self):
         d = load_probe(PROBE_DIR)
@@ -103,6 +129,19 @@ class ProbeDataTest(unittest.TestCase):
         # ConnectorEnum only, so a fresh run never writes netcetera.json (data/field_probe/netcetera.json is stale).
         self.assertEqual(d["cybersource"]["pre_authenticate"]["default"]["status"], "supported")
         self.assertNotIn("netcetera", d)
+
+
+class FetchTest(unittest.TestCase):
+    def test_fetch_never_prompts_and_keeps_stderr(self):  # I3: a failed fetch is reported, with git's reason
+        import atlas
+        bad = subprocess.CalledProcessError(128, "git fetch", stderr=b"fatal: could not read Username")
+        with mock.patch("atlas.subprocess.run", side_effect=bad) as run, \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertFalse(atlas.fetch())
+        self.assertEqual(run.call_args.kwargs["env"]["GIT_TERMINAL_PROMPT"], "0")
+        self.assertIn("could not read Username", err.getvalue())
+        with mock.patch("atlas.subprocess.run", return_value=mock.Mock(returncode=0)):
+            self.assertTrue(atlas.fetch())
 
 
 if __name__ == "__main__":

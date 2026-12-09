@@ -9,6 +9,7 @@ import functools
 import hashlib
 import http.server
 import json
+import os
 import subprocess
 import sys
 from collections import Counter
@@ -16,7 +17,7 @@ from pathlib import Path
 
 import check
 from model import build_model
-from probe_data import run_probe
+from probe_data import probe_complete, run_probe
 
 ATLAS = Path(__file__).resolve().parent
 REPO = ATLAS.parents[1]
@@ -36,19 +37,29 @@ def probe_key() -> str:
     return _git("rev-parse", "HEAD").decode().strip() + ("-" + hashlib.sha1(diff).hexdigest()[:12] if diff else "")
 
 
-def build(skip_probe: bool) -> None:
+def fetch() -> bool:
+    """Refresh origin/main, best effort. Never prompts for credentials (an SSO or VPN prompt would hang the build);
+    on failure, warns with git's own reason and returns False, so the map says freshness unknown (I3)."""
     try:
-        subprocess.run(FETCH, cwd=REPO, capture_output=True, check=True, timeout=60)
+        subprocess.run(FETCH, cwd=REPO, capture_output=True, check=True, timeout=60,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        return True
     except (subprocess.SubprocessError, OSError) as e:
-        print(f"warning: could not fetch origin/main ({e.__class__.__name__}); freshness may be stale", file=sys.stderr)
+        why = (getattr(e, "stderr", None) or b"").decode(errors="replace").strip() or e.__class__.__name__
+        print(f"warning: could not fetch origin/main ({why}); freshness unknown", file=sys.stderr)
+        return False
+
+
+def build(skip_probe: bool) -> None:
+    fetched = fetch()
     probe_dir = ATLAS / ".cache/probe" / probe_key()
-    if skip_probe and probe_dir.exists():
+    if skip_probe and probe_complete(probe_dir):
         print(f"probe: reusing {probe_dir.relative_to(REPO)}")
     else:
         print(f"probe: running field-probe into {probe_dir.relative_to(REPO)} …", flush=True)
         probe_dir.mkdir(parents=True, exist_ok=True)
         run_probe(REPO, probe_dir)
-    atlas, details = build_model(REPO, probe_dir)
+    atlas, details = build_model(REPO, probe_dir, fetched)
     conns = DATA / "connectors"
     conns.mkdir(parents=True, exist_ok=True)
     for stale in conns.glob("*.json"):  # a connector removed from source must not linger
@@ -63,7 +74,7 @@ def summary(a: dict) -> None:
     kinds = Counter(c["kind"] for c in a["connectors"])
     metro = sum(s["phase"] != "other" for s in a["stations"])
     b = a["build"]
-    fresh = ("freshness unknown (no origin/main)" if b["behind"] is None
+    fresh = ("freshness unknown (origin/main not fetched)" if b["behind"] is None
              else f"{b['behind']} behind, {b['ahead']} ahead of origin/main")
     print(f"atlas: {b['short']} on {b['branch']}{' (dirty)' if b['dirty'] else ''}, {fresh}")
     print(f"  connectors {len(a['connectors'])} ({kinds['payment']} payment, {kinds['authenticator']} authenticator)")

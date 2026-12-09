@@ -16,6 +16,12 @@ from urllib.parse import urlsplit
 CRED = re.compile(r"probe_[a-z_]+(?!\w)")
 SIGNED = re.compile(r"^(signature|digest)$|hmac|-signature")
 FIELDS = ("status", "sample", "error", "proto_request")
+COMPLETE = ".complete"  # written only after a whole probe run succeeded
+
+
+def probe_complete(out_dir: Path) -> bool:
+    """A finished run is in out_dir; a killed or failed one left no marker, so it is never reused (I5)."""
+    return (out_dir / COMPLETE).is_file()
 
 
 def run_probe(repo: Path, out_dir: Path) -> None:
@@ -25,15 +31,16 @@ def run_probe(repo: Path, out_dir: Path) -> None:
     out_dir, cache = out_dir.resolve(), (repo / "tools/atlas/.cache").resolve()
     if cache not in out_dir.parents:
         raise ValueError(f"probe out_dir must be inside {cache}/, got {out_dir}")
-    # A connector the probe stops emitting must not linger from an older run.
+    # A connector the probe stops emitting must not linger from an older run, nor the older run's marker.
     # ponytail: assumes full runs; a per-connector run (Plan 2 --connector) must not clear the dir.
-    for stale in out_dir.glob("*.json"):
-        stale.unlink()
+    for stale in [*out_dir.glob("*.json"), out_dir / COMPLETE]:
+        stale.unlink(missing_ok=True)
     p = subprocess.run(["cargo", "run", "-p", "field-probe", "--profile", "release-fast"], cwd=repo,
                        env={**os.environ, "FIELD_PROBE_OUT_DIR": str(out_dir)}, capture_output=True, text=True)
     if p.returncode:
         tail = "\n".join(p.stderr.splitlines()[-20:])
         raise RuntimeError(f"field-probe exited {p.returncode}:\n{tail}")
+    (out_dir / COMPLETE).touch()
 
 
 def load_probe(probe_dir: Path) -> dict[str, dict]:
