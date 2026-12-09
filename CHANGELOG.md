@@ -19,6 +19,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.08.0
+
+### Features
+
+- **connector:**
+  - Add Worldpay Raft pass through 3ds flow ([#3014](https://github.com/juspay/connector-service/pull/3014)) ([`27af59c`](https://github.com/juspay/connector-service/commit/27af59c4f44e77d57c3a47b4245bcb2cb9ec553c))
+  - [Mifinity] Add MiFinity Pay by Bank via Open Banking redirect ([#3009](https://github.com/juspay/connector-service/pull/3009)) ([`26330f4`](https://github.com/juspay/connector-service/commit/26330f43266650162a8bf7165d8d4dff070e9eb7))
+  - Add payment method id for moneris authorize ([#3013](https://github.com/juspay/connector-service/pull/3013)) ([`70c3eb7`](https://github.com/juspay/connector-service/commit/70c3eb7a41264676385b211e1ed80496133de9d1))
+  - [Ipay] add network token plus cryptogram payments ([#2965](https://github.com/juspay/connector-service/pull/2965)) ([`c96b670`](https://github.com/juspay/connector-service/commit/c96b67042b8167fd1ca431d0fd2400a35e25b11b))
+
+### Bug Fixes
+
+- **connector:**
+  - [JPMorgan] Fix error handling ([#3016](https://github.com/juspay/connector-service/pull/3016)) ([`3746faf`](https://github.com/juspay/connector-service/commit/3746faf80c45bf4d758703c618504edb6ae4c5c8))
+  - Handle 2 digit eci value for worldpay raft ([#3017](https://github.com/juspay/connector-service/pull/3017)) ([`0206da0`](https://github.com/juspay/connector-service/commit/0206da09a1d554331526e86ac313bde1541cd4f1))
+  - Remove trailing slash from Cryptopay production URLs ([#3022](https://github.com/juspay/connector-service/pull/3022)) ([`88779a1`](https://github.com/juspay/connector-service/commit/88779a10d6e8a0febd263b8e93f4c1d0cf5e91f0))
+
+### Testing
+
+- **e2e:** Add connector-focused Playwright UI ([#2970](https://github.com/juspay/connector-service/pull/2970)) ([`14c5354`](https://github.com/juspay/connector-service/commit/14c535403961ec3cfca88760c46e41c7f3116fbf))
+
+**Full Changelog:** [`2026.12.07.1...2026.12.08.0`](https://github.com/juspay/connector-service/compare/2026.12.07.1...2026.12.08.0)
+
+- - -
+
 ## 2026.12.07.1
 
 ### Features

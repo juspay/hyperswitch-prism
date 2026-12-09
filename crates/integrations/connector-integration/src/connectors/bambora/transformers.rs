@@ -16,6 +16,18 @@ use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Deserializer, Serialize};
 
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod void;
+
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+pub use rsync::*;
+pub use void::*;
+
 // Authentication Types
 
 #[derive(Debug, Clone)]
@@ -89,12 +101,6 @@ pub struct BamboraPaymentsRequest<T: PaymentMethodDataTypes> {
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PaymentMethodType {
-    Card,
-}
-
-#[derive(Debug, Serialize)]
 pub struct BamboraCard<T: PaymentMethodDataTypes> {
     pub name: Secret<String>,
     pub number: RawCardNumber<T>,
@@ -126,32 +132,6 @@ pub struct BamboraBillingAddress {
     pub email_address: Option<common_utils::pii::Email>,
 }
 
-// Response Types
-
-/// Bambora transaction type enum
-/// Represents the type of transaction as returned by Bambora API
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-pub enum BamboraPaymentType {
-    /// Payment (auto-captured or completed)
-    #[serde(rename = "P")]
-    Payment,
-    /// Pre-authorization (authorized, not captured)
-    #[serde(rename = "PA")]
-    PreAuth,
-    /// Pre-auth completion (captured)
-    #[serde(rename = "PAC")]
-    PreAuthCompletion,
-    /// Return/Refund
-    #[serde(rename = "R")]
-    Return,
-    /// Void payment
-    #[serde(rename = "VP")]
-    VoidPayment,
-    /// Void refund
-    #[serde(rename = "VR")]
-    VoidRefund,
-}
-
 /// Helper function to deserialize string or i32 as String
 fn str_or_i32<'de, D>(deserializer: D) -> Result<String, D::Error>
 where
@@ -175,63 +155,6 @@ where
 // Each flow needs a unique response type name to avoid duplicate templating struct definitions
 pub type BamboraAuthorizeResponse = BamboraPaymentsResponse;
 pub type BamboraCaptureResponse = BamboraPaymentsResponse;
-pub type BamboraPSyncResponse = BamboraPaymentsResponse;
-pub type BamboraVoidResponse = BamboraPaymentsResponse;
-pub type BamboraRefundResponse = BamboraPaymentsResponse;
-pub type BamboraRSyncResponse = BamboraPaymentsResponse;
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct BamboraPaymentsResponse {
-    #[serde(deserialize_with = "str_or_i32")]
-    pub id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub authorizing_merchant_id: Option<i32>,
-    #[serde(deserialize_with = "str_or_i32")]
-    pub approved: String, // "1" for approved, "0" for declined
-    pub message: String,
-    #[serde(deserialize_with = "str_or_i32")]
-    pub message_id: String,
-    pub auth_code: String,
-    pub created: String,
-    pub order_number: String,
-    #[serde(rename = "type")]
-    pub payment_type: BamboraPaymentType,
-    pub amount: FloatMajorUnit,
-    pub payment_method: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub risk_score: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub custom: Option<serde_json::Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub card: Option<BamboraCardResponse>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub links: Option<Vec<serde_json::Value>>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct BamboraCardResponse {
-    pub card_type: String,
-    pub last_four: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub card_bin: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub address_match: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub postal_result: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub avs_result: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cvd_result: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub avs: Option<BamboraAvsDetails>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct BamboraAvsDetails {
-    pub id: String,
-    pub message: String,
-    pub processed: bool,
-}
 
 // Request Transformation
 
@@ -549,308 +472,6 @@ impl TryFrom<ResponseRouterData<BamboraPaymentsResponse, Self>>
     }
 }
 
-// PSync uses GET request, so no request body is needed
-#[derive(Debug, Serialize)]
-pub struct BamboraSyncRequest;
-
-impl TryFrom<&RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>>
-    for BamboraSyncRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        _item: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
-    ) -> Result<Self, Self::Error> {
-        // GET request - no body needed
-        Ok(Self)
-    }
-}
-
-// PSync Response Transformation
-// The GET /payments/{transId} endpoint returns the same structure as authorization
-impl TryFrom<ResponseRouterData<BamboraPaymentsResponse, Self>>
-    for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<BamboraPaymentsResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        // Status mapping using Bambora's payment_type field for accuracy
-        // payment_type indicates the actual transaction state:
-        // "P" = Payment (auto-captured or completed)
-        // "PA" = Pre-authorization (authorized, not captured)
-        // "PAC" = Pre-auth completion (captured)
-        let is_approved = item.response.approved == "1";
-
-        let status = if is_approved {
-            // Use payment_type to determine if captured or just authorized
-            match item.response.payment_type {
-                BamboraPaymentType::PreAuth => AttemptStatus::Authorized, // Pre-auth only
-                BamboraPaymentType::Payment | BamboraPaymentType::PreAuthCompletion => {
-                    AttemptStatus::Charged // Payment or Pre-auth completion
-                }
-                BamboraPaymentType::VoidPayment | BamboraPaymentType::VoidRefund => {
-                    AttemptStatus::Voided // Void types map to Voided status
-                }
-                BamboraPaymentType::Return => {
-                    // Return/Refund is handled separately in refund flows
-                    // If seen in PSync, mark as pending for investigation
-                    AttemptStatus::Pending
-                }
-            }
-        } else {
-            // For failed transactions, check if it was meant to be auto-capture or manual
-            let is_auto_capture = item
-                .router_data
-                .request
-                .capture_method
-                .map(|cm| matches!(cm, common_enums::CaptureMethod::Automatic))
-                .unwrap_or(true);
-
-            if is_auto_capture {
-                AttemptStatus::Failure
-            } else {
-                AttemptStatus::AuthorizationFailed
-            }
-        };
-
-        let response = if is_approved {
-            Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(item.response.order_number.clone()),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            })
-        } else {
-            Err(ErrorResponse {
-                code: item.response.message_id.clone(),
-                message: item.response.message.clone(),
-                reason: Some(item.response.message.clone()),
-                status_code: item.http_code,
-                attempt_status: Some(FlowStatus::Payment(status)),
-                connector_transaction_id: Some(item.response.id.clone()),
-                network_advice_code: None,
-                network_decline_code: None,
-                network_error_message: None,
-                typed_connector_response: None,
-                raw_connector_response: None,
-                raw_connector_request: None,
-                typed_connector_request: None,
-            })
-        };
-
-        Ok(Self {
-            response,
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-// Refund Implementation
-
-#[derive(Debug, Serialize)]
-pub struct BamboraRefundRequest {
-    pub amount: FloatMajorUnit,
-}
-
-impl TryFrom<&RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>>
-    for BamboraRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-    ) -> Result<Self, Self::Error> {
-        // Convert amount from minor units to major units using FloatMajorUnitForConnector
-        let converter = FloatMajorUnitForConnector;
-        let amount = converter
-            .convert(&item.request.refund_money)
-            .change_context(IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
-            })?;
-
-        Ok(Self { amount })
-    }
-}
-
-impl TryFrom<ResponseRouterData<BamboraPaymentsResponse, Self>>
-    for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<BamboraPaymentsResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        // Status mapping following hyperswitch pattern
-        // Only check approved field for refund
-        let is_approved = item.response.approved == "1";
-
-        let refund_status = if is_approved {
-            RefundStatus::Success
-        } else {
-            RefundStatus::Failure
-        };
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.id.clone(),
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-// Refund Sync (RSync) Implementation
-
-impl TryFrom<ResponseRouterData<BamboraPaymentsResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<BamboraPaymentsResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        // Status mapping following hyperswitch pattern
-        // Only check approved field for refund sync
-        let is_approved = item.response.approved == "1";
-
-        let refund_status = if is_approved {
-            RefundStatus::Success
-        } else {
-            RefundStatus::Failure
-        };
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.id.clone(),
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-// ============================================================================
-// Void Implementation
-// ============================================================================
-
-/// Void Request Structure
-/// Per technical specification:
-/// - Endpoint: POST /payments/{transId}/void
-/// - Request body: amount, order_number
-/// - Response: Identical to Make Payment response but with type "VP" (void payment)
-/// - Can void pre-authorizations (PA) before they are captured
-/// - Cannot void already completed payments - use refund instead
-#[derive(Debug, Serialize)]
-pub struct BamboraVoidRequest {
-    pub amount: FloatMajorUnit,
-}
-
-impl TryFrom<&RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>>
-    for BamboraVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-    ) -> Result<Self, Self::Error> {
-        if item.request.connector_transaction_id.is_empty() {
-            return Err(IntegrationError::MissingConnectorTransactionID {
-                context: Default::default(),
-            }
-            .into());
-        }
-
-        // Get the amount from the original transaction
-        // For void, we typically void the full amount
-        let minor_amount =
-            item.request
-                .money
-                .as_ref()
-                .ok_or(IntegrationError::MissingRequiredField {
-                    field_name: "amount",
-                    context: Default::default(),
-                })?;
-
-        // Get currency from request
-        item.request
-            .currency
-            .ok_or(IntegrationError::MissingRequiredField {
-                field_name: "currency",
-                context: Default::default(),
-            })?;
-
-        // Convert amount from minor units to major units using FloatMajorUnitForConnector
-        let converter = FloatMajorUnitForConnector;
-        let amount = converter
-            .convert(minor_amount)
-            .change_context(IntegrationError::AmountConversionFailed {
-                context: Default::default(),
-            })
-            .attach_printable("Failed to convert void amount from minor to major units")?;
-
-        Ok(Self { amount })
-    }
-}
-
-impl TryFrom<ResponseRouterData<BamboraPaymentsResponse, Self>>
-    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<BamboraPaymentsResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        // Status mapping following hyperswitch pattern
-        // Only check approved field for void
-        let is_approved = item.response.approved == "1";
-
-        let status = if is_approved {
-            AttemptStatus::Voided
-        } else {
-            AttemptStatus::VoidFailed
-        };
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(item.response.order_number.clone()),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
 // Macro Wrapper Type Implementations
 
 use crate::connectors::bambora::BamboraRouterData;
@@ -901,48 +522,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     fn try_from(
         wrapper: BamboraRouterData<
             RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Self::try_from(&wrapper.router_data)
-    }
-}
-
-// Void - wrapper to RouterDataV2
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        BamboraRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for BamboraVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        wrapper: BamboraRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Self::try_from(&wrapper.router_data)
-    }
-}
-
-// Refund - wrapper to RouterDataV2
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        BamboraRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    > for BamboraRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        wrapper: BamboraRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
             T,
         >,
     ) -> Result<Self, Self::Error> {

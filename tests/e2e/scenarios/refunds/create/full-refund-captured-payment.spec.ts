@@ -103,6 +103,7 @@ test(
         "full-refund",
         request("refunds/create.json", {
           payment_id: payment.payment_id,
+          amount: 6000,
           reason: "CUSTOMER REQUEST",
         }),
       );

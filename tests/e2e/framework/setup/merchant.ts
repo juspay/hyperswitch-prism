@@ -51,7 +51,7 @@ export async function setupMerchant(
         const response = await hs.call(
           "POST",
           "/accounts",
-          configuration.adminApiKey,
+          { adminApiKey: configuration.adminApiKey },
           {
             merchant_id: merchantId,
             merchant_name: "UCS end-to-end test",
@@ -72,7 +72,7 @@ export async function setupMerchant(
         const response = await hs.call(
           "POST",
           `/api_keys/${merchantId}`,
-          configuration.adminApiKey,
+          { adminApiKey: configuration.adminApiKey },
           {
             name: "UCS E2E",
             description: "Disposable sandbox test key",
@@ -183,7 +183,7 @@ async function enableUcs(hs: HyperswitchClient): Promise<void> {
   const response = await hs.fetch(
     "GET",
     "/configs/ucs_enabled",
-    configuration.adminApiKey,
+    { adminApiKey: configuration.adminApiKey },
   );
   if (response.ok()) {
     const config = await response.json();
@@ -202,7 +202,7 @@ async function enableUcs(hs: HyperswitchClient): Promise<void> {
       "The selected Hyperswitch target must already have UCS enabled",
     );
   }
-  await hs.call("POST", "/configs/", configuration.adminApiKey, {
+  await hs.call("POST", "/configs/", { adminApiKey: configuration.adminApiKey }, {
     key: "ucs_enabled",
     value: "true",
   });
