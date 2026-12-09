@@ -99,17 +99,18 @@ fn main() {
 
     // Determine output directory (FIELD_PROBE_OUT_DIR overrides the tracked data/field_probe; an empty value is
     // ignored, since PathBuf::from("") would write into the current directory)
-    let output_dir = if let Some(dir) = std::env::var_os("FIELD_PROBE_OUT_DIR").filter(|d| !d.is_empty()) {
-        PathBuf::from(dir)
-    } else if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
-        Path::new(&manifest_dir)
-            .parent()
-            .and_then(|p| p.parent())
-            .map(|p| p.join("data/field_probe"))
-            .unwrap_or_else(|| Path::new("data/field_probe").to_path_buf())
-    } else {
-        Path::new("data/field_probe").to_path_buf()
-    };
+    let output_dir =
+        if let Some(dir) = std::env::var_os("FIELD_PROBE_OUT_DIR").filter(|d| !d.is_empty()) {
+            PathBuf::from(dir)
+        } else if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
+            Path::new(&manifest_dir)
+                .parent()
+                .and_then(|p| p.parent())
+                .map(|p| p.join("data/field_probe"))
+                .unwrap_or_else(|| Path::new("data/field_probe").to_path_buf())
+        } else {
+            Path::new("data/field_probe").to_path_buf()
+        };
 
     // Create output directory
     if let Err(e) = std::fs::create_dir_all(&output_dir) {
