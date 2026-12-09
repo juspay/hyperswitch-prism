@@ -5,13 +5,14 @@ pub mod transformers;
 
 use std::fmt::Debug;
 
-use common_enums::{AttemptStatus, CurrencyUnit};
+use common_enums::{AttemptStatus, CurrencyUnit, RefundStatus};
 use common_utils::{errors::CustomResult, events};
 use domain_types::{
-    connector_flow::{Authorize, Capture, Void, VoidPC},
+    connector_flow::{Authorize, Capture, Refund, SetupMandate, Void, VoidPC},
     connector_types::{
         PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
-        PaymentsCaptureData, PaymentsResponseData,
+        PaymentsCaptureData, PaymentsResponseData, RefundFlowData, RefundsData,
+        RefundsResponseData, SetupMandateRequestData,
     },
     errors,
     payment_method_data::PaymentMethodDataTypes,
@@ -29,8 +30,10 @@ use interfaces::{
 use serde::Serialize;
 use transformers::{
     self as rapidconnect, RapidconnectAuthorizeRequest, RapidconnectAuthorizeResponse,
-    RapidconnectCaptureRequest, RapidconnectCaptureResponse, RapidconnectVoidPostCaptureRequest,
-    RapidconnectVoidPostCaptureResponse, RapidconnectVoidRequest, RapidconnectVoidResponse,
+    RapidconnectCaptureRequest, RapidconnectCaptureResponse, RapidconnectRefundRequest,
+    RapidconnectRefundResponse, RapidconnectSetupMandateRequest, RapidconnectSetupMandateResponse,
+    RapidconnectVoidPostCaptureRequest, RapidconnectVoidPostCaptureResponse,
+    RapidconnectVoidRequest, RapidconnectVoidResponse,
 };
 
 use super::macros::{self, GetSoapXml};
@@ -79,6 +82,20 @@ macros::create_all_prerequisites!(
             response_body: RapidconnectVoidPostCaptureResponse,
             response_format: xml,
             router_data: RouterDataV2<VoidPC, PaymentFlowData, PaymentsCancelPostCaptureData, PaymentsResponseData>,
+        ),
+        (
+            flow: SetupMandate,
+            request_body: RapidconnectSetupMandateRequest,
+            response_body: RapidconnectSetupMandateResponse,
+            response_format: xml,
+            router_data: RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
+        ),
+        (
+            flow: Refund,
+            request_body: RapidconnectRefundRequest,
+            response_body: RapidconnectRefundResponse,
+            response_format: xml,
+            router_data: RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
         )
     ],
     amount_converters: [],
@@ -86,6 +103,13 @@ macros::create_all_prerequisites!(
         pub fn connector_base_url_payments<'a, F, Req, Res>(
             &self,
             req: &'a RouterDataV2<F, PaymentFlowData, Req, Res>,
+        ) -> &'a str {
+            &req.resource_common_data.connectors.rapidconnect.base_url
+        }
+
+        pub fn connector_base_url_refunds<'a, F, Req, Res>(
+            &self,
+            req: &'a RouterDataV2<F, RefundFlowData, Req, Res>,
         ) -> &'a str {
             &req.resource_common_data.connectors.rapidconnect.base_url
         }
@@ -99,6 +123,18 @@ impl GetSoapXml for RapidconnectAuthorizeRequest {
 }
 
 impl GetSoapXml for RapidconnectCaptureRequest {
+    fn to_soap_xml(&self) -> String {
+        self.xml()
+    }
+}
+
+impl GetSoapXml for RapidconnectSetupMandateRequest {
+    fn to_soap_xml(&self) -> String {
+        self.xml()
+    }
+}
+
+impl GetSoapXml for RapidconnectRefundRequest {
     fn to_soap_xml(&self) -> String {
         self.xml()
     }
@@ -122,7 +158,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Rapi
         &self,
         res: Response,
         event_builder: Option<&mut events::Event>,
-        status: AttemptStatus,
+        status: FlowStatus,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
         // The body is not read: Rapid Connect data only arrives on a 2xx.
         let response = rapidconnect::RapidconnectHttpError {
@@ -134,7 +170,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Rapi
             code: res.status_code.to_string(),
             message: format!("Datawire returned HTTP {}", res.status_code),
             reason: None,
-            attempt_status: Some(FlowStatus::Payment(status)),
+            attempt_status: Some(status),
             typed_connector_response: macros::serialize_typed_connector_payload(
                 &response,
                 "typed_connector_response",
@@ -199,7 +235,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         event_builder: Option<&mut events::Event>,
         _connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-        self.http_error_response(res, event_builder, AttemptStatus::Failure)
+        self.http_error_response(
+            res,
+            event_builder,
+            FlowStatus::Payment(AttemptStatus::Failure),
+        )
     }
 }
 
@@ -283,7 +323,7 @@ macros::macro_connector_implementation!(
             event_builder: Option<&mut events::Event>,
             _connector_config: &ConnectorSpecificConfig,
         ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-            self.http_error_response(res, event_builder, AttemptStatus::CaptureFailed)
+            self.http_error_response(res, event_builder, FlowStatus::Payment(AttemptStatus::CaptureFailed))
         }
     }
 );
@@ -330,7 +370,7 @@ macros::macro_connector_implementation!(
             event_builder: Option<&mut events::Event>,
             _connector_config: &ConnectorSpecificConfig,
         ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-            self.http_error_response(res, event_builder, AttemptStatus::VoidFailed)
+            self.http_error_response(res, event_builder, FlowStatus::Payment(AttemptStatus::VoidFailed))
         }
     }
 );
@@ -377,7 +417,100 @@ macros::macro_connector_implementation!(
             event_builder: Option<&mut events::Event>,
             _connector_config: &ConnectorSpecificConfig,
         ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-            self.http_error_response(res, event_builder, AttemptStatus::VoidFailed)
+            self.http_error_response(res, event_builder, FlowStatus::Payment(AttemptStatus::VoidFailed))
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::SetupMandateV2<T> for Rapidconnect<T>
+{
+}
+
+// =============================================================================
+// SETUP MANDATE FLOW: $0 Verification that creates the mandate (D49)
+// =============================================================================
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Rapidconnect,
+    curl_request: SoapXml(RapidconnectSetupMandateRequest),
+    curl_response: RapidconnectSetupMandateResponse,
+    flow_name: SetupMandate,
+    resource_common_data: PaymentFlowData,
+    flow_request: SetupMandateRequestData<T>,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            _req: &RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            Ok(self.xml_headers())
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(self.connector_base_url_payments(req).to_string())
+        }
+
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            self.http_error_response(res, event_builder, FlowStatus::Payment(AttemptStatus::Failure))
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::RefundV2 for Rapidconnect<T>
+{
+}
+
+// =============================================================================
+// REFUND FLOW: standalone online credit (D45, D46)
+// =============================================================================
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Rapidconnect,
+    curl_request: SoapXml(RapidconnectRefundRequest),
+    curl_response: RapidconnectRefundResponse,
+    flow_name: Refund,
+    resource_common_data: RefundFlowData,
+    flow_request: RefundsData,
+    flow_response: RefundsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            _req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            Ok(self.xml_headers())
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(self.connector_base_url_refunds(req).to_string())
+        }
+
+        // HTTP 4xx means the refund failed.
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            self.http_error_response(res, event_builder, FlowStatus::Refund(RefundStatus::Failure))
         }
     }
 );
@@ -486,12 +619,10 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         PSync,
         PaymentMethodToken,
         RSync,
-        Refund,
         VoidPostRefund,
         RepeatPayment,
         ServerAuthenticationToken,
         ServerSessionAuthenticationToken,
-        SetupMandate,
         SubmitEvidence
     ],
 );

@@ -4,6 +4,7 @@
 mod tests {
     use common_enums::{CardNetwork, Currency};
     use common_utils::ext_traits::XmlExt;
+    use common_utils::types::{MinorUnit, Money};
     use domain_types::payment_method_data::AdditionalCardInfo;
     use hyperswitch_masking::PeekInterface;
 
@@ -13,8 +14,8 @@ mod tests {
             ResponseCode, VisaFundingSource,
         },
         transformers::{
-            currency_from_numeric, saved_card_network, saved_expiry_date, ReferenceNumber, Stan,
-            BILLING_LINE1, BILLING_ZIP, WEBSITE_URL_VISA_DISCOVER,
+            currency_from_numeric, saved_card_network, saved_expiry_date, wire_amount,
+            ReferenceNumber, Stan, BILLING_LINE1, BILLING_ZIP, WEBSITE_URL_VISA_DISCOVER,
         },
     };
 
@@ -38,6 +39,18 @@ mod tests {
         assert!(BILLING_ZIP.check("11747-1234").is_err());
         assert!(BILLING_ZIP.check("K1A 0B1").is_ok());
         assert!(WEBSITE_URL_VISA_DISCOVER.check("www.example.com").is_err());
+    }
+
+    #[test]
+    fn amounts_keep_one_major_digit() {
+        let amount = |minor, currency| {
+            wire_amount(&Money::from_minor_unit(MinorUnit::new(minor), currency)).expect("amount")
+        };
+        assert_eq!(amount(0, Currency::USD), "000");
+        assert_eq!(amount(5, Currency::USD), "005");
+        assert_eq!(amount(12034, Currency::USD), "12034");
+        assert_eq!(amount(0, Currency::JPY), "0");
+        assert_eq!(amount(120342, Currency::OMR), "120342");
     }
 
     #[test]

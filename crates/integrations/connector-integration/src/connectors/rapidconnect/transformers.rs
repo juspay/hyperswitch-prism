@@ -2,7 +2,7 @@ use std::{fmt::Debug, ops::RangeInclusive};
 
 use common_enums::{
     AttemptStatus, CaptureMethod, CardNetwork, Currency, MitCategory, PaymentChannel,
-    PostCaptureVoidStatus,
+    PostCaptureVoidStatus, RefundStatus,
 };
 use common_utils::pii::SecretSerdeValue;
 use common_utils::{
@@ -11,10 +11,11 @@ use common_utils::{
     types::Money,
 };
 use domain_types::{
-    connector_flow::{Authorize, Capture, Void, VoidPC},
+    connector_flow::{Authorize, Capture, Refund, SetupMandate, Void, VoidPC},
     connector_types::{
         OriginalPaymentDetails, PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData,
-        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsResponseData, ResponseId,
+        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsResponseData, RefundFlowData,
+        RefundsData, RefundsResponseData, ResponseId, SetupMandateRequestData,
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::{
@@ -27,7 +28,10 @@ use domain_types::{
         ErrorResponse, FlowStatus, RapidconnectPaymentChannel,
     },
     router_data_v2::RouterDataV2,
-    router_request_types::{AuthoriseIntegrityObject, CaptureIntegrityObject},
+    router_request_types::{
+        AuthoriseIntegrityObject, CaptureIntegrityObject, RefundIntegrityObject,
+        SetupMandateIntegrityObject,
+    },
     utils::CardIssuer,
 };
 use error_stack::{Report, ResultExt};
@@ -46,10 +50,10 @@ use super::{
         DiscoverAuthenticationType, DiscoverGroup, EcommerceGroup, EcommerceIndicator,
         GmfCreditRequest, GmfReversalRequest, MastercardAuthIndicator, MastercardFinalAuth,
         MastercardGroup, MerchantOverrideGroup, OriginalAuthorizationGroup, PaymentType,
-        PosConditionCode, PosEntryMode, ReversalIndicator, ReversalRequest, SecureTransactionGroup,
-        StoredCredential, TerminalCategory, TerminalEntryCapability, TerminalLocation, TokenGroup,
-        TransactionInitiation, TransactionType, UcafCollection, VisaAci, VisaAuthIndicator,
-        VisaGroup, WireValue,
+        PosConditionCode, PosEntryMode, RefundType, ReversalIndicator, ReversalRequest,
+        SecureTransactionGroup, StoredCredential, TerminalCategory, TerminalEntryCapability,
+        TerminalLocation, TokenGroup, TransactionInitiation, TransactionType, UcafCollection,
+        VisaAci, VisaAuthIndicator, VisaGroup, WireValue,
     },
     responses::{
         CreditResponse, CvvResult, DatawireResponse, DatawireReturnCode, DatawireStatusCode,
@@ -63,6 +67,8 @@ const CONNECTOR_NAME: &str = "rapidconnect";
 
 pub type RapidconnectAuthorizeResponse = DatawireResponse;
 pub type RapidconnectCaptureResponse = DatawireResponse;
+pub type RapidconnectRefundResponse = DatawireResponse;
+pub type RapidconnectSetupMandateResponse = DatawireResponse;
 pub type RapidconnectVoidResponse = DatawireResponse;
 pub type RapidconnectVoidPostCaptureResponse = DatawireResponse;
 
@@ -353,6 +359,20 @@ impl Stan {
         bytes.copy_from_slice(&random);
         Self(format!("{:06}", u32::from_be_bytes(bytes) % Self::MAX + 1))
     }
+}
+
+/// UMF 1.1.5: amounts are "Nn", at least one major digit plus the minor digits (USD 0.00 is "000").
+pub(super) fn wire_amount(money: &Money) -> Result<String, Report<IntegrationError>> {
+    let minor_digits = money
+        .currency()
+        .number_of_digits_after_decimal_point()
+        .change_context(IntegrationError::InvalidDataFormat {
+            field_name: "currency",
+            context: IntegrationErrorContext::default(),
+        })?;
+    let minor_units = RapidconnectAmountConvertor::convert(money)?.to_string();
+    let width = usize::from(minor_digits) + 1;
+    AMOUNT.checked(format!("{minor_units:0>width$}"))
 }
 
 /// D11: one UTC timestamp for both fields; follow-ups replay the echoed values.
@@ -864,13 +884,15 @@ impl TryFrom<FollowUpPaymentMethod<'_>> for PaymentSource {
 // AUTHORIZATION KIND AND CARD-BRAND GROUP (D3, D6, D6b, D6c, D16, D38, D40)
 // =============================================================================
 
-/// The message an Authorize sends.
+/// The message an Authorize or a SetupMandate sends.
 #[derive(Debug, Clone, Copy)]
 enum AuthorizationKind {
     /// Captured later by a Completion.
     Authorization,
     /// Authorized and captured in one message.
     Sale,
+    /// D24: SetupMandate's $0 card check.
+    Verification,
 }
 
 // D3: manual capture sends an Authorization (captured later); automatic capture sends a Sale.
@@ -895,16 +917,18 @@ impl From<AuthorizationKind> for TransactionType {
         match kind {
             AuthorizationKind::Authorization => Self::Authorization,
             AuthorizationKind::Sale => Self::Sale,
+            AuthorizationKind::Verification => Self::Verification,
         }
     }
 }
 
-/// UMF 15.1.10: follow-ups keep the flag of the Authorization they settle.
-impl From<AuthorizationKind> for MastercardFinalAuth {
-    fn from(kind: AuthorizationKind) -> Self {
-        match kind {
-            AuthorizationKind::Authorization => Self::PreAuthorization,
-            AuthorizationKind::Sale => Self::Final,
+impl AuthorizationKind {
+    /// UMF 15.1.10: follow-ups keep the flag of the Authorization they settle; the matrix has none on a Verification.
+    fn mastercard_final_auth(self) -> Option<MastercardFinalAuth> {
+        match self {
+            Self::Authorization => Some(MastercardFinalAuth::PreAuthorization),
+            Self::Sale => Some(MastercardFinalAuth::Final),
+            Self::Verification => None,
         }
     }
 }
@@ -965,9 +989,13 @@ impl BrandGroupInput<'_> {
 
     /// UMF 13.1.1: the Authorize asks for CPS; follow-ups repeat the ACI Visa returned.
     fn visa_aci(&self) -> Option<WireValue<VisaAci>> {
-        match &self.original {
-            None => Some(WireValue::Sent(VisaAci::RequestsCps)),
-            Some(original) => original.returned.visa_aci.clone().map(WireValue::Returned),
+        match (&self.original, self.authorization_kind) {
+            // Staging: ACI on a Verification is RE008 Field Not Allowed.
+            (None, AuthorizationKind::Verification) => None,
+            (None, AuthorizationKind::Authorization | AuthorizationKind::Sale) => {
+                Some(WireValue::Sent(VisaAci::RequestsCps))
+            }
+            (Some(original), _) => original.returned.visa_aci.clone().map(WireValue::Returned),
         }
     }
 
@@ -1017,7 +1045,7 @@ impl BrandGroupInput<'_> {
     fn mastercard_final_auth(&self) -> Option<MastercardFinalAuth> {
         match self.original.as_ref().map(|original| original.message) {
             Some(FollowUpMessage::Completion) => None,
-            None | Some(FollowUpMessage::Void) => Some(self.authorization_kind.into()),
+            None | Some(FollowUpMessage::Void) => self.authorization_kind.mastercard_final_auth(),
         }
     }
 
@@ -1151,11 +1179,13 @@ fn customer_info_group(
         .get_optional_billing_zip()
         .map(|zip| BILLING_ZIP.checked_secret(zip))
         .transpose()?;
-    let is_empty = billing_address.is_none() && billing_postal_code.is_none();
-    Ok((!is_empty).then_some(CustomerInfoGroup {
-        billing_address,
-        billing_postal_code,
-    }))
+    // D48: AVS needs both, so the group goes only when both are present.
+    Ok(billing_address
+        .zip(billing_postal_code)
+        .map(|(billing_address, billing_postal_code)| CustomerInfoGroup {
+            billing_address,
+            billing_postal_code,
+        }))
 }
 
 fn website_url(url: &str, card_type: CardType) -> Result<String, Report<IntegrationError>> {
@@ -1230,8 +1260,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let card_on_file = request
             .is_customer_initiated_mandate_payment()
             .then(|| CardOnFileSchedule::from(request.mit_category.clone()));
-        let amount =
-            AMOUNT.checked(RapidconnectAmountConvertor::convert(&request.money)?.to_string())?;
+        let amount = wire_amount(&request.money)?;
 
         let gmf = GmfCreditRequest {
             xmlns: requests::GMF_NAMESPACE,
@@ -1261,6 +1290,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     digital_wallet_indicator: source.digital_wallet_indicator(),
                     digital_wallet_program: source.digital_wallet_program(),
                     transaction_initiation: transaction_initiation(card_on_file),
+                    refund_type: None,
                     transaction_link_id: None,
                 },
                 merchant_override: auth.merchant_record.group()?,
@@ -1272,7 +1302,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     customer_service_phone_number: auth
                         .merchant_record
                         .customer_service_phone_number()?,
-                    website_url: website_url(terminal.website_url, source.card_type())?,
+                    website_url: Some(website_url(terminal.website_url, source.card_type())?),
                 },
                 secure_transaction: source.secure_transaction_group()?,
                 brand: Option::<BrandGroup>::from(&BrandGroupInput {
@@ -1501,6 +1531,13 @@ impl FailureKind {
             Self::Unknown => AttemptStatus::Pending,
         }
     }
+
+    fn refund_status(self) -> RefundStatus {
+        match self {
+            Self::Failed => RefundStatus::Failure,
+            Self::Unknown => RefundStatus::Pending,
+        }
+    }
 }
 
 /// A failed or unknown outcome, reported to Prism as an error response.
@@ -1519,12 +1556,21 @@ impl FailedOutcome {
         reference_id: &str,
         status: AttemptStatus,
     ) -> ErrorResponse {
+        self.into_flow_error_response(http_code, reference_id, FlowStatus::Payment(status))
+    }
+
+    fn into_flow_error_response(
+        self,
+        http_code: u16,
+        reference_id: &str,
+        status: FlowStatus,
+    ) -> ErrorResponse {
         ErrorResponse {
             status_code: http_code,
             code: self.code,
             message: self.message,
             reason: self.reason,
-            attempt_status: Some(FlowStatus::Payment(status)),
+            attempt_status: Some(status),
             connector_transaction_id: Some(reference_id.to_owned()),
             network_advice_code: self.network_advice_code,
             ..Default::default()
@@ -1659,6 +1705,12 @@ fn approved_status(
         (ResponseCode::PartiallyApproved, AuthorizationKind::Authorization) => {
             Some(AttemptStatus::PartiallyAuthorized)
         }
+        // D47: an approved $0 Verification reports Charged.
+        (ResponseCode::Approved | ResponseCode::ApprovedVip, AuthorizationKind::Verification) => {
+            Some(AttemptStatus::Charged)
+        }
+        // A $0 Verification has nothing to partially approve.
+        (ResponseCode::PartiallyApproved, AuthorizationKind::Verification) => None,
         (ResponseCode::IssuerTimedOut | ResponseCode::Unrecognized(_), _) => None,
     }
 }
@@ -1957,6 +2009,7 @@ impl<T: PaymentMethodDataTypes> ApprovedAuthorize<'_, T> {
         let (captured_money, capturable_money) = match self.authorization_kind {
             AuthorizationKind::Sale => (Some(approved.clone()), None),
             AuthorizationKind::Authorization => (None, Some(approved.clone())),
+            AuthorizationKind::Verification => (None, None),
         };
         Ok(RouterDataV2 {
             resource_common_data: PaymentFlowData {
@@ -2131,9 +2184,14 @@ impl TryFrom<Option<CaptureMethod>> for VoidedMessage {
     type Error = Report<IntegrationError>;
 
     fn try_from(capture_method: Option<CaptureMethod>) -> Result<Self, Self::Error> {
-        match AuthorizationKind::try_from(capture_method)? {
-            AuthorizationKind::Sale => Ok(Self::Sale),
-            AuthorizationKind::Authorization => Ok(Self::Completion),
+        match capture_method {
+            None | Some(CaptureMethod::Automatic | CaptureMethod::SequentialAutomatic) => {
+                Ok(Self::Sale)
+            }
+            Some(CaptureMethod::Manual) => Ok(Self::Completion),
+            Some(method @ (CaptureMethod::ManualMultiple | CaptureMethod::Scheduled)) => {
+                Err(not_supported(format!("Capture method {method}")))
+            }
         }
     }
 }
@@ -2214,7 +2272,7 @@ impl TryFrom<VoidInput<'_>> for RapidconnectReversalRequest {
                 context: IntegrationErrorContext::default(),
             })
         })?;
-        let amount = AMOUNT.checked(RapidconnectAmountConvertor::convert(money)?.to_string())?;
+        let amount = wire_amount(money)?;
         let card_on_file = input
             .original_payment
             .is_customer_initiated_mandate()
@@ -2250,6 +2308,7 @@ impl TryFrom<VoidInput<'_>> for RapidconnectReversalRequest {
                     digital_wallet_indicator: source.digital_wallet_indicator(),
                     digital_wallet_program: source.digital_wallet_program(),
                     transaction_initiation: transaction_initiation(card_on_file),
+                    refund_type: None,
                     // UMF 3.1.69: repeat the TxnLinkID the Authorize returned.
                     transaction_link_id: input.original_payment.network_transaction_link_id.clone(),
                 },
@@ -2276,7 +2335,7 @@ impl TryFrom<VoidInput<'_>> for RapidconnectReversalRequest {
                     customer_service_phone_number: auth
                         .merchant_record
                         .customer_service_phone_number()?,
-                    website_url: website_url(terminal.website_url, source.card_type())?,
+                    website_url: Some(website_url(terminal.website_url, source.card_type())?),
                 },
                 // D21, staging: no wallet cryptogram or DiscAuthType on a Void (RE008 Field Not Allowed).
                 secure_transaction: metadata.follow_up_secure_transaction_group(),
@@ -2323,14 +2382,14 @@ impl PaymentSource {
         }
     }
 
-    /// D43, D44: staging declines a Completion or Void without the card number (902 RE0441), so require it.
+    /// D25, D43, D44: staging declines a Completion or Void without the card number (902 RE0441), so require it.
     fn required_account_number(&self) -> Result<Secret<String>, Report<IntegrationError>> {
         self.account_number().ok_or_else(|| {
             error_stack::report!(IntegrationError::MissingRequiredField {
                 field_name: "payment_method",
                 context: IntegrationErrorContext {
                     additional_context: Some(
-                        "rapidconnect needs the card number to capture or void a payment"
+                        "rapidconnect needs the card number to capture, void or refund a payment"
                             .to_string(),
                     ),
                     ..Default::default()
@@ -2678,10 +2737,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 context: IntegrationErrorContext::default(),
             })
         })?;
-        let authorized_amount =
-            AMOUNT.checked(RapidconnectAmountConvertor::convert(authorized_money)?.to_string())?;
-        let amount = AMOUNT
-            .checked(RapidconnectAmountConvertor::convert(&request.capture_money)?.to_string())?;
+        let authorized_amount = wire_amount(authorized_money)?;
+        let amount = wire_amount(&request.capture_money)?;
         let authorized_amount_group = |amount_type| AdditionalAmountGroup {
             amount: authorized_amount.clone(),
             currency: authorized_money.currency(),
@@ -2724,6 +2781,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     digital_wallet_indicator: source.digital_wallet_indicator(),
                     digital_wallet_program: source.digital_wallet_program(),
                     transaction_initiation: transaction_initiation(card_on_file),
+                    refund_type: None,
                     // UMF 3.1.69: repeat the TxnLinkID the Authorize returned.
                     transaction_link_id: original_payment.network_transaction_link_id.clone(),
                 },
@@ -2753,7 +2811,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     customer_service_phone_number: auth
                         .merchant_record
                         .customer_service_phone_number()?,
-                    website_url: website_url(terminal.website_url, source.card_type())?,
+                    website_url: Some(website_url(terminal.website_url, source.card_type())?),
                 },
                 secure_transaction: metadata.completion_secure_transaction_group(&source),
                 brand: Option::<BrandGroup>::from(&BrandGroupInput {
@@ -2943,6 +3001,575 @@ impl TryFrom<ResponseRouterData<RapidconnectCaptureResponse, Self>>
                 ..router_data.resource_common_data.clone()
             },
             response: Err(failed.into_error_response(http_code, &reference_id, status)),
+            ..item.router_data
+        })
+    }
+}
+
+// =============================================================================
+// SETUP MANDATE REQUEST: $0 Verification that creates the mandate (D16, D24, D47, D48, D49)
+// =============================================================================
+
+/// The typed GMF (masked when logged) and the rendered Datawire XML that is sent.
+#[derive(Debug, Serialize)]
+pub struct RapidconnectSetupMandateRequest {
+    gmf: GmfCreditRequest,
+    #[serde(skip)]
+    xml: Secret<String>,
+}
+
+impl RapidconnectSetupMandateRequest {
+    pub fn xml(&self) -> String {
+        self.xml.peek().clone()
+    }
+}
+
+/// D24, UMF 3.1.18: a Verification is always $0, so any other amount is refused.
+fn verification_money(
+    money: Option<&Money>,
+    currency: Currency,
+) -> Result<Money, Report<IntegrationError>> {
+    match money {
+        Some(money) if money.amount() != Money::zero(money.currency()).amount() => {
+            Err(error_stack::report!(IntegrationError::InvalidDataFormat {
+                field_name: "amount",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "rapidconnect SetupMandate only supports a $0 Verification".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            }))
+        }
+        Some(money) => Ok(Money::zero(money.currency())),
+        None => Ok(Money::zero(currency)),
+    }
+}
+
+/// D48: Discover (staging 902 TC005) and Amex (UMF: address or postal code) Verifications need the billing address.
+fn required_verification_address(
+    card_type: CardType,
+    customer_info: Option<CustomerInfoGroup>,
+) -> Result<Option<CustomerInfoGroup>, Report<IntegrationError>> {
+    match (card_type, customer_info) {
+        (CardType::Discover | CardType::Amex, None) => {
+            Err(error_stack::report!(IntegrationError::MissingRequiredField {
+                field_name: "billing_address.line1 and billing_address.zip",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "rapidconnect needs the billing street and postal code to set up a Discover or Amex mandate"
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                },
+            }))
+        }
+        (_, customer_info) => Ok(customer_info),
+    }
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        RapidconnectRouterData<
+            RouterDataV2<
+                SetupMandate,
+                PaymentFlowData,
+                SetupMandateRequestData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for RapidconnectSetupMandateRequest
+{
+    type Error = Report<IntegrationError>;
+
+    fn try_from(
+        item: RapidconnectRouterData<
+            RouterDataV2<
+                SetupMandate,
+                PaymentFlowData,
+                SetupMandateRequestData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let router_data = &item.router_data;
+        let request = &router_data.request;
+        let auth = RapidconnectAuthType::try_from(&router_data.connector_config)?;
+        let terminal = EcommerceTerminal::try_from(ChannelRequest {
+            auth: &auth,
+            payment_channel: request.payment_channel.as_ref(),
+        })?;
+        let reference = ReferenceNumber::try_from(
+            router_data
+                .resource_common_data
+                .connector_request_reference_id
+                .as_str(),
+        )?;
+        let source = PaymentSource::try_from(&request.payment_method_data)?;
+        let money = verification_money(request.money.as_ref(), request.currency)?;
+        let amount = wire_amount(&money)?;
+        let customer_info = required_verification_address(
+            source.card_type(),
+            customer_info_group(&router_data.resource_common_data)?,
+        )?;
+        // D49: every SetupMandate stores the card, so the initial CIT flags always go.
+        let card_on_file = Some(CardOnFileSchedule::from(request.mit_category.clone()));
+        let stan = Stan::random().0;
+        let timestamps = TransactionTimestamps::now()?;
+
+        let gmf = GmfCreditRequest {
+            xmlns: requests::GMF_NAMESPACE,
+            credit_request: CreditRequest {
+                common: CommonGroup {
+                    payment_type: PaymentType::Credit,
+                    reversal_indicator: None,
+                    transaction_type: AuthorizationKind::Verification.into(),
+                    local_date_time: timestamps.local,
+                    transmission_date_time: timestamps.transmission,
+                    stan: stan.clone(),
+                    reference_number: reference.0.clone(),
+                    order_number: reference.0,
+                    tpp_id: auth.tpp_id.clone(),
+                    terminal_id: auth.terminal_id.clone(),
+                    merchant_id: terminal.merchant_id.clone(),
+                    merchant_category_code: auth.merchant_record.category_code()?,
+                    pos_entry_mode: source.pos_entry_mode(),
+                    pos_condition_code: PosConditionCode::Ecommerce,
+                    terminal_category: source.terminal_category(),
+                    terminal_entry_capability: TerminalEntryCapability::TerminalNotUsed,
+                    amount,
+                    currency: money.currency(),
+                    terminal_location: TerminalLocation::OffPremises,
+                    card_capture_capability: CardCaptureCapability::NoCaptureCapability,
+                    group_id: auth.group_id.clone(),
+                    digital_wallet_indicator: source.digital_wallet_indicator(),
+                    digital_wallet_program: source.digital_wallet_program(),
+                    transaction_initiation: transaction_initiation(card_on_file),
+                    refund_type: None,
+                    transaction_link_id: None,
+                },
+                merchant_override: auth.merchant_record.group()?,
+                card: source.card_group(),
+                additional_amounts: Vec::new(),
+                token: source.token_group()?,
+                // Staging: EcommURL and CustSvcPhoneNumber on a Verification are RE008 Field Not Allowed.
+                ecommerce: EcommerceGroup {
+                    transaction_indicator: WireValue::Sent(source.ecommerce_indicator()),
+                    customer_service_phone_number: None,
+                    website_url: None,
+                },
+                secure_transaction: source.secure_transaction_group()?,
+                brand: Option::<BrandGroup>::from(&BrandGroupInput {
+                    card_type: source.card_type(),
+                    authorization_kind: AuthorizationKind::Verification,
+                    estimated_authorization: false,
+                    card_on_file,
+                    original: None,
+                }),
+                customer_info,
+                original_authorization: None,
+            },
+        };
+
+        Ok(Self {
+            xml: datawire_envelope(&auth, &terminal, &stan, &gmf)?,
+            gmf,
+        })
+    }
+}
+
+// =============================================================================
+// SETUP MANDATE RESPONSE (D47, D49)
+// =============================================================================
+
+impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectSetupMandateResponse, Self>>
+    for RouterDataV2<
+        SetupMandate,
+        PaymentFlowData,
+        SetupMandateRequestData<T>,
+        PaymentsResponseData,
+    >
+{
+    type Error = Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<RapidconnectSetupMandateResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let http_code = item.http_code;
+        let router_data = &item.router_data;
+        let reference_id = router_data
+            .resource_common_data
+            .connector_request_reference_id
+            .clone();
+
+        let failed = match gmf_message(&item.response, http_code)? {
+            Err(not_answered) => not_answered,
+            Ok(GmfMessage::Reversal(_)) => {
+                return Err(error_stack::report!(utils::response_deserialization_fail(
+                    http_code,
+                    "rapidconnect: ReversalResponse to a Verification",
+                )))
+            }
+            Ok(GmfMessage::Reject(reject)) => declined(
+                FailureKind::Failed,
+                reject.response.as_ref(),
+                None,
+                "RejectResponse without RespGrp",
+            ),
+            Ok(GmfMessage::Credit(credit)) => {
+                let response_code = credit
+                    .response
+                    .as_ref()
+                    .and_then(|group| group.response_code.as_ref())
+                    .ok_or_else(|| {
+                        error_stack::report!(utils::response_deserialization_fail(
+                            http_code,
+                            "rapidconnect: CreditResponse without RespGrp/RespCode",
+                        ))
+                    })?;
+                match approved_status(response_code, AuthorizationKind::Verification) {
+                    Some(status) => {
+                        let verified = approved_money(credit, http_code)?;
+                        let connector_response = credit
+                            .connector_response(&router_data.request.payment_method_data)
+                            .change_context(utils::response_handling_fail_for_connector(
+                                http_code,
+                                CONNECTOR_NAME,
+                            ))?;
+                        return Ok(Self {
+                            resource_common_data: PaymentFlowData {
+                                status,
+                                connector_response: Some(connector_response),
+                                ..router_data.resource_common_data.clone()
+                            },
+                            request: SetupMandateRequestData {
+                                integrity_object: Some(SetupMandateIntegrityObject {
+                                    amount: Some(verified.amount()),
+                                    currency: verified.currency(),
+                                }),
+                                ..router_data.request.clone()
+                            },
+                            // D49: RepeatPayment runs on the brand NTID; Rapid Connect keeps no mandate id.
+                            response: Ok(PaymentsResponseData::TransactionResponse {
+                                resource_id: ResponseId::ConnectorTransactionId(reference_id),
+                                redirection_data: None,
+                                connector_metadata: None,
+                                mandate_reference: None,
+                                network_txn_id: credit.network_transaction_id(),
+                                network_txn_link_id: credit.network_transaction_link_id(),
+                                connector_response_reference_id: None,
+                                incremental_authorization_allowed: None,
+                                splits: None,
+                                status_code: http_code,
+                                payment_account_reference: None,
+                            }),
+                            ..item.router_data
+                        });
+                    }
+                    None => declined(
+                        failure_kind(response_code),
+                        credit.response.as_ref(),
+                        credit.merchant_advice_code(),
+                        "CreditResponse without RespGrp",
+                    ),
+                }
+            }
+        };
+
+        // D47: 911 is Pending, since a Verification cannot be reversed (UMF 25.2).
+        let status = failed.kind.status(AttemptStatus::Failure);
+        Ok(Self {
+            resource_common_data: PaymentFlowData {
+                status,
+                ..router_data.resource_common_data.clone()
+            },
+            response: Err(failed.into_error_response(http_code, &reference_id, status)),
+            ..item.router_data
+        })
+    }
+}
+
+// =============================================================================
+// REFUND REQUEST: standalone online credit (D19, D22, D25, D45, D46)
+// =============================================================================
+
+/// The typed GMF (masked when logged) and the rendered Datawire XML that is sent.
+#[derive(Debug, Serialize)]
+pub struct RapidconnectRefundRequest {
+    gmf: GmfCreditRequest,
+    #[serde(skip)]
+    xml: Secret<String>,
+}
+
+impl RapidconnectRefundRequest {
+    pub fn xml(&self) -> String {
+        self.xml.peek().clone()
+    }
+}
+
+impl PaymentSource {
+    fn is_amex_wallet(&self) -> bool {
+        matches!(
+            self,
+            Self::Wallet(WalletPayment {
+                network: WalletNetwork::Amex,
+                ..
+            })
+        )
+    }
+
+    /// D46: an Amex wallet refund has no Token Block A, which POS 08 requires (staging RE0792), so it goes as keyed.
+    fn refund_pos_entry_mode(&self) -> PosEntryMode {
+        match self.is_amex_wallet() {
+            true => PosEntryMode::ManualKeyEntry,
+            false => self.pos_entry_mode(),
+        }
+    }
+
+    /// D46, UMF 19.1.1: EcommTxnInd 05 needs POS 08, so the keyed Amex wallet refund sends 03.
+    fn refund_ecommerce_indicator(
+        &self,
+        metadata: &RapidconnectAuthMetadata,
+    ) -> WireValue<EcommerceIndicator> {
+        match self.is_amex_wallet() {
+            true => WireValue::Sent(EcommerceIndicator::ChannelEncrypted),
+            false => metadata.follow_up_ecommerce_indicator(),
+        }
+    }
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        RapidconnectRouterData<
+            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
+            T,
+        >,
+    > for RapidconnectRefundRequest
+{
+    type Error = Report<IntegrationError>;
+
+    fn try_from(
+        item: RapidconnectRouterData<
+            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let router_data = &item.router_data;
+        let request = &router_data.request;
+        let auth = RapidconnectAuthType::try_from(&router_data.connector_config)?;
+        let terminal = EcommerceTerminal::try_from(ChannelRequest {
+            auth: &auth,
+            payment_channel: None,
+        })?;
+        // D19, D45: RefNum and OrderNum are the refund's own reference id.
+        let reference = ReferenceNumber::try_from(
+            router_data
+                .resource_common_data
+                .connector_request_reference_id
+                .as_str(),
+        )?;
+        let metadata = RapidconnectAuthMetadata::try_from(
+            router_data
+                .resource_common_data
+                .connector_feature_data
+                .as_ref(),
+        )?;
+        // D25: a Rapid Connect Refund is a standalone credit, so it needs the card.
+        let payment_method = request.payment_method_data.as_ref().ok_or_else(|| {
+            error_stack::report!(IntegrationError::MissingRequiredField {
+                field_name: "payment_method",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "rapidconnect needs the card number to capture, void or refund a payment"
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })
+        })?;
+        let source = PaymentSource::try_from(payment_method)?;
+        let account_number = source.required_account_number()?;
+        // UMF 3.2.2: keyed transactions carry the expiry.
+        let expiry_date = source.expiry_date().cloned().ok_or_else(|| {
+            error_stack::report!(IntegrationError::MissingRequiredField {
+                field_name: "payment_method card expiry",
+                context: IntegrationErrorContext::default(),
+            })
+        })?;
+        let amount = wire_amount(&request.refund_money)?;
+        let stan = Stan::random().0;
+        let timestamps = TransactionTimestamps::now()?;
+
+        let gmf = GmfCreditRequest {
+            xmlns: requests::GMF_NAMESPACE,
+            credit_request: CreditRequest {
+                common: CommonGroup {
+                    payment_type: PaymentType::Credit,
+                    reversal_indicator: None,
+                    transaction_type: TransactionType::Refund,
+                    local_date_time: timestamps.local,
+                    transmission_date_time: timestamps.transmission,
+                    stan: stan.clone(),
+                    reference_number: reference.0.clone(),
+                    order_number: reference.0,
+                    tpp_id: auth.tpp_id.clone(),
+                    terminal_id: auth.terminal_id.clone(),
+                    merchant_id: terminal.merchant_id.clone(),
+                    merchant_category_code: auth.merchant_record.category_code()?,
+                    pos_entry_mode: source.refund_pos_entry_mode(),
+                    pos_condition_code: PosConditionCode::Ecommerce,
+                    terminal_category: source.terminal_category(),
+                    terminal_entry_capability: TerminalEntryCapability::TerminalNotUsed,
+                    amount,
+                    currency: request.refund_money.currency(),
+                    terminal_location: TerminalLocation::OffPremises,
+                    card_capture_capability: CardCaptureCapability::NoCaptureCapability,
+                    group_id: auth.group_id.clone(),
+                    // UMF 3.1.35 / 3.1.36: the wallet fields repeat on Refunds.
+                    digital_wallet_indicator: source.digital_wallet_indicator(),
+                    digital_wallet_program: source.digital_wallet_program(),
+                    // D46, staging: TranInit on a Refund is RE3029.
+                    transaction_initiation: None,
+                    refund_type: Some(RefundType::Online),
+                    transaction_link_id: None,
+                },
+                // UMF 4.1.x: merchant name and address must be present in refunds.
+                merchant_override: auth.merchant_record.group()?,
+                card: CardGroup {
+                    account_number: Some(account_number),
+                    expiry_date: Some(expiry_date),
+                    card_type: source.card_type(),
+                    avs_result: None,
+                    cvv_indicator: None,
+                    cvv: None,
+                    cvv_result: None,
+                },
+                additional_amounts: Vec::new(),
+                token: None,
+                ecommerce: EcommerceGroup {
+                    transaction_indicator: source.refund_ecommerce_indicator(&metadata),
+                    customer_service_phone_number: auth
+                        .merchant_record
+                        .customer_service_phone_number()?,
+                    website_url: Some(website_url(terminal.website_url, source.card_type())?),
+                },
+                secure_transaction: None,
+                brand: None,
+                customer_info: None,
+                original_authorization: None,
+            },
+        };
+
+        Ok(Self {
+            xml: datawire_envelope(&auth, &terminal, &stan, &gmf)?,
+            gmf,
+        })
+    }
+}
+
+// =============================================================================
+// REFUND RESPONSE
+// =============================================================================
+
+/// Refund status for an approved response code; any other code is a failed or unknown outcome.
+fn approved_refund_status(response_code: &ResponseCode) -> Option<RefundStatus> {
+    match response_code {
+        ResponseCode::Approved | ResponseCode::ApprovedVip => Some(RefundStatus::Success),
+        // A refund is never partially approved; Prism has no partial refund status.
+        ResponseCode::PartiallyApproved
+        | ResponseCode::IssuerTimedOut
+        | ResponseCode::Unrecognized(_) => None,
+    }
+}
+
+impl TryFrom<ResponseRouterData<RapidconnectRefundResponse, Self>>
+    for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
+{
+    type Error = Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<RapidconnectRefundResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let http_code = item.http_code;
+        let router_data = &item.router_data;
+        let reference_id = router_data
+            .resource_common_data
+            .connector_request_reference_id
+            .clone();
+
+        let failed = match gmf_message(&item.response, http_code)? {
+            Err(not_answered) => not_answered,
+            Ok(GmfMessage::Reversal(_)) => {
+                return Err(error_stack::report!(utils::response_deserialization_fail(
+                    http_code,
+                    "rapidconnect: ReversalResponse to a Refund",
+                )))
+            }
+            Ok(GmfMessage::Reject(reject)) => declined(
+                FailureKind::Failed,
+                reject.response.as_ref(),
+                None,
+                "RejectResponse without RespGrp",
+            ),
+            Ok(GmfMessage::Credit(credit)) => {
+                let response_code = credit
+                    .response
+                    .as_ref()
+                    .and_then(|group| group.response_code.as_ref())
+                    .ok_or_else(|| {
+                        error_stack::report!(utils::response_deserialization_fail(
+                            http_code,
+                            "rapidconnect: CreditResponse without RespGrp/RespCode",
+                        ))
+                    })?;
+                match approved_refund_status(response_code) {
+                    Some(refund_status) => {
+                        let refunded = approved_money(credit, http_code)?;
+                        return Ok(Self {
+                            resource_common_data: RefundFlowData {
+                                status: refund_status,
+                                ..router_data.resource_common_data.clone()
+                            },
+                            request: RefundsData {
+                                integrity_object: Some(RefundIntegrityObject {
+                                    refund_amount: refunded.amount(),
+                                    currency: refunded.currency(),
+                                }),
+                                ..router_data.request.clone()
+                            },
+                            response: Ok(RefundsResponseData {
+                                connector_refund_id: reference_id,
+                                refund_status,
+                                status_code: http_code,
+                                acquirer_reference_number: None,
+                            }),
+                            ..item.router_data
+                        });
+                    }
+                    None => declined(
+                        failure_kind(response_code),
+                        credit.response.as_ref(),
+                        credit.merchant_advice_code(),
+                        "CreditResponse without RespGrp",
+                    ),
+                }
+            }
+        };
+
+        // 911 and Datawire timeouts leave the refund Pending (UMF 25.2).
+        let refund_status = failed.kind.refund_status();
+        Ok(Self {
+            resource_common_data: RefundFlowData {
+                status: refund_status,
+                ..router_data.resource_common_data.clone()
+            },
+            response: Err(failed.into_flow_error_response(
+                http_code,
+                &reference_id,
+                FlowStatus::Refund(refund_status),
+            )),
             ..item.router_data
         })
     }

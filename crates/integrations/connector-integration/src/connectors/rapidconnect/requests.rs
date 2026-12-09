@@ -217,6 +217,8 @@ pub struct CommonGroup {
     pub digital_wallet_program: Option<DigitalWalletProgram>,
     #[serde(rename = "TranInit")]
     pub transaction_initiation: Option<TransactionInitiation>,
+    #[serde(rename = "RefundType")]
+    pub refund_type: Option<RefundType>,
     #[serde(rename = "TxnLinkID")]
     pub transaction_link_id: Option<String>,
 }
@@ -274,7 +276,7 @@ pub struct EcommerceGroup {
     #[serde(rename = "CustSvcPhoneNumber")]
     pub customer_service_phone_number: Option<Secret<String>>,
     #[serde(rename = "EcommURL")]
-    pub website_url: String,
+    pub website_url: Option<String>,
 }
 
 /// Wallet cryptograms; each network uses its own fields.
@@ -378,14 +380,13 @@ pub struct AmexGroup {
     pub stored_credential: Option<StoredCredential>,
 }
 
-/// AVS data.
-#[skip_serializing_none]
+/// AVS data; D48 sends both fields or neither.
 #[derive(Debug, Serialize)]
 pub struct CustomerInfoGroup {
     #[serde(rename = "AVSBillingAddr")]
-    pub billing_address: Option<Secret<String>>,
+    pub billing_address: Secret<String>,
     #[serde(rename = "AVSBillingPostalCode")]
-    pub billing_postal_code: Option<Secret<String>>,
+    pub billing_postal_code: Secret<String>,
 }
 
 impl BrandGroup {
@@ -473,6 +474,16 @@ pub enum TransactionType {
     Sale,
     /// Captures an approved Authorization.
     Completion,
+    /// A $0 check that the card is active (UMF 3.1.3).
+    Verification,
+    /// A standalone credit to the card.
+    Refund,
+}
+
+/// UMF 3.1.40: Online authorizes the refund with the issuer.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum RefundType {
+    Online,
 }
 
 /// UMF 3.1.2: why a message is reversed.
