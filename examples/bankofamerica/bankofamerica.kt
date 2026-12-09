@@ -323,6 +323,9 @@ fun proxySetupRecurring(txnId: String, config: ConnectorConfig = _defaultConfig)
             cardHolderNameBuilder.value = "John Doe"  // Cardholder Information.
             cardNetwork = CardNetwork.VISA
         }
+        customerBuilder.apply {
+            emailBuilder.value = "test@example.com"
+        }
         addressBuilder.apply {
             billingAddressBuilder.apply {
             }
@@ -416,6 +419,9 @@ fun setupRecurring(txnId: String, config: ConnectorConfig = _defaultConfig) {
                 cardCvcBuilder.value = "737"
                 cardHolderNameBuilder.value = "John Doe"  // Cardholder Information.
             }
+        }
+        customerBuilder.apply {
+            emailBuilder.value = "test@example.com"
         }
         addressBuilder.apply {  // Address Information.
             billingAddressBuilder.apply {

@@ -132,6 +132,9 @@ function _buildProxySetupRecurringRequest(): types.IPaymentServiceProxySetupRecu
             "cardHolderName": {"value": "John Doe"},  // Cardholder Information.
             "cardNetwork": CardNetwork.VISA
         },
+        "customer": {
+            "email": {"value": "test@example.com"}
+        },
         "address": {
             "billingAddress": {
             }
@@ -208,6 +211,9 @@ function _buildSetupRecurringRequest(): types.IPaymentServiceSetupRecurringReque
                 "cardCvc": {"value": "737"},
                 "cardHolderName": {"value": "John Doe"}  // Cardholder Information.
             }
+        },
+        "customer": {
+            "email": {"value": "test@example.com"}
         },
         "address": {  // Address Information.
             "billingAddress": {

@@ -181,6 +181,10 @@ pub fn build_proxy_setup_recurring_request() -> PaymentServiceProxySetupRecurrin
             card_network: Some(CardNetwork::Visa.into()),
             ..Default::default()
         }),
+        customer: Some(Customer {
+            email: Some(Secret::new("test@example.com".to_string())),
+            ..Default::default()
+        }),
         address: Some(PaymentAddress {
             billing_address: Some(Address {
                 ..Default::default()
@@ -276,6 +280,10 @@ pub fn build_setup_recurring_request() -> PaymentServiceSetupRecurringRequest {
                 card_holder_name: Some(Secret::new("John Doe".to_string())), // Cardholder Information.
                 ..Default::default()
             })),
+            ..Default::default()
+        }),
+        customer: Some(Customer {
+            email: Some(Secret::new("test@example.com".to_string())),
             ..Default::default()
         }),
         address: Some(PaymentAddress {

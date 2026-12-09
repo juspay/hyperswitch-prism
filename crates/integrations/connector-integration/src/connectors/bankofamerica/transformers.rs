@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use common_utils::{
-    consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
+    consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE, REFUND_VOIDED},
     pii,
     types::StringMajorUnit,
 };
@@ -29,7 +29,7 @@ use domain_types::{
     payment_method_data::{
         self, ApplePayDecryptedData, ApplePayWalletData, CardDetailsForNetworkTransactionId,
         GooglePayDecryptedData, GooglePayWalletData, PaymentMethodData, PaymentMethodDataTypes,
-        RawCardNumber, WalletData,
+        RawCardNumber, SamsungPayWalletData, WalletData,
     },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
@@ -133,6 +133,7 @@ pub enum PaymentInformation<
     GooglePay(Box<GooglePayPaymentInformation>),
     ApplePay(Box<ApplePayPaymentInformation>),
     ApplePayToken(Box<ApplePayTokenPaymentInformation>),
+    SamsungPay(Box<SamsungPayPaymentInformation>),
 }
 
 #[derive(Debug, Serialize)]
@@ -222,6 +223,27 @@ pub struct GooglePayTokenizedCard {
 #[serde(rename_all = "camelCase")]
 pub struct GooglePayPaymentInformation {
     tokenized_card: TokenizedCard,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SamsungPayTokenizedCard {
+    transaction_type: TransactionType,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SamsungPayPaymentInformation {
+    fluid_data: FluidData,
+    tokenized_card: SamsungPayTokenizedCard,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SamsungPayFluidDataValue {
+    public_key_hash: Secret<String>,
+    version: String,
+    data: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -380,18 +402,40 @@ fn build_bill_to(
 }
 
 fn convert_metadata_to_merchant_defined_info(metadata: Value) -> Vec<MerchantDefinedInformation> {
-    metadata
-        .as_object()
-        .map(|map| {
-            map.iter()
-                .enumerate()
-                .map(|(index, (key, value))| MerchantDefinedInformation {
-                    key: index + 1,
-                    value: format!("{}_{}", key, value.as_str().unwrap_or(&value.to_string())),
-                })
-                .collect::<Vec<MerchantDefinedInformation>>()
+    let hashmap: std::collections::BTreeMap<String, Value> =
+        serde_json::from_str(&metadata.to_string()).unwrap_or(std::collections::BTreeMap::new());
+    (1..)
+        .zip(hashmap)
+        .map(|(iter, (key, value))| MerchantDefinedInformation {
+            key: iter,
+            value: format!("{key}={value}"),
         })
-        .unwrap_or_default()
+        .collect()
+}
+
+fn get_samsung_pay_fluid_data_value(
+    samsung_pay_token_data: &payment_method_data::SamsungPayTokenData,
+) -> Result<SamsungPayFluidDataValue, error_stack::Report<IntegrationError>> {
+    let samsung_pay_header =
+        josekit::jwt::decode_header(samsung_pay_token_data.data.clone().expose().as_str())
+            .change_context(IntegrationError::RequestEncodingFailed {
+                context: Default::default(),
+            })
+            .attach_printable("Failed to decode samsung pay header")?;
+
+    let samsung_pay_kid = samsung_pay_header
+        .claim("kid")
+        .and_then(|kid| kid.as_str())
+        .ok_or(IntegrationError::MissingRequiredField {
+            field_name: "samsung pay public_key_hash",
+            context: Default::default(),
+        })?;
+
+    Ok(SamsungPayFluidDataValue {
+        public_key_hash: Secret::new(samsung_pay_kid.to_string()),
+        version: samsung_pay_token_data.version.clone(),
+        data: Secret::new(BASE64_ENGINE.encode(samsung_pay_token_data.data.clone().expose())),
+    })
 }
 
 pub fn get_error_reason(
@@ -775,6 +819,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         }
                     }
                 }
+                WalletData::SamsungPay(samsung_pay_data) => {
+                    Self::try_from((&item, *samsung_pay_data))
+                }
                 WalletData::AliPayQr(_)
                 | WalletData::AliPayRedirect(_)
                 | WalletData::AliPayHkRedirect(_)
@@ -794,7 +841,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::MobilePayRedirect(_)
                 | WalletData::PaypalRedirect(_)
                 | WalletData::PaypalSdk(_)
-                | WalletData::SamsungPay(_)
                 | WalletData::TwintRedirect {}
                 | WalletData::VippsRedirect {}
                 | WalletData::TouchNGoRedirect(_)
@@ -1033,6 +1079,98 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<(
+        &BankofamericaRouterData<
+            RouterDataV2<
+                Authorize,
+                PaymentFlowData,
+                PaymentsAuthorizeData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+        SamsungPayWalletData,
+    )> for BankofamericaPaymentsRequest<T>
+{
+    type Error = error_stack::Report<IntegrationError>;
+    fn try_from(
+        (item, samsung_pay_data): (
+            &BankofamericaRouterData<
+                RouterDataV2<
+                    Authorize,
+                    PaymentFlowData,
+                    PaymentsAuthorizeData<T>,
+                    PaymentsResponseData,
+                >,
+                T,
+            >,
+            SamsungPayWalletData,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let email = item
+            .router_data
+            .resource_common_data
+            .get_billing_email()
+            .or(item.router_data.request.get_email())?;
+        let bill_to = build_bill_to(
+            item.router_data.resource_common_data.get_optional_billing(),
+            email,
+        )?;
+        let order_information = OrderInformationWithBill::try_from((item, Some(bill_to)))?;
+
+        let samsung_pay_fluid_data_value =
+            get_samsung_pay_fluid_data_value(&samsung_pay_data.payment_credential.token_data)?;
+
+        let samsung_pay_fluid_data_str = serde_json::to_string(&samsung_pay_fluid_data_value)
+            .change_context(IntegrationError::RequestEncodingFailed {
+                context: Default::default(),
+            })
+            .attach_printable("Failed to serialize samsung pay fluid data")?;
+
+        let payment_information =
+            PaymentInformation::SamsungPay(Box::new(SamsungPayPaymentInformation {
+                fluid_data: FluidData {
+                    value: Secret::new(BASE64_ENGINE.encode(samsung_pay_fluid_data_str)),
+                    descriptor: Some(BASE64_ENGINE.encode(FLUID_DATA_DESCRIPTOR_FOR_SAMSUNG_PAY)),
+                },
+                tokenized_card: SamsungPayTokenizedCard {
+                    transaction_type: TransactionType::SamsungPay,
+                },
+            }));
+
+        let processing_information = ProcessingInformation::try_from((
+            item,
+            Some(PaymentSolution::SamsungPay),
+            Some(samsung_pay_data.payment_credential.card_brand.to_string()),
+        ))?;
+        let client_reference_information = ClientReferenceInformation {
+            code: Some(
+                item.router_data
+                    .resource_common_data
+                    .connector_request_reference_id
+                    .clone(),
+            ),
+        };
+        let merchant_defined_information = item
+            .router_data
+            .request
+            .metadata
+            .clone()
+            .expose_option()
+            .map(convert_metadata_to_merchant_defined_info);
+
+        Ok(Self {
+            processing_information,
+            payment_information,
+            order_information,
+            client_reference_information,
+            consumer_authentication_information: None,
+            merchant_defined_information,
+        })
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum BankofamericaPaymentsResponse {
@@ -1211,14 +1349,29 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaRsyncResponse, Self>>
                     }
                 };
                 if utils::is_refund_failure(refund_status) {
-                    Err(get_error_response(
-                        &item.response.error_information,
-                        &None,
-                        &None,
-                        None,
-                        item.http_code,
-                        item.response.id.clone(),
-                    ))
+                    if status == BankofamericaRefundStatus::Voided {
+                        Err(get_error_response(
+                            &Some(BankOfAmericaErrorInformation {
+                                message: Some(REFUND_VOIDED.to_string()),
+                                reason: Some(REFUND_VOIDED.to_string()),
+                                details: None,
+                            }),
+                            &None,
+                            &None,
+                            None,
+                            item.http_code,
+                            item.response.id.clone(),
+                        ))
+                    } else {
+                        Err(get_error_response(
+                            &item.response.error_information,
+                            &None,
+                            &None,
+                            None,
+                            item.http_code,
+                            item.response.id.clone(),
+                        ))
+                    }
                 } else {
                     Ok(RefundsResponseData {
                         connector_refund_id: item.response.id.clone(),
@@ -1228,14 +1381,15 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaRsyncResponse, Self>>
                     })
                 }
             }
-            None => Err(get_error_response(
-                &item.response.error_information,
-                &None,
-                &None,
-                None,
-                item.http_code,
-                item.response.id.clone(),
-            )),
+            None => Ok(RefundsResponseData {
+                connector_refund_id: item.response.id.clone(),
+                refund_status: match &item.router_data.response {
+                    Ok(response) => response.refund_status,
+                    Err(_) => common_enums::RefundStatus::Pending,
+                },
+                status_code: item.http_code,
+                acquirer_reference_number: None,
+            }),
         };
 
         Ok(Self {
@@ -2132,6 +2286,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         }
                     }
                 }
+                WalletData::SamsungPay(samsung_pay_data) => {
+                    Self::try_from((&item, *samsung_pay_data))
+                }
                 WalletData::AliPayQr(_)
                 | WalletData::AliPayRedirect(_)
                 | WalletData::AliPayHkRedirect(_)
@@ -2152,7 +2309,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::PaypalRedirect(_)
                 | WalletData::PaypalSdk(_)
                 | WalletData::Paze(_)
-                | WalletData::SamsungPay(_)
                 | WalletData::TwintRedirect {}
                 | WalletData::VippsRedirect {}
                 | WalletData::TouchNGoRedirect(_)
@@ -2249,7 +2405,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             )));
         };
 
-        let order_information = OrderInformationWithBill::try_from(item)?;
+        let email = item
+            .router_data
+            .resource_common_data
+            .get_billing_email()
+            .or(item.router_data.request.get_email())?;
+        let bill_to = build_bill_to(
+            item.router_data.resource_common_data.get_optional_billing(),
+            email,
+        )?;
+        let order_information = OrderInformationWithBill::try_from((item, Some(bill_to)))?;
         let merchant_defined_information = item
             .router_data
             .request
@@ -2308,7 +2473,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             ApplePayWalletData,
         ),
     ) -> Result<Self, Self::Error> {
-        let order_information = OrderInformationWithBill::try_from(item)?;
+        let email = item
+            .router_data
+            .resource_common_data
+            .get_billing_email()
+            .or(item.router_data.request.get_email())?;
+        let bill_to = build_bill_to(
+            item.router_data.resource_common_data.get_optional_billing(),
+            email,
+        )?;
+        let order_information = OrderInformationWithBill::try_from((item, Some(bill_to)))?;
         let processing_information = ProcessingInformation::try_from((
             item,
             Some(PaymentSolution::ApplePay),
@@ -2383,7 +2557,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             ApplePayWalletData,
         ),
     ) -> Result<Self, Self::Error> {
-        let order_information = OrderInformationWithBill::try_from(item)?;
+        let email = item
+            .router_data
+            .resource_common_data
+            .get_billing_email()
+            .or(item.router_data.request.get_email())?;
+        let bill_to = build_bill_to(
+            item.router_data.resource_common_data.get_optional_billing(),
+            email,
+        )?;
+        let order_information = OrderInformationWithBill::try_from((item, Some(bill_to)))?;
         let processing_information = ProcessingInformation::try_from((
             item,
             Some(PaymentSolution::ApplePay),
@@ -2462,7 +2645,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             GooglePayWalletData,
         ),
     ) -> Result<Self, Self::Error> {
-        let order_information = OrderInformationWithBill::try_from(item)?;
+        let email = item
+            .router_data
+            .resource_common_data
+            .get_billing_email()
+            .or(item.router_data.request.get_email())?;
+        let bill_to = build_bill_to(
+            item.router_data.resource_common_data.get_optional_billing(),
+            email,
+        )?;
+        let order_information = OrderInformationWithBill::try_from((item, Some(bill_to)))?;
         let processing_information = ProcessingInformation::try_from((
             item,
             Some(PaymentSolution::GooglePay),
@@ -2528,6 +2720,97 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             >,
             T,
         >,
+        SamsungPayWalletData,
+    )> for BankofamericaPaymentsRequest<T>
+{
+    type Error = error_stack::Report<IntegrationError>;
+    fn try_from(
+        (item, samsung_pay_data): (
+            &BankofamericaRouterData<
+                RouterDataV2<
+                    SetupMandate,
+                    PaymentFlowData,
+                    SetupMandateRequestData<T>,
+                    PaymentsResponseData,
+                >,
+                T,
+            >,
+            SamsungPayWalletData,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let email = item
+            .router_data
+            .resource_common_data
+            .get_billing_email()
+            .or(item.router_data.request.get_email())?;
+        let bill_to = build_bill_to(
+            item.router_data.resource_common_data.get_optional_billing(),
+            email,
+        )?;
+        let order_information = OrderInformationWithBill::try_from((item, Some(bill_to)))?;
+
+        let samsung_pay_fluid_data_value =
+            get_samsung_pay_fluid_data_value(&samsung_pay_data.payment_credential.token_data)?;
+
+        let samsung_pay_fluid_data_str = serde_json::to_string(&samsung_pay_fluid_data_value)
+            .change_context(IntegrationError::RequestEncodingFailed {
+                context: Default::default(),
+            })
+            .attach_printable("Failed to serialize samsung pay fluid data")?;
+
+        let payment_information =
+            PaymentInformation::SamsungPay(Box::new(SamsungPayPaymentInformation {
+                fluid_data: FluidData {
+                    value: Secret::new(BASE64_ENGINE.encode(samsung_pay_fluid_data_str)),
+                    descriptor: Some(BASE64_ENGINE.encode(FLUID_DATA_DESCRIPTOR_FOR_SAMSUNG_PAY)),
+                },
+                tokenized_card: SamsungPayTokenizedCard {
+                    transaction_type: TransactionType::SamsungPay,
+                },
+            }));
+        let processing_information = ProcessingInformation::try_from((
+            item,
+            Some(PaymentSolution::SamsungPay),
+            Some(samsung_pay_data.payment_credential.card_brand.to_string()),
+        ))?;
+        let client_reference_information = ClientReferenceInformation {
+            code: Some(
+                item.router_data
+                    .resource_common_data
+                    .connector_request_reference_id
+                    .clone(),
+            ),
+        };
+        let merchant_defined_information = item
+            .router_data
+            .request
+            .metadata
+            .clone()
+            .expose_option()
+            .map(convert_metadata_to_merchant_defined_info);
+
+        Ok(Self {
+            processing_information,
+            payment_information,
+            order_information,
+            client_reference_information,
+            consumer_authentication_information: None,
+            merchant_defined_information,
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<(
+        &BankofamericaRouterData<
+            RouterDataV2<
+                SetupMandate,
+                PaymentFlowData,
+                SetupMandateRequestData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
         GooglePayWalletData,
     )> for BankofamericaPaymentsRequest<T>
 {
@@ -2546,7 +2829,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             GooglePayWalletData,
         ),
     ) -> Result<Self, Self::Error> {
-        let order_information = OrderInformationWithBill::try_from(item)?;
+        let email = item
+            .router_data
+            .resource_common_data
+            .get_billing_email()
+            .or(item.router_data.request.get_email())?;
+        let bill_to = build_bill_to(
+            item.router_data.resource_common_data.get_optional_billing(),
+            email,
+        )?;
+        let order_information = OrderInformationWithBill::try_from((item, Some(bill_to)))?;
         let processing_information = ProcessingInformation::try_from((
             item,
             Some(PaymentSolution::GooglePay),
@@ -2676,6 +2968,46 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 currency: item.router_data.request.currency,
             },
             bill_to: None,
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<(
+        &BankofamericaRouterData<
+            RouterDataV2<
+                SetupMandate,
+                PaymentFlowData,
+                SetupMandateRequestData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+        Option<BillTo>,
+    )> for OrderInformationWithBill
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        (item, bill_to): (
+            &BankofamericaRouterData<
+                RouterDataV2<
+                    SetupMandate,
+                    PaymentFlowData,
+                    SetupMandateRequestData<T>,
+                    PaymentsResponseData,
+                >,
+                T,
+            >,
+            Option<BillTo>,
+        ),
+    ) -> Result<Self, Self::Error> {
+        Ok(Self {
+            amount_details: Amount {
+                total_amount: StringMajorUnit::zero(),
+                currency: item.router_data.request.currency,
+            },
+            bill_to,
         })
     }
 }
@@ -2917,7 +3249,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
                     | common_enums::PaymentMethod::OpenBanking
                     | common_enums::PaymentMethod::NetworkToken
                     | common_enums::PaymentMethod::GiftCard => None
-};
+                };
 
                 Ok(Self {
                     response,

@@ -121,6 +121,9 @@ def _build_proxy_setup_recurring_request():
             card_holder_name=payment_methods_pb2.SecretString(value="John Doe"),  # Cardholder Information.
             card_network=payment_methods_pb2.CardNetwork.Value("VISA"),
         ),
+        customer=common_types_pb2.Customer(
+            email=payment_methods_pb2.SecretString(value="test@example.com"),
+        ),
         address=payment_pb2.PaymentAddress(
             billing_address=common_types_pb2.Address(),
         ),
@@ -194,6 +197,9 @@ def _build_setup_recurring_request():
                 card_cvc=payment_methods_pb2.SecretString(value="737"),
                 card_holder_name=payment_methods_pb2.SecretString(value="John Doe"),  # Cardholder Information.
             ),
+        ),
+        customer=common_types_pb2.Customer(
+            email=payment_methods_pb2.SecretString(value="test@example.com"),
         ),
         address=payment_pb2.PaymentAddress(  # Address Information.
             billing_address=common_types_pb2.Address(),
