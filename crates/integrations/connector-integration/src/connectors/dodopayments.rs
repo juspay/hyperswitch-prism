@@ -53,6 +53,7 @@ pub(crate) mod headers {
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
     pub(crate) const USER_AGENT: &str = "User-Agent";
     pub(crate) const RETRY_AFTER: &str = "retry-after";
+    pub(crate) const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
     // Standard Webhooks headers on every incoming webhook.
     pub(crate) const WEBHOOK_ID: &str = "webhook-id";
     pub(crate) const WEBHOOK_SIGNATURE: &str = "webhook-signature";
@@ -81,22 +82,19 @@ const TOO_MANY_REQUESTS: u16 = 429;
 /// went through cannot return it, because that refund was allowed. Leaving it
 /// pending would leave a refund with no Dodo `refund_id`, which RSync can never
 /// resolve.
-///
-/// Codes that a retry of an already-processed refund would also return stay
-/// non-terminal on purpose: `POST /refunds` takes no idempotency key, so when a
-/// refund succeeds at Dodo but the response is lost, the retry gets
-/// `PAYMENT_ALREADY_REFUNDED`, `PAYMENT_HAS_BEEN_REFUNDED`, `NOTHING_TO_REFUND`,
-/// `LINE_ITEM_FULLY_REFUNDED`, `REFUND_AMOUNT_EXCEEDS_PAID_AMOUNT` or
-/// `LINE_ITEM_REFUND_AMOUNT_TOO_HIGH`. Marking those terminal would fail a
-/// refund whose money has moved. `EXISTING_REFUND_REQUEST_PROCESSING` and
-/// `PAYMENT_NOT_SUCCEEDED` stay non-terminal too. The first is what a retry of
-/// our own refund returns while that refund is still pending.
-const REFUND_REJECTION_CODES: [&str; 5] = [
+const REFUND_REJECTION_CODES: [&str; 12] = [
     "LINE_ITEM_REFUND_AMOUNT_TOO_LOW",
     "ZERO_AMOUNT_PAYMENT_REFUND_NOT_ALLOWED",
     "REFUND_WINDOW_EXPIRED",
     "LINE_ITEM_NOT_FOUND",
     "PARTIAL_REFUND_NOT_ALLOWED",
+    "PAYMENT_ALREADY_REFUNDED",
+    "PAYMENT_HAS_BEEN_REFUNDED",
+    "NOTHING_TO_REFUND",
+    "LINE_ITEM_FULLY_REFUNDED",
+    "REFUND_AMOUNT_EXCEEDS_PAID_AMOUNT",
+    "LINE_ITEM_REFUND_AMOUNT_TOO_HIGH",
+    "EXISTING_REFUND_REQUEST_PROCESSING",
 ];
 
 /// The Payment Confirmation host sits behind a CloudFront WAF that answers any
@@ -379,7 +377,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
 // POST {base_url}/refunds
 macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_headers],
+    connector_default_implementations: [get_content_type],
     connector: Dodopayments,
     curl_request: Json(DodopaymentsRefundRequest),
     curl_response: DodopaymentsRefundResponse,
@@ -391,6 +389,21 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            let mut header = self.build_headers(req)?;
+            let merchant_refund_id = &req.resource_common_data.connector_request_reference_id;
+            if !merchant_refund_id.is_empty() {
+                header.push((
+                    headers::IDEMPOTENCY_KEY.to_string(),
+                    merchant_refund_id.clone().into(),
+                ));
+            }
+            Ok(header)
+        }
+
         fn get_url(
             &self,
             req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
@@ -1194,5 +1207,62 @@ mod tests {
             Ok(ref error)
                 if matches!(error.attempt_status, Some(FlowStatus::Refund(RefundStatus::Failure)))
         ));
+    }
+
+    #[test]
+    fn refund_errors_with_idempotency_key() {
+        use common_enums::RefundStatus;
+        use domain_types::{
+            connector_flow::Refund,
+            connector_types::{RefundFlowData, RefundsData, RefundsResponseData},
+            router_data::{ConnectorSpecificConfig, FlowStatus},
+            router_response_types::Response,
+        };
+        use hyperswitch_masking::Secret;
+        use interfaces::connector_integration_v2::ConnectorIntegrationV2;
+
+        let connector = Dodopayments::<DefaultPCIHolder>::new();
+        let config = ConnectorSpecificConfig::Dodopayments {
+            api_key: Secret::new("api_key".to_string()),
+            product_id: Secret::new("pdt_test".to_string()),
+            base_url: None,
+            secondary_base_url: None,
+            merchant_config_currency: Some("USD".to_string()),
+        };
+        let status = |status_code: u16, code: &str| {
+            let response = Response {
+                headers: None,
+                response: bytes::Bytes::from(format!(r#"{{"code":"{code}","message":"m"}}"#)),
+                status_code,
+            };
+            <Dodopayments<DefaultPCIHolder> as ConnectorIntegrationV2<
+                Refund,
+                RefundFlowData,
+                RefundsData,
+                RefundsResponseData,
+            >>::get_error_response_v2(connector, response, None, &config)
+            .map(|error| error.attempt_status)
+        };
+
+        for code in [
+            "PAYMENT_ALREADY_REFUNDED",
+            "LINE_ITEM_REFUND_AMOUNT_TOO_HIGH",
+            "EXISTING_REFUND_REQUEST_PROCESSING",
+        ] {
+            assert!(matches!(
+                status(400, code),
+                Ok(Some(FlowStatus::Refund(RefundStatus::Failure)))
+            ));
+        }
+        assert!(matches!(
+            status(409, "IDEMPOTENCY_KEY_IN_PROGRESS"),
+            Ok(None)
+        ));
+        assert!(matches!(
+            status(409, "IDEMPOTENCY_OUTCOME_UNKNOWN"),
+            Ok(None)
+        ));
+        assert!(matches!(status(422, "IDEMPOTENCY_KEY_REUSED"), Ok(None)));
+        assert!(matches!(status(400, "PAYMENT_NOT_SUCCEEDED"), Ok(None)));
     }
 }
