@@ -1178,7 +1178,7 @@ where
                         // Only the Hyperswitch vault proxy runs transformation steps; sent
                         // directly, the card block would go out unencrypted and unsigned.
                         when(request.transformation.is_some(), || {
-                            Err(ConnectorFlowError::from(
+                            Err(report!(ConnectorFlowError::from(
                                 IntegrationError::RequestEncodingFailed {
                                     context: IntegrationErrorContext {
                                         additional_context: Some(
@@ -1192,7 +1192,7 @@ where
                                         doc_url: None,
                                     },
                                 },
-                            ))
+                            )))
                         })?;
                         let test_mode = test_context.is_some();
                         external_call_attempted = true;
