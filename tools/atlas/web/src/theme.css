@@ -1,0 +1,147 @@
+@import 'tailwindcss';
+
+/*
+ * Prism Atlas design tokens: light values on :root, dark values redefined under prefers-color-scheme.
+ *
+ * Payment-type lines (--line-<family>-<step>): one hue family per catalog family, steps 1 (lightest) to 4 (darkest).
+ * theme.ts assigns a family's members to steps so neighbouring lines sit two or more steps apart.
+ * Checked with the dataviz skill's validate_palette.js against these surfaces (output in the task-7 report):
+ * - every family ramp passes the ordinal checks;
+ * - every family boundary in metro order passes the categorical checks (CVD dE >= 8, normal-vision dE >= 15).
+ * A few end steps sit under 3:1 against the surface. Every line is drawn with its label, which the relief rule asks for.
+ */
+:root {
+  color-scheme: light;
+
+  --surface: #fbfcfd;
+  --field: #ffffff;
+  --sunk: #eef2f6;
+  --rule: #dde3ea;
+  --control: #7b8799; /* control borders: 3.5:1 on surface */
+  --ink: #14202f;
+  --ink-2: #44526a;
+  --muted: #5f6c80; /* 5.2:1 on surface */
+  --warn-bg: #fbefd5;
+  --warn-ink: #6e4500;
+
+  /* support states: always drawn as a glyph (● ◑ ✕ ?) with a label, never as colour alone */
+  --state-works: #1d8a3a;
+  --state-same: #a86a00;
+  --state-no: #c52f2d;
+  --state-unknown: #6b7789;
+
+  --line-one_time-1: #3093f4;
+  --line-one_time-2: #227ce2;
+  --line-one_time-3: #1a66cc;
+  --line-one_time-4: #104cc0;
+  --line-mandate_setup-1: #4baa1a;
+  --line-mandate_setup-2: #349515;
+  --line-mandate_setup-3: #1a8011;
+  --line-mandate_setup-4: #0e6b19;
+  --line-recurring-1: #0ab0ba;
+  --line-recurring-2: #079aa1;
+  --line-recurring-3: #058870;
+  --line-recurring-4: #047452;
+  --line-capture-1: #c3901c;
+  --line-capture-2: #b07a17;
+  --line-capture-3: #9e6512;
+  --line-capture-4: #8b500d;
+  --line-authentication-1: #ea585c;
+  --line-authentication-2: #d54043;
+  --line-authentication-3: #b73633;
+  --line-authentication-4: #992b24;
+  --line-wallet-1: #a777d6;
+  --line-wallet-2: #965bcf;
+  --line-wallet-3: #804ab8;
+  --line-wallet-4: #6a3d9b;
+  /* found in code, not yet named: grey, always dashed (theme.ts dashFor) */
+  --line-discovered-1: #7f8791;
+  --line-discovered-2: #6e757f;
+  --line-discovered-3: #5c646e;
+  --line-discovered-4: #4c535d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --surface: #0e1520;
+    --field: #131c29;
+    --sunk: #1a2534;
+    --rule: #223043;
+    --control: #66758b;
+    --ink: #e6ecf3;
+    --ink-2: #b4bfcd;
+    --muted: #9aa6b7;
+    --warn-bg: #30240c;
+    --warn-ink: #f3c163;
+
+    --state-works: #41bd60;
+    --state-same: #e0a23b;
+    --state-no: #f2645f;
+    --state-unknown: #9aa6b7;
+
+    --line-one_time-1: #2e99f7;
+    --line-one_time-2: #1f83e5;
+    --line-one_time-3: #196ed1;
+    --line-one_time-4: #1258bd;
+    --line-mandate_setup-1: #4eaf1b;
+    --line-mandate_setup-2: #369b17;
+    --line-mandate_setup-3: #1c8712;
+    --line-mandate_setup-4: #10721b;
+    --line-recurring-1: #09a9b2;
+    --line-recurring-2: #07949a;
+    --line-recurring-3: #058369;
+    --line-recurring-4: #04704c;
+    --line-capture-1: #ba8d1b;
+    --line-capture-2: #aa7716;
+    --line-capture-3: #996311;
+    --line-capture-4: #884f0d;
+    --line-authentication-1: #ed5f67;
+    --line-authentication-2: #df404a;
+    --line-authentication-3: #c23639;
+    --line-authentication-4: #a52d2b;
+    --line-wallet-1: #ad7bd8;
+    --line-wallet-2: #9e61d1;
+    --line-wallet-3: #8a4dbf;
+    --line-wallet-4: #7341a3;
+    --line-discovered-1: #949ca7;
+    --line-discovered-2: #818993;
+    --line-discovered-3: #6f7680;
+    --line-discovered-4: #5d646e;
+  }
+}
+
+/* Only these colours exist as utilities (bg-surface, text-ink, border-rule…): no stray palette colours. */
+@theme {
+  --color-*: initial;
+  --font-sans: 'Barlow', ui-sans-serif, system-ui, sans-serif;
+  --font-condensed: 'Barlow Semi Condensed', 'Barlow', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+@theme inline {
+  --color-surface: var(--surface);
+  --color-field: var(--field);
+  --color-sunk: var(--sunk);
+  --color-rule: var(--rule);
+  --color-control: var(--control);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-ink: var(--warn-ink);
+}
+
+@layer base {
+  body {
+    background: var(--surface);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+}
