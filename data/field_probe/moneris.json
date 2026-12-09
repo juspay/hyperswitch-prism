@@ -1182,8 +1182,42 @@
     },
     "token_authorize": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: Only card and wallet payments are currently implemented for Moneris. Moneris authorize received a non-card, non-wallet payment method: PaymentMethodToken(PaymentMethodToken { token: *** alloc::string::String ***, token_payment_method_type: None })."
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_tokenized_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "connector_token": "pm_1AbcXyzStripeTestToken",
+          "address": {
+            "billing_address": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "return_url": "https://example.com/return",
+          "state": {
+            "access_token": {
+              "token": "probe_access_token",
+              "expires_in_seconds": 3600,
+              "token_type": "Bearer"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://api.sb.moneris.io/payments",
+          "method": "Post",
+          "headers": {
+            "accept": "application/json",
+            "api-version": "2026-08-14",
+            "authorization": "Bearer probe_access_token",
+            "content-type": "application/json",
+            "user-agent": "hyperswitch-prism",
+            "via": "HyperSwitch",
+            "x-correlation-id": "probe_tokenized_txn_001",
+            "x-merchant-id": "probe_merchant"
+          },
+          "body": "{\"idempotencyKey\":\"auth_probe_tokenized_txn_001\",\"amount\":{\"amount\":1000,\"currency\":\"USD\"},\"paymentMethod\":{\"paymentMethodSource\":\"PAYMENT_METHOD_ID\",\"paymentMethodId\":\"pm_1AbcXyzStripeTestToken\"},\"automaticCapture\":true,\"incrementalAuthorization\":false,\"ecommerceIndicator\":\"SSL_MERCHANT\"}"
+        }
       }
     },
     "token_setup_recurring": {

@@ -10,7 +10,8 @@ import {
   createOrderItem,
   createReference,
   testReturnUrl,
-} from "../../../../../../../test-data.js";
+} from "../../../../../../../test-data/index.js";
+import { request } from "../../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "No3DS card recurring payment — card details with network transaction ID",
@@ -33,7 +34,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, databaseEvidence, report, expected }) => {
     const card = createCard(connector.card);
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
@@ -52,7 +53,7 @@ test(
     const setupPayment = await report.step(
       "Complete the customer-initiated payment and request future off-session use",
       async () => {
-        const response = await payments.createPayment("network-reference-setup", {
+        const response = await payments.createPayment("network-reference-setup", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",
@@ -81,7 +82,7 @@ test(
           merchant_order_reference_id: setupOrderReference,
           order_details: setupOrderDetails,
           return_url: testReturnUrl,
-        });
+        }));
 
         const expectedSetup = expected("network-reference-setup-fields", {
           status: "succeeded",
@@ -180,7 +181,7 @@ test(
       setupPayment.network_transaction_id,
       "network_transaction_id",
     );
-    const recordedReference = await payments.readRecordedNetworkTransactionReference(
+    const recordedReference = await databaseEvidence.readNetworkTransactionReference(
       setupPayment.payment_id,
     );
     await report.check(
@@ -218,7 +219,7 @@ test(
             ? { transaction_link_id: recordedReference.transactionLinkId }
             : {}),
         };
-        const response = await payments.createPayment("card-with-nti-recurring", {
+        const response = await payments.createPayment("card-with-nti-recurring", request("payments/card-recurring-payment.json", {
           profile_id: merchant.profileId,
           amount: 2500,
           currency: "USD",
@@ -249,7 +250,7 @@ test(
           merchant_order_reference_id: recurringOrderReference,
           order_details: recurringOrderDetails,
           return_url: testReturnUrl,
-        });
+        }));
 
         const expectedRecurring = expected("card-with-nti-recurring-fields", {
           status: "succeeded",
@@ -343,7 +344,7 @@ test(
       },
     );
 
-    const recordedRecurring = await payments.readRecordedPayment(
+    const recordedRecurring = await databaseEvidence.readPayment(
       recurringPayment.payment_id,
     );
     await report.check(

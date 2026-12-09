@@ -10,13 +10,14 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConnectors } from "../framework/connector-registry.js";
+import { loadConnectors } from "../framework/connectors/registry.js";
 
 const connectors = await loadConnectors();
 
 const e2eRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const runtime = resolve(e2eRoot, ".runtime");
 const composeFile = resolve(e2eRoot, "stack/compose.yml");
+const externalUcsComposeFile = resolve(e2eRoot, "stack/external-ucs.yml");
 const versionsFile = resolve(runtime, "versions.json");
 const action = process.argv[2];
 const hsImage =
@@ -25,6 +26,7 @@ const hsImage =
 const ucsImage =
   process.env.UCS_IMAGE ?? "docker.io/juspaydotin/hyperswitch-prism@sha256:56bbd606a8c75d4014eba6e3bbc88a8ba0433aca29949361979037e61dccb367";
 const ucsEnvironment = process.env.UCS_ENVIRONMENT ?? "development";
+const externalUcsBaseUrl = process.env.E2E_UCS_BASE_URL;
 const ucsConnectors = [
   ...new Set(connectors.map((connector) => connector.id)),
 ].join(",");
@@ -40,6 +42,9 @@ if (action === "up" && !["development", "sandbox"].includes(ucsEnvironment)) {
 if (action === "up" && !ucsConnectors) {
   throw new Error("Register at least one E2E connector before starting the stack");
 }
+if (action === "up" && externalUcsBaseUrl) {
+  assertHttpUrl(externalUcsBaseUrl, "E2E_UCS_BASE_URL");
+}
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { stdio: "inherit", ...options });
@@ -53,6 +58,18 @@ function output(command, args) {
   if (result.status !== 0)
     throw new Error(`${command} exited ${result.status}`);
   return result.stdout.trim();
+}
+
+function assertHttpUrl(raw, label) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`${label} must be a valid HTTP URL`);
+  }
+  if (!new Set(["http:", "https:"]).has(url.protocol)) {
+    throw new Error(`${label} must be a valid HTTP URL`);
+  }
 }
 
 async function sourceCheckout() {
@@ -154,7 +171,10 @@ if (!checkout || !existsSync(resolve(checkout, "docker-compose.yml"))) {
 
 const dieselConfig = resolve(runtime, "diesel.toml");
 if (action === "up") {
-  run("docker", ["pull", ucsImage]);
+  if (!externalUcsBaseUrl) run("docker", ["pull", ucsImage]);
+  const hsImageId = imageId(hsImage);
+  const ucsImageId = externalUcsBaseUrl ? null : imageId(ucsImage);
+  const hsRevision = output("git", ["-C", checkout, "rev-parse", "HEAD"]);
   writeFileSync(
     dieselConfig,
     '[migrations_directory]\ndir = "/app/migrations"\n',
@@ -162,11 +182,29 @@ if (action === "up") {
   writeFileSync(
     versionsFile,
     JSON.stringify(
-      { hsImage, ucsImage, ucsEnvironment, ucsConnectors, hsSourceDir: checkout },
+      {
+        hsImage,
+        hsImageId,
+        hsRevision,
+        ucsImage: externalUcsBaseUrl ? null : ucsImage,
+        ucsImageId,
+        ucsBaseUrl: externalUcsBaseUrl ?? "http://ucs:8000",
+        ucsEnvironment,
+        ucsConnectors,
+        hsSourceDir: checkout,
+      },
       null,
       2,
     ),
   );
+}
+
+function imageId(image) {
+  const id = output("docker", ["image", "inspect", "--format", "{{.Id}}", image]);
+  if (!/^sha256:[0-9a-f]{64}$/.test(id)) {
+    throw new Error("Container image has an invalid immutable image ID");
+  }
+  return id;
 }
 
 const compose = [
@@ -179,6 +217,7 @@ const compose = [
   resolve(checkout, "docker-compose.yml"),
   "-f",
   composeFile,
+  ...(externalUcsBaseUrl ? ["-f", externalUcsComposeFile] : []),
 ];
 const env = {
   ...process.env,
@@ -186,11 +225,14 @@ const env = {
   UCS_IMAGE: ucsImage,
   UCS_ENVIRONMENT: ucsEnvironment,
   E2E_UCS_CONNECTORS: ucsConnectors,
+  E2E_UCS_BASE_URL: externalUcsBaseUrl ?? "http://ucs:8000",
   E2E_STACK_DIR: resolve(e2eRoot, "stack"),
   E2E_DIESEL_CONFIG: dieselConfig,
 };
 
-if (action === "up") run("docker", [...compose, "build", "ucs"], { env });
+if (action === "up" && !externalUcsBaseUrl) {
+  run("docker", [...compose, "build", "ucs"], { env });
+}
 
 run(
   "docker",
