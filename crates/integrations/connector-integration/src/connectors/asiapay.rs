@@ -12,9 +12,10 @@ use domain_types::{
     connector_flow::{PSync, RSync, Refund},
     connector_types::{
         ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentWebhookReference,
-        PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData, RefundFlowData,
-        RefundSyncData, RefundWebhookDetailsResponse, RefundsData, RefundsResponseData,
-        RequestDetails, ResponseId, WebhookDetailsResponse, WebhookResourceReference,
+        PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData, RawConnectorStatus,
+        RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse, RefundsData,
+        RefundsResponseData, RequestDetails, ResponseId, WebhookDetailsResponse,
+        WebhookResourceReference,
     },
     errors,
     payment_method_data::PaymentMethodDataTypes,
@@ -38,7 +39,6 @@ use serde::Serialize;
 use transformers::{
     self as asiapay, AsiapayAuthType, AsiapayPSyncRequest, AsiapayPSyncResponse,
     AsiapayRSyncRequest, AsiapayRSyncResponse, AsiapayRefundRequest, AsiapayRefundResponse,
-    AsiapaySuccessCode,
 };
 
 use crate::{connectors::macros, types::ResponseRouterData};
@@ -363,8 +363,38 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         // shape (a WAF/gateway HTML page), so parse leniently: an unparsable
         // body degrades to the NO_ERROR_* sentinels instead of becoming a
         // hard deserialization error.
-        let response: asiapay::AsiapayErrorResponse = serde_urlencoded::from_bytes(&res.response)
-            .unwrap_or_else(|_| asiapay::AsiapayErrorResponse::default());
+        let (response, parse_error) =
+            match serde_urlencoded::from_bytes::<asiapay::AsiapayErrorResponse>(&res.response) {
+                Ok(response) => (response, None),
+                Err(error) => (
+                    asiapay::AsiapayErrorResponse::default(),
+                    Some(error.to_string()),
+                ),
+            };
+        // A transport error can carry the prc/src code pair without errMsg.
+        // Keep the raw codes in the message slot so the downstream status-map
+        // key stays the (prc, src) code pair rather than free text — the same
+        // slot contract as RawConnectorStatus.message (src, or prc when src is
+        // absent). When neither codes nor text parse out (e.g. a WAF HTML
+        // page), the sentinel still marks "nothing usable".
+        let message = response
+            .err_msg
+            .clone()
+            .or_else(|| response.src.clone().or_else(|| response.prc.clone()))
+            .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string());
+        let mut reason = response
+            .src
+            .map(|src| format!("AsiaPay system error code (src): {src}"));
+        if let Some(parse_error) = parse_error {
+            let parse_context = format!(
+                "AsiaPay error-response parsing failed; expected URL-encoded key/value fields: \
+                 {parse_error}"
+            );
+            reason = Some(match reason {
+                Some(reason) => format!("{reason}; {parse_context}"),
+                None => parse_context,
+            });
+        }
 
         Ok(ErrorResponse {
             status_code: res.status_code,
@@ -373,14 +403,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
             // NO_ERROR_CODE / NO_ERROR_MESSAGE sentinels are what the rest of
             // the platform greps for.
             code: response.prc.unwrap_or_else(|| NO_ERROR_CODE.to_string()),
-            message: response
-                .err_msg
-                .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-            // `src` identifies the AsiaPay component that produced the error;
-            // `reason` propagates this detail to the response error context.
-            reason: response
-                .src
-                .map(|src| format!("AsiaPay system error code (src): {src}")),
+            message,
+            // Preserve both `src` and any parse-error context. This includes
+            // handler error-frame attachments without logging the raw body.
+            reason,
             // This `build_error_response` is shared by EVERY flow of this
             // connector - Authorize, PSync, Refund, RSync - so
             // attempt_status stays None: a status forced here (e.g. a terminal
@@ -558,31 +584,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Inco
         let raw_body = String::from_utf8_lossy(&request.body).to_string();
         let body = asiapay::parse_asiapay_webhook_body(&request.body)?;
 
-        // successcode: 0 = succeeded, 1 = failure, 2 = pending. Unknown or
-        // missing codes intentionally stay non-terminal. A successful feed
-        // whose exact orderStatus is Authorized represents an external or
-        // historical hold, not a completed ordinary N sale. Every other
-        // successful status keeps the existing generic success mapping; PSync
-        // remains authoritative for order-level status. Exhaustive over the
-        // named AsiapaySuccessCode variants on purpose — no `_ =>` arm.
-        let status = match body
-            .success_code
-            .as_deref()
-            .map(AsiapaySuccessCode::from_wire)
-        {
-            Some(AsiapaySuccessCode::Succeeded)
-                if body.order_status.as_deref() == Some("Authorized") =>
-            {
-                AttemptStatus::Authorized
-            }
-            Some(AsiapaySuccessCode::Succeeded) => AttemptStatus::Charged,
-            Some(AsiapaySuccessCode::Failed) => AttemptStatus::Failure,
-            // "2" (pending), an unrecognised value, or a missing successcode:
-            // not proof of failure — stay non-terminal; PSync reconciles.
-            Some(AsiapaySuccessCode::Pending) | Some(AsiapaySuccessCode::Other) | None => {
-                AttemptStatus::Pending
-            }
-        };
+        // AsiaPay documents successcode as the data-feed payment outcome, not
+        // orderStatus. Keep event typing and payment processing consistent;
+        // Query provides order-level refinement where one is actually needed.
+        let status = asiapay::map_asiapay_payment_webhook_status(&body);
 
         // prc identifies the bank/payment outcome; src the system component;
         // remark is the human-readable message. Never `.unwrap_or_default()`:
@@ -616,7 +621,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Inco
         let order_ref = body.order_ref.clone();
 
         Ok(WebhookDetailsResponse {
-            raw_connector_status: None,
+            // Raw wire mirror, same slot contract as PSync/RSync
+            // (code=prc, message=src or prc when src is absent, reason=the
+            // feed's human text — `remark`, since the feed has no errMsg).
+            raw_connector_status: Some(RawConnectorStatus {
+                code: body.prc.clone(),
+                message: body.src.clone().or_else(|| body.prc.clone()),
+                reason: body.remark.clone(),
+            }),
             amount: amount.clone(),
             // PayRef is AsiaPay's payment-gateway reference; by contract it is
             // present on the feed, but if a quirk drops it the outcome is

@@ -6113,8 +6113,9 @@ message AsiapayConfig {
   // the data-feed (webhook) hash. Never sent on the wire.
   SecretString secure_hash_secret = 4;
   // Secure Hash algorithm of the merchant account (AsiaPay panel setting):
-  // "sha1" (gateway default) or "sha256". Drives both request signing and
-  // data-feed/redirect secureHash verification. Defaults to "sha1".
+  // "sha1" or "sha256". Drives both request signing and data-feed/redirect
+  // secureHash verification. Required explicitly: the gateway's SHA-1 default
+  // must not be inferred when this setting is missing.
   optional string secure_hash_algorithm = 5;
   optional string base_url = 50;
 }

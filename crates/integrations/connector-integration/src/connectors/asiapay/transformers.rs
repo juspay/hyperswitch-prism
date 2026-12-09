@@ -65,12 +65,23 @@ pub enum AsiapaySecureHashAlgorithm {
 }
 
 impl AsiapaySecureHashAlgorithm {
-    /// `None`/empty → the gateway default (`Sha1`). Accepts `sha1`/`sha-1`
-    /// and `sha256`/`sha-256` case-insensitively; anything else is rejected
-    /// (fail-closed: signing with the wrong algorithm silently breaks auth).
     pub fn from_config(value: Option<&str>) -> Result<Self, error_stack::Report<IntegrationError>> {
         match value.map(str::trim).filter(|value| !value.is_empty()) {
-            None => Ok(Self::Sha1),
+            None => Err(IntegrationError::MissingRequiredField {
+                field_name: "secure_hash_algorithm",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "asiapay: secure_hash_algorithm must match the merchant panel \
+                         setting; missing or blank values are not inferred"
+                            .to_string(),
+                    ),
+                    suggested_action: Some(
+                        "Set secure_hash_algorithm explicitly to sha1 or sha256.".to_string(),
+                    ),
+                    doc_url: None,
+                },
+            }
+            .into()),
             Some(value)
                 if value.eq_ignore_ascii_case("sha1") || value.eq_ignore_ascii_case("sha-1") =>
             {
@@ -136,7 +147,7 @@ impl TryFrom<&ConnectorSpecificConfig> for AsiapayAuthType {
                             "asiapay: expected ConnectorSpecificConfig::Asiapay".to_string(),
                         ),
                         suggested_action: Some(
-                            "Provide merchant_id, login_id, password, and secure_hash_secret."
+                            "Provide merchant_id, login_id, password, secure_hash_secret, and secure_hash_algorithm."
                                 .to_string(),
                         ),
                         ..Default::default()
@@ -352,8 +363,6 @@ pub struct AsiapayCardAuthorizeRequest<
     // ----- optional block: sent only when the value exists -----
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remark: Option<String>,
-    #[serde(rename = "payMode", skip_serializing_if = "Option::is_none")]
-    pub pay_mode: Option<String>,
     #[serde(rename = "cancelUrl", skip_serializing_if = "Option::is_none")]
     pub cancel_url: Option<String>,
     #[serde(rename = "billingFirstName", skip_serializing_if = "Option::is_none")]
@@ -693,8 +702,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             error_url: return_url.clone(),
             secure_hash,
             remark: common.description.clone(),
-            // Constant per the DPC optional-parameters page: EC = e-commerce.
-            pay_mode: Some("EC".to_string()),
             cancel_url: Some(return_url),
             billing_first_name: billing_details.and_then(|details| details.first_name.clone()),
             billing_last_name: billing_details.and_then(|details| details.last_name.clone()),
@@ -798,23 +805,20 @@ pub struct AsiapayLinePayAuthorizeRequest {
     pub secure_hash: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remark: Option<String>,
-    #[serde(rename = "payMode", skip_serializing_if = "Option::is_none")]
-    pub pay_mode: Option<String>,
 }
 
 /// Authorize request body — dispatches to the card DPC request or the LINE Pay
 /// CPTB request based on the payment method data.
 // Both variants are flat URL-encoded form bodies consumed immediately by
-// serde_urlencoded; boxing the smaller variant would add allocation for no
-// practical benefit since neither is stored long-term.
-#[allow(clippy::large_enum_variant)]
+// serde_urlencoded. Boxing keeps the enum compact; Box is transparent to
+// Serde, so no field names or wire values change.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum AsiapayAuthorizeRequest<
     T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
 > {
-    Card(AsiapayCardAuthorizeRequest<T>),
-    LinePay(AsiapayLinePayAuthorizeRequest),
+    Card(Box<AsiapayCardAuthorizeRequest<T>>),
+    LinePay(Box<AsiapayLinePayAuthorizeRequest>),
 }
 
 fn validate_authorize_sale_capture_method(
@@ -910,7 +914,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             cancel_url: return_url,
             secure_hash,
             remark: common.description.clone(),
-            pay_mode: Some("EC".to_string()),
         })
     }
 }
@@ -946,11 +949,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         match &item.router_data.request.payment_method_data {
             PaymentMethodData::Card(_) => {
                 let card_req = AsiapayCardAuthorizeRequest::try_from(item)?;
-                Ok(Self::Card(card_req))
+                Ok(Self::Card(Box::new(card_req)))
             }
             PaymentMethodData::Wallet(wallet_data) => match wallet_data {
                 domain_types::payment_method_data::WalletData::LinePayRedirect {} => Ok(
-                    Self::LinePay(AsiapayLinePayAuthorizeRequest::try_from(item)?),
+                    Self::LinePay(Box::new(AsiapayLinePayAuthorizeRequest::try_from(item)?)),
                 ),
                 _ => Err(IntegrationError::NotSupported {
                     message: "Wallet is not supported by asiapay".to_string(),
@@ -1249,6 +1252,23 @@ fn is_query_err_msg(err_msg: Option<&str>) -> bool {
     })
 }
 
+/// Message for a payment/refund the connector reports as `Rejected` via a
+/// SUCCESSFUL Merchant API Query. On that path `errMsg` carries the Query
+/// operation's own outcome — the success sentinel `Query Successfully` /
+/// `EOC Query Successfully` — which describes the query, never the payment,
+/// and must not surface as the payment/refund error message. Keep the raw
+/// `prc`/`src` codes in the message instead, so the downstream status-map
+/// key stays a code pair rather than free text. Also used by
+/// `build_error_response` when a transport error body carries the code pair
+/// but no `errMsg`.
+pub fn failed_with_codes_message(prc: Option<&str>, src: Option<&str>) -> String {
+    format!(
+        "AsiaPay failed with prc: {}, src: {}",
+        prc.unwrap_or("unknown"),
+        src.unwrap_or("unknown"),
+    )
+}
+
 /// Merchant API Query request posted to `{base}/eng/merchant/api/orderApi.jsp`.
 /// Keyed by `orderRef` — the merchant reference sent on the original Authorize
 /// (`merchantTransactionId`), carried into PSync on
@@ -1334,6 +1354,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 pub enum AsiapayOrderStatus {
     Accepted,
     Captured,
+    ChargeBack,
+    PartialChargeBack,
     #[serde(rename = "Accepted_Adj")]
     AcceptedAdj,
     Authorized,
@@ -1364,20 +1386,28 @@ impl From<AsiapayOrderStatus> for AttemptStatus {
         // AsiapayOrderStatus must break compilation here, not be silently
         // funnelled into a catch-all.
         match status {
-            // `Refunded` / `PartialRefunded` are still completed charges — the
-            // refund itself is tracked via RSync, not PSync.
+            // A requested or completed refund changes the refund object, not
+            // the completed charge. PSync reports the payment; RSync/Refund
+            // track the refund's pending or successful operation separately.
             AsiapayOrderStatus::Accepted
             | AsiapayOrderStatus::Captured
             | AsiapayOrderStatus::AcceptedAdj
+            | AsiapayOrderStatus::RequestRefund
+            | AsiapayOrderStatus::RequestPartialRefund
             | AsiapayOrderStatus::Refunded
             | AsiapayOrderStatus::PartialRefunded => Self::Charged,
-            AsiapayOrderStatus::Authorized | AsiapayOrderStatus::AuthorizedAdj => Self::Authorized,
+            AsiapayOrderStatus::Authorized => Self::Authorized,
+            // Vendor Appendix A: Authorized_Adj means the transaction was
+            // partially captured, so the charge is only partially complete.
+            AsiapayOrderStatus::AuthorizedAdj => Self::PartialCharged,
             AsiapayOrderStatus::Pending
             | AsiapayOrderStatus::PendingFeedback
             | AsiapayOrderStatus::Capturing
             | AsiapayOrderStatus::Voiding
-            | AsiapayOrderStatus::RequestRefund
-            | AsiapayOrderStatus::RequestPartialRefund
+            // A dispute is not a refund or partial capture. Preserve the
+            // existing nonterminal payment behavior until disputes are supported.
+            | AsiapayOrderStatus::ChargeBack
+            | AsiapayOrderStatus::PartialChargeBack
             // Pending-safe: an unrecognised status is not proof of failure.
             | AsiapayOrderStatus::Unknown => Self::Pending,
             AsiapayOrderStatus::Pending3d => Self::AuthenticationPending,
@@ -1440,10 +1470,45 @@ impl AsiapayPSyncRecord {
         // An empty Query result, a record without orderStatus, and an
         // unrecognised status are all non-authoritative. None proves failure;
         // a later Query or verified Data Feed can resolve the payment.
-        self.order_status
+        let status = self
+            .order_status
             .map(AttemptStatus::from)
-            .unwrap_or(AttemptStatus::Pending)
+            .unwrap_or(AttemptStatus::Pending);
+
+        // An errored Query cannot establish completion from a success-looking
+        // orderStatus. Preserve explicit Rejected as a terminal payment failure;
+        // keep every other error non-terminal so a later Query can reconcile.
+        if is_query_err_msg(self.err_msg.as_deref())
+            && !matches!(self.order_status, Some(AsiapayOrderStatus::Rejected))
+        {
+            AttemptStatus::Pending
+        } else {
+            status
+        }
     }
+}
+
+/// An empty Query result does not provide a new `payRef`. Preserve the caller's
+/// original resource identity so downstream consumers can correlate the
+/// pending response with the payment being synced. This does not claim a new
+/// connector-assigned ID, and `NoResponseId` is retained when no identity is
+/// available.
+fn psync_resource_id(pay_ref: Option<String>, original_resource_id: &ResponseId) -> ResponseId {
+    pay_ref
+        .filter(|id| !id.trim().is_empty())
+        .map(ResponseId::ConnectorTransactionId)
+        .unwrap_or_else(|| original_resource_id.clone())
+}
+
+/// Keep the original Query key when an empty result has no echoed `orderRef`.
+/// This identifies the attempted payment; it is not a new connector reference.
+fn psync_response_reference_id(
+    order_ref: Option<String>,
+    original_order_ref: &str,
+) -> Option<String> {
+    order_ref
+        .filter(|id| !id.trim().is_empty())
+        .or_else(|| (!original_order_ref.trim().is_empty()).then(|| original_order_ref.to_string()))
 }
 
 impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
@@ -1461,11 +1526,14 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
 
         let status = response.status_or_pending();
 
-        // Keep the raw connector outcome for observability.
+        // Keep the raw connector outcome for observability. `message` falls
+        // back to prc when src is absent (the feed can carry prc alone), so
+        // the downstream status-map key is always a code pair, never free
+        // text from the connectorDetails fallback.
         let raw_connector_status = RawConnectorStatus {
             code: response.prc.clone(),
-            message: response.err_msg.clone(),
-            reason: response.src.clone(),
+            message: response.src.clone().or_else(|| response.prc.clone()),
+            reason: response.err_msg.clone(),
         };
         let pay_ref = response.pay_ref.clone();
 
@@ -1475,6 +1543,19 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
         // connector itself reports as Rejected (mapped above to Failure).
         let query_errored = is_query_err_msg(response.err_msg.as_deref());
         if query_errored || domain_types::utils::is_payment_failure(status) {
+            // errMsg reports the Query operation's outcome, not the payment's:
+            // an errored Query keeps its genuine errMsg, but a Rejected
+            // payment observed via a SUCCESSFUL Query must not surface the
+            // query success sentinel as the payment error message — report
+            // the raw prc/src pair instead.
+            let message = if query_errored {
+                response
+                    .err_msg
+                    .clone()
+                    .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string())
+            } else {
+                failed_with_codes_message(response.prc.as_deref(), response.src.as_deref())
+            };
             return Ok(Self {
                 resource_common_data: PaymentFlowData {
                     status,
@@ -1489,10 +1570,7 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
                         .clone()
                         .or_else(|| response.src.clone())
                         .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
-                    message: response
-                        .err_msg
-                        .clone()
-                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+                    message,
                     status_code: http_code,
                     // Preserve the provider's original message in `message` and
                     // retain the Query identifiers/codes needed to investigate
@@ -1504,10 +1582,9 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
                         response.order_ref, response.prc, response.src, response.order_status
                     )),
                     // Flow-aware: PSync reports a payment status, so the tag is
-                    // FlowStatus::Payment; the value comes from the orderStatus
-                    // mapping (terminal ONLY for Rejected → Failure; an
-                    // errMsg-only failure stays on the mapped status, e.g.
-                    // Pending, leaving a later sync able to resolve it).
+                    // FlowStatus::Payment. Rejected maps to Failure; an errored
+                    // Query with any other orderStatus stays Pending, leaving a
+                    // later sync able to resolve it.
                     attempt_status: Some(FlowStatus::Payment(status)),
                     connector_transaction_id: pay_ref,
                     ..Default::default()
@@ -1548,18 +1625,21 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
                 ..router_data.resource_common_data.clone()
             },
             response: Ok(PaymentsResponseData::TransactionResponse {
-                // payRef is AsiaPay's payment-gateway reference.
-                resource_id: pay_ref
-                    .map(ResponseId::ConnectorTransactionId)
-                    // By contract payRef is present on a found order; if a
-                    // sandbox quirk drops it, still surface the outcome.
-                    .unwrap_or(ResponseId::NoResponseId),
+                resource_id: psync_resource_id(
+                    pay_ref,
+                    &router_data.request.connector_transaction_id,
+                ),
                 redirection_data: None,
                 connector_metadata,
                 mandate_reference: None,
                 network_txn_id: response.auth_id.clone(),
                 network_txn_link_id: None,
-                connector_response_reference_id: response.order_ref.clone(),
+                connector_response_reference_id: psync_response_reference_id(
+                    response.order_ref.clone(),
+                    &router_data
+                        .resource_common_data
+                        .connector_request_reference_id,
+                ),
                 incremental_authorization_allowed: None,
                 splits: None,
                 status_code: http_code,
@@ -1666,21 +1746,29 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 /// `AsiapayOrderStatus` wire enum; per the tech spec, a RequestRefund response
 /// normally echoes `RequestRefund` / `RequestPartialRefund` — the refund is
 /// ACCEPTED and settles asynchronously (RSync observes the terminal state) —
-/// while a synchronously settled refund echoes `Refunded` / `PartialRefunded`.
+/// while a synchronously settled refund echoes `Refunded` / `PartialRefunded` /
+/// `Accepted_Adj` (a completed transaction partially refunded). A present
+/// nonzero `resultCode`, or a missing result code, cannot establish success
+/// from an apparently successful orderStatus. A present failure keeps
+/// non-terminal error handling except for an explicit Rejected status.
 /// Exhaustive on purpose — no `_` arm — so a new `AsiapayOrderStatus` variant
 /// breaks compilation here rather than being silently misclassified.
-fn map_refund_status(status: AsiapayOrderStatus) -> RefundStatus {
+fn map_refund_status(status: AsiapayOrderStatus, success_unconfirmed: bool) -> RefundStatus {
+    if success_unconfirmed && !matches!(status, AsiapayOrderStatus::Rejected) {
+        return RefundStatus::Pending;
+    }
+
     match status {
-        // Refund settled synchronously.
-        AsiapayOrderStatus::Refunded | AsiapayOrderStatus::PartialRefunded => RefundStatus::Success,
-        // Reversal-style refund, completed synchronously: a full-amount refund
-        // on a still-unsettled payment reverses the transaction instead of
-        // issuing a separate refund record — `resultCode=0` +
-        // `orderStatus=Voided` + "Transaction was voided successfully"
-        // (observed live). `Reversal-Auth` is the equivalent completed auth
-        // reversal for a historical authorize-hold. Both are terminal refund
-        // successes; no later `Refunded` state follows, so Pending would hang the
-        // refund forever.
+        // Refund settled synchronously. Accepted_Adj denotes a completed
+        // transaction partially refunded, not a partial capture.
+        AsiapayOrderStatus::Refunded
+        | AsiapayOrderStatus::PartialRefunded
+        | AsiapayOrderStatus::AcceptedAdj => RefundStatus::Success,
+        // Preserve the existing reversal-style refund behavior, supported by a
+        // prior live observation of resultCode=0 + Voided. The official
+        // RequestRefund examples do not establish that case, and Reversal-Auth
+        // can arise from cancellation or failed payment. These terminal refund
+        // mappings remain connector-local assumptions needing provider evidence.
         AsiapayOrderStatus::Voided | AsiapayOrderStatus::ReversalAuth => RefundStatus::Success,
         // Refund accepted by the gateway, settling asynchronously — the normal
         // success outcome of `actionType=RequestRefund`.
@@ -1695,7 +1783,6 @@ fn map_refund_status(status: AsiapayOrderStatus) -> RefundStatus {
         // proven failed either — stay non-terminal; RSync reconciles.
         AsiapayOrderStatus::Accepted
         | AsiapayOrderStatus::Captured
-        | AsiapayOrderStatus::AcceptedAdj
         | AsiapayOrderStatus::Authorized
         | AsiapayOrderStatus::AuthorizedAdj
         | AsiapayOrderStatus::Pending
@@ -1703,6 +1790,8 @@ fn map_refund_status(status: AsiapayOrderStatus) -> RefundStatus {
         | AsiapayOrderStatus::Capturing
         | AsiapayOrderStatus::Voiding
         | AsiapayOrderStatus::Pending3d
+        | AsiapayOrderStatus::ChargeBack
+        | AsiapayOrderStatus::PartialChargeBack
         | AsiapayOrderStatus::Unknown => RefundStatus::Pending,
     }
 }
@@ -1747,11 +1836,18 @@ impl TryFrom<ResponseRouterData<AsiapayRefundResponse, Self>>
         let router_data = item.router_data;
         let http_code = item.http_code;
 
-        // `orderStatus` absent → the refund outcome is unknown → Pending
-        // (quirky-but-errorless responses are never failed by the mapper).
+        // A missing orderStatus or resultCode makes the outcome unknown, not
+        // automatically Failed or Successful. Only explicit Rejected remains
+        // Failure without resultCode; other missing-field outcomes stay Pending
+        // so RSync can reconcile. A present nonzero resultCode remains the
+        // primary failure signal and cannot be overridden by an orderStatus.
+        let result_code_failed = response
+            .result_code
+            .as_deref()
+            .is_some_and(|result_code| result_code != "0");
         let refund_status = response
             .order_status
-            .map(map_refund_status)
+            .map(|status| map_refund_status(status, response.result_code.as_deref() != Some("0")))
             .unwrap_or(RefundStatus::Pending);
 
         // Keep the raw connector outcome for observability.
@@ -1768,15 +1864,10 @@ impl TryFrom<ResponseRouterData<AsiapayRefundResponse, Self>>
         // IN-BAND FAILURE: the merchant API answers HTTP 200 for failures
         // too; a PRESENT, non-`0` `resultCode` is the authoritative failure
         // signal. A MISSING `resultCode` is NOT failure on its own (sandbox
-        // quirks drop keys) — the refund then keeps its mapped (typically
-        // Pending) status and RSync reconciles. A refund the connector itself
-        // reports Rejected maps to RefundStatus::Failure above and is caught
-        // here by is_refund_failure.
-        let refund_failed = response
-            .result_code
-            .as_deref()
-            .is_some_and(|result_code| result_code != "0")
-            || crate::utils::is_refund_failure(refund_status);
+        // quirks drop keys) — the refund then stays Pending and RSync
+        // reconciles. A refund the connector itself reports Rejected maps to
+        // RefundStatus::Failure above and is caught by is_refund_failure.
+        let refund_failed = result_code_failed || crate::utils::is_refund_failure(refund_status);
         if refund_failed {
             return Ok(Self {
                 resource_common_data: RefundFlowData {
@@ -1948,15 +2039,19 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     }
 }
 
-/// RSync-context mapping of AsiaPay's `orderStatus` (tech spec §6, Response
-/// status drives refund status). Reuses the shared `AsiapayOrderStatus` wire
-/// enum but deliberately differs from `map_refund_status` (Refund semantics)
-/// in one place: in an RSYNC response, `Accepted_Adj` means the completed
-/// transaction was partially refunded and that partial refund has SETTLED —
-/// so the refund is Success, not Pending. Exhaustive on purpose — no `_` arm —
-/// so a new `AsiapayOrderStatus` variant breaks compilation here rather than
-/// being silently misclassified.
-fn map_refund_sync_status(status: AsiapayOrderStatus) -> RefundStatus {
+/// RSync-context mapping of AsiaPay's shared `orderStatus`. The payment mapper
+/// answers whether the original payment is charged; this mapper answers whether
+/// its refund is settled. `Accepted_Adj` denotes a completed transaction
+/// partially refunded, so it is refund Success, not payment PartialCharged.
+/// Exhaustive on purpose — no `_` arm — so a new `AsiapayOrderStatus` variant
+/// breaks compilation here rather than being silently misclassified. An errored
+/// Query cannot establish refund Success from a success-looking status; retain
+/// the non-terminal error behavior except for an explicit Rejected status.
+fn map_refund_sync_status(status: AsiapayOrderStatus, query_errored: bool) -> RefundStatus {
+    if query_errored && !matches!(status, AsiapayOrderStatus::Rejected) {
+        return RefundStatus::Pending;
+    }
+
     match status {
         // Refund settled. `Accepted_Adj` specifically: the transaction
         // completed and was refunded partial — the adjusted (refunded)
@@ -1964,12 +2059,9 @@ fn map_refund_sync_status(status: AsiapayOrderStatus) -> RefundStatus {
         AsiapayOrderStatus::Refunded
         | AsiapayOrderStatus::PartialRefunded
         | AsiapayOrderStatus::AcceptedAdj => RefundStatus::Success,
-        // Reversal-style refund: a full-amount refund on an unsettled payment
-        // voids/reverses the transaction instead of producing a `Refunded`
-        // state (observed on the Refund call itself:
-        // `orderStatus=Voided` + "Transaction was voided successfully").
-        // Query echoes `Voided`/`Reversal-Auth` forever afterwards — mapping
-        // it to Pending would leave the refund unresolved permanently.
+        // This carries the same connector-local reversal-refund assumption as
+        // map_refund_status; the official Query reference alone does not prove
+        // that a RequestRefund operation produced either of these order states.
         AsiapayOrderStatus::Voided | AsiapayOrderStatus::ReversalAuth => RefundStatus::Success,
         // Refund request accepted and settling asynchronously, an adjacent
         // capture/void in flight on the same order, or a plain payment
@@ -1994,6 +2086,8 @@ fn map_refund_sync_status(status: AsiapayOrderStatus) -> RefundStatus {
         | AsiapayOrderStatus::Captured
         | AsiapayOrderStatus::Authorized
         | AsiapayOrderStatus::AuthorizedAdj
+        | AsiapayOrderStatus::ChargeBack
+        | AsiapayOrderStatus::PartialChargeBack
         // Pending-safe: an unrecognised status is not proof of failure.
         | AsiapayOrderStatus::Unknown => RefundStatus::Pending,
     }
@@ -2058,17 +2152,20 @@ impl TryFrom<ResponseRouterData<AsiapayRSyncResponse, Self>>
         let http_code = item.http_code;
 
         // No orderStatus at all → the Query itself failed in-band (only
-        // merchantId+errMsg come back); keep it non-terminal.
+        // merchantId+errMsg come back); keep it non-terminal. An errored Query
+        // likewise cannot turn an included payment status into refund Success.
+        let query_errored = is_query_err_msg(response.err_msg.as_deref());
         let refund_status = response
             .order_status
-            .map(map_refund_sync_status)
+            .map(|status| map_refund_sync_status(status, query_errored))
             .unwrap_or(RefundStatus::Pending);
 
-        // Keep the raw connector outcome for observability.
+        // Keep the raw connector outcome for observability. `message` falls
+        // back to prc when src is absent (same contract as PSync).
         let raw_connector_status = RawConnectorStatus {
             code: response.prc.clone(),
-            message: response.err_msg.clone(),
-            reason: response.src.clone(),
+            message: response.src.clone().or_else(|| response.prc.clone()),
+            reason: response.err_msg.clone(),
         };
 
         // The request transformer proved this carrier non-empty; bind it
@@ -2088,8 +2185,20 @@ impl TryFrom<ResponseRouterData<AsiapayRSyncResponse, Self>>
         // found", bad credentials, and rejected refunds alike. Failure = an
         // explicit errMsg other than the success sentinel, or a status the
         // connector itself reports as Rejected (mapped above to Failure).
-        let query_errored = is_query_err_msg(response.err_msg.as_deref());
         if query_errored || crate::utils::is_refund_failure(refund_status) {
+            // errMsg reports the Query operation's outcome, not the refund's:
+            // an errored Query keeps its genuine errMsg, but a Rejected refund
+            // observed via a SUCCESSFUL Query must not surface the query
+            // success sentinel as the refund error message — report the raw
+            // prc/src pair instead.
+            let message = if query_errored {
+                response
+                    .err_msg
+                    .clone()
+                    .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string())
+            } else {
+                failed_with_codes_message(response.prc.as_deref(), response.src.as_deref())
+            };
             return Ok(Self {
                 resource_common_data: RefundFlowData {
                     status: refund_status,
@@ -2106,18 +2215,15 @@ impl TryFrom<ResponseRouterData<AsiapayRSyncResponse, Self>>
                         .clone()
                         .or_else(|| response.src.clone())
                         .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
-                    message: response
-                        .err_msg
-                        .clone()
-                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+                    message,
                     reason: response.err_msg.clone(),
                     status_code: http_code,
                     // Flow-aware: RSync reports a refund status, so the tag is
                     // FlowStatus::Refund (never FlowStatus::Payment); the value
-                    // comes from the orderStatus mapping — terminal ONLY for
-                    // Rejected → Failure; an errMsg-only failure keeps the
-                    // mapped status (typically Pending) so a later RSync can
-                    // still resolve the refund.
+                    // comes from the orderStatus and Query outcome — terminal
+                    // ONLY for Rejected → Failure. Other query errors stay
+                    // Pending, never an orderStatus-derived Success, so a
+                    // later RSync can still resolve the refund.
                     attempt_status: Some(FlowStatus::Refund(refund_status)),
                     connector_transaction_id: Some(
                         // Echoed payRef wins; the sent carrier is the proven
@@ -2247,9 +2353,9 @@ pub struct AsiapayWebhookBody {
     /// only inside `raw_connector_response`.
     #[serde(rename = "TxTime", alias = "txTime")]
     pub tx_time: Option<String>,
-    /// Current order status classification (e.g. `Authorized`, `Refunded`) —
-    /// drives the payment-vs-refund event-type split in
-    /// `map_asiapay_webhook_event_type`.
+    /// Optional compatibility field retained during deserialization. It is not
+    /// part of the documented Data Feed Output contract, so event typing and
+    /// payment processing deliberately ignore it. Query reconciles orderStatus.
     #[serde(rename = "orderStatus")]
     pub order_status: Option<String>,
 }
@@ -2268,40 +2374,43 @@ pub fn parse_asiapay_webhook_body(
         )
 }
 
-/// Map a parsed data-feed body to the UCS `EventType` (tech spec §7):
-/// `successcode` 0 is a success whose payment-vs-refund-vs-authorization split
-/// is decided by `orderStatus`; `successcode` 1 is a failure; `2` (pending), a
-/// missing `successcode`, or any other value is not a UCS-modelled event.
-/// Infallible on purpose — an unclassifiable feed degrades to
-/// `IncomingWebhookEventUnspecified` rather than failing the stateless
-/// ParseEvent phase.
-pub fn map_asiapay_webhook_event_type(body: &AsiapayWebhookBody) -> EventType {
-    // Exhaustive over the named AsiapaySuccessCode variants on purpose — no
-    // `_ =>` arm. The body's success_code stays a raw String (the exact
-    // bytes are re-signed for secureHash verification), so the typed
-    // classification happens here via the enum's serde layer.
+/// Map a parsed data-feed body to the UCS payment attempt status.
+/// AsiaPay's Data Feed Output documents `successcode` as its outcome: `0` is
+/// succeeded, `1` is failure, and `2` is pending. An unrecognised or missing
+/// code is also non-terminal; PSync or a later verified feed must reconcile it.
+/// The documented output has no `orderStatus`, so an undeclared extra field
+/// cannot refine a successful notification into Authorized or PartialCharged.
+/// Exhaustive over the named AsiapaySuccessCode variants on purpose — no `_`
+/// arm. The body's success_code stays a raw String because the exact bytes are
+/// re-signed for secureHash verification; typed classification is done here.
+pub fn map_asiapay_payment_webhook_status(body: &AsiapayWebhookBody) -> AttemptStatus {
     match body
         .success_code
         .as_deref()
         .map(AsiapaySuccessCode::from_wire)
     {
-        Some(AsiapaySuccessCode::Succeeded) => match body.order_status.as_deref() {
-            // Note: the data feed spells the partial form with a space
-            // ("Partial Refunded"), unlike the Merchant API's
-            // `PartialRefunded`.
-            Some("Refunded" | "Partial Refunded") => EventType::RefundSuccess,
-            Some("Authorized") => EventType::PaymentIntentAuthorizationSuccess,
-            // Required catch-all, enumerated as the irrefutable final pair:
-            // a successcode=0 feed may carry ANY other orderStatus (Accepted,
-            // Captured, Accepted_Adj, ...) or none at all — every case is a
-            // completed payment. The AsiapayOrderStatus wire enum cannot be
-            // reused here: its `PartialRefunded` variant does not match the
-            // feed's "Partial Refunded" spelling.
-            Some(_) | None => EventType::PaymentIntentSuccess,
-        },
+        Some(AsiapaySuccessCode::Succeeded) => AttemptStatus::Charged,
+        Some(AsiapaySuccessCode::Failed) => AttemptStatus::Failure,
+        Some(AsiapaySuccessCode::Pending) | Some(AsiapaySuccessCode::Other) | None => {
+            AttemptStatus::Pending
+        }
+    }
+}
+
+/// Map a parsed data-feed body to the UCS `EventType`, independently of secrets.
+/// Succeeded is a payment success and failed is a payment failure. This feed
+/// produces no refund events; refund outcomes are reconciled through RSync.
+/// Pending, an unrecognised value, and a missing `successcode` are not
+/// UCS-modelled events. Infallible on purpose — ParseEvent degrades an
+/// unclassifiable feed instead of rejecting it before HandleEvent can verify it.
+pub fn map_asiapay_webhook_event_type(body: &AsiapayWebhookBody) -> EventType {
+    match body
+        .success_code
+        .as_deref()
+        .map(AsiapaySuccessCode::from_wire)
+    {
+        Some(AsiapaySuccessCode::Succeeded) => EventType::PaymentIntentSuccess,
         Some(AsiapaySuccessCode::Failed) => EventType::PaymentIntentFailure,
-        // `2` (pending), an unrecognised value, or a missing successcode is
-        // not a UCS-modelled event.
         Some(AsiapaySuccessCode::Pending) | Some(AsiapaySuccessCode::Other) | None => {
             EventType::IncomingWebhookEventUnspecified
         }

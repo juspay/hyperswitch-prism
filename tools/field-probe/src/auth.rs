@@ -947,7 +947,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             login_id: k(),
             password: k(),
             secure_hash_secret: k(),
-            secure_hash_algorithm: None,
+            secure_hash_algorithm: Some("sha1".to_string()),
             base_url: None,
         },
 
