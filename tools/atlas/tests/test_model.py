@@ -80,6 +80,13 @@ def flow(status="implemented", kind="Json", line=7):
             "src": {"file": "x.rs", "line": line}}
 
 
+def scanned(flows=None, pre_steps=None, webhooks=None):
+    """A scan_connectors() connector: flows by marker, ValidationTrait hooks, IncomingWebhook {fn: src}."""
+    webhooks = webhooks or {}
+    return {"id": "acme", "flows": flows or {}, "pre_steps": pre_steps or {}, "webhooks": dict.fromkeys(webhooks, True),
+            "webhooks_src": webhooks, "dir_files": []}
+
+
 class RollupTest(unittest.TestCase):
     def test_rollup_states(self):
         self.assertEqual(rollup(C_OK, T_REPEAT, "Card", REF_TRUE)[0], "works")
@@ -107,9 +114,13 @@ class RollupTest(unittest.TestCase):
                          ("no", f"{CAPTURE}: manual capture is not supported", CAPTURE))
         self.assertEqual(rollup(C_STUB_CAPTURE, T_MANUAL, "Card", REF_TRUE, labels={CAPTURE: "Capture"})[1],
                          "Capture: manual capture is not supported")
-        self.assertEqual(rollup(C_OK, T_MANUAL, "Klarna", REF_TRUE), ("no", f"{AUTH}: Klarna not supported", AUTH))
+        self.assertEqual(rollup(C_OK, T_MANUAL, "Klarna", REF_TRUE), ("no", f"{AUTH}: Klarna refused by probe", AUTH))
+        self.assertEqual(rollup(C_OK, T_MANUAL, "Klarna", REF_TRUE, errors={(AUTH, "Klarna"): "nope"})[1],
+                         f"{AUTH}: Klarna refused by probe — nope")  # R34: the probe's error is appended
         self.assertEqual(rollup(C_PROBE_ERROR, T_AUTO, "Card", REF_TRUE),
                          ("unknown", "probe could not confirm every step", AUTH))
+        self.assertEqual(rollup(C_PROBE_ERROR, T_AUTO, "Card", REF_TRUE, errors={(AUTH, "Card"): "x" * 300})[1],
+                         "probe could not confirm every step — " + "x" * 159 + "…")  # 160 chars of the error
         self.assertEqual(rollup(C_OK, T_MIT, "Card", REF_FALSE),
                          ("no", "ConnectorMandateId not handled by connector code", CHARGE))
         self.assertEqual(rollup(C_OK, ty("w", [AUTH], base="wallet-hs-decrypt"), "Card", {}),
@@ -124,8 +135,7 @@ class RollupTest(unittest.TestCase):
 class ConnectorStationsTest(unittest.TestCase):
     def test_runtime_stub_webhook(self):  # R14, which R32 keeps for ParseEvent / HandleEvent only
         ev, keys = "EventService.ParseEvent", {"EventService.ParseEvent": "parse_event"}
-        c = {"id": "acme", "flows": {}, "webhooks": {"get_event_type": True},
-             "webhooks_src": {"get_event_type": {"file": "x.rs", "line": 9}}, "dir_files": []}
+        c = scanned(webhooks={"get_event_type": {"file": "x.rs", "line": 9}})
         got = connector_stations(REPO, c, {"parse_event": {"default": probe_entry("not_implemented")}}, keys)[0][ev]
         self.assertEqual((got["status"], got["ev"], got["src"]), ("stub", "ran", {"file": "x.rs", "line": 9}))
         self.assertEqual(got["reason"], "transformer returns not-implemented at runtime")
@@ -134,8 +144,7 @@ class ConnectorStationsTest(unittest.TestCase):
 
     def test_probe_gap_on_an_implemented_flow(self):  # R32: no stub conversion; unknown, plus probe_disagrees
         keys = {AUTH: "authorize", CAPTURE: "capture"}
-        c = {"id": "acme", "flows": {"Authorize": flow(), "Capture": flow()}, "webhooks": {}, "webhooks_src": {},
-             "dir_files": []}
+        c = scanned({"Authorize": flow(), "Capture": flow()})
         for got, kind in (("not_implemented", "probe_disagrees"), ("not_supported", "probe_disagrees"),
                           ("error", "impl_probe_error")):
             probe = {"authorize": {"Card": probe_entry("supported")}, "capture": {"default": probe_entry(got)}}
@@ -145,11 +154,38 @@ class ConnectorStationsTest(unittest.TestCase):
             self.assertEqual(rollup({"pre_steps": [], "stations": stations}, T_MANUAL, "Card", REF_TRUE),
                              ("unknown", "probe could not confirm every step", CAPTURE), got)
 
+    def test_pm_refusals_the_probe_cannot_judge(self):  # R34: (a) local flow, (b) tokenize pre-step, (c) capture
+        other = probe_entry("not_supported", error="Klarna is not supported by acme")
+        cases = {"local": (scanned({"Authorize": flow(kind="local")}), probe_entry("not_implemented"), ["Card", "Klarna"]),
+                 "tokenize": (scanned({"Authorize": flow()}, {"should_do_payment_method_token": "conditional"}),
+                              probe_entry("not_supported", error="acme only accepts a tokenized source"), ["Card", "Klarna"]),
+                 "capture": (scanned({"Authorize": flow()}),
+                             probe_entry("not_supported", error="Capture method not supported: automatic"), ["Card"])}
+        for why, (c, card, gaps) in cases.items():
+            stations, warns = connector_stations(REPO, c, {"authorize": {"Card": card, "Klarna": other}}, {AUTH: "authorize"})
+            self.assertEqual(stations[AUTH]["probe_gaps"], gaps, why)
+            self.assertEqual([(w["kind"], w["station"]) for w in warns], [("probe_disagrees", AUTH)], why)
+            model = {"pre_steps": [], "stations": stations}
+            self.assertEqual(rollup(model, T_AUTO, "Card", REF_TRUE)[0], "unknown", why)
+            self.assertEqual(rollup(model, T_AUTO, "Klarna", REF_TRUE)[0], "unknown" if "Klarna" in gaps else "no", why)
+
+    def test_plain_pm_refusal_stays_no(self):  # R34: no local flow, no tokenize pre-step, no capture in the error
+        refused = probe_entry("not_supported", error="Selected payment method through acme is not supported")
+        stations, warns = connector_stations(REPO, scanned({"Authorize": flow()}), {"authorize": {"Card": refused}},
+                                             {AUTH: "authorize"})
+        self.assertEqual((stations[AUTH]["probe_gaps"], warns), ([], []))
+        self.assertEqual(rollup({"pre_steps": [], "stations": stations}, T_AUTO, "Card", REF_TRUE,
+                                errors={(AUTH, "Card"): refused["error"]}),
+                         ("no", f"{AUTH}: Card refused by probe — {refused['error']}", AUTH))
+        tok = "PaymentMethodService.Tokenize"  # tokenizing first excuses later steps, never Tokenize's own refusals
+        stations, _ = connector_stations(REPO, scanned({"PaymentMethodToken": flow()}, {"should_do_payment_method_token": "always"}),
+                                         {"tokenize": {"ApplePay": refused}}, {tok: "tokenize"})
+        self.assertEqual(stations[tok]["probe_gaps"], [])
+
     def test_disagreement_warnings(self):
         form = {"url": "https://x.test/pay", "method": "Post", "headers": {"content-type": "application/x-www-form-urlencoded"},
                 "body": "a=1"}
-        c = {"id": "acme", "flows": {"Capture": flow(), "PSync": flow(), "Void": flow("stub", kind=None)}, "webhooks": {},
-             "webhooks_src": {}, "dir_files": []}
+        c = scanned({"Capture": flow(), "PSync": flow(), "Void": flow("stub", kind=None)})
         probe = {"capture": {"default": probe_entry("supported", form)},
                  "get": {"default": probe_entry("error", error="Missing required field: x")},
                  "void": {"default": probe_entry("supported", form)}}
@@ -215,6 +251,20 @@ class RealModelTest(unittest.TestCase):
         self.assertLessEqual(stubbed, {"EventService.ParseEvent", "EventService.HandleEvent"})
         self.assertIn(("adyen", "PaymentService.Get"),
                       {(w["connector"], w["station"]) for w in self.atlas["warnings"] if w["kind"] == "probe_disagrees"})
+
+    def test_pm_refusals_the_probe_cannot_judge(self):  # R34 on billwerk / finix (tokenize), payhere (local), saferpay
+        one_time = ("guest-auto", "guest-manual", "onetime-auto", "onetime-manual")
+        for cid in ("billwerk", "finix", "payhere", "saferpay"):
+            c = self.conn[cid]
+            for tid, pms in c["support"].items():
+                if "Card" in pms:
+                    r = c["reasons"][tid]["Card"]
+                    self.assertFalse(pms["Card"] == "no" and r["station"] == AUTH, (cid, tid, r))
+            for tid in one_time:
+                if cid == "payhere" and tid.endswith("manual"):  # payhere.rs lists Capture as not_implemented
+                    self.assertEqual(c["reasons"][tid]["Card"]["station"], CAPTURE)
+                else:
+                    self.assertNotEqual(c["support"][tid]["Card"], "no", (cid, tid, c["reasons"][tid]["Card"]))
 
     def test_type_steps(self):  # R6
         steps = self.conn["paypal"]["type_steps"]["guest-auto"]

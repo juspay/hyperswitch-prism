@@ -31,6 +31,13 @@ def norm(s: str) -> str:
     return s.lower().replace("_", "")
 
 
+def _tail(error: Optional[str]) -> str:
+    """" — <probe error>" (at most 160 chars of it) for a reason text, or "" when the probe gave none (R34)."""
+    if not error:
+        return ""
+    return " — " + (error if len(error) <= 160 else error[:159] + "…")
+
+
 def git_stamp(repo: Path, run=subprocess.run) -> dict:
     """HEAD, branch, dirtiness and distance from origin/main; behind / ahead are None when that can't be read."""
     def git(*args) -> Optional[str]:
@@ -60,25 +67,28 @@ def steps_for(conn: dict, t: dict) -> list:
     return list(dict.fromkeys(pre + own))
 
 
-def rollup(conn: dict, t: dict, pm: str, refs: dict, labels: Optional[dict] = None) -> tuple:
+def rollup(conn: dict, t: dict, pm: str, refs: dict, labels: Optional[dict] = None,
+           errors: Optional[dict] = None) -> tuple:
     """(state, reason, station) for one payment type and payment method. station is the failing step for "no", the
     signal station for "same", the first unconfirmed step for "unknown", None for "works". refs: references() over
-    the type's signal identifiers. Only a "supported" probe status confirms a step (R32): the pm's for pm-aware flows
-    (pms), else the default. A pm the probe says is not_implemented / not_supported is "no"; any other gap is unknown."""
-    name = (labels or {}).get
+    the type's signal identifiers; errors: {(station, pm or "default"): probe error}, appended to probe-based reasons.
+    Only a "supported" probe status confirms a step (R32): the pm's for pm-aware flows (pms), else the default. A pm
+    the probe refuses (not_implemented / not_supported) is "no", unless the station lists it in probe_gaps (R34)."""
+    name, err = (labels or {}).get, (errors or {}).get
     unknown = None
     for sid in steps_for(conn, t):
         st = conn["stations"].get(sid) or {"status": "unknown"}
         if st["status"] in ("stub", "unsupported"):
             return "no", f"{name(sid, sid)}: {st.get('reason') or st['status']}", sid
         pms = st.get("pms")
+        key = "default" if pms is None else pm
         ps = st.get("probe") if pms is None else pms.get(pm)
-        if pms is not None and st["status"] == "implemented" and ps in FROM_PROBE:
-            return "no", f"{name(sid, sid)}: {pm} not supported", sid
+        if pms is not None and st["status"] == "implemented" and ps in FROM_PROBE and pm not in (st.get("probe_gaps") or ()):
+            return "no", f"{name(sid, sid)}: {pm} refused by probe{_tail(err((sid, pm)))}", sid
         if unknown is None and (st["status"] != "implemented" or ps != "supported"):
-            unknown = sid
+            unknown = (sid, key)
     if unknown:
-        return "unknown", "probe could not confirm every step", unknown
+        return "unknown", "probe could not confirm every step" + _tail(err(unknown)), unknown[0]
     signal, ids = t["signal"], t["signal"]["identifiers"]
     if ids and not any(refs.get(i) for i in ids):
         text = (f"{', '.join(ids)} not handled by connector code" if signal["missing"] == "no"
@@ -157,9 +167,8 @@ def _station_warnings(cid: str, sid: str, fact: dict, kind: Optional[str], entri
         where = f" on {len(errors)}/{len(entries)} pms, e.g. {errors[0]}" if len(entries) > 1 else ""
         out.append(_warn("impl_probe_error", cid, sid, f"probe error{where}: {entries[errors[0]]['error']}"))
     if fact["status"] == "implemented" and fact["pms"] is None and fact["probe"] in FROM_PROBE:  # R32
-        error = _first_error(entries)
         out.append(_warn("probe_disagrees", cid, sid,
-                         f"source implements it, but the probe says {fact['probe']}" + (f": {error}" if error else "")))
+                         f"source implements it, but the probe says {fact['probe']}" + _tail(_first_error(entries))))
     supported = [pm for pm, e in entries.items() if e["status"] == "supported"]
     if fact["status"] != "implemented" and supported:
         out.append(_warn("probe_without_impl", cid, sid,
@@ -176,6 +185,8 @@ def connector_stations(repo: Path, conn: dict, probe: dict, flow_keys: dict) -> 
     flow_keys: {station: probe flow key} for every station to resolve. A station with no source flow, no ruling and
     no probe entry is left out (the roll-up reads it as unknown)."""
     flows = {MARKER_TO_STATION[m]: f for m, f in conn["flows"].items() if m in MARKER_TO_STATION}
+    tokenize = PRE_STEP_HOOKS["should_do_payment_method_token"]
+    tokenizes = "should_do_payment_method_token" in conn["pre_steps"]  # always or conditional
     stations, warns = {}, []
     for sid in sorted(flow_keys, key=lambda s: s in MARKERLESS):  # markerless last: they read their delegate
         entries, flow, kind = probe.get(flow_keys[sid]) or {}, flows.get(sid), None
@@ -194,11 +205,22 @@ def connector_stations(repo: Path, conn: dict, probe: dict, flow_keys: dict) -> 
         samples = sorted(((pm, e["sample"]) for pm, e in entries.items() if e["status"] == "supported" and e["sample"]
                           and flow_keys[sid] not in WEBHOOK_FLOWS), key=lambda x: x[0] != "Card")  # Card first
         pm_aware = flow_keys[sid] in PM_AWARE_FLOWS
+        # R34: pm refusals the probe can't be trusted on (a local flow sends nothing; a connector that tokenizes first
+        # refuses the raw card the probe sends to its later steps; the probe's capture method) are gaps, not "no".
+        gaps = [pm for pm, e in entries.items() if fact["status"] == "implemented" and e["status"] in FROM_PROBE
+                and (kind == "local" or (tokenizes and sid != tokenize) or "capture" in (e["error"] or "").lower())]
         fact.update(format=MACRO_FORMAT.get(kind) or (wire_format(samples[0][1]) if samples else None),
                     http_method=fact["http_method"] or (samples[0][1]["method"].upper() if samples else None),
-                    probe=None if pm_aware else statuses.get("default"), pms=statuses if pm_aware else None)
+                    probe=None if pm_aware else statuses.get("default"), pms=statuses if pm_aware else None,
+                    probe_gaps=gaps if pm_aware else None)
         stations[sid] = fact
         warns += _station_warnings(conn["id"], sid, fact, kind, entries, samples)
+        if pm_aware and gaps:
+            why = ("a local flow sends no HTTP request" if kind == "local" else
+                   "the connector tokenizes first" if tokenizes and sid != tokenize else "the probe's capture method")
+            warns.append(_warn("probe_disagrees", conn["id"], sid, f"source implements it, but the probe refuses "
+                               f"{len(gaps)}/{len(entries)} pms ({_some(gaps, 3)}), read as a probe gap: {why}"
+                               + _tail(_first_error({pm: entries[pm] for pm in gaps}))))
     return stations, warns
 
 
@@ -267,11 +289,13 @@ def _connector(repo: Path, c: dict, probe: dict, ctx: dict) -> tuple:
         "signals": {i: {"read": refs[i], "ev": "declared"} for i in refs},
         "support": {}, "reasons": {}, "type_steps": {},
     }
+    samples = _samples(probe, ctx["flow_keys"])
+    errors = {(sid, pm): s["error"] for sid, pms in samples.items() for pm, s in pms.items() if s["error"]}
     if payment:
         for t in ctx["types"]:
             out["type_steps"][t["id"]] = steps_for(out, t)
             for pm in t["pms"]:
-                state, text, at = rollup(out, t, pm, refs, ctx["labels"])
+                state, text, at = rollup(out, t, pm, refs, ctx["labels"], errors)
                 out["support"].setdefault(t["id"], {})[pm] = state
                 out["reasons"].setdefault(t["id"], {})[pm] = {"text": text, "station": at}
     else:
@@ -281,7 +305,7 @@ def _connector(repo: Path, c: dict, probe: dict, ctx: dict) -> tuple:
     for t in ctx["types"]:
         if t["id"] in out["support"]:
             out["summary"][out["support"][t["id"]][t["pms"][0]]] += 1
-    return out, {"samples": _samples(probe, ctx["flow_keys"]), "dir_files": c["dir_files"]}, warns
+    return out, {"samples": samples, "dir_files": c["dir_files"]}, warns
 
 
 # ---- atlas ---------------------------------------------------------------------------------------------------------
