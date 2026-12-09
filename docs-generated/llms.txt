@@ -905,10 +905,10 @@ examples_python: none
 ## Tesouro
 connector_id: tesouro
 doc: docs/connectors/tesouro.md
-scenarios: none
-payment_methods: none
-flows: create_server_authentication_token
-examples_python: none
+scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
+payment_methods: ApplePayDecrypted, Card, GooglePayDecrypted
+flows: authorize, capture, create_server_authentication_token, get, incremental_authorization, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, refund_get, setup_recurring, void
+examples_python: examples/tesouro/tesouro.py
 
 ## Travelhub
 connector_id: travelhub
