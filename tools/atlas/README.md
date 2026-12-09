@@ -110,9 +110,10 @@ Payment types live in `tools/atlas/catalog.json`. To add one, copy a similar ent
 - `pms`: the payment methods it applies to
 - `base`: the simpler type it builds on, or `null`
 - `signal.identifiers`: the fields that make it different. If the connector reads none of them, the type is ◑
-  (`missing: "same"`) or ✕ (`missing: "no"`). If every code reference to them is an existence check (`.is_some()`,
-  `if let Some(…)`) followed within 4 lines by an `…Error::NotSupported` / `NotImplemented`, the connector refuses the
-  type: ✕ "connector refuses <field>".
+  (`missing: "same"`) or ✕ (`missing: "no"`). If every code reference to them is a refusal, the connector refuses the
+  type: ✕ "connector refuses <field>". A refusal is an existence check (`.is_some()`, `if let Some(…)`) followed within
+  4 lines by an `…Error::NotSupported` / `NotImplemented` (or a `not_supported(` / `not_implemented(` helper call), or
+  a match arm naming the field that binds nothing (`X(_) =>`) and whose body, within 3 lines, is such an error.
 - `derived_from`: a regression scenario (`Service/Rpc/scenario`) to derive the request patch from. Use an explicit
   `patch` instead when no scenario fits, and say so in `note`.
 - `verified_by`: the regression and e2e scenarios that cover it.

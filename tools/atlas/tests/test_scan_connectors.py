@@ -424,6 +424,43 @@ class ScanConnectorsTest(unittest.TestCase):
         self.assertEqual(code_refs(helper, "authentication_data"), [(1, False)])
         self.assertEqual(code_refs(compare, "off_session"), [(1, False)])
 
+    def test_arm_and_helper_refusals(self):  # R45
+        single = """\
+            MandateReferenceId::NetworkMandateId(_) => {
+                return Err(IntegrationError::NotSupported {
+"""
+        combined = """\
+            MandateReferenceId::ConnectorMandateId(m) => m.id(),
+            MandateReferenceId::NetworkMandateId(_)
+            | MandateReferenceId::NetworkTokenWithNTI(_) => {
+                return Err(IntegrationError::NotImplemented(
+"""
+        binding = """\
+            MandateReferenceId::ConnectorMandateId(mandate_data) => {
+                mandate_data.get_connector_mandate_id().ok_or_else(|| {
+                    Report::new(IntegrationError::NotSupported {
+"""
+        helper = """\
+        if common.auth_type == AuthenticationType::ThreeDs || request.authentication_data.is_some()
+        {
+            return Err(not_supported("Three DS payments"));
+        }
+"""
+        longer = """\
+        if request.authentication_data.is_some() {
+            return Err(is_x_not_supported("Three DS payments"));
+        }
+"""
+        self.assertEqual(code_refs(single, "NetworkMandateId"), [(1, True)])
+        self.assertEqual(code_refs(combined, "NetworkMandateId"), [(2, True)])
+        self.assertEqual(code_refs(combined, "NetworkTokenWithNTI"), [(3, True)])
+        self.assertEqual(code_refs(combined, "ConnectorMandateId"), [(1, False)])  # body stops at the next arm
+        self.assertEqual(code_refs(binding, "ConnectorMandateId"), [(1, False)])  # a binding arm does work: a read
+        self.assertEqual(code_refs(helper, "authentication_data"), [(1, True)])
+        self.assertEqual(code_refs(longer, "authentication_data"), [(1, False)])
+        self.assertEqual(code_refs("let m = MandateReferenceId::NetworkMandateId(x);\nErr(IntegrationError::NotSupported)",
+                                   "NetworkMandateId"), [(1, False)])  # an expression, not an arm
+
     def test_refusals_only_when_every_reference_refuses(self):
         with tempfile.TemporaryDirectory() as d:
             repo = Path(d)

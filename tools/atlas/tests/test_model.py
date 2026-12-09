@@ -263,6 +263,16 @@ class RealModelTest(unittest.TestCase):
         self.assertEqual(self.conn["stripe"]["support"]["repeat-cit"]["Card"], "same")
         for cid in ("elavon", "jpmorgan", "paypal", "worldpayraft"):
             self.assertEqual(self.conn[cid]["support"]["repeat-cit"]["Card"], "works", cid)
+        # R45: refusing match arms and the not_supported( helper
+        self.assertEqual(self.conn["paynearme"]["support"]["external-3ds"]["Card"], "no")
+        for cid, tid in (("aci", "mit-nti"), ("aci", "mit-nt-nti"), ("authorizedotnet", "mit-nt-nti"),
+                         ("barclaycard", "mit-nt-nti"), ("billwerk", "mit-nti"), ("billwerk", "mit-nt-nti"),
+                         ("finix", "mit-nti"),
+                         ("finix", "mit-nt-nti"), ("globalpay", "mit-nti"), ("globalpay", "mit-nt-nti"),
+                         ("noon", "mit-nti"), ("noon", "mit-nt-nti"), ("trustpay", "mit-nti"), ("trustpay", "mit-nt-nti"),
+                         ("worldpay", "mit-nt-nti"), ("worldpayvantiv", "mit-nt-nti"), ("worldpayxml", "mit-nti"),
+                         ("worldpayxml", "mit-nt-nti")):
+            self.assertEqual(self.conn[cid]["support"][tid]["Card"], "no", (cid, tid))
         # R44: bound match arms, helper names and value comparisons are reads, not refusals
         for cid, tid in (("merchante", "mit-mandate-id"), ("rapyd", "mit-mandate-id"), ("worldpayxml", "mit-mandate-id"),
                          ("nuvei", "mit-nti"), ("nuvei", "mit-nt-nti"), ("jpmorgan", "cit-nonzero-auto"),

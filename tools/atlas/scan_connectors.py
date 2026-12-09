@@ -23,8 +23,14 @@ STATUS_LIST = re.compile(r"\b(not_implemented|not_supported)\s*:\s*\[")
 STATUS = {"not_implemented": "stub", "not_supported": "unsupported"}
 STRUCT = re.compile(r"\bmacro_connector_flow_status_impls!\s*\(\s*connector\s*:\s*(\w+)")
 FN = re.compile(r"\bfn\s+(\w+)")
-# R44: an error construction naming the exact variant (IntegrationError::NotSupported…), never a helper's name.
-REFUSAL = re.compile(r"\b\w*Error::(?:NotSupported|NotImplemented)\b")
+# R44/R45: an error construction naming the exact variant (IntegrationError::NotSupported…), or a call to a helper
+# named exactly not_supported( / not_implemented( (paynearme, citigate, saferpay build IntegrationError::NotSupported
+# there); a longer helper name (network_token_mit_not_supported) doesn't count.
+REFUSAL = re.compile(r"\b\w*Error::(?:NotSupported|NotImplemented)\b|(?<!\w)(?:not_supported|not_implemented)\s*\(")
+# R45: what may follow an identifier in a match-arm pattern up to its `=>`: its own (…), then `| Other(…)` alternatives.
+# ponytail: struct patterns ({ .. }), nested tuples and guards (`if …`) aren't arms here, so they stay reads.
+ARM = re.compile(r"\s*(?:\(([^()]*)\))?(?:\s*\|\s*[\w:]+\s*(?:\([^()]*\))?)*\s*=>")
+BINDS = re.compile(r"(?<!\w)[a-z][a-z0-9_]*\b")  # a name the arm binds; _ / _x / .. bind nothing used
 
 
 def _field(head: str, name: str) -> Optional[str]:
@@ -173,7 +179,13 @@ def code_refs(text: str, identifier: str) -> list:
     out = []
     for m in re.finditer(rf"\b{ident}\b", masked):
         ln = line_of(masked, m.start())
-        out.append((ln, bool(exists.search(lines[ln - 1]) and REFUSAL.search("\n".join(lines[ln - 1:ln + 4])))))
+        refused = bool(exists.search(lines[ln - 1]) and REFUSAL.search("\n".join(lines[ln - 1:ln + 4])))
+        arm = ARM.match(masked, m.end())
+        if arm and not BINDS.search(arm.group(1) or ""):  # R45: a non-binding arm whose body is the error
+            arrow = line_of(masked, arm.end())
+            body = masked[arm.end():len("\n".join(lines[:arrow + 3]))].split("=>")[0]  # stop at the next arm
+            refused = refused or bool(REFUSAL.search(body))
+        out.append((ln, refused))
     return out
 
 
