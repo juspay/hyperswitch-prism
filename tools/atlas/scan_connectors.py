@@ -23,8 +23,8 @@ STATUS_LIST = re.compile(r"\b(not_implemented|not_supported)\s*:\s*\[")
 STATUS = {"not_implemented": "stub", "not_supported": "unsupported"}
 STRUCT = re.compile(r"\bmacro_connector_flow_status_impls!\s*\(\s*connector\s*:\s*(\w+)")
 FN = re.compile(r"\bfn\s+(\w+)")
-# R43: a reference whose line or next 4 (masked) lines name one of these is the connector refusing the field.
-REFUSAL = re.compile(r"NotSupported|NotImplemented|not_supported|not_implemented")
+# R44: an error construction naming the exact variant (IntegrationError::NotSupported…), never a helper's name.
+REFUSAL = re.compile(r"\b\w*Error::(?:NotSupported|NotImplemented)\b")
 
 
 def _field(head: str, name: str) -> Optional[str]:
@@ -162,14 +162,18 @@ def references(repo: Path, conn: dict, identifiers: list[str]) -> dict[str, bool
 
 
 def code_refs(text: str, identifier: str) -> list:
-    """(line, refused) for each whole-word identifier in the masked text (comments and strings don't count); refused
-    when that line or one of the next 4 names a not-supported / not-implemented error (R43)."""
+    """(line, refused) for each whole-word identifier in the masked text (comments and strings don't count). R44:
+    refused only when its line is an existence check on it (`<id>[.as_ref()].is_some()` / `.is_some_and(`, or
+    `if let Some(…` naming it) and that line or one of the next 4 constructs a `…Error::NotSupported / NotImplemented`.
+    Anything else (a bound match arm, `== Some(true)`…) is a read."""
     masked = mask(text)
     lines = masked.split("\n")
+    ident = re.escape(identifier)
+    exists = re.compile(rf"\b{ident}(?:\s*\.\s*as_ref\(\))?\s*\.\s*is_some(?:_and)?\s*\(|\bif\s+let\s+Some\s*\(.*\b{ident}\b")
     out = []
-    for m in re.finditer(rf"\b{re.escape(identifier)}\b", masked):
+    for m in re.finditer(rf"\b{ident}\b", masked):
         ln = line_of(masked, m.start())
-        out.append((ln, REFUSAL.search("\n".join(lines[ln - 1:ln + 4])) is not None))
+        out.append((ln, bool(exists.search(lines[ln - 1]) and REFUSAL.search("\n".join(lines[ln - 1:ln + 4])))))
     return out
 
 

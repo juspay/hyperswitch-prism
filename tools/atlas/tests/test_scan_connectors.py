@@ -398,8 +398,31 @@ class ScanConnectorsTest(unittest.TestCase):
     def test_refusal(self):  # R43: shaped like novalnet/transformers.rs:373-391
         self.assertEqual(code_refs(REFUSAL_FIXTURE, "authentication_data"), [(3, True)])  # the string mention is masked
         self.assertEqual(code_refs(READ_FIXTURE, "authentication_data"), [(1, False)])
-        self.assertEqual(code_refs("x.authentication_data.is_some();\n\n\n\n\nErr(NotSupported)", "authentication_data"),
-                         [(1, False)])  # 5 lines on is out of the window
+        self.assertEqual(code_refs("x.authentication_data.is_some();\n\n\n\n\nErr(IntegrationError::NotSupported)",
+                                   "authentication_data"), [(1, False)])  # 5 lines on is out of the window
+        self.assertEqual(code_refs("if let Some(a) = &req.authentication_data {\n  Err(ConnectorError::NotImplemented(x))",
+                                   "authentication_data"), [(1, True)])
+
+    def test_not_refusals(self):  # R44: only an existence check followed by an exact ::NotSupported / ::NotImplemented
+        arm = """\
+        MandateReferenceId::ConnectorMandateId(connector_mandate) => connector_mandate,
+        _ => {
+            return Err(IntegrationError::NotImplemented("other mandates".to_owned()).into());
+        }
+"""
+        helper = """\
+        if req.authentication_data.is_some() {
+            return Err(nuvei_repeat_payment_not_supported("x"));
+        }
+"""
+        compare = """\
+        if x.off_session == Some(true) {
+            return Err(IntegrationError::NotSupported { message: String::new() }.into());
+        }
+"""
+        self.assertEqual(code_refs(arm, "ConnectorMandateId"), [(1, False)])
+        self.assertEqual(code_refs(helper, "authentication_data"), [(1, False)])
+        self.assertEqual(code_refs(compare, "off_session"), [(1, False)])
 
     def test_refusals_only_when_every_reference_refuses(self):
         with tempfile.TemporaryDirectory() as d:

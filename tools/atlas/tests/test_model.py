@@ -263,6 +263,11 @@ class RealModelTest(unittest.TestCase):
         self.assertEqual(self.conn["stripe"]["support"]["repeat-cit"]["Card"], "same")
         for cid in ("elavon", "jpmorgan", "paypal", "worldpayraft"):
             self.assertEqual(self.conn[cid]["support"]["repeat-cit"]["Card"], "works", cid)
+        # R44: bound match arms, helper names and value comparisons are reads, not refusals
+        for cid, tid in (("merchante", "mit-mandate-id"), ("rapyd", "mit-mandate-id"), ("worldpayxml", "mit-mandate-id"),
+                         ("nuvei", "mit-nti"), ("nuvei", "mit-nt-nti"), ("jpmorgan", "cit-nonzero-auto"),
+                         ("jpmorgan", "cit-nonzero-manual")):
+            self.assertFalse(self.conn[cid]["reasons"][tid]["Card"]["text"].startswith("connector refuses"), (cid, tid))
 
     def test_probe_gaps_are_not_no(self):  # R31 + R32
         adyen = self.conn["adyen"]["support"]
