@@ -1,23 +1,24 @@
 import { expect } from "@playwright/test";
 import { test } from "../../../../../../framework/fixtures.js";
+import { request } from "../../../../../../framework/request.js";
 import { scenarioFromFile } from "../../../../../catalog.js";
 import {
   createAddress,
   createBrowserInfo,
   createCard,
   createCustomer,
+  createCustomerAcceptance,
   createOrderItem,
   createReference,
   testReturnUrl,
 } from "../../../../../../test-data/index.js";
-import { request } from "../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
-  title: "One-time No3DS card — manual capture, inline confirmation",
+  title: "One-time No3DS card — automatic capture, inline confirmation",
   description:
-    "Inline confirmation authorizes a new customer payment with capture_method=manual, then a full capture completes the payment.",
+    "Create and confirm a one-time No3DS card payment with a new customer, billing, shipping and order details in one API request. Verify succeeded status, the full amount received and the recorded charged attempt through UCS.",
   verifies:
-    "Check the authorized intermediate state, perform full capture, and verify the exact capture response and recorded UCS outcome. Also verify ownership, errors, amounts, checkout details and no mandate setup.",
+    "Verify customer creation and association, request details preserved in the response, full amount received with nothing left capturable, merchant and profile ownership, a single charged attempt routed through UCS.",
   requirements: {
     connectorAccount: {
       paymentMethodsEnabled: [
@@ -51,35 +52,35 @@ test(
     const orderDetails = [createOrderItem({ quantity: 2, amount: 3000 })];
     const browserInfo = createBrowserInfo();
     const payment = await report.step(
-      "Create and authorize without capture",
+      "Create and confirm with automatic capture",
       async () => {
-        const response = await payments.createPayment("initial-payment", request("payments/card-payment.json", {
-          profile_id: merchant.profileId,
-          amount: 6000,
-          currency: "USD",
-          confirm: true,
-          authentication_type: "no_three_ds",
-          capture_method: "manual",
-          payment_method: "card",
-          payment_method_type: "credit",
-          payment_method_data: { card: createCard(connector.card) },
-          billing: {
-            address: billingAddress,
-            phone,
-            email: customer.email,
-          },
-          shipping: { address: shippingAddress, phone, email: customer.email },
-          browser_info: browserInfo,
-          customer,
-          description,
-          metadata,
-          merchant_order_reference_id: orderReference,
-          order_details: orderDetails,
-          return_url: testReturnUrl,
-        }));
+        const response = await payments.createPayment(
+          "initial-payment",
+          request("payments/card-payment.json", {
+            profile_id: merchant.profileId,
+            confirm: true,
+            authentication_type: "no_three_ds",
+            capture_method: "automatic",
+            payment_method_data: { card: createCard(connector.card) },
+            billing: {
+              address: billingAddress,
+              phone,
+              email: customer.email,
+            },
+            shipping: { address: shippingAddress, phone, email: customer.email },
+            browser_info: browserInfo,
+            customer,
+            customer_acceptance: createCustomerAcceptance(),
+            setup_future_usage: null,
+            description,
+            metadata,
+            merchant_order_reference_id: orderReference,
+            order_details: orderDetails,
+          }),
+        );
 
         const expectedConfirmation = expected("confirmation-fields", {
-          status: "requires_capture",
+          status: "succeeded",
           error_code: null,
           error_message: null,
           error_details: null,
@@ -89,15 +90,15 @@ test(
           profile_id: merchant.profileId,
           connector: connector.id,
           merchant_connector_id: merchant.merchantConnectorId,
-          capture_method: "manual",
+          capture_method: "automatic",
           payment_method: "card",
           payment_method_type: "credit",
           authentication_type: "no_three_ds",
           amount: 6000,
           net_amount: 6000,
-          amount_capturable: 6000,
+          amount_capturable: 0,
           currency: "USD",
-          amount_received: null,
+          amount_received: 6000,
           setup_future_usage: null,
           next_action: null,
           mandate_id: null,
@@ -192,8 +193,9 @@ test(
       },
     );
 
-    // Read stored facts without triggering connector synchronization.
-    await report.step("Verify recorded authorization", async () => {
+    // 2. Read recorded facts for this payment and its active attempt.
+    // This does not trigger or prove a fresh processor PSync call.
+    await report.step("Verify recorded automatic payment", async () => {
       const recorded = await databaseEvidence.readPayment(payment.payment_id);
       await report.check(
         "Recorded payment outcome",
@@ -201,71 +203,10 @@ test(
           actual: recorded,
           expected: {
             gateway: "unified_connector_service",
-            attemptStatus: "authorized",
-            connectorTransactionIdPresent: true,
-            customerRecordExists: true,
-          },
-        },
-        ({ actual, expected }) => expect(actual).toEqual(expected),
-      );
-    });
-
-    await report.step("Capture the full authorized amount", async () => {
-      const response = await payments.capturePayment(
-        "full-capture",
-        payment.payment_id,
-        request("payments/capture.json", {
-          amount_to_capture: 6000,
-          statement_descriptor_prefix: "SYNTHETIC",
-          statement_descriptor_suffix: "E2E",
-        }),
-      );
-      const expectedCapture = expected("capture-fields", {
-        status: "succeeded",
-        amount: 6000,
-        currency: "USD",
-        amount_capturable: 0,
-        amount_received: 6000,
-        error_code: null,
-        error_message: null,
-        connector: connector.id,
-        capture_method: "manual",
-      });
-      await report.check(
-        "Capture response",
-        {
-          actual: Object.fromEntries(
-            Object.keys(expectedCapture).map((field) => [
-              field,
-              response[field],
-            ]),
-          ),
-          expected: expectedCapture,
-        },
-        ({ actual, expected }) => expect(actual).toMatchObject(expected),
-      );
-      await report.check(
-        "Capture identity",
-        {
-          actual: response.payment_id === payment.payment_id,
-          expected: true,
-        },
-        ({ actual, expected }) => expect(actual).toBe(expected),
-      );
-    });
-
-    await report.step("Verify recorded capture response", async () => {
-      const recorded = await databaseEvidence.readPayment(payment.payment_id);
-      await report.check(
-        "Captured attempt",
-        {
-          actual: recorded,
-          expected: expected("capture-recorded-outcome", {
-            gateway: "unified_connector_service",
             attemptStatus: "charged",
             connectorTransactionIdPresent: true,
             customerRecordExists: true,
-          }),
+          },
         },
         ({ actual, expected }) => expect(actual).toEqual(expected),
       );
