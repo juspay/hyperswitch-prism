@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools/atlas"))
@@ -66,7 +67,18 @@ class ProbeDataTest(unittest.TestCase):
     def test_run_probe_raises_on_failure(self):
         with tempfile.TemporaryDirectory() as tmp:  # no Cargo.toml here, so cargo exits non-zero
             with self.assertRaisesRegex(RuntimeError, "Cargo.toml"):
-                run_probe(Path(tmp), Path(tmp, "out"))
+                run_probe(Path(tmp), Path(tmp, "tools/atlas/.cache/probe"))
+
+    def test_run_probe_refuses_dir_outside_cache(self):  # R24: the stale-json sweep must never reach tracked files
+        tracked = REPO / "data" / "field_probe"
+        before = sorted((p.name, p.stat().st_mtime_ns) for p in tracked.iterdir())
+        # A broken guard trips these mocks instead of deleting tracked files or running cargo.
+        with mock.patch.object(Path, "unlink", side_effect=AssertionError("run_probe deleted a file")), \
+                mock.patch("probe_data.subprocess.run", side_effect=AssertionError("run_probe ran cargo")):
+            for out in (tracked, REPO / "tools/atlas/.cache", REPO / "tools/atlas/.cache/../../../data/field_probe"):
+                with self.assertRaisesRegex(ValueError, "tools/atlas/.cache"):
+                    run_probe(REPO, out)
+        self.assertEqual(sorted((p.name, p.stat().st_mtime_ns) for p in tracked.iterdir()), before)
 
     @unittest.skipUnless(PROBE_DIR.exists(), "run the probe into tools/atlas/.cache/probe-test first")
     def test_real_probe(self):

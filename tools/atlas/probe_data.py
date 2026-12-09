@@ -19,8 +19,12 @@ FIELDS = ("status", "sample", "error", "proto_request")
 
 
 def run_probe(repo: Path, out_dir: Path) -> None:
-    """cargo run the probe with FIELD_PROBE_OUT_DIR=out_dir, so tracked data/field_probe is never written."""
-    out_dir = out_dir.resolve()
+    """cargo run the probe with FIELD_PROBE_OUT_DIR=out_dir, so tracked data/field_probe is never written.
+
+    out_dir must sit inside <repo>/tools/atlas/.cache/ (git-ignored): the run first clears the *.json there."""
+    out_dir, cache = out_dir.resolve(), (repo / "tools/atlas/.cache").resolve()
+    if cache not in out_dir.parents:
+        raise ValueError(f"probe out_dir must be inside {cache}/, got {out_dir}")
     # A connector the probe stops emitting must not linger from an older run.
     # ponytail: assumes full runs; a per-connector run (Plan 2 --connector) must not clear the dir.
     for stale in out_dir.glob("*.json"):
