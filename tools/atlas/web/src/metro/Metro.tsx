@@ -1,4 +1,5 @@
 import { useMemo, useState, type KeyboardEvent } from 'react'
+import { focusInspector } from '../inspector/Inspector'
 import { useSelection } from '../state'
 import { dashFor, typeColor } from '../theme'
 import type { Atlas, SupportState } from '../types'
@@ -81,6 +82,11 @@ export function Metro({ atlas }: { atlas: Atlas }) {
   const selectedRow = l.rows.find(r => r.typeId === typeId)
   const pickRow = (id: string) => set({ typeId: typeId === id ? undefined : id })
   const bottom = l.height - PAD_BOTTOM + 8
+  // Re-activating the open station changes no state, so focus is moved into the drawer here too.
+  const openMark = (m: Mark) => {
+    set({ typeId: m.typeId, station: m.station })
+    focusInspector()
+  }
 
   return (
     <section aria-label="Metro map" className="flex flex-col">
@@ -116,7 +122,7 @@ export function Metro({ atlas }: { atlas: Atlas }) {
 
       <div className="overflow-x-auto border-t border-rule">
         <div className="relative" style={{ width: l.width + SHIFT, height: l.height + HEAD_H }}>
-          <svg className="absolute inset-0 select-none" width={l.width + SHIFT} height={l.height + HEAD_H}
+          <svg className="pointer-events-none absolute inset-0 select-none" width={l.width + SHIFT} height={l.height + HEAD_H}
             viewBox={`${-SHIFT} ${-HEAD_H} ${l.width + SHIFT} ${l.height + HEAD_H}`} role="group" aria-label="Payment type lines">
             {/* customer's device band */}
             <rect x={-SHIFT} y={0} width={l.width + SHIFT} height={BAND_H} style={{ fill: 'var(--sunk)' }} />
@@ -139,9 +145,9 @@ export function Metro({ atlas }: { atlas: Atlas }) {
                 ? `${stationLabel.get(c.station)}: ${con?.name} ${c.state === 'works' ? 'implements it' : STATE_LABEL[c.state]}`
                 : `${stationLabel.get(c.station)}: ${c.implemented} of ${atlas.connectors.length} connectors implement it`
               return (
-                <g key={c.station}>
+                <g key={c.station} className="pointer-events-auto">
                   <title>{title}</title>
-                  <line x1={c.x} x2={c.x} y1={NODE_Y} y2={bottom} strokeWidth={1} strokeDasharray="2 4"
+                  <line x1={c.x} x2={c.x} y1={NODE_Y} y2={bottom} strokeWidth={1} strokeDasharray="2 4" pointerEvents="none"
                     style={{ stroke: 'var(--control)' }} opacity={0.5} />
                   <text x={c.x} textAnchor="middle" className="font-condensed text-[11.5px]" style={{ fill: 'var(--ink-2)' }}>
                     {lines.map((t, i) => <tspan key={i} x={c.x} y={NODE_Y - 18 - (lines.length - 1 - i) * 13}>{t}</tspan>)}
@@ -168,10 +174,8 @@ export function Metro({ atlas }: { atlas: Atlas }) {
             ))}
 
             {l.rows.map(row => (
-              <RowLine key={row.typeId} row={row} atlas={atlas} l={l} sideLabel={sideLabel} opacity={dim(row.typeId)}
-                onHover={setHover} stationLabel={stationLabel}
-                selected={typeId === row.typeId ? station : undefined}
-                open={(m: Mark) => set({ typeId: m.typeId, station: m.station })} />
+              <RowLine key={row.typeId} layer="line" row={row} atlas={atlas} l={l} sideLabel={sideLabel} opacity={dim(row.typeId)}
+                onHover={setHover} stationLabel={stationLabel} open={openMark} />
             ))}
 
             {/* origin labels sit above every line, so a rising line never hides a count */}
@@ -197,12 +201,18 @@ export function Metro({ atlas }: { atlas: Atlas }) {
                   fill="none" strokeWidth={2.5} strokeDasharray="6 5" strokeLinecap="round" style={{ stroke: color }} />
               )
             })}
+            {/* marks last: nothing drawn above can take their clicks (R38) */}
+            {l.rows.map(row => (
+              <RowLine key={row.typeId} layer="marks" row={row} atlas={atlas} l={l} sideLabel={sideLabel} opacity={dim(row.typeId)}
+                onHover={setHover} stationLabel={stationLabel}
+                selected={typeId === row.typeId ? station : undefined} open={openMark} />
+            ))}
             {[...new Set(l.branches.map(b => b.to))].map(to => {
               const b = l.branches.find(x => x.to === to)!
               const m: Mark = { typeId: b.typeId, station: to, x: b.x2, y: b.y, optional: false }
               return <MarkGlyph key={to} m={m} color={typeColor(atlas, b.typeId)} selected={station === to}
                 label={`${selectedRow?.label} can branch to ${stationLabel.get(to)}`}
-                open={() => set({ typeId: b.typeId, station: to })} />
+                open={() => openMark(m)} />
             })}
           </svg>
 
@@ -240,7 +250,9 @@ export function Metro({ atlas }: { atlas: Atlas }) {
   )
 }
 
-function RowLine({ row, atlas, l, sideLabel, opacity, onHover, stationLabel, selected, open }: {
+/** One payment type's line (layer "line") or its clickable marks (layer "marks", drawn above everything). */
+function RowLine({ layer, row, atlas, l, sideLabel, opacity, onHover, stationLabel, selected, open }: {
+  layer: 'line' | 'marks'
   row: Row
   atlas: Atlas
   l: MetroLayout
@@ -264,21 +276,27 @@ function RowLine({ row, atlas, l, sideLabel, opacity, onHover, stationLabel, sel
   const last = marks[marks.length - 1].x
   const d = pts.length > 1 ? rounded(pts) : `M${first - COL_W * 0.3},${row.y}H${first + COL_W * 0.3}`
 
+  const hover = { onMouseEnter: () => onHover(row.typeId), onMouseLeave: () => onHover(undefined) }
+  if (layer === 'marks') {
+    return (
+      <g opacity={opacity} {...hover} style={{ transition: 'opacity 120ms' }}>
+        {marks.map(m => (
+          <MarkGlyph key={m.station} m={m} color={color} muted={!!row.state && !m.state} selected={selected === m.station} open={() => open(m)}
+            label={`${row.label} at ${stationLabel.get(m.station) ?? m.station}: ${
+              m.state ? STATE_LABEL[m.state] : m.optional ? 'optional step' : 'stop'}${
+              m.state && m.state !== 'works' && row.reason ? `. ${row.reason}` : ''}`} />
+        ))}
+      </g>
+    )
+  }
   return (
-    <g opacity={opacity} onMouseEnter={() => onHover(row.typeId)} onMouseLeave={() => onHover(undefined)}
-      style={{ transition: 'opacity 120ms' }}>
+    <g opacity={opacity} {...hover} style={{ transition: 'opacity 120ms' }}>
       <rect x={Math.min(first, last) - 24} y={row.y - ROW_H / 2} width={Math.abs(last - first) + 48} height={ROW_H}
-        fill="transparent" />
+        fill="transparent" className="pointer-events-auto" />
       <path d={d} fill="none" strokeWidth={5} strokeLinecap="round" strokeLinejoin="round"
         strokeDasharray={row.discovered ? DISCOVERED_DASH : undefined} style={{ stroke: color }} />
       {bumps.filter(b => !b.rise).map(b => (
         <DeviceChip key={b.side} x={b.x} y={b.y} color={color} label={sideLabel.get(b.side) ?? b.side} />
-      ))}
-      {marks.map(m => (
-        <MarkGlyph key={m.station} m={m} color={color} muted={!!row.state && !m.state} selected={selected === m.station} open={() => open(m)}
-          label={`${row.label} at ${stationLabel.get(m.station) ?? m.station}: ${
-            m.state ? STATE_LABEL[m.state] : m.optional ? 'optional step' : 'stop'}${
-            m.state && m.state !== 'works' && row.reason ? `. ${row.reason}` : ''}`} />
       ))}
     </g>
   )
@@ -289,7 +307,7 @@ function DeviceChip({ x, y, color, label }: { x: number; y: number; color: strin
   const w = label.length * 6 + 12
   const about = `${label}: hands over to the customer's device`
   return (
-    <g tabIndex={0} role="img" aria-label={about} transform={`translate(${x},${y})`} className="group outline-none">
+    <g tabIndex={0} role="img" aria-label={about} transform={`translate(${x},${y})`} className="group pointer-events-auto outline-none">
       <title>{about}</title>
       <rect x={-10} y={-7} width={20} height={14} rx={7} strokeWidth={1.5}
         className="group-focus-visible:stroke-ink" style={{ fill: 'var(--sunk)', stroke: color }} />
@@ -340,7 +358,7 @@ function MarkGlyph({ m, color, label, selected, muted, open }: {
 }) {
   return (
     <g tabIndex={0} role="button" aria-label={label} aria-pressed={selected} onClick={open} onKeyDown={onEnter(open)}
-      transform={`translate(${m.x},${m.y})`} className="group cursor-pointer outline-none">
+      transform={`translate(${m.x},${m.y})`} className="group pointer-events-auto cursor-pointer outline-none">
       <title>{label}</title>
       <circle r={14} fill="transparent" />
       <circle r={13} fill="none" strokeWidth={2}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { loadDetail } from '../data'
 import { useSelection } from '../state'
 import { pmState, stationState } from '../support'
@@ -23,26 +23,33 @@ const STATUS_TEXT: Record<ConnectorStation['status'], string> = {
   unknown: 'unknown',
 }
 
+// ponytail: one drawer, so one module-level opener; make it per-instance if a second inspector ever exists
+let opener: Element | null = null
+
+/**
+ * Move focus into the open inspector, remembering the element it came from so Esc / Close can hand it back.
+ * The drawer calls it when its station changes; a view calls it when the user re-activates the open station,
+ * which changes no state. A no-op while no inspector is open.
+ */
+export function focusInspector() {
+  const active = document.activeElement
+  if (active && !active.closest('#inspector')) opener = active
+  document.getElementById('insp-title')?.focus()
+}
+
 /** The step inspector: what a connector builder needs at one station, as a spec sheet. */
 export function Inspector({ atlas, station }: { atlas: Atlas; station: string }) {
   const { connector, typeId, pm, set } = useSelection()
   const [tab, setTab] = useState<Tab>('call')
-  const heading = useRef<HTMLHeadingElement>(null)
-  const aside = useRef<HTMLElement>(null)
-  const opener = useRef<Element | null>(null)
   const st = atlas.stations.find(s => s.id === station)
   const con = atlas.connectors.find(c => c.id === connector)
   const type = atlas.payment_types.find(t => t.id === typeId)
 
   // Opening (or switching station from outside the drawer) moves focus in; Esc / Close hands it back to the opener.
-  useEffect(() => {
-    const active = document.activeElement
-    if (active && !aside.current?.contains(active)) opener.current = active
-    heading.current?.focus()
-  }, [station])
+  useEffect(focusInspector, [station])
   const close = () => {
     set({ station: undefined })
-    const back = opener.current
+    const back = opener
     if (back instanceof HTMLElement || back instanceof SVGElement) {
       if (back.isConnected) back.focus()
     }
@@ -54,12 +61,12 @@ export function Inspector({ atlas, station }: { atlas: Atlas; station: string })
   }
 
   return (
-    <aside ref={aside} aria-labelledby="insp-title" onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); close() } }}
+    <aside id="inspector" aria-labelledby="insp-title" onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); close() } }}
       className="flex w-[34rem] max-w-full shrink-0 flex-col border-l border-rule bg-surface">
       <header className="border-b border-rule px-5 pt-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 id="insp-title" ref={heading} tabIndex={-1} className="text-xl leading-tight font-semibold outline-none">
+            <h2 id="insp-title" tabIndex={-1} className="text-xl leading-tight font-semibold outline-none">
               {st?.label ?? station}
             </h2>
             <p className="mt-0.5 font-mono text-[13px] text-ink-2">{station}</p>
@@ -137,7 +144,7 @@ function Clamp({ text }: { text: string }) {
   const long = text.length > 180
   return (
     <span className="block">
-      <span className={`block ${long && !open ? 'line-clamp-3' : ''}`}>{text}</span>
+      <span className={long && !open ? 'line-clamp-3' : 'block'}>{text}</span>
       {long && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}
           className="mt-0.5 text-[13px] text-ink-2 underline underline-offset-2 hover:text-ink">
