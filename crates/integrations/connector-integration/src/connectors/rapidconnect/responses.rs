@@ -167,6 +167,10 @@ pub struct CreditResponse {
     pub bill_payment: Option<BillPaymentGroup>,
     #[serde(rename = "CardGrp")]
     pub card: Option<CardResponseGroup>,
+    #[serde(rename = "EcommGrp")]
+    pub ecommerce: Option<EcommerceResponseGroup>,
+    #[serde(rename = "SecrTxnGrp")]
+    pub secure_transaction: Option<SecureTransactionResponseGroup>,
     #[serde(rename = "VisaGrp")]
     pub visa: Option<VisaResponseGroup>,
     #[serde(rename = "MCGrp")]
@@ -199,6 +203,9 @@ pub struct CommonResponseGroup {
     /// ISO 4217 numeric code.
     #[serde(rename = "TxnCrncy")]
     pub currency: Option<String>,
+    /// Mastercard transaction link id, repeated on follow-ups (UMF 3.1.69).
+    #[serde(rename = "TxnLinkID")]
+    pub transaction_link_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -214,6 +221,20 @@ pub struct CardResponseGroup {
     pub avs_result: Option<String>,
     #[serde(rename = "CCVResultCode")]
     pub cvv_result: Option<CvvResult>,
+}
+
+/// Fiserv may change the indicator we sent; follow-ups repeat the returned one (UMF 19.1.1).
+#[derive(Debug, Serialize, Deserialize)]
+pub struct EcommerceResponseGroup {
+    #[serde(rename = "EcommTxnInd")]
+    pub transaction_indicator: Option<String>,
+}
+
+/// Mastercard may change the UCAF indicator we sent (UMF 19.2.7).
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SecureTransactionResponseGroup {
+    #[serde(rename = "UCAFCollectInd")]
+    pub ucaf_collection: Option<String>,
 }
 
 wire_code_enum!(
@@ -257,10 +278,22 @@ pub struct MastercardResponseGroup {
     /// Network transaction id.
     #[serde(rename = "BanknetData")]
     pub banknet_data: Option<String>,
+    #[serde(rename = "MCPOSData")]
+    pub pos_data: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DiscoverResponseGroup {
+    #[serde(rename = "DiscProcCode")]
+    pub processing_code: Option<String>,
+    #[serde(rename = "DiscPOSEntry")]
+    pub pos_entry_mode: Option<String>,
+    #[serde(rename = "DiscRespCode")]
+    pub response_code: Option<String>,
+    #[serde(rename = "DiscPOSData")]
+    pub pos_data: Option<String>,
+    #[serde(rename = "DiscTransQualifier")]
+    pub transaction_qualifier: Option<String>,
     /// Network transaction id.
     #[serde(rename = "DiscNRID")]
     pub network_reference_id: Option<String>,
@@ -268,6 +301,8 @@ pub struct DiscoverResponseGroup {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AmexResponseGroup {
+    #[serde(rename = "AmExPOSData")]
+    pub pos_data: Option<String>,
     /// Network transaction id.
     #[serde(rename = "AmExTranID")]
     pub transaction_id: Option<String>,

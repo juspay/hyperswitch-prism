@@ -1565,6 +1565,30 @@ impl ConnectorResponseHeaders for PaymentFlowData {
     }
 }
 
+/// What a follow-up operation (capture, void, reverse) knows about the original payment.
+#[derive(Debug, Clone, Default)]
+pub struct OriginalPaymentDetails {
+    pub network_transaction_id: Option<String>,
+    pub network_transaction_link_id: Option<String>,
+    /// Payment method details saved from the original authorization (auth code, payment checks).
+    pub additional_payment_data: Option<AdditionalPaymentData>,
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    pub setup_mandate_details: Option<MandateData>,
+    pub mit_category: Option<common_enums::MitCategory>,
+}
+
+impl OriginalPaymentDetails {
+    /// Whether the original payment set up a mandate with the customer present.
+    pub fn is_customer_initiated_mandate(&self) -> bool {
+        is_customer_initiated_mandate(
+            self.customer_acceptance.as_ref(),
+            self.setup_mandate_details.as_ref(),
+            self.setup_future_usage,
+        )
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PaymentVoidData {
     pub payment_method_data:
@@ -1580,6 +1604,7 @@ pub struct PaymentVoidData {
     pub metadata: Option<SecretSerdeValue>,
     pub merchant_order_id: Option<String>,
     pub split_payments: Option<SplitPaymentsDetails>,
+    pub original_payment: OriginalPaymentDetails,
 }
 
 impl PaymentVoidData {
@@ -1693,6 +1718,7 @@ pub struct PaymentsCancelPostCaptureData {
     pub payment_method_data: Option<PaymentMethodData<DefaultPCIHolder>>,
     /// Capture method of the original payment being reversed.
     pub capture_method: Option<common_enums::CaptureMethod>,
+    pub original_payment: OriginalPaymentDetails,
 }
 
 impl PaymentsCancelPostCaptureData {
@@ -3947,6 +3973,8 @@ pub struct PaymentsCaptureData {
     pub payment_method_data:
         Option<payment_method_data::PaymentMethodData<payment_method_data::DefaultPCIHolder>>,
     pub capture_money: Money,
+    /// Total amount authorized for the payment, including incremental authorizations.
+    pub payment_money: Option<Money>,
     pub currency: Currency,
     pub connector_transaction_id: ResponseId,
     pub multiple_capture_data: Option<MultipleCaptureRequestData>,
@@ -3970,6 +3998,7 @@ pub struct PaymentsCaptureData {
     pub split_settlement: Option<Box<SplitSettlement>>,
     /// Merchant-supplied settlement quote for this operation.
     pub currency_conversion_data: Option<CurrencyConversionData>,
+    pub original_payment: OriginalPaymentDetails,
 }
 
 impl Default for PaymentsCaptureData {
@@ -3981,6 +4010,8 @@ impl Default for PaymentsCaptureData {
                 MinorUnit::default(),
                 Default::default(),
             ),
+            payment_money: Default::default(),
+            original_payment: Default::default(),
             currency: Default::default(),
             connector_transaction_id: Default::default(),
             multiple_capture_data: Default::default(),

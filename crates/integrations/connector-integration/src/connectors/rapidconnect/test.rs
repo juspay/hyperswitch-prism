@@ -11,17 +11,16 @@ mod tests {
             ResponseCode, VisaFundingSource,
         },
         transformers::{
-            currency_from_numeric, ReferenceNumber, StanFlow, BILLING_LINE1, BILLING_ZIP,
+            currency_from_numeric, ReferenceNumber, Stan, BILLING_LINE1, BILLING_ZIP,
             WEBSITE_URL_VISA_DISCOVER,
         },
     };
 
     #[test]
-    fn stan_uses_flow_digit_and_last_five_id_digits() {
-        let reference = ReferenceNumber("2612192716".to_string());
-        assert_eq!(reference.stan(StanFlow::AuthorizeOrSale), "192716");
-        let short = ReferenceNumber("42".to_string());
-        assert_eq!(short.stan(StanFlow::AuthorizeOrSale), "100042");
+    fn stan_is_six_digits() {
+        let stan = Stan::random().0;
+        assert_eq!(stan.len(), 6);
+        assert!(stan.chars().all(|c| c.is_ascii_digit()));
     }
 
     #[test]

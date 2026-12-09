@@ -5,6 +5,8 @@ use hyperswitch_masking::Secret;
 use serde::Serialize;
 use serde_with::skip_serializing_none;
 
+use super::responses::CvvResult;
+
 pub(super) const XML_DECLARATION: &str = r#"<?xml version="1.0" encoding="UTF-8"?>"#;
 pub(super) const GMF_NAMESPACE: &str = "com/fiserv/Merchant/gmfV15.04";
 
@@ -95,6 +97,16 @@ pub struct CreditRequest {
     pub brand: Option<BrandGroup>,
     #[serde(rename = "CustInfoGrp")]
     pub customer_info: Option<CustomerInfoGroup>,
+    #[serde(rename = "OrigAuthGrp")]
+    pub original_authorization: Option<OriginalAuthorizationGroup>,
+}
+
+/// A value we chose, or one Fiserv returned that follow-ups must repeat as is.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum WireValue<T> {
+    Sent(T),
+    Returned(String),
 }
 
 #[skip_serializing_none]
@@ -147,6 +159,10 @@ pub struct CommonGroup {
     pub digital_wallet_indicator: Option<DigitalWalletIndicator>,
     #[serde(rename = "DigWltProgType")]
     pub digital_wallet_program: Option<DigitalWalletProgram>,
+    #[serde(rename = "TranInit")]
+    pub transaction_initiation: Option<TransactionInitiation>,
+    #[serde(rename = "TxnLinkID")]
+    pub transaction_link_id: Option<String>,
 }
 
 /// Soft descriptor: per-transaction override of Fiserv's merchant record.
@@ -169,17 +185,24 @@ pub struct MerchantOverrideGroup {
 #[derive(Debug, Serialize)]
 pub struct CardGroup {
     #[serde(rename = "AcctNum")]
-    pub account_number: Secret<String>,
+    pub account_number: Option<Secret<String>>,
     /// YYYYMM.
     #[serde(rename = "CardExpiryDate")]
-    pub expiry_date: Secret<String>,
+    pub expiry_date: Option<Secret<String>>,
     #[serde(rename = "CardType")]
     pub card_type: CardType,
+    /// The Authorization's AVS result, repeated on a Completion (UMF 3.2.4).
+    #[serde(rename = "AVSResultCode")]
+    pub avs_result: Option<String>,
     #[serde(rename = "CCVInd")]
     pub cvv_indicator: Option<CvvIndicator>,
     #[serde(rename = "CCVData")]
     pub cvv: Option<Secret<String>>,
+    /// The Authorization's CCV result, repeated on a Completion (UMF 3.2.7).
+    #[serde(rename = "CCVResultCode")]
+    pub cvv_result: Option<CvvResult>,
 }
+
 
 #[derive(Debug, Serialize)]
 pub struct TokenGroup {
@@ -192,7 +215,7 @@ pub struct TokenGroup {
 #[derive(Debug, Serialize)]
 pub struct EcommerceGroup {
     #[serde(rename = "EcommTxnInd")]
-    pub transaction_indicator: EcommerceIndicator,
+    pub transaction_indicator: WireValue<EcommerceIndicator>,
     #[serde(rename = "CustSvcPhoneNumber")]
     pub customer_service_phone_number: Option<Secret<String>>,
     #[serde(rename = "EcommURL")]
@@ -206,7 +229,7 @@ pub struct SecureTransactionGroup {
     #[serde(rename = "VisaSecrTxnAD")]
     pub visa_cryptogram: Option<Secret<String>>,
     #[serde(rename = "UCAFCollectInd")]
-    pub ucaf_collection: Option<UcafCollection>,
+    pub ucaf_collection: Option<WireValue<UcafCollection>>,
     #[serde(rename = "DiscAuthType")]
     pub discover_authentication_type: Option<DiscoverAuthenticationType>,
     #[serde(rename = "DiscSecData")]
@@ -229,30 +252,75 @@ pub enum BrandGroup {
 }
 
 #[skip_serializing_none]
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct VisaGroup {
     #[serde(rename = "ACI")]
-    pub aci: VisaAci,
+    pub aci: Option<WireValue<VisaAci>>,
+    #[serde(rename = "CardLevelResult")]
+    pub card_level_result: Option<String>,
+    #[serde(rename = "TransID")]
+    pub transaction_id: Option<String>,
     #[serde(rename = "VisaAuthInd")]
     pub auth_indicator: Option<VisaAuthIndicator>,
+    #[serde(rename = "StoredCredInd")]
+    pub stored_credential: Option<StoredCredential>,
+    #[serde(rename = "CofSchedInd")]
+    pub card_on_file_schedule: Option<CardOnFileSchedule>,
 }
 
-#[derive(Debug, Serialize)]
+#[skip_serializing_none]
+#[derive(Debug, Default, Serialize)]
 pub struct MastercardGroup {
+    #[serde(rename = "BanknetData")]
+    pub banknet_data: Option<String>,
+    #[serde(rename = "MCPOSData")]
+    pub pos_data: Option<String>,
     #[serde(rename = "FinAuthInd")]
-    pub final_auth_indicator: MastercardFinalAuth,
+    pub final_auth_indicator: Option<MastercardFinalAuth>,
+    #[serde(rename = "MCAuthInd")]
+    pub auth_indicator: Option<MastercardAuthIndicator>,
+    #[serde(rename = "StoredCredenInd")]
+    pub stored_credential: Option<StoredCredential>,
+    #[serde(rename = "CofSchdInd")]
+    pub card_on_file_schedule: Option<CardOnFileSchedule>,
+    #[serde(rename = "CITMITFrameInd")]
+    pub cit_mit_framework: Option<CitMitFramework>,
 }
 
-#[derive(Debug, Serialize)]
+#[skip_serializing_none]
+#[derive(Debug, Default, Serialize)]
 pub struct DiscoverGroup {
+    #[serde(rename = "DiscProcCode")]
+    pub processing_code: Option<String>,
+    #[serde(rename = "DiscPOSEntry")]
+    pub pos_entry_mode: Option<String>,
+    #[serde(rename = "DiscRespCode")]
+    pub response_code: Option<String>,
+    #[serde(rename = "DiscPOSData")]
+    pub pos_data: Option<String>,
+    #[serde(rename = "DiscTransQualifier")]
+    pub transaction_qualifier: Option<String>,
+    #[serde(rename = "DiscNRID")]
+    pub network_reference_id: Option<String>,
     #[serde(rename = "DiscAuthInd")]
-    pub auth_indicator: DiscoverAuthIndicator,
+    pub auth_indicator: Option<DiscoverAuthIndicator>,
+    #[serde(rename = "StoredCrdnInd")]
+    pub stored_credential: Option<StoredCredential>,
+    #[serde(rename = "CofSchInd")]
+    pub card_on_file_schedule: Option<CardOnFileSchedule>,
 }
 
-#[derive(Debug, Serialize)]
+#[skip_serializing_none]
+#[derive(Debug, Default, Serialize)]
 pub struct AmexGroup {
+    #[serde(rename = "AmExPOSData")]
+    pub pos_data: Option<String>,
+    #[serde(rename = "AmExTranID")]
+    pub transaction_id: Option<String>,
     #[serde(rename = "AmexAuthInd")]
-    pub auth_indicator: AmexAuthIndicator,
+    pub auth_indicator: Option<AmexAuthIndicator>,
+    #[serde(rename = "StoredCrdInd")]
+    pub stored_credential: Option<StoredCredential>,
 }
 
 /// AVS data.
@@ -263,6 +331,76 @@ pub struct CustomerInfoGroup {
     pub billing_address: Option<Secret<String>>,
     #[serde(rename = "AVSBillingPostalCode")]
     pub billing_postal_code: Option<Secret<String>>,
+}
+
+impl BrandGroup {
+    /// An empty brand group is left out of the message.
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Visa(group) => matches!(
+                group,
+                VisaGroup {
+                    aci: None,
+                    card_level_result: None,
+                    transaction_id: None,
+                    auth_indicator: None,
+                    stored_credential: None,
+                    card_on_file_schedule: None,
+                }
+            ),
+            Self::Mastercard(group) => matches!(
+                group,
+                MastercardGroup {
+                    banknet_data: None,
+                    pos_data: None,
+                    final_auth_indicator: None,
+                    auth_indicator: None,
+                    stored_credential: None,
+                    card_on_file_schedule: None,
+                    cit_mit_framework: None,
+                }
+            ),
+            Self::Discover(group) => matches!(
+                group,
+                DiscoverGroup {
+                    processing_code: None,
+                    pos_entry_mode: None,
+                    response_code: None,
+                    pos_data: None,
+                    transaction_qualifier: None,
+                    network_reference_id: None,
+                    auth_indicator: None,
+                    stored_credential: None,
+                    card_on_file_schedule: None,
+                }
+            ),
+            Self::Amex(group) => matches!(
+                group,
+                AmexGroup {
+                    pos_data: None,
+                    transaction_id: None,
+                    auth_indicator: None,
+                    stored_credential: None,
+                }
+            ),
+        }
+    }
+}
+
+/// The Authorization a follow-up refers to (UMF 7.1).
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct OriginalAuthorizationGroup {
+    #[serde(rename = "OrigAuthID")]
+    pub auth_id: Option<String>,
+    #[serde(rename = "OrigLocalDateTime")]
+    pub local_date_time: String,
+    #[serde(rename = "OrigTranDateTime")]
+    pub transmission_date_time: String,
+    #[serde(rename = "OrigSTAN")]
+    pub stan: String,
+    #[serde(rename = "OrigRespCode")]
+    pub response_code: Option<String>,
 }
 
 // ===== Wire values =====
@@ -376,6 +514,37 @@ pub enum UcafCollection {
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
+pub enum TransactionInitiation {
+    Customer,
+}
+
+/// First use of a stored credential.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum StoredCredential {
+    Initial,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum CardOnFileSchedule {
+    Scheduled,
+    Unscheduled,
+}
+
+/// Mastercard CIT/MIT framework value.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum CitMitFramework {
+    /// Customer-initiated, credential stored for future use.
+    #[serde(rename = "C101")]
+    CredentialOnFileSetup,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum MastercardAuthIndicator {
+    #[serde(rename = "CrdOnFile")]
+    CardOnFile,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
 pub enum DiscoverAuthenticationType {
     #[serde(rename = "1")]
     InAppCryptogram,
@@ -396,23 +565,29 @@ pub enum MastercardFinalAuth {
     Final,
 }
 
-/// Sent on an Authorization that may get incremental authorizations.
-#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize)]
 pub enum VisaAuthIndicator {
+    /// May get incremental authorizations.
     #[serde(rename = "EstAuth")]
     EstimatedAuthorization,
+    #[serde(rename = "CrdOnFile")]
+    CardOnFile,
 }
 
-/// Sent on an Authorization that may get incremental authorizations.
-#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize)]
 pub enum AmexAuthIndicator {
+    /// May get incremental authorizations.
     #[serde(rename = "EstAuth")]
     EstimatedAuthorization,
+    #[serde(rename = "CrdOnFile")]
+    CardOnFile,
 }
 
-/// Sent on an Authorization that may get incremental authorizations.
-#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize)]
 pub enum DiscoverAuthIndicator {
+    /// May get incremental authorizations.
     #[serde(rename = "PreAuth")]
     PreAuthorization,
+    #[serde(rename = "CrdOnFile")]
+    CardOnFile,
 }

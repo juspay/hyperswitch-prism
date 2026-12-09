@@ -1,6 +1,6 @@
 use std::{fmt::Debug, ops::RangeInclusive};
 
-use common_enums::{AttemptStatus, CaptureMethod, Currency, PaymentChannel};
+use common_enums::{AttemptStatus, CaptureMethod, Currency, MitCategory, PaymentChannel};
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     date_time::{self, DateFormat},
@@ -25,19 +25,22 @@ use domain_types::{
 use error_stack::{Report, ResultExt};
 use hyperswitch_masking::{PeekInterface, Secret};
 use quick_xml::se::{Serializer as XmlSerializer, TextFormat};
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
 
 use super::{
     requests::{
-        self, AmexAuthIndicator, AmexGroup, BrandGroup, CardCaptureCapability, CardGroup, CardType,
-        CommonGroup, CreditRequest, CustomerInfoGroup, CvvIndicator, DatawireClientId,
-        DatawirePayload, DatawireRequest, DatawireTransaction, DigitalWalletIndicator,
-        DigitalWalletProgram, DiscoverAuthIndicator, DiscoverAuthenticationType, DiscoverGroup,
-        EcommerceGroup, EcommerceIndicator, GmfCreditRequest, MastercardFinalAuth, MastercardGroup,
+        self, AmexAuthIndicator, AmexGroup, BrandGroup, CardCaptureCapability, CardGroup,
+        CardOnFileSchedule, CardType, CitMitFramework, CommonGroup, CreditRequest,
+        CustomerInfoGroup, CvvIndicator, DatawireClientId, DatawirePayload, DatawireRequest,
+        DatawireTransaction, DigitalWalletIndicator, DigitalWalletProgram, DiscoverAuthIndicator,
+        DiscoverAuthenticationType, DiscoverGroup, EcommerceGroup, EcommerceIndicator,
+        GmfCreditRequest, MastercardAuthIndicator, MastercardFinalAuth, MastercardGroup,
         MerchantOverrideGroup, PaymentType, PosConditionCode, PosEntryMode, SecureTransactionGroup,
-        TerminalCategory, TerminalEntryCapability, TerminalLocation, TokenGroup, TransactionType,
-        UcafCollection, VisaAci, VisaAuthIndicator, VisaGroup,
+        StoredCredential, TerminalCategory, TerminalEntryCapability, TerminalLocation, TokenGroup,
+        TransactionInitiation, TransactionType, UcafCollection, VisaAci, VisaAuthIndicator,
+        VisaGroup, WireValue,
     },
     responses::{
         CreditResponse, CvvResult, DatawireResponse, DatawireReturnCode, DatawireStatusCode,
@@ -311,10 +314,10 @@ const MERCHANT_POSTAL_CODE: FieldFormat = FieldFormat {
 };
 
 // =============================================================================
-// TRANSACTION IDENTIFIERS (D1, D11, ClientRef)
+// TRANSACTION IDENTIFIERS (D11, D19, D20, ClientRef)
 // =============================================================================
 
-/// D1: RefNum and OrderNum are the payment's reference id, unchanged.
+/// D19: RefNum and OrderNum are the payment's reference id, unchanged.
 pub(super) struct ReferenceNumber(pub(super) String);
 
 impl TryFrom<&str> for ReferenceNumber {
@@ -325,32 +328,14 @@ impl TryFrom<&str> for ReferenceNumber {
     }
 }
 
-/// First STAN digit, one per flow (see the STAN scheme).
-#[derive(Clone, Copy)]
-pub(super) enum StanFlow {
-    AuthorizeOrSale,
-}
+/// D20: a random 6-digit STAN on every flow.
+pub(super) struct Stan(pub(super) String);
 
-impl StanFlow {
-    fn digit(self) -> char {
-        match self {
-            Self::AuthorizeOrSale => '1',
-        }
-    }
-}
+impl Stan {
+    const RANGE: RangeInclusive<u32> = 1..=999_999;
 
-impl ReferenceNumber {
-    const STAN_ID_DIGITS: usize = 5;
-
-    /// STAN = flow digit + the last 5 digits of the reference id.
-    pub(super) fn stan(&self, flow: StanFlow) -> String {
-        let id = &self.0;
-        let last_digits = id
-            .len()
-            .checked_sub(Self::STAN_ID_DIGITS)
-            .and_then(|start| id.get(start..))
-            .unwrap_or(id);
-        format!("{}{last_digits:0>5}", flow.digit())
+    pub(super) fn random() -> Self {
+        Self(format!("{:06}", rand::thread_rng().gen_range(Self::RANGE)))
     }
 }
 
@@ -609,19 +594,23 @@ impl PaymentSource {
     fn card_group(&self) -> CardGroup {
         match self {
             Self::Card(card) => CardGroup {
-                account_number: card.account_number.clone(),
-                expiry_date: card.expiry_date.clone(),
+                account_number: Some(card.account_number.clone()),
+                expiry_date: Some(card.expiry_date.clone()),
                 card_type: card.card_type,
+                avs_result: None,
                 cvv_indicator: card.cvv.as_ref().map(|_| CvvIndicator::Provided),
                 cvv: card.cvv.clone(),
+                cvv_result: None,
             },
             // Decrypted wallet tokens carry no CVV.
             Self::Wallet(wallet) => CardGroup {
-                account_number: wallet.account_number.clone(),
-                expiry_date: wallet.expiry_date.clone(),
+                account_number: Some(wallet.account_number.clone()),
+                expiry_date: Some(wallet.expiry_date.clone()),
                 card_type: wallet.network.into(),
+                avs_result: None,
                 cvv_indicator: None,
                 cvv: None,
+                cvv_result: None,
             },
         }
     }
@@ -651,7 +640,7 @@ impl PaymentSource {
                         ..Default::default()
                     }),
                     WalletNetwork::Mastercard => Some(SecureTransactionGroup {
-                        ucaf_collection: Some(UcafCollection::FullyAuthenticated),
+                        ucaf_collection: Some(WireValue::Sent(UcafCollection::FullyAuthenticated)),
                         mastercard_cryptogram: cryptogram,
                         ..Default::default()
                     }),
@@ -670,11 +659,20 @@ impl PaymentSource {
 }
 
 // =============================================================================
-// TRANSACTION TYPE AND CARD-BRAND GROUP (D3, D6, D6b, D6c)
+// AUTHORIZATION KIND AND CARD-BRAND GROUP (D3, D6, D6b, D6c, D16, D38, D40)
 // =============================================================================
 
+/// The message an Authorize sends.
+#[derive(Debug, Clone, Copy)]
+enum AuthorizationKind {
+    /// Captured later by a Completion.
+    Authorization,
+    /// Authorized and captured in one message.
+    Sale,
+}
+
 // D3: manual capture sends an Authorization (captured later); automatic capture sends a Sale.
-impl TryFrom<Option<CaptureMethod>> for TransactionType {
+impl TryFrom<Option<CaptureMethod>> for AuthorizationKind {
     type Error = Report<IntegrationError>;
 
     fn try_from(capture_method: Option<CaptureMethod>) -> Result<Self, Self::Error> {
@@ -690,72 +688,184 @@ impl TryFrom<Option<CaptureMethod>> for TransactionType {
     }
 }
 
-/// Inputs that decide the card-brand group.
-struct BrandGroupInput {
+impl From<AuthorizationKind> for TransactionType {
+    fn from(kind: AuthorizationKind) -> Self {
+        match kind {
+            AuthorizationKind::Authorization => Self::Authorization,
+            AuthorizationKind::Sale => Self::Sale,
+        }
+    }
+}
+
+/// UMF 15.1.10: follow-ups keep the flag of the Authorization they settle.
+impl From<AuthorizationKind> for MastercardFinalAuth {
+    fn from(kind: AuthorizationKind) -> Self {
+        match kind {
+            AuthorizationKind::Authorization => Self::PreAuthorization,
+            AuthorizationKind::Sale => Self::Final,
+        }
+    }
+}
+
+/// D38: Recurring and Installment plans are scheduled; any other or unknown category is not.
+impl From<Option<MitCategory>> for CardOnFileSchedule {
+    fn from(category: Option<MitCategory>) -> Self {
+        match category {
+            Some(MitCategory::Recurring | MitCategory::Installment) => Self::Scheduled,
+            Some(
+                MitCategory::Unscheduled | MitCategory::Resubmission | MitCategory::Subscription,
+            )
+            | None => Self::Unscheduled,
+        }
+    }
+}
+
+/// What a follow-up repeats from its Authorization (UMF "must be present in subsequent transactions").
+struct OriginalAuthorizationValues<'a> {
+    returned: &'a ReturnedValues,
+    network_transaction_id: Option<String>,
+}
+
+/// Inputs that decide the card-brand group, on the Authorize and on its follow-ups.
+struct BrandGroupInput<'a> {
     card_type: CardType,
-    transaction_type: TransactionType,
-    request_incremental_authorization: Option<bool>,
+    /// The Authorize's message; follow-ups pass the one they settle.
+    authorization_kind: AuthorizationKind,
+    estimated_authorization: bool,
+    /// D16: set when the payment stores the card with the customer present.
+    card_on_file: Option<CardOnFileSchedule>,
+    /// Follow-ups only.
+    original: Option<OriginalAuthorizationValues<'a>>,
 }
 
-impl BrandGroupInput {
-    /// Estimated-authorization flags go only on an Authorization that may get incremental auths.
-    fn is_estimated_authorization(&self) -> bool {
-        matches!(
-            (
-                self.transaction_type,
-                self.request_incremental_authorization
-            ),
-            (TransactionType::Authorization, Some(true))
-        )
+impl BrandGroupInput<'_> {
+    fn stored_credential(&self) -> Option<StoredCredential> {
+        self.card_on_file.map(|_| StoredCredential::Initial)
+    }
+
+    fn returned(&self) -> Option<&ReturnedValues> {
+        self.original.as_ref().map(|original| original.returned)
+    }
+
+    fn network_transaction_id(&self) -> Option<String> {
+        self.original
+            .as_ref()
+            .and_then(|original| original.network_transaction_id.clone())
+    }
+
+    /// UMF 13.1.1: the Authorize asks for CPS; follow-ups repeat the ACI Visa returned.
+    fn visa_aci(&self) -> Option<WireValue<VisaAci>> {
+        match &self.original {
+            None => Some(WireValue::Sent(VisaAci::RequestsCps)),
+            Some(original) => original.returned.visa_aci.clone().map(WireValue::Returned),
+        }
+    }
+
+    // D40: Visa and Amex keep EstAuth with the stored-credential fields (UMF 13.1.13, 17.1.6).
+    fn visa_auth_indicator(&self) -> Option<VisaAuthIndicator> {
+        match (self.estimated_authorization, self.card_on_file) {
+            (true, _) => Some(VisaAuthIndicator::EstimatedAuthorization),
+            (false, Some(_)) => Some(VisaAuthIndicator::CardOnFile),
+            (false, None) => None,
+        }
+    }
+
+    fn amex_auth_indicator(&self) -> Option<AmexAuthIndicator> {
+        match (self.estimated_authorization, self.card_on_file) {
+            (true, _) => Some(AmexAuthIndicator::EstimatedAuthorization),
+            (false, Some(_)) => Some(AmexAuthIndicator::CardOnFile),
+            (false, None) => None,
+        }
+    }
+
+    // D40: Discover allows stored-credential fields only with CrdOnFile (UMF 16.1.13), so it wins.
+    fn discover_auth_indicator(&self) -> Option<DiscoverAuthIndicator> {
+        match (self.card_on_file, self.estimated_authorization) {
+            (Some(_), _) => Some(DiscoverAuthIndicator::CardOnFile),
+            (None, true) => Some(DiscoverAuthIndicator::PreAuthorization),
+            (None, false) => None,
+        }
+    }
+
+    fn visa(&self) -> VisaGroup {
+        VisaGroup {
+            aci: self.visa_aci(),
+            card_level_result: self
+                .returned()
+                .and_then(|returned| returned.visa_card_level_result.clone()),
+            transaction_id: self.network_transaction_id(),
+            auth_indicator: self.visa_auth_indicator(),
+            stored_credential: self.stored_credential(),
+            card_on_file_schedule: self.card_on_file,
+        }
+    }
+
+    fn mastercard(&self) -> MastercardGroup {
+        MastercardGroup {
+            banknet_data: self.network_transaction_id(),
+            pos_data: self
+                .returned()
+                .and_then(|returned| returned.mastercard_pos_data.clone()),
+            final_auth_indicator: Some(self.authorization_kind.into()),
+            auth_indicator: self.card_on_file.map(|_| MastercardAuthIndicator::CardOnFile),
+            stored_credential: self.stored_credential(),
+            card_on_file_schedule: self.card_on_file,
+            cit_mit_framework: self
+                .card_on_file
+                .map(|_| CitMitFramework::CredentialOnFileSetup),
+        }
+    }
+
+    fn amex(&self) -> AmexGroup {
+        AmexGroup {
+            pos_data: self
+                .returned()
+                .and_then(|returned| returned.amex_pos_data.clone()),
+            transaction_id: self.network_transaction_id(),
+            auth_indicator: self.amex_auth_indicator(),
+            stored_credential: self.stored_credential(),
+        }
+    }
+
+    fn discover(&self) -> DiscoverGroup {
+        let returned = self.returned().and_then(|returned| returned.discover.as_ref());
+        let value = |field: fn(&DiscoverReturnedValues) -> &Option<String>| {
+            returned.and_then(|discover| field(discover).clone())
+        };
+        DiscoverGroup {
+            processing_code: value(|discover| &discover.processing_code),
+            pos_entry_mode: value(|discover| &discover.pos_entry_mode),
+            response_code: value(|discover| &discover.response_code),
+            pos_data: value(|discover| &discover.pos_data),
+            transaction_qualifier: value(|discover| &discover.transaction_qualifier),
+            network_reference_id: self.network_transaction_id(),
+            auth_indicator: self.discover_auth_indicator(),
+            stored_credential: self.stored_credential(),
+            card_on_file_schedule: self.card_on_file,
+        }
     }
 }
 
-impl From<&BrandGroupInput> for Option<BrandGroup> {
-    fn from(input: &BrandGroupInput) -> Self {
-        let estimated = input.is_estimated_authorization();
-        match input.card_type {
-            CardType::Visa => Some(BrandGroup::Visa(VisaGroup {
-                aci: VisaAci::RequestsCps,
-                auth_indicator: estimated.then_some(VisaAuthIndicator::EstimatedAuthorization),
-            })),
-            CardType::MasterCard => Some(BrandGroup::Mastercard(MastercardGroup {
-                final_auth_indicator: match input.transaction_type {
-                    TransactionType::Sale => MastercardFinalAuth::Final,
-                    TransactionType::Authorization => MastercardFinalAuth::PreAuthorization,
-                },
-            })),
-            CardType::Amex => estimated.then_some(BrandGroup::Amex(AmexGroup {
-                auth_indicator: AmexAuthIndicator::EstimatedAuthorization,
-            })),
+/// The brand group, left out when it would be empty.
+impl From<&BrandGroupInput<'_>> for Option<BrandGroup> {
+    fn from(input: &BrandGroupInput<'_>) -> Self {
+        let group = match input.card_type {
+            CardType::Visa => BrandGroup::Visa(input.visa()),
+            CardType::MasterCard => BrandGroup::Mastercard(input.mastercard()),
+            CardType::Amex => BrandGroup::Amex(input.amex()),
             CardType::Discover | CardType::Diners | CardType::Jcb => {
-                estimated.then_some(BrandGroup::Discover(DiscoverGroup {
-                    auth_indicator: DiscoverAuthIndicator::PreAuthorization,
-                }))
+                BrandGroup::Discover(input.discover())
             }
-        }
+        };
+        (!group.is_empty()).then_some(group)
     }
 }
 
-/// Auth indicator sent on the Authorization; Fiserv does not echo it, follow-ups must repeat it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum SentAuthIndicator {
-    #[serde(rename = "VisaAuthInd")]
-    Visa(VisaAuthIndicator),
-    #[serde(rename = "AmexAuthInd")]
-    Amex(AmexAuthIndicator),
-    #[serde(rename = "DiscAuthInd")]
-    Discover(DiscoverAuthIndicator),
-}
-
-impl SentAuthIndicator {
-    fn from_brand_group(group: &BrandGroup) -> Option<Self> {
-        match group {
-            BrandGroup::Visa(visa) => visa.auth_indicator.map(Self::Visa),
-            BrandGroup::Amex(amex) => Some(Self::Amex(amex.auth_indicator)),
-            BrandGroup::Discover(discover) => Some(Self::Discover(discover.auth_indicator)),
-            BrandGroup::Mastercard(_) => None,
-        }
-    }
+/// D16: TranInit goes with the stored-credential fields (UMF 3.1.37).
+fn transaction_initiation(
+    card_on_file: Option<CardOnFileSchedule>,
+) -> Option<TransactionInitiation> {
+    card_on_file.map(|_| TransactionInitiation::Customer)
 }
 
 // =============================================================================
@@ -888,10 +998,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 .connector_request_reference_id
                 .as_str(),
         )?;
-        let stan = reference.stan(StanFlow::AuthorizeOrSale);
+        let stan = Stan::random().0;
         let timestamps = TransactionTimestamps::now()?;
         let source = PaymentSource::try_from(&request.payment_method_data)?;
-        let transaction_type = TransactionType::try_from(request.capture_method)?;
+        let authorization_kind = AuthorizationKind::try_from(request.capture_method)?;
+        let card_on_file = request
+            .is_customer_initiated_mandate_payment()
+            .then(|| CardOnFileSchedule::from(request.mit_category.clone()));
         let amount =
             AMOUNT.checked(RapidconnectAmountConvertor::convert(&request.money)?.to_string())?;
 
@@ -900,7 +1013,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             credit_request: CreditRequest {
                 common: CommonGroup {
                     payment_type: PaymentType::Credit,
-                    transaction_type,
+                    transaction_type: authorization_kind.into(),
                     local_date_time: timestamps.local,
                     transmission_date_time: timestamps.transmission,
                     stan: stan.clone(),
@@ -921,12 +1034,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     group_id: auth.group_id.clone(),
                     digital_wallet_indicator: source.digital_wallet_indicator(),
                     digital_wallet_program: source.digital_wallet_program(),
+                    transaction_initiation: transaction_initiation(card_on_file),
+                    transaction_link_id: None,
                 },
                 merchant_override: auth.merchant_record.group()?,
                 card: source.card_group(),
                 token: source.token_group(),
                 ecommerce: EcommerceGroup {
-                    transaction_indicator: source.ecommerce_indicator(),
+                    transaction_indicator: WireValue::Sent(source.ecommerce_indicator()),
                     customer_service_phone_number: auth
                         .merchant_record
                         .customer_service_phone_number()?,
@@ -935,10 +1050,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 secure_transaction: source.secure_transaction_group(),
                 brand: Option::<BrandGroup>::from(&BrandGroupInput {
                     card_type: source.card_type(),
-                    transaction_type,
-                    request_incremental_authorization: request.request_incremental_authorization,
+                    authorization_kind,
+                    estimated_authorization: is_estimated_authorization(
+                        authorization_kind,
+                        request.request_incremental_authorization,
+                    ),
+                    card_on_file,
+                    original: None,
                 }),
                 customer_info: customer_info_group(&router_data.resource_common_data)?,
+                original_authorization: None,
             },
         };
 
@@ -1020,9 +1141,37 @@ pub struct RapidconnectAuthMetadata {
     pub local_date_time: String,
     pub transmission_date_time: String,
     pub response_code: ResponseCode,
-    /// Visa ACI as returned, which differs from the one sent.
+    /// D6b/D6c: whether the brand's estimated-authorization indicator was sent.
+    pub estimated_authorization: bool,
+    pub returned: ReturnedValues,
+}
+
+/// D26, D33: values Fiserv returned that follow-ups must repeat unchanged.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ReturnedValues {
+    /// UMF 19.1.1.
+    pub ecommerce_indicator: Option<String>,
+    /// UMF 19.2.7.
+    pub ucaf_collection: Option<String>,
+    /// UMF 13.1.1: differs from the ACI sent.
     pub visa_aci: Option<String>,
-    pub auth_indicator: Option<SentAuthIndicator>,
+    /// UMF 13.1.3, kept with its trailing spaces.
+    pub visa_card_level_result: Option<String>,
+    /// UMF 15.1.6.
+    pub mastercard_pos_data: Option<String>,
+    /// UMF 17.1.1.
+    pub amex_pos_data: Option<String>,
+    pub discover: Option<DiscoverReturnedValues>,
+}
+
+/// UMF 16.1.1-16.1.5.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscoverReturnedValues {
+    pub processing_code: Option<String>,
+    pub pos_entry_mode: Option<String>,
+    pub response_code: Option<String>,
+    pub pos_data: Option<String>,
+    pub transaction_qualifier: Option<String>,
 }
 
 /// AVS and CVV results, stored as payment checks.
@@ -1167,20 +1316,20 @@ fn declined(
 /// Layer 3 (D15a): the attempt status for a Rapid Connect response code.
 fn approved_status(
     response_code: &ResponseCode,
-    transaction_type: TransactionType,
+    authorization_kind: AuthorizationKind,
 ) -> Option<AttemptStatus> {
-    match (response_code, transaction_type) {
-        (ResponseCode::Approved | ResponseCode::ApprovedVip, TransactionType::Sale) => {
+    match (response_code, authorization_kind) {
+        (ResponseCode::Approved | ResponseCode::ApprovedVip, AuthorizationKind::Sale) => {
             Some(AttemptStatus::Charged)
         }
-        (ResponseCode::Approved | ResponseCode::ApprovedVip, TransactionType::Authorization) => {
+        (ResponseCode::Approved | ResponseCode::ApprovedVip, AuthorizationKind::Authorization) => {
             Some(AttemptStatus::Authorized)
         }
         // Never requested (D15d); the integrity check catches the lower amount.
-        (ResponseCode::PartiallyApproved, TransactionType::Sale) => {
+        (ResponseCode::PartiallyApproved, AuthorizationKind::Sale) => {
             Some(AttemptStatus::PartialCharged)
         }
-        (ResponseCode::PartiallyApproved, TransactionType::Authorization) => {
+        (ResponseCode::PartiallyApproved, AuthorizationKind::Authorization) => {
             Some(AttemptStatus::PartiallyAuthorized)
         }
         (ResponseCode::IssuerTimedOut | ResponseCode::Unrecognized(_), _) => None,
@@ -1255,6 +1404,39 @@ impl CreditResponse {
                     .as_ref()
                     .and_then(|discover| discover.network_reference_id.clone())
             })
+    }
+
+    fn network_transaction_link_id(&self) -> Option<String> {
+        self.common
+            .as_ref()
+            .and_then(|common| common.transaction_link_id.clone())
+    }
+
+    fn returned_values(&self) -> ReturnedValues {
+        ReturnedValues {
+            ecommerce_indicator: self
+                .ecommerce
+                .as_ref()
+                .and_then(|ecommerce| ecommerce.transaction_indicator.clone()),
+            ucaf_collection: self
+                .secure_transaction
+                .as_ref()
+                .and_then(|secure| secure.ucaf_collection.clone()),
+            visa_aci: self.visa.as_ref().and_then(|visa| visa.aci.clone()),
+            visa_card_level_result: self
+                .visa
+                .as_ref()
+                .and_then(|visa| visa.card_level_result.clone()),
+            mastercard_pos_data: self.mastercard.as_ref().and_then(|mc| mc.pos_data.clone()),
+            amex_pos_data: self.amex.as_ref().and_then(|amex| amex.pos_data.clone()),
+            discover: self.discover.as_ref().map(|discover| DiscoverReturnedValues {
+                processing_code: discover.processing_code.clone(),
+                pos_entry_mode: discover.pos_entry_mode.clone(),
+                response_code: discover.response_code.clone(),
+                pos_data: discover.pos_data.clone(),
+                transaction_qualifier: discover.transaction_qualifier.clone(),
+            }),
+        }
     }
 
     fn merchant_advice_code(&self) -> Option<String> {
@@ -1381,7 +1563,7 @@ struct ApprovedAuthorize<'a, T: PaymentMethodDataTypes> {
     credit: &'a CreditResponse,
     response_code: &'a ResponseCode,
     status: AttemptStatus,
-    transaction_type: TransactionType,
+    authorization_kind: AuthorizationKind,
     router_data: &'a RouterDataV2<
         Authorize,
         PaymentFlowData,
@@ -1392,10 +1574,7 @@ struct ApprovedAuthorize<'a, T: PaymentMethodDataTypes> {
 }
 
 impl<T: PaymentMethodDataTypes> ApprovedAuthorize<'_, T> {
-    fn metadata(
-        &self,
-        sent_auth_indicator: Option<SentAuthIndicator>,
-    ) -> Result<RapidconnectAuthMetadata, Report<ConnectorError>> {
+    fn metadata(&self) -> Result<RapidconnectAuthMetadata, Report<ConnectorError>> {
         let missing = |field: &str| {
             error_stack::report!(utils::response_deserialization_fail(
                 self.http_code,
@@ -1418,14 +1597,16 @@ impl<T: PaymentMethodDataTypes> ApprovedAuthorize<'_, T> {
                 .clone()
                 .ok_or_else(|| missing("TrnmsnDateTime"))?,
             response_code: self.response_code.clone(),
-            visa_aci: self.credit.visa.as_ref().and_then(|visa| visa.aci.clone()),
-            auth_indicator: sent_auth_indicator,
+            estimated_authorization: is_estimated_authorization(
+                self.authorization_kind,
+                self.router_data.request.request_incremental_authorization,
+            ),
+            returned: self.credit.returned_values(),
         })
     }
 
     fn into_router_data(
         self,
-        sent_auth_indicator: Option<SentAuthIndicator>,
     ) -> Result<
         RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         Report<ConnectorError>,
@@ -1433,16 +1614,16 @@ impl<T: PaymentMethodDataTypes> ApprovedAuthorize<'_, T> {
         let approved = approved_money(self.credit, self.http_code)?;
         let serialization_failed =
             utils::response_handling_fail_for_connector(self.http_code, CONNECTOR_NAME);
-        let metadata = serde_json::to_value(self.metadata(sent_auth_indicator)?)
+        let metadata = serde_json::to_value(self.metadata()?)
             .change_context(serialization_failed.clone())?;
         let router_data = self.router_data;
         let connector_response = self
             .credit
             .connector_response(&router_data.request.payment_method_data)
             .change_context(serialization_failed)?;
-        let (captured_money, capturable_money) = match self.transaction_type {
-            TransactionType::Sale => (Some(approved.clone()), None),
-            TransactionType::Authorization => (None, Some(approved.clone())),
+        let (captured_money, capturable_money) = match self.authorization_kind {
+            AuthorizationKind::Sale => (Some(approved.clone()), None),
+            AuthorizationKind::Authorization => (None, Some(approved.clone())),
         };
         Ok(RouterDataV2 {
             resource_common_data: PaymentFlowData {
@@ -1470,7 +1651,7 @@ impl<T: PaymentMethodDataTypes> ApprovedAuthorize<'_, T> {
                 connector_metadata: Some(metadata),
                 mandate_reference: None,
                 network_txn_id: self.credit.network_transaction_id(),
-                network_txn_link_id: None,
+                network_txn_link_id: self.credit.network_transaction_link_id(),
                 connector_response_reference_id: None,
                 incremental_authorization_allowed: None,
                 splits: None,
@@ -1482,18 +1663,15 @@ impl<T: PaymentMethodDataTypes> ApprovedAuthorize<'_, T> {
     }
 }
 
-/// The auth indicator this Authorization sent, rebuilt from the request.
-fn sent_auth_indicator<T: PaymentMethodDataTypes>(
-    request: &PaymentsAuthorizeData<T>,
-    transaction_type: TransactionType,
-) -> Result<Option<SentAuthIndicator>, Report<IntegrationError>> {
-    let source = PaymentSource::try_from(&request.payment_method_data)?;
-    let group = Option::<BrandGroup>::from(&BrandGroupInput {
-        card_type: source.card_type(),
-        transaction_type,
-        request_incremental_authorization: request.request_incremental_authorization,
-    });
-    Ok(group.as_ref().and_then(SentAuthIndicator::from_brand_group))
+/// D6b/D6c: estimated-authorization flags go only on an Authorization that may get incremental auths.
+fn is_estimated_authorization(
+    authorization_kind: AuthorizationKind,
+    request_incremental_authorization: Option<bool>,
+) -> bool {
+    matches!(
+        (authorization_kind, request_incremental_authorization),
+        (AuthorizationKind::Authorization, Some(true))
+    )
 }
 
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectAuthorizeResponse, Self>>
@@ -1516,7 +1694,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectAuthorize
                 CONNECTOR_NAME,
             ))
         };
-        let transaction_type = TransactionType::try_from(router_data.request.capture_method)
+        let authorization_kind = AuthorizationKind::try_from(router_data.request.capture_method)
             .map_err(request_failed)?;
 
         let failed = match gmf_message(&item.response, http_code)? {
@@ -1538,20 +1716,17 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectAuthorize
                             "rapidconnect: CreditResponse without RespGrp/RespCode",
                         ))
                     })?;
-                match approved_status(response_code, transaction_type) {
+                match approved_status(response_code, authorization_kind) {
                     Some(status) => {
-                        let auth_indicator =
-                            sent_auth_indicator(&router_data.request, transaction_type)
-                                .map_err(request_failed)?;
                         return ApprovedAuthorize {
                             credit,
                             response_code,
                             status,
-                            transaction_type,
+                            authorization_kind,
                             router_data,
                             http_code,
                         }
-                        .into_router_data(auth_indicator);
+                        .into_router_data();
                     }
                     None => declined(
                         failed_status(response_code),

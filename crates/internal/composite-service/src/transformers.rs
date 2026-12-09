@@ -655,6 +655,13 @@ impl
             merchant_order_id: item.merchant_order_id.clone(),
             merchant_request_id: item.merchant_request_id.clone(),
             split_payments: item.split_payments.clone(),
+            network_transaction_id: item.network_transaction_id.clone(),
+            network_transaction_link_id: item.network_transaction_link_id.clone(),
+            additional_payment_data: item.additional_payment_data.clone(),
+            setup_future_usage: item.setup_future_usage,
+            customer_acceptance: item.customer_acceptance.clone(),
+            setup_mandate_details: item.setup_mandate_details.clone(),
+            mit_category: item.mit_category,
         }
     }
 }
@@ -892,6 +899,14 @@ impl
             order_tax_amount: item.order_tax_amount,
             split_payments: item.split_payments.clone(),
             currency_conversion_data: item.currency_conversion_data.clone(),
+            payment_amount: item.payment_amount,
+            network_transaction_id: item.network_transaction_id.clone(),
+            network_transaction_link_id: item.network_transaction_link_id.clone(),
+            additional_payment_data: item.additional_payment_data.clone(),
+            setup_future_usage: item.setup_future_usage,
+            customer_acceptance: item.customer_acceptance.clone(),
+            setup_mandate_details: item.setup_mandate_details.clone(),
+            mit_category: item.mit_category,
         }
     }
 }

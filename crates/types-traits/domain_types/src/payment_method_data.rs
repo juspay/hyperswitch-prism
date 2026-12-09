@@ -2329,6 +2329,9 @@ pub struct AdditionalCardInfo {
     pub issuer_country: Option<CountryAlpha2>,
     /// Card network (e.g. Visa, Mastercard)
     pub card_network: Option<String>,
+    /// AVS and CVV results returned by the connector, in the connector's own shape
+    #[schema(value_type = Option<Object>)]
+    pub payment_checks: Option<serde_json::Value>,
 }
 
 /// Discriminated wallet variant carried by [`AdditionalPaymentData::Wallet`].

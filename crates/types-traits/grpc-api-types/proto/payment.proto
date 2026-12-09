@@ -1941,6 +1941,9 @@ message AdditionalCardInfo {
 
   // Card network (e.g. Visa, Mastercard)
   optional string card_network = 15;
+
+  // AVS and CVV results from the connector, as JSON bytes (same shape the connector returned).
+  optional bytes payment_checks = 16;
 }
 
 // Apple Pay additional data for recurring payments.
@@ -3141,6 +3144,22 @@ message PaymentServiceVoidRequest {
 
   // Original payment method, for connectors that require it again on void (e.g. Worldpay RAFT).
   optional PaymentMethod payment_method = 14;
+
+  // Network transaction id returned on the original authorization.
+  optional string network_transaction_id = 15;
+  // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
+  optional string network_transaction_link_id = 16;
+  // Payment method details saved from the original authorization (auth code, payment checks).
+  optional AdditionalPaymentData additional_payment_data = 17;
+  // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
+  optional FutureUsage setup_future_usage = 18;
+  // Customer acceptance given on the original payment.
+  optional CustomerAcceptance customer_acceptance = 19;
+  // Mandate details sent on the original payment.
+  optional SetupMandateDetails setup_mandate_details = 20;
+
+  // MIT category the original payment declared, for card-on-file schedule indicators.
+  optional MitCategory mit_category = 21;
 }
 
 // Response message for a payment void operation
@@ -3232,6 +3251,22 @@ message PaymentServiceReverseRequest {
 
   // State Information
   optional ConnectorState state = 13;
+
+  // Network transaction id returned on the original authorization.
+  optional string network_transaction_id = 14;
+  // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
+  optional string network_transaction_link_id = 15;
+  // Payment method details saved from the original authorization (auth code, payment checks).
+  optional AdditionalPaymentData additional_payment_data = 16;
+  // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
+  optional FutureUsage setup_future_usage = 17;
+  // Customer acceptance given on the original payment.
+  optional CustomerAcceptance customer_acceptance = 18;
+  // Mandate details sent on the original payment.
+  optional SetupMandateDetails setup_mandate_details = 19;
+
+  // MIT category the original payment declared, for card-on-file schedule indicators.
+  optional MitCategory mit_category = 20;
 }
 
 // Response message for reversing a captured payment if not yet settled (similar
@@ -3472,6 +3507,26 @@ message PaymentServiceCaptureRequest {
   // flight details. Populated by the caller (for example, Euler Txns from booking
   // data) and forwarded by the composite capture flow to the connector.
   optional DomainData domain_data = 20;
+
+  // Total amount authorized for the payment, including any incremental authorizations.
+  // For connectors that must send the authorized amount again on capture (e.g. Rapid Connect TotalAuthAmt).
+  optional Money payment_amount = 21;
+
+  // Network transaction id returned on the original authorization.
+  optional string network_transaction_id = 22;
+  // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
+  optional string network_transaction_link_id = 23;
+  // Payment method details saved from the original authorization (auth code, payment checks).
+  optional AdditionalPaymentData additional_payment_data = 24;
+  // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
+  optional FutureUsage setup_future_usage = 25;
+  // Customer acceptance given on the original payment.
+  optional CustomerAcceptance customer_acceptance = 26;
+  // Mandate details sent on the original payment.
+  optional SetupMandateDetails setup_mandate_details = 27;
+
+  // MIT category the original payment declared, for card-on-file schedule indicators.
+  optional MitCategory mit_category = 28;
 }
 
 // Response message for a payment capture operation
