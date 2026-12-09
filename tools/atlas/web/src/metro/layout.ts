@@ -1,8 +1,8 @@
 import { stationState } from '../support'
 import type { Atlas, PhaseId, SupportState } from '../types'
 
-export const COL_W = 112
-export const PHASE_GAP = 28
+export const COL_W = 96
+export const PHASE_GAP = 20
 export const PAD = 180 // left gutter: row labels
 export const PAD_RIGHT = 64
 export const ROW_H = 34
@@ -15,8 +15,10 @@ const AUTHORIZE = 'PaymentService.Authorize'
 const CAPTURE = 'PaymentService.Capture'
 // After the last step, any line can take these (spec: refund / void / sync / webhook are branches).
 const AFTER = ['PaymentService.Get', 'PaymentService.Refund', 'RefundService.Get', 'EventService.ParseEvent']
-// Side steps that happen after the signal station (the customer comes back from a redirect); the rest come before.
-const SIDE_AFTER = new Set(['redirect'])
+// Side steps the customer returns from to the step after the signal station; the rest return to the signal station.
+const RETURN_AFTER = new Set(['challenge_3ds', 'redirect'])
+export const BUMP_INSET = 24 // a side step sits this far left of the mark the customer returns to
+export const BUMP_STEP = 22 // side steps returning to one mark sit side by side
 
 export interface MetroOptions {
   connector?: string
@@ -62,7 +64,8 @@ export interface MetroLayout {
   rows: Row[]
   marks: Mark[]
   bars: { station: string; x: number; y1: number; y2: number }[]
-  bumps: { typeId: string; side: string; x: number; y: number }[]
+  // a side step: inline on its row, or (rise) climbing into the device band, for the selected type only
+  bumps: { typeId: string; side: string; x: number; y: number; rise: boolean }[]
   branches: { typeId: string; from: string; to: string; x1: number; x2: number; y: number }[]
 }
 
@@ -144,13 +147,25 @@ export function layoutMetro(a: Atlas, o: MetroOptions): MetroLayout {
     })
     marks.push(...own)
 
-    // side steps rise into the device band, around the signal station
-    const anchor = Math.max(0, own.findIndex(m => m.station === t.signal.station)) // ponytail: two side steps in one gap overlap
-    for (const side of t.side_steps) {
-      const m = own[anchor]
-      if (!m) break
-      const other = SIDE_AFTER.has(side) ? (own[anchor + 1]?.x ?? m.x + COL_W) : (own[anchor - 1]?.x ?? m.x - COL_W)
-      bumps.push({ typeId: t.id, side, x: (m.x + other) / 2, y: BAND_H / 2 })
+    // side steps: just left of the mark the customer returns to (R37)
+    const sig = own.findIndex(m => m.station === t.signal.station)
+    const at = sig < 0 ? own.length - 1 : sig
+    if (own[at]) {
+      const byMark = new Map<number, string[]>()
+      for (const side of t.side_steps) {
+        const i = RETURN_AFTER.has(side) ? at + 1 : at
+        byMark.set(i, [...(byMark.get(i) ?? []), side])
+      }
+      const rise = t.id === o.typeId
+      for (const [i, sides] of byMark) {
+        // no mark after the signal station: just right of it
+        const ref = own[i]?.x ?? own[at].x + COL_W / 2 + BUMP_INSET
+        sides.forEach((side, j) => bumps.push({
+          typeId: t.id, side, rise,
+          x: ref - BUMP_INSET - (sides.length - 1 - j) * BUMP_STEP,
+          y: rise ? BAND_H / 2 : rowY,
+        }))
+      }
     }
 
     if (t.id === o.typeId) {

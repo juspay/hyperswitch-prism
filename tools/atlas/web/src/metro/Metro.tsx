@@ -42,26 +42,15 @@ function wrap(label: string, max = 15): string[] {
 
 type Bump = MetroLayout['bumps'][number]
 
-/** Clusters of bumps, in x order: a new cluster starts more than `gap` px after the last member of the previous one. */
-function cluster(bumps: Bump[], gap: number): Bump[][] {
+/** Band labels for the rises of the selected type; rises closer than 120px share one label. */
+function riseLabels(l: MetroLayout) {
   const out: Bump[][] = []
-  for (const b of [...bumps].sort((p, q) => p.x - q.x)) {
+  for (const b of l.bumps.filter(b => b.rise).sort((p, q) => p.x - q.x)) {
     const last = out[out.length - 1]
-    if (last && b.x - last[last.length - 1].x <= gap) last.push(b)
+    if (last && b.x - last[last.length - 1].x <= 120) last.push(b)
     else out.push([b])
   }
-  return out
-}
-
-/** Bumps at (nearly) one x take side-by-side lanes; bumps whose band labels would collide share one label. */
-function bumpGroups(l: MetroLayout) {
-  const lane = new Map<Bump, number>()
-  for (const c of cluster(l.bumps, 20)) c.forEach((b, i) => lane.set(b, (i - (c.length - 1) / 2) * 8))
-  const groups = cluster(l.bumps, 120).map(c => ({
-    x: c.reduce((t, b) => t + b.x, 0) / c.length,
-    sides: [...new Set(c.map(b => b.side))],
-  }))
-  return { groups, lane }
+  return out.map(c => ({ x: c.reduce((t, b) => t + b.x, 0) / c.length, sides: [...new Set(c.map(b => b.side))] }))
 }
 
 const onEnter = (go: () => void) => (e: KeyboardEvent) => {
@@ -85,7 +74,7 @@ export function Metro({ atlas }: { atlas: Atlas }) {
     () => new Map(atlas.pm_families.flatMap(f => f.pms.map(p => [p.id, p.label] as const))),
     [atlas],
   )
-  const { groups, lane } = useMemo(() => bumpGroups(l), [l])
+  const groups = useMemo(() => riseLabels(l), [l])
   const sideLabel = new Map(atlas.side_steps.map(s => [s.id, s.label]))
   const active = hover ?? typeId
   const dim = (id: string) => (active && active !== id ? 0.18 : 1)
@@ -179,7 +168,7 @@ export function Metro({ atlas }: { atlas: Atlas }) {
             ))}
 
             {l.rows.map(row => (
-              <RowLine key={row.typeId} row={row} atlas={atlas} l={l} lane={lane} opacity={dim(row.typeId)}
+              <RowLine key={row.typeId} row={row} atlas={atlas} l={l} sideLabel={sideLabel} opacity={dim(row.typeId)}
                 onHover={setHover} stationLabel={stationLabel}
                 selected={typeId === row.typeId ? station : undefined}
                 open={(m: Mark) => set({ typeId: m.typeId, station: m.station })} />
@@ -251,11 +240,11 @@ export function Metro({ atlas }: { atlas: Atlas }) {
   )
 }
 
-function RowLine({ row, atlas, l, lane, opacity, onHover, stationLabel, selected, open }: {
+function RowLine({ row, atlas, l, sideLabel, opacity, onHover, stationLabel, selected, open }: {
   row: Row
   atlas: Atlas
   l: MetroLayout
-  lane: Map<Bump, number>
+  sideLabel: Map<string, string>
   opacity: number
   onHover: (id: string | undefined) => void
   stationLabel: Map<string, string>
@@ -266,9 +255,9 @@ function RowLine({ row, atlas, l, lane, opacity, onHover, stationLabel, selected
   const marks = l.marks.filter(m => m.typeId === row.typeId)
   if (!marks.length) return null
   const pts: Pt[] = marks.map(m => ({ x: m.x, y: m.y }))
-  for (const b of l.bumps.filter(b => b.typeId === row.typeId)) {
-    const x = b.x + (lane.get(b) ?? 0)
-    pts.push({ x: x - 9, y: row.y }, { x: x - 9, y: b.y }, { x: x + 9, y: b.y }, { x: x + 9, y: row.y })
+  const bumps = l.bumps.filter(b => b.typeId === row.typeId)
+  for (const b of bumps.filter(b => b.rise)) {
+    pts.push({ x: b.x - 9, y: row.y }, { x: b.x - 9, y: b.y }, { x: b.x + 9, y: b.y }, { x: b.x + 9, y: row.y })
   }
   pts.sort((p, q) => p.x - q.x) // stable: a bump's up and down legs keep their order
   const first = marks[0].x
@@ -282,12 +271,34 @@ function RowLine({ row, atlas, l, lane, opacity, onHover, stationLabel, selected
         fill="transparent" />
       <path d={d} fill="none" strokeWidth={5} strokeLinecap="round" strokeLinejoin="round"
         strokeDasharray={row.discovered ? DISCOVERED_DASH : undefined} style={{ stroke: color }} />
+      {bumps.filter(b => !b.rise).map(b => (
+        <DeviceChip key={b.side} x={b.x} y={b.y} color={color} label={sideLabel.get(b.side) ?? b.side} />
+      ))}
       {marks.map(m => (
         <MarkGlyph key={m.station} m={m} color={color} muted={!!row.state && !m.state} selected={selected === m.station} open={() => open(m)}
           label={`${row.label} at ${stationLabel.get(m.station) ?? m.station}: ${
             m.state ? STATE_LABEL[m.state] : m.optional ? 'optional step' : 'stop'}${
             m.state && m.state !== 'works' && row.reason ? `. ${row.reason}` : ''}`} />
       ))}
+    </g>
+  )
+}
+
+/** A side step on an unselected row: a small device pill on the line, named on hover and focus (R37). */
+function DeviceChip({ x, y, color, label }: { x: number; y: number; color: string; label: string }) {
+  const w = label.length * 6 + 12
+  const about = `${label}: hands over to the customer's device`
+  return (
+    <g tabIndex={0} role="img" aria-label={about} transform={`translate(${x},${y})`} className="group outline-none">
+      <title>{about}</title>
+      <rect x={-10} y={-7} width={20} height={14} rx={7} strokeWidth={1.5}
+        className="group-focus-visible:stroke-ink" style={{ fill: 'var(--sunk)', stroke: color }} />
+      {/* a phone: the customer's device */}
+      <rect x={-3} y={-4.5} width={6} height={9} rx={1.5} fill="none" strokeWidth={1.25} style={{ stroke: 'var(--ink-2)' }} />
+      <g className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
+        <rect x={-w / 2} y={-30} width={w} height={18} rx={4} style={{ fill: 'var(--ink)' }} />
+        <text y={-17} textAnchor="middle" className="font-condensed text-[12px]" style={{ fill: 'var(--surface)' }}>{label}</text>
+      </g>
     </g>
   )
 }

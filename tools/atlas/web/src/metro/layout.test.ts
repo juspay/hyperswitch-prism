@@ -113,12 +113,30 @@ describe('layoutMetro', () => {
     expect(l.marks.every(m => m.state === undefined)).toBe(true)
   })
 
-  it('adds a bump for side steps', () => {
+  it('adds a bump for side steps, inline unless its type is selected (R37)', () => {
     const l = layoutMetro(atlas, base)
     expect(l.bumps).toHaveLength(1)
-    expect(l.bumps[0]).toMatchObject({ typeId: 'threeds', side: 'challenge_3ds', y: BAND_H / 2 })
-    const authX = l.columns[2].x
-    expect(l.bumps[0].x).toBe(authX - COL_W / 2) // before the signal station, no earlier mark
+    expect(l.bumps[0]).toMatchObject({ typeId: 'threeds', side: 'challenge_3ds', y: l.rows[2].y, rise: false })
+    const sel = layoutMetro(atlas, { ...base, typeId: 'threeds' })
+    expect(sel.bumps[0]).toMatchObject({ side: 'challenge_3ds', y: BAND_H / 2, rise: true })
+    expect(layoutMetro(atlas, { ...base, typeId: 'manual' }).bumps[0].rise).toBe(false)
+  })
+
+  it('puts a bump just left of the mark the customer returns to (R37)', () => {
+    // challenge_3ds returns to the step after the signal station: Capture
+    for (const o of [base, { ...base, connector: 'alpha' }]) {
+      const l = layoutMetro(atlas, o)
+      const next = mark(l, 'threeds', CAPTURE)!
+      const gap = next.x - l.bumps[0].x
+      expect(gap).toBeGreaterThan(0)
+      expect(gap).toBeLessThanOrEqual(COL_W / 2)
+    }
+    // wallet_sheet / external_3ds return to the signal station itself
+    const wallet = { ...atlas, payment_types: [type('w', 'wallet', [AUTH], ['wallet_sheet'])] }
+    const l = layoutMetro(wallet, base)
+    const gap = mark(l, 'w', AUTH)!.x - l.bumps[0].x
+    expect(gap).toBeGreaterThan(0)
+    expect(gap).toBeLessThanOrEqual(COL_W / 2)
   })
 
   it('always shows sign-in stations even when no row stops there', () => {
