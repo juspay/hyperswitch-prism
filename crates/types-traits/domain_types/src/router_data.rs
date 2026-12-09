@@ -1241,9 +1241,17 @@ pub enum ConnectorSpecificConfig {
     /// `merchant_id` is the gateway merchant id (used as `merchant.<id>` for
     /// the Basic-auth userid and in the `/merchant/{merchantId}/...` URL
     /// path); `shared_secret` is the API password.
+    /// American Express GCAG XML. TLS server-cert auth only — no secret key.
+    /// All fields are non-secret identifiers assigned by Amex at certification.
     Amex {
-        merchant_id: Secret<String>,
-        shared_secret: Secret<String>,
+        origin: String,
+        merchant_id: String,
+        routing_indicator: String,
+        country: String,
+        region: String,
+        merchant_category_code: String,
+        message_reason_code: Option<String>,
+        acquirer_institution_id: Option<String>,
         base_url: Option<String>,
     },
 }
@@ -1727,8 +1735,12 @@ impl ConnectorSpecificConfig {
             Kgp { api_key },
             Ipay { username, password },
             Amex {
+                origin,
                 merchant_id,
-                shared_secret
+                routing_indicator,
+                country,
+                region,
+                merchant_category_code
             },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
@@ -2310,8 +2322,12 @@ impl ConnectorSpecificConfig {
                 Kgp { api_key },
                 Ipay { username, password },
                 Amex {
+                    origin,
                     merchant_id,
-                    shared_secret
+                    routing_indicator,
+                    country,
+                    region,
+                    merchant_category_code
                 },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
@@ -3196,8 +3212,14 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 base_url: ipay.base_url,
             }),
             AuthType::Amex(amex) => Ok(Self::Amex {
+                origin: amex.origin.ok_or_else(err)?,
                 merchant_id: amex.merchant_id.ok_or_else(err)?,
-                shared_secret: amex.shared_secret.ok_or_else(err)?,
+                routing_indicator: amex.routing_indicator.ok_or_else(err)?,
+                country: amex.country.ok_or_else(err)?,
+                region: amex.region.ok_or_else(err)?,
+                merchant_category_code: amex.merchant_category_code.ok_or_else(err)?,
+                message_reason_code: amex.message_reason_code,
+                acquirer_institution_id: amex.acquirer_institution_id,
                 base_url: amex.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
@@ -4754,17 +4776,10 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
-                // Legacy x-auth path: BodyKey's two secret slots carry
-                // merchant_id (api_key) / shared_secret (key1) — HeaderKey has
-                // only one slot, not enough for Amex's Basic-auth pair.
-                ConnectorEnum::Amex => match auth {
-                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Amex {
-                        merchant_id: api_key.clone(),
-                        shared_secret: key1.clone(),
-                        base_url: None,
-                    }),
-                    _ => Err(err().into()),
-                },
+                // Amex GCAG uses a multi-field, non-secret config bundle that the
+                // legacy key/secret `ConnectorAuthType` shapes cannot express.
+                // Only the proto `ConnectorSpecificConfig` path (above) is supported.
+                ConnectorEnum::Amex => Err(err().into()),
                 ConnectorEnum::PinelabsOnline => match auth {
                     ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::PinelabsOnline {
                         client_id: api_key.clone(),

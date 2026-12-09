@@ -6405,12 +6405,37 @@ message IpayConfig {
   optional string base_url = 50;
 }
 
+// American Express GCAG XML (Global Credit Authorization Guide) connector.
+//
+// Amex GCAG uses TLS server-cert authentication only: there is NO API key,
+// password, or request signature. Caller identity is carried by a set of
+// non-secret identifiers assigned by Amex at certification, which are sent as
+// HTTP headers and/or inside the XML `<CardTransaction>` body. Every field is
+// therefore a plain (non-secret) string.
 message AmexConfig {
-  // Gateway merchant id — used as `merchant.<merchant_id>` for the HTTP Basic
-  // auth userid, and as the `{merchantId}` URL path segment.
-  SecretString merchant_id = 1;
-  // API password — the HTTP Basic auth password.
-  SecretString shared_secret = 2;
+  // Vendor / developing-entity name agreed at certification. Sent as the HTTP
+  // `origin` header.
+  optional string origin = 1;
+  // SE / Merchant establishment number. Sent as the HTTP `MerchNbr` header and
+  // as `<CardAcceptorIdentification><MerId>` in the XML body.
+  optional string merchant_id = 2;
+  // Routing Indicator issued by Amex (`050` is the generic ATS test value).
+  // Sent as the HTTP `RtInd` header.
+  optional string routing_indicator = 3;
+  // ISO numeric country code of the acquirer, e.g. "840" for USA. Sent as the
+  // HTTP `country` header and as `<AcqInstCtryCd>` in the body.
+  optional string country = 4;
+  // Amex region code: one of `USA` / `EMEA` / `APAC` / `LAC` / `CAN`. Sent as
+  // the HTTP `region` header.
+  optional string region = 5;
+  // Merchant Category Code (MCC), e.g. "5999". Sent as `<MerCtgyCd>`.
+  optional string merchant_category_code = 6;
+  // 4-digit message-reason code assigned at certification. Required for
+  // adjustment (1220) and reversal (1420) messages; conditionally used on auth.
+  optional string message_reason_code = 7;
+  // Acquiring Institution Identification Code, echoed inside
+  // `<OriginalDataElements>` on capture/void. Assigned by Amex.
+  optional string acquirer_institution_id = 8;
   optional string base_url = 50;
 }
 
