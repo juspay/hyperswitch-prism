@@ -519,7 +519,7 @@ macros::macro_connector_implementation!(
             Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
         }
         fn get_url(&self, req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>) -> CustomResult<String, IntegrationError> {
-            Ok(format!("{}/graphql", req.resource_common_data.connectors.tesouro.base_url))
+            Ok(format!("{}/graphql", self.base_url(&req.resource_common_data.connectors)))
         }
     }
 );
@@ -546,7 +546,7 @@ macros::macro_connector_implementation!(
             Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
         }
         fn get_url(&self, req: &RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>) -> CustomResult<String, IntegrationError> {
-            Ok(format!("{}/graphql", req.resource_common_data.connectors.tesouro.base_url))
+            Ok(format!("{}/graphql", self.base_url(&req.resource_common_data.connectors)))
         }
     }
 );
@@ -573,7 +573,7 @@ macros::macro_connector_implementation!(
             Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
         }
         fn get_url(&self, req: &RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>) -> CustomResult<String, IntegrationError> {
-            Ok(format!("{}/graphql", req.resource_common_data.connectors.tesouro.base_url))
+            Ok(format!("{}/graphql", self.connector_base_url_payments(req)))
         }
     }
 );

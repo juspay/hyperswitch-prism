@@ -512,7 +512,7 @@ fn lifecycle_declines_preserve_processor_and_network_codes() {
 
 #[test]
 fn uncertain_and_partial_outcomes_are_not_reported_as_full_success() {
-    for code in ["A0001", "A0002", "E1002", "FUTURE_CODE"] {
+    for code in ["E1001", "E1002", "E1006", "E9999", "FUTURE_CODE"] {
         let capture = capture_response(
             json!({"data":{"captureAuthorization":{"captureAuthorizationResponse":transaction(code)}}}),
         );
@@ -528,6 +528,24 @@ fn uncertain_and_partial_outcomes_are_not_reported_as_full_success() {
             void.resource_common_data.status,
             AttemptStatus::VoidInitiated
         );
+    }
+    let capture = capture_response(
+        json!({"data":{"captureAuthorization":{"captureAuthorizationResponse":transaction("A0001")}}}),
+    );
+    assert_eq!(
+        capture.resource_common_data.status,
+        AttemptStatus::PartialCharged
+    );
+    assert_transaction(capture.response.expect("partial capture"));
+    for code in ["A0001", "A0002"] {
+        let void = void_response(
+            json!({"data":{"reverseTransaction":{"reverseTransactionResponse":transaction(code)}}}),
+        );
+        assert_eq!(
+            void.resource_common_data.status,
+            AttemptStatus::VoidInitiated
+        );
+        assert!(void.response.is_err());
     }
 }
 
@@ -933,6 +951,159 @@ fn first_storage_and_repeat_cit_have_distinct_entry_modes() {
 }
 
 #[test]
+fn payment_amounts_use_the_currency_from_their_money() {
+    let expected = json!({"totalAmount":12.34,"currency":"USD"});
+    let mut authorize = authorize_data(CaptureMethod::Manual);
+    authorize.currency = Currency::EUR;
+    assert_eq!(
+        authorize_request(authorize).pointer(
+            "/variables/authorizeCustomerInitiatedTransactionInput/transactionAmountDetails"
+        ),
+        Some(&expected),
+    );
+    for off_session in [false, true] {
+        let mut repeat = repeat_data();
+        repeat.currency = Currency::EUR;
+        repeat.off_session = Some(off_session);
+        let request = recurring_request(repeat).expect("recurring request");
+        let input = if off_session {
+            "authorizeRecurringInput"
+        } else {
+            "authorizeCustomerInitiatedTransactionInput"
+        };
+        assert_eq!(
+            request.pointer(&format!("/variables/{input}/transactionAmountDetails")),
+            Some(&expected)
+        );
+    }
+    let mut capture = capture_data();
+    capture.currency = Currency::EUR;
+    assert_eq!(
+        capture_request(capture)
+            .expect("capture request")
+            .pointer("/variables/captureAuthorizationInput/transactionAmountDetails"),
+        Some(&expected),
+    );
+    let mut refund = refund_data();
+    refund.currency = Currency::EUR;
+    let request = TesouroRefundRequest::try_from(TesouroRouterData {
+        connector: Tesouro::<DefaultPCIHolder>::new().clone(),
+        router_data: refund_router::<Refund, _>(refund),
+    })
+    .expect("refund request");
+    assert_eq!(
+        serde_json::to_value(request)
+            .expect("serialize refund")
+            .pointer("/variables/refundPreviousPaymentInput/transactionAmountDetails"),
+        Some(&expected),
+    );
+}
+
+#[test]
+fn recurring_metadata_fills_missing_fields_without_overwriting_stored_values() {
+    for (stored_date, feature_date, request_date, expected_date) in [
+        (None, Some("2026-01-15"), Some("2026-02-10"), "2026-01-15"),
+        (None, None, Some("2026-02-10"), "2026-02-10"),
+        (
+            Some("2026-01-01"),
+            Some("2026-01-15"),
+            Some("2026-02-10"),
+            "2026-01-01",
+        ),
+    ] {
+        let mut data = repeat_data();
+        data.mandate_reference = MandateReferenceId::ConnectorMandateId(ConnectorMandateReferenceId::new(
+            Some("token".to_string()), None, None,
+            Some(json!({"activityDate":stored_date,"expirationMonth":"07","expirationYear":"2030"}).into()),
+            Some("cit".to_string()), None, None,
+        ));
+        data.connector_feature_data = Some(
+            json!({"paymentId":"cit","activityDate":feature_date,"expirationYear":"2040"}).into(),
+        );
+        data.metadata = Some(json!({"originalPurchaseDate":request_date}).into());
+        let request = recurring_request(data).expect("fallback original date");
+        let input = request
+            .pointer("/variables/authorizeRecurringInput")
+            .expect("MIT input");
+        assert_eq!(
+            input.get("originalPurchaseDate"),
+            Some(&json!(expected_date))
+        );
+        assert_eq!(
+            input.pointer("/paymentMethodDetails/acquirerTokenDetails/expirationYear"),
+            Some(&json!("2030"))
+        );
+    }
+}
+
+#[test]
+fn documented_validation_errors_fail_but_unknown_errors_remain_pending() {
+    for code in [
+        "E1003", "E1004", "E1005", "E1007", "E1008", "E1009", "E1010", "E1011", "E9999",
+    ] {
+        for in_band in [false, true] {
+            let payload = if in_band {
+                json!({"errors":[{"message":"request rejected","processorResponseCode":code,"transactionId":"operation-id"}]})
+            } else {
+                json!({"captureAuthorizationResponse":transaction(code)})
+            };
+            let result = capture_response(json!({"data":{"captureAuthorization":payload}}));
+            assert_eq!(
+                result.resource_common_data.status,
+                if code == "E9999" {
+                    AttemptStatus::CaptureInitiated
+                } else {
+                    AttemptStatus::CaptureFailed
+                }
+            );
+            assert_eq!(result.response.expect_err("processor error").code, code);
+        }
+    }
+}
+
+#[test]
+fn partial_and_purchase_approvals_are_preserved_by_authorize_repeat_and_sync() {
+    for (capture_method, partial_status, approved_status) in [
+        (
+            CaptureMethod::Manual,
+            AttemptStatus::PartiallyAuthorized,
+            AttemptStatus::Authorized,
+        ),
+        (
+            CaptureMethod::Automatic,
+            AttemptStatus::PartialCharged,
+            AttemptStatus::Charged,
+        ),
+    ] {
+        for (code, expected) in [("A0001", partial_status), ("A0002", approved_status)] {
+            let result = RouterDataV2::try_from(ResponseRouterData {
+                response: serde_json::from_value::<TesouroAuthorizeResponse>(json!({"data":{"authorizeCustomerInitiatedTransaction":{"authorizationResponse":transaction(code)}}})).expect("authorization response"),
+                router_data: router_data::<Authorize, _>(authorize_data(capture_method)),
+                http_code:200,
+            }).expect("map authorization approval");
+            assert_eq!(result.resource_common_data.status, expected);
+            assert_transaction(result.response.expect("approved payment"));
+            let mut repeat = repeat_data();
+            repeat.capture_method = Some(capture_method);
+            let result = RouterDataV2::try_from(ResponseRouterData {
+                response: serde_json::from_value::<TesouroRepeatPaymentResponse>(json!({"data":{"authorizeRecurring":{"authorizationResponse":transaction(code)}}})).expect("recurring response"),
+                router_data: router_data::<RepeatPayment, _>(repeat), http_code:200,
+            }).expect("map recurring approval");
+            assert_eq!(result.resource_common_data.status, expected);
+            assert_transaction(result.response.expect("approved recurring payment"));
+            for transaction_type in [Some("AUTHORIZATION"), None] {
+                let result = RouterDataV2::try_from(ResponseRouterData {
+                    response: serde_json::from_value::<TesouroSyncResponse>(json!({"data":{"paymentTransaction":{"id":"operation-id","paymentId":"payment-id","transactionType":transaction_type,"__typename":"ApprovedAuthorization","processorResponseCode":code}}})).expect("sync approval"),
+                    router_data: router_data::<PSync, _>(PaymentsSyncData {capture_method:Some(capture_method), ..PaymentsSyncData::default()}), http_code:200,
+                }).expect("map sync approval");
+                assert_eq!(result.resource_common_data.status, expected);
+                assert_transaction(result.response.expect("synced approval"));
+            }
+        }
+    }
+}
+
+#[test]
 fn saved_connector_token_remains_customer_initiated() {
     for mode in [CaptureMethod::Manual, CaptureMethod::Automatic] {
         let mut data = authorize_data(mode);
@@ -1026,10 +1197,15 @@ fn authorization_preserves_network_id_mandate_and_error_precedence() {
                 PaymentsResponseData::TransactionResponse {
                     mandate_reference: Some(mandate),
                     network_txn_id,
+                    connector_metadata,
                     incremental_authorization_allowed,
                     ..
                 } => {
                     assert_eq!(network_txn_id.as_deref(), Some("network-id"));
+                    assert_eq!(
+                        connector_metadata,
+                        Some(json!({"paymentId":"payment-id", "activityDate":"2026-01-15"}))
+                    );
                     assert_eq!(incremental_authorization_allowed, Some(true));
                     assert_eq!(
                         mandate.connector_mandate_request_reference_id.as_deref(),

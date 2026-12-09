@@ -714,7 +714,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         payment_method_details,
                         transaction_amount_details: TransactionAmountDetails {
                             total_amount: amount,
-                            currency: router_data.request.currency,
+                            currency: router_data.request.money.currency(),
                         },
                         automatic_capture: if auto_capture {
                             TesouroAutomaticCapture::OnApproval
@@ -771,7 +771,7 @@ enum TesouroRepeatPaymentVariables<T: PaymentMethodDataTypes> {
     MerchantInitiated(TesouroRecurringVariables<T>),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TesouroMandateMetadata {
     /// CIT `activityDate`, replayed as `originalPurchaseDate` on the MIT. Optional because the
@@ -791,6 +791,47 @@ pub struct TesouroMandateMetadata {
     pub expiration_year: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wallet_type: Option<TesouroWalletType>,
+}
+
+fn recurring_mandate_metadata<T: PaymentMethodDataTypes>(
+    request: &RepeatPaymentData<T>,
+) -> Result<TesouroMandateMetadata, Error> {
+    let stored_metadata = match &request.mandate_reference {
+        MandateReferenceId::ConnectorMandateId(reference) => reference.get_mandate_metadata(),
+        _ => request
+            .recurring_mandate_payment_data
+            .as_ref()
+            .and_then(|data| data.mandate_metadata.clone()),
+    };
+    let mut metadata = TesouroMandateMetadata::default();
+    for source in [
+        stored_metadata,
+        request.connector_feature_data.clone(),
+        request.metadata.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let fallback: TesouroMandateMetadata = to_connector_meta_from_secret(Some(source))
+            .change_context(IntegrationError::InvalidConnectorConfig {
+                config: "mandate_metadata",
+                context: integration_ctx(
+                    "Tesouro recurring charges require original CIT metadata",
+                    "Supply activityDate (or originalPurchaseDate) in mandate metadata, connector_feature_data or request metadata; connector tokens also require their stored expiry",
+                ),
+            })?;
+        metadata.activity_date = metadata.activity_date.or(fallback.activity_date);
+        metadata.expiration_month = metadata.expiration_month.or(fallback.expiration_month);
+        metadata.expiration_year = metadata.expiration_year.or(fallback.expiration_year);
+        metadata.wallet_type = metadata.wallet_type.or(fallback.wallet_type);
+        if metadata.activity_date.is_some()
+            && metadata.expiration_month.is_some()
+            && metadata.expiration_year.is_some()
+        {
+            break;
+        }
+    }
+    Ok(metadata)
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -862,7 +903,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                                 )?,
                                 transaction_amount_details: TransactionAmountDetails {
                                     total_amount: TesouroAmountConvertor::convert(&request.money)?,
-                                    currency: request.currency,
+                                    currency: request.money.currency(),
                                 },
                                 automatic_capture: if request.is_auto_capture() {
                                     TesouroAutomaticCapture::OnApproval
@@ -882,20 +923,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 ),
             });
         }
-        let stored_metadata = match &request.mandate_reference {
-            MandateReferenceId::ConnectorMandateId(reference) => reference.get_mandate_metadata(),
-            _ => request
-                .recurring_mandate_payment_data
-                .as_ref()
-                .and_then(|data| data.mandate_metadata.clone()),
-        }
-        .or_else(|| request.connector_feature_data.clone())
-        .or_else(|| request.metadata.clone());
-        let metadata: TesouroMandateMetadata = to_connector_meta_from_secret(stored_metadata)
-            .change_context(IntegrationError::InvalidConnectorConfig {
-                config: "mandate_metadata",
-                context: integration_ctx("Tesouro recurring charges require original CIT metadata", "Supply activityDate (or originalPurchaseDate) in mandate metadata, connector_feature_data or request metadata; connector tokens also require their stored expiry"),
-            })?;
+        let metadata = recurring_mandate_metadata(request)?;
         let original_purchase_date = get_original_purchase_date(&metadata)?;
         let wallet_type =
             get_wallet_type(&request.payment_method_data, request.payment_method_type)
@@ -1008,7 +1036,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         payment_method_details,
                         transaction_amount_details: TransactionAmountDetails {
                             total_amount: TesouroAmountConvertor::convert(&request.money)?,
-                            currency: request.currency,
+                            currency: request.money.currency(),
                         },
                         automatic_capture: if request.is_auto_capture() {
                             TesouroAutomaticCapture::OnApproval
@@ -1112,6 +1140,8 @@ pub struct TesouroTransactionErrorData {
 #[serde(rename_all = "camelCase")]
 pub struct TesouroTransactionMetadata {
     pub payment_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_date: Option<String>,
 }
 
 // ---- error response for HTTP/build_error_response path ----
@@ -1343,11 +1373,16 @@ fn top_level_error<R>(
 fn success_transaction_response(
     transaction_id: String,
     payment_id: Option<String>,
+    activity_date: Option<String>,
     mandate_reference: Option<MandateReference>,
     http_code: u16,
 ) -> PaymentsResponseData {
-    let connector_metadata =
-        payment_id.map(|payment_id| serde_json::json!(TesouroTransactionMetadata { payment_id }));
+    let connector_metadata = payment_id.map(|payment_id| {
+        serde_json::json!(TesouroTransactionMetadata {
+            payment_id,
+            activity_date,
+        })
+    });
     PaymentsResponseData::TransactionResponse {
         resource_id: ResponseId::ConnectorTransactionId(transaction_id),
         redirection_data: None,
@@ -1447,7 +1482,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TesouroAuthorizeRespo
             errors,
             item.response.errors,
             item.http_code,
-            TesouroResponseKind::Payment,
+            TesouroResponseKind::Authorization,
         )?;
         let (status, mut response) = result.into_payment_outcome(
             TesouroLifecycleFlow::Authorize { auto_capture },
@@ -1507,7 +1542,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TesouroRepeatPaymentR
             errors,
             item.response.errors,
             item.http_code,
-            TesouroResponseKind::Payment,
+            TesouroResponseKind::Authorization,
         )?;
         let (status, mut response) = result.into_payment_outcome(
             TesouroLifecycleFlow::Authorize { auto_capture },
@@ -1676,6 +1711,7 @@ impl TryFrom<ResponseRouterData<TesouroSyncResponse, Self>>
                     transaction.id,
                     transaction.payment_id,
                     None,
+                    None,
                     item.http_code,
                 ))
             };
@@ -1767,7 +1803,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                                 "Provide capture_money in the currency's minor units and use a supported currency",
                             ),
                         })?,
-                        currency: router_data.request.currency,
+                        currency: router_data.request.capture_money.currency(),
                     },
                 },
             },
@@ -1904,6 +1940,16 @@ enum TesouroLifecycleFlow {
 }
 
 impl TesouroLifecycleFlow {
+    fn partial_status(self) -> AttemptStatus {
+        match self {
+            Self::Authorize {
+                auto_capture: false,
+            } => AttemptStatus::PartiallyAuthorized,
+            Self::Authorize { auto_capture: true } | Self::Capture => AttemptStatus::PartialCharged,
+            Self::Verification | Self::Void => self.pending_status(),
+        }
+    }
+
     fn success_status(self) -> AttemptStatus {
         match self {
             Self::Authorize { auto_capture: true } | Self::Verification | Self::Capture => {
@@ -1947,7 +1993,10 @@ impl TesouroLifecycleFlow {
             errors,
             root_errors,
             http_code,
-            TesouroResponseKind::Payment,
+            match self {
+                Self::Capture => TesouroResponseKind::Capture,
+                _ => TesouroResponseKind::Payment,
+            },
         )?;
         Ok(result.into_payment_outcome(self, (None, None), None, http_code))
     }
@@ -2085,7 +2134,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     transaction_reference: format!("refund_{reference}"),
                     transaction_amount_details: TransactionAmountDetails {
                         total_amount: TesouroAmountConvertor::convert(&data.request.refund_money)?,
-                        currency: data.request.currency,
+                        currency: data.request.refund_money.currency(),
                     },
                 },
             },
@@ -2163,7 +2212,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     transaction_reference: format!("incr_{reference}"),
                     transaction_amount_details: TransactionAmountDetails {
                         total_amount: TesouroAmountConvertor::convert(additional_money)?,
-                        currency: data.request.currency,
+                        currency: additional_money.currency(),
                     },
                 },
             },
@@ -2201,6 +2250,7 @@ pub type TesouroIncrementResponse = TesouroApiResponse<TesouroIncrementResponseD
 #[derive(Clone, Copy, PartialEq)]
 enum TesouroProcessingStatus {
     Approved,
+    PartiallyApproved,
     Failed,
     Pending,
 }
@@ -2208,9 +2258,15 @@ enum TesouroProcessingStatus {
 impl From<Option<&str>> for TesouroProcessingStatus {
     fn from(code: Option<&str>) -> Self {
         match code {
-            Some("A0000") => Self::Approved,
+            // A0002 approves the purchase but not cashback; Tesouro requests here carry no cashback.
+            Some("A0000" | "A0002") => Self::Approved,
+            Some("A0001") => Self::PartiallyApproved,
             Some("E1001" | "E1002" | "E1006") | None => Self::Pending,
-            Some(code) if code.starts_with('D') || code.starts_with('E') => Self::Failed,
+            // https://docs.tesouro.com/acquiring/reference/graphql/types/processor-response-code
+            Some("E1003" | "E1004" | "E1005" | "E1007" | "E1008" | "E1009" | "E1010" | "E1011") => {
+                Self::Failed
+            }
+            Some(code) if code.starts_with('D') => Self::Failed,
             _ => Self::Pending,
         }
     }
@@ -2256,7 +2312,10 @@ fn resolve_transaction(
                         .first()
                         .and_then(|error| error.processor_response_code.as_deref()),
                 ) {
-                    TesouroProcessingStatus::Approved => TesouroProcessingStatus::Pending,
+                    TesouroProcessingStatus::Approved
+                    | TesouroProcessingStatus::PartiallyApproved => {
+                        TesouroProcessingStatus::Pending
+                    }
                     status => status,
                 }
             };
@@ -2269,14 +2328,18 @@ fn resolve_transaction(
             (status, response)
         }
         (None, None, Some(transaction)) => {
-            let status = if matches!(response_kind, TesouroResponseKind::Verification)
-                && transaction.processor_response_code == "A0004"
-            {
-                TesouroProcessingStatus::Approved
-            } else {
-                TesouroProcessingStatus::from(Some(transaction.processor_response_code.as_str()))
+            let status = match (response_kind, transaction.processor_response_code.as_str()) {
+                (TesouroResponseKind::Verification, "A0004") => TesouroProcessingStatus::Approved,
+                (
+                    TesouroResponseKind::Payment | TesouroResponseKind::Verification,
+                    "A0001" | "A0002",
+                ) => TesouroProcessingStatus::Pending,
+                (_, code) => TesouroProcessingStatus::from(Some(code)),
             };
-            if status == TesouroProcessingStatus::Approved {
+            if matches!(
+                status,
+                TesouroProcessingStatus::Approved | TesouroProcessingStatus::PartiallyApproved
+            ) {
                 (status, Ok(transaction))
             } else {
                 let error = TesouroTransactionErrorData {
@@ -2309,7 +2372,9 @@ impl From<TesouroProcessingStatus> for RefundStatus {
         match status {
             TesouroProcessingStatus::Approved => Self::Success,
             TesouroProcessingStatus::Failed => Self::Failure,
-            TesouroProcessingStatus::Pending => Self::Pending,
+            TesouroProcessingStatus::Pending | TesouroProcessingStatus::PartiallyApproved => {
+                Self::Pending
+            }
         }
     }
 }
@@ -2319,7 +2384,9 @@ impl From<TesouroProcessingStatus> for AuthorizationStatus {
         match status {
             TesouroProcessingStatus::Approved => Self::Success,
             TesouroProcessingStatus::Failed => Self::Failure,
-            TesouroProcessingStatus::Pending => Self::Unresolved,
+            TesouroProcessingStatus::Pending | TesouroProcessingStatus::PartiallyApproved => {
+                Self::Unresolved
+            }
         }
     }
 }
@@ -2445,6 +2512,12 @@ impl TesouroPaymentTransactionResponse {
         let processing_status =
             TesouroProcessingStatus::from(self.processor_response_code.as_deref());
         match (self.transaction_type.as_deref(), processing_status) {
+            (Some("AUTHORIZATION"), TesouroProcessingStatus::PartiallyApproved) => {
+                TesouroLifecycleFlow::Authorize { auto_capture }.partial_status()
+            }
+            (Some("CAPTURE" | "SALE"), TesouroProcessingStatus::PartiallyApproved) => {
+                AttemptStatus::PartialCharged
+            }
             (Some("AUTHORIZATION"), TesouroProcessingStatus::Approved) => {
                 if auto_capture {
                     AttemptStatus::Charged
@@ -2469,6 +2542,16 @@ impl TesouroPaymentTransactionResponse {
             (Some("REVERSAL"), TesouroProcessingStatus::Failed) => AttemptStatus::VoidFailed,
             (Some("REVERSAL"), _) => AttemptStatus::VoidInitiated,
             (Some(_), _) => previous_status,
+            (None, TesouroProcessingStatus::PartiallyApproved) => match self.typename {
+                TesouroSyncStatus::Authorization | TesouroSyncStatus::ApprovedAuthorization => {
+                    TesouroLifecycleFlow::Authorize { auto_capture }.partial_status()
+                }
+                TesouroSyncStatus::Capture
+                | TesouroSyncStatus::ApprovedCapture
+                | TesouroSyncStatus::Sale
+                | TesouroSyncStatus::AcceptedSale => AttemptStatus::PartialCharged,
+                _ => previous_status,
+            },
             (None, _) => map_sync_status(&self.typename, auto_capture, previous_status),
         }
     }
@@ -2687,6 +2770,8 @@ fn get_original_purchase_date(metadata: &TesouroMandateMetadata) -> Result<Strin
 #[derive(Clone, Copy)]
 enum TesouroResponseKind {
     Payment,
+    Authorization,
+    Capture,
     Verification,
 }
 
@@ -2706,6 +2791,7 @@ impl TesouroTransactionResult {
     ) -> PaymentOutcome {
         let status = match self.status {
             TesouroProcessingStatus::Approved => flow.success_status(),
+            TesouroProcessingStatus::PartiallyApproved => flow.partial_status(),
             TesouroProcessingStatus::Failed => flow.failure_status(),
             TesouroProcessingStatus::Pending => flow.pending_status(),
         };
@@ -2722,22 +2808,14 @@ impl TesouroTransactionResult {
                 let mut response = success_transaction_response(
                     transaction.transaction_id,
                     Some(transaction.payment_id),
+                    transaction.activity_date,
                     mandate_reference,
                     http_code,
                 );
-                if let PaymentsResponseData::TransactionResponse {
-                    network_txn_id,
-                    connector_metadata,
-                    ..
-                } = &mut response
+                if let PaymentsResponseData::TransactionResponse { network_txn_id, .. } =
+                    &mut response
                 {
                     *network_txn_id = transaction.network_transaction_id;
-                    if let (Some(date), Some(serde_json::Value::Object(metadata))) =
-                        (transaction.activity_date, connector_metadata)
-                    {
-                        metadata
-                            .insert("activityDate".to_string(), serde_json::Value::String(date));
-                    }
                 }
                 response
             })
