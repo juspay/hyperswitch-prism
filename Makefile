@@ -43,7 +43,7 @@ endif
 
 .PHONY: all fmt check clippy test nextest ci check-specs help \
         proto-format proto-generate proto-build proto-lint proto-clean \
-        generate certify-client-sanity field-probe docs docs-check \
+        generate certify-client-sanity field-probe docs docs-check atlas atlas-data \
         setup-connector-tests \
         grace-workspace grace-workspace-docker \
         start-grpc stop-grpc \
@@ -368,6 +368,22 @@ docs-check:
 	@echo "▶ Checking connector annotation coverage…"
 	python3 scripts/generators/docs/generate.py --check
 
+## Build Prism Atlas data (field-probe into tools/atlas/.cache, then tools/atlas/web/public/data)
+## Usage:
+##   make atlas-data                 # run field-probe, then build the data
+##   make atlas-data SKIP_PROBE=1    # reuse this tree's cached probe run when there is one
+atlas-data:
+	@echo "▶ Building Prism Atlas data…"
+	python3 tools/atlas/atlas.py build $(if $(SKIP_PROBE),--skip-probe)
+	python3 tools/atlas/atlas.py check
+
+## Build Prism Atlas data + web app and serve it on http://127.0.0.1:4317
+atlas: atlas-data
+	@echo "▶ Building the Prism Atlas web app…"
+	npm --prefix tools/atlas/web ci
+	npm --prefix tools/atlas/web run build
+	python3 tools/atlas/atlas.py serve
+
 # ── Help ───────────────────────────────────────────────────────────────────────
 # Shared shell function: detect AI editors, prompt if multiple, set up symlink
 define AI_AGENT
@@ -527,6 +543,8 @@ help:
 	@echo "Docs Targets:"
 	@echo "  docs               Run field-probe then regenerate all connector docs + all_connector.md (SKIP_PROBE=1 to skip probe)"
 	@echo "  docs-check         Report which connectors are missing annotation files"
+	@echo "  atlas              Build and serve Prism Atlas on http://127.0.0.1:4317 (SKIP_PROBE=1 to reuse the probe cache)"
+	@echo "  atlas-data         Build Prism Atlas data only (SKIP_PROBE=1 to reuse the probe cache)"
 	@echo ""
 	@echo "Certification Targets:"
 	@echo "  certify-client-sanity  Run cross-language transport parity certification"
