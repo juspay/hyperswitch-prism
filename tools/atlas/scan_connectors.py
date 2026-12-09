@@ -11,9 +11,11 @@ from typing import Optional
 from util import balanced, line_of, mask, rel, src
 
 SRC = Path("crates/integrations/connector-integration/src")
-# netcetera (the 3DS PreAuthenticate / Authenticate / PostAuthenticate connector) lives in authenticator_connectors.
-# Payout, FRM and surcharge connectors are out of scope.
-ROOTS = ["connectors", "authenticator_connectors"]
+# Root -> connector kind. netcetera (the 3DS PreAuthenticate / Authenticate / PostAuthenticate connector) lives in
+# authenticator_connectors. Payout, FRM and surcharge connectors are out of scope.
+ROOTS = {"connectors": "payment", "authenticator_connectors": "authenticator"}
+# references() skips test-only files: test.rs, tests.rs, *_test.rs, *_tests.rs and anything under test/ or tests/.
+TEST_FILE = re.compile(r"(?:^|/)(?:tests?/|(?:[^/]*_)?tests?\.rs$)")
 
 MACRO = re.compile(r"\bmacro_connector_(implementation|local_flow_implementation|flow_status_impls)!\s*\(")
 MANUAL = re.compile(r"(?m)^[ \t]*impl\b[^{;]*?\bConnectorIntegrationV2\s*<\s*(\w+)\s*,")
@@ -119,7 +121,7 @@ def parse_webhooks(text: str) -> dict:
 
 def scan_connectors(repo: Path) -> dict[str, dict]:
     out = {}
-    for root in ROOTS:
+    for root, kind in ROOTS.items():
         for path in sorted((repo / SRC / root).glob("*.rs")):
             text = path.read_text(encoding="utf-8")
             masked = mask(text)
@@ -130,7 +132,7 @@ def scan_connectors(repo: Path) -> dict[str, dict]:
                 raise ValueError(f"connector id {path.stem!r} is defined under two roots")
             file, auth = rel(repo, path), re.search(r"\bfn\s+get_auth_header\b", masked)
             out[path.stem] = {
-                "id": path.stem, "struct": struct.group(1), "file": file,
+                "id": path.stem, "kind": kind, "struct": struct.group(1), "file": file,
                 "flows": parse_flows(text, file), "pre_steps": parse_pre_steps(text),
                 "webhooks": parse_webhooks(text),
                 "auth_src": src(repo, path, line_of(text, auth.start())) if auth else None,
@@ -140,7 +142,6 @@ def scan_connectors(repo: Path) -> dict[str, dict]:
 
 
 def references(repo: Path, conn: dict, identifiers: list[str]) -> dict[str, bool]:
-    """{identifier: appears as a whole word in the connector's own files}. Plain text over every dir file, so
-    comments and test modules (<stem>/test.rs) count too."""
-    blob = "\n".join((repo / f).read_text(encoding="utf-8") for f in conn["dir_files"])
+    """{identifier: appears as a whole word in the connector's own non-test files}. Plain text, so comments count."""
+    blob = "\n".join((repo / f).read_text(encoding="utf-8") for f in conn["dir_files"] if not TEST_FILE.search(f))
     return {i: re.search(rf"\b{re.escape(i)}\b", blob) is not None for i in identifiers}

@@ -5,7 +5,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools/atlas"))
 
-from scan_connectors import parse_flows, parse_pre_steps, parse_webhooks, references, scan_connectors  # noqa: E402
+from scan_connectors import (TEST_FILE, parse_flows, parse_pre_steps, parse_webhooks, references,  # noqa: E402
+                             scan_connectors)
 from util import balanced  # noqa: E402
 
 # Verbatim excerpts of crates/integrations/connector-integration/src/connectors/<file> (line ranges as noted;
@@ -360,6 +361,19 @@ class ScanConnectorsTest(unittest.TestCase):
         self.assertNotIn("macros", C)
         self.assertEqual(C["airwallex"]["pre_steps"]["should_do_order_create"], "always")  # `true // comment`
         self.assertNotIn("should_do_access_token", C["etisalat"]["pre_steps"])  # comments, then `false`
+
+    def test_connector_kind_by_root(self):  # R15
+        self.assertEqual((C["netcetera"]["kind"], C["plaid"]["kind"], C["stripe"]["kind"]),
+                         ("authenticator", "authenticator", "payment"))
+
+    def test_references_ignore_test_files(self):  # R16
+        reads = {c["id"] for c in C.values()
+                 if references(REPO, c, ["is_stored_credential"])["is_stored_credential"]}
+        self.assertEqual(reads, {"elavon", "jpmorgan", "paypal", "tsys_transit", "worldpayraft"})
+        self.assertIn(C["adyen"]["file"][:-3] + "/test.rs", C["adyen"]["dir_files"])  # dir_files stays complete
+        skipped = ["c/test.rs", "c/tests.rs", "c/foo_test.rs", "c/recovery_tests.rs", "c/tests/x.rs", "c/test/x.rs"]
+        kept = ["c/contest.rs", "c/testing.rs", "c/test_utils.rs", "c/transformers.rs"]
+        self.assertEqual([f for f in skipped + kept if TEST_FILE.search(f)], skipped)
 
 
 if __name__ == "__main__":
