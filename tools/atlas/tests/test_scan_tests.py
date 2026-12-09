@@ -141,6 +141,10 @@ class ScanTestsTest(unittest.TestCase):
                                  'stripe.base_url = https://api.stripe.com/\n', "x.toml")
         with self.assertRaisesRegex(ValueError, r"x\.toml: no \[connectors\] entries"):
             parse_connector_urls("[server]\nport = 8000\n", "x.toml")
+        for header in ["[connectors.newpsp]", "[ connectors . newpsp ]", "[[connectors.newpsp]]"]:  # R21: never silent
+            with self.subTest(header), self.assertRaisesRegex(ValueError, r"x\.toml:3: \[connectors\.newpsp\] subtables"):
+                parse_connector_urls(f'[connectors]\na.base_url = "https://a"\n{header}\nbase_url = "https://n"\n',
+                                     "x.toml")
 
     def test_connector_url_trailing_comment(self):  # R20: valid TOML parses; only a malformed line is loud
         self.assertEqual(parse_connector_urls('[connectors]\nstripe.base_url = "https://api.stripe.com/"  # "live"\n'

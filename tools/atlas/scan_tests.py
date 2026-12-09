@@ -18,7 +18,7 @@ ENVS = ["development", "sandbox", "production"]
 # else ("bad": a spread, a template string, an escape), which raises instead of dropping an id.
 ARRAY_TOKEN = re.compile(r"""[\s,]+|//[^\n]*|/\*.*?\*/|"(?P<id>[^"\\\n]*)"|'(?P<sq_id>[^'\\\n]*)'"""
                          r"|(?P<end>\])|(?P<bad>.)", re.S)
-SECTION = re.compile(r"^\s*\[([^\]]*)\]")
+SECTION = re.compile(r"^\s*\[\[?([^\]]*)\]")  # a [table] or [[array.of.tables]] header
 # connector.key = "value", with an optional trailing comment. The value is a TOML basic string: it ends at the first
 # unescaped quote, so a quote inside the comment can't extend it, and its escapes stay raw.
 URL_LINE = re.compile(r'^([a-z0-9_]+)\.([a-z0-9_]+)\s*=\s*"((?:\\.|[^"\\])*)"\s*(?:#.*)?$')
@@ -102,12 +102,14 @@ def load_e2e_catalog(repo: Path) -> list[str]:
 
 def parse_connector_urls(text: str, file: str) -> dict[str, dict[str, tuple[str, int]]]:
     """{connector: {key: (raw value, line)}} from the [connectors] table, up to the next [section]. Blank and # lines
-    are skipped; any other line URL_LINE can't read raises."""
+    are skipped; a [connectors.<name>] subtable header, or any other line URL_LINE can't read, raises."""
     out, table = {}, None
     for n, line in enumerate(text.splitlines(), 1):
         head = SECTION.match(line)
         if head:
-            table = head.group(1).strip()
+            table = re.sub(r"\s", "", head.group(1))  # [ connectors . x ] is valid TOML
+            if table.startswith("connectors."):
+                raise ValueError(f"{file}:{n}: [{table}] subtables are not read")
         elif table == "connectors" and line.strip() and not line.lstrip().startswith("#"):
             m = URL_LINE.match(line)
             if not m:
