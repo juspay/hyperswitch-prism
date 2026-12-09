@@ -74,25 +74,25 @@ macro_rules! __flow_mapping_non_terminal_count {
 
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __flow_mapping_preserve_count {
+macro_rules! __flow_mapping_no_attempt_status_update_count {
     () => { 0usize };
-    (preserve_existing ! () $($remaining:tt)*) => {
-        1usize + $crate::__flow_mapping_preserve_count!($($remaining)*)
+    (no_attempt_status_update ! () $($remaining:tt)*) => {
+        1usize + $crate::__flow_mapping_no_attempt_status_update_count!($($remaining)*)
     };
     (($($nested:tt)*) $($remaining:tt)*) => {
-        $crate::__flow_mapping_preserve_count!($($nested)*)
-            + $crate::__flow_mapping_preserve_count!($($remaining)*)
+        $crate::__flow_mapping_no_attempt_status_update_count!($($nested)*)
+            + $crate::__flow_mapping_no_attempt_status_update_count!($($remaining)*)
     };
     ([$($nested:tt)*] $($remaining:tt)*) => {
-        $crate::__flow_mapping_preserve_count!($($nested)*)
-            + $crate::__flow_mapping_preserve_count!($($remaining)*)
+        $crate::__flow_mapping_no_attempt_status_update_count!($($nested)*)
+            + $crate::__flow_mapping_no_attempt_status_update_count!($($remaining)*)
     };
     ({$($nested:tt)*} $($remaining:tt)*) => {
-        $crate::__flow_mapping_preserve_count!($($nested)*)
-            + $crate::__flow_mapping_preserve_count!($($remaining)*)
+        $crate::__flow_mapping_no_attempt_status_update_count!($($nested)*)
+            + $crate::__flow_mapping_no_attempt_status_update_count!($($remaining)*)
     };
     ($_token:tt $($remaining:tt)*) => {
-        $crate::__flow_mapping_preserve_count!($($remaining)*)
+        $crate::__flow_mapping_no_attempt_status_update_count!($($remaining)*)
     };
 }
 
@@ -118,10 +118,10 @@ macro_rules! __validate_flow_mapping_outcomes {
         $crate::__validate_flow_mapping_outcomes!(@allow_without_success $($mapping)*);
     };
     ($connector:ty, IncrementalAuthorization, $($mapping:tt)*) => {
-        $crate::__validate_flow_mapping_outcomes!(@require_success_or_preserve $($mapping)*);
+        $crate::__validate_flow_mapping_outcomes!(@require_success_or_no_attempt_status_update $($mapping)*);
     };
     ($connector:ty, VoidPC, $($mapping:tt)*) => {
-        $crate::__validate_flow_mapping_outcomes!(@require_success_or_preserve $($mapping)*);
+        $crate::__validate_flow_mapping_outcomes!(@require_success_or_no_attempt_status_update $($mapping)*);
     };
     ($connector:ty, Capture, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(
@@ -147,25 +147,25 @@ macro_rules! __validate_flow_mapping_outcomes {
             const FAILURE_COUNT: usize = $crate::__flow_mapping_failure_count!($($mapping)*);
             const NON_TERMINAL_COUNT: usize =
                 $crate::__flow_mapping_non_terminal_count!($($mapping)*);
-            const PRESERVE_COUNT: usize = $crate::__flow_mapping_preserve_count!($($mapping)*);
+            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_no_attempt_status_update_count!($($mapping)*);
 
             assert!(
                 SUCCESS_COUNT + FAILURE_COUNT + NON_TERMINAL_COUNT > 0,
                 "flow status mapping must declare at least one outcome"
             );
-            assert!(PRESERVE_COUNT == 0, "preserve_existing is not allowed for this flow");
+            assert!(NO_ATTEMPT_STATUS_UPDATE_COUNT == 0, "no_attempt_status_update is not allowed for this flow");
         };
     };
-    (@require_success_or_preserve $($mapping:tt)*) => {
+    (@require_success_or_no_attempt_status_update $($mapping:tt)*) => {
         const _: () = {
             const SUCCESS_COUNT: usize = $crate::__flow_mapping_success_count!($($mapping)*);
             const FAILURE_COUNT: usize = $crate::__flow_mapping_failure_count!($($mapping)*);
             const NON_TERMINAL_COUNT: usize = $crate::__flow_mapping_non_terminal_count!($($mapping)*);
-            const PRESERVE_COUNT: usize = $crate::__flow_mapping_preserve_count!($($mapping)*);
-            assert!(SUCCESS_COUNT + FAILURE_COUNT + NON_TERMINAL_COUNT + PRESERVE_COUNT > 0,
+            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_no_attempt_status_update_count!($($mapping)*);
+            assert!(SUCCESS_COUNT + FAILURE_COUNT + NON_TERMINAL_COUNT + NO_ATTEMPT_STATUS_UPDATE_COUNT > 0,
                 "flow status mapping must declare at least one outcome");
-            assert!(SUCCESS_COUNT > 0 || PRESERVE_COUNT > 0,
-                "success or preserve_existing mapping is mandatory for this flow");
+            assert!(SUCCESS_COUNT > 0 || NO_ATTEMPT_STATUS_UPDATE_COUNT > 0,
+                "success or no_attempt_status_update mapping is mandatory for this flow");
         };
     };
     (@require_success $($mapping:tt)*) => {
@@ -174,7 +174,7 @@ macro_rules! __validate_flow_mapping_outcomes {
             const FAILURE_COUNT: usize = $crate::__flow_mapping_failure_count!($($mapping)*);
             const NON_TERMINAL_COUNT: usize =
                 $crate::__flow_mapping_non_terminal_count!($($mapping)*);
-            const PRESERVE_COUNT: usize = $crate::__flow_mapping_preserve_count!($($mapping)*);
+            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_no_attempt_status_update_count!($($mapping)*);
 
             assert!(
                 SUCCESS_COUNT + FAILURE_COUNT + NON_TERMINAL_COUNT > 0,
@@ -184,7 +184,7 @@ macro_rules! __validate_flow_mapping_outcomes {
                 SUCCESS_COUNT > 0,
                 "success mapping is mandatory for this flow"
             );
-            assert!(PRESERVE_COUNT == 0, "preserve_existing is not allowed for this flow");
+            assert!(NO_ATTEMPT_STATUS_UPDATE_COUNT == 0, "no_attempt_status_update is not allowed for this flow");
         };
     };
     (@require_success_or_async_ack $connector:ty, $($mapping:tt)*) => {
@@ -193,7 +193,7 @@ macro_rules! __validate_flow_mapping_outcomes {
             const FAILURE_COUNT: usize = $crate::__flow_mapping_failure_count!($($mapping)*);
             const NON_TERMINAL_COUNT: usize =
                 $crate::__flow_mapping_non_terminal_count!($($mapping)*);
-            const PRESERVE_COUNT: usize = $crate::__flow_mapping_preserve_count!($($mapping)*);
+            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_no_attempt_status_update_count!($($mapping)*);
 
             assert!(
                 SUCCESS_COUNT + FAILURE_COUNT + NON_TERMINAL_COUNT > 0,
@@ -202,12 +202,12 @@ macro_rules! __validate_flow_mapping_outcomes {
             assert!(
                 SUCCESS_COUNT > 0
                     || $crate::flow_status::const_contains_connector_type(
-                        common_enums::ASYNC_ACK_STATUS_MAPPING_CONNECTORS,
+                        $crate::flow_status::ASYNC_ACK_STATUS_MAPPING_CONNECTORS,
                         stringify!($connector),
                     ),
                 "success mapping is mandatory for terminal flows unless the connector is listed in ASYNC_ACK_STATUS_MAPPING_CONNECTORS"
             );
-            assert!(PRESERVE_COUNT == 0, "preserve_existing is not allowed for this flow");
+            assert!(NO_ATTEMPT_STATUS_UPDATE_COUNT == 0, "no_attempt_status_update is not allowed for this flow");
         };
     };
 }
@@ -217,6 +217,9 @@ macro_rules! __validate_flow_mapping_outcomes {
 /// Mapping bodies construct typed outcomes with `success!`, `failure!`, and
 /// `non_terminal!`. At least one `success!` invocation is required unless
 /// the connector's Rust type is listed in `ASYNC_ACK_STATUS_MAPPING_CONNECTORS`.
+/// IncrementalAuthorization and VoidPC may use `no_attempt_status_update!()`
+/// when their outcome is carried in a flow-specific response status rather than
+/// the common AttemptStatus. Other flows cannot use this outcome.
 #[macro_export]
 macro_rules! impl_flow_status_mapping {
     (
@@ -281,9 +284,9 @@ macro_rules! impl_flow_status_mapping {
                         };
                     }
                     #[allow(unused_macros)]
-                    macro_rules! preserve_existing {
+                    macro_rules! no_attempt_status_update {
                         () => {
-                            Ok($crate::flow_status::ConnectorFlowStatus::PreserveExistingStatus)
+                            Ok($crate::flow_status::ConnectorFlowStatus::NoAttemptStatusUpdate)
                         };
                     }
 
@@ -372,9 +375,9 @@ macro_rules! impl_flow_status_mapping {
                         };
                     }
                     #[allow(unused_macros)]
-                    macro_rules! preserve_existing {
+                    macro_rules! no_attempt_status_update {
                         () => {
-                            Ok($crate::flow_status::ConnectorFlowStatus::PreserveExistingStatus)
+                            Ok($crate::flow_status::ConnectorFlowStatus::NoAttemptStatusUpdate)
                         };
                     }
 

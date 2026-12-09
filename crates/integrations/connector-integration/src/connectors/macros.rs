@@ -177,13 +177,32 @@ where
             &response.router_data.request,
             &response.response,
             status_code,
-        )
-        .map_err(error_stack::Report::new)?;
+        );
         let mut result = RouterDataV2::<Flow, CommonData, Request, Response>::try_from(response)
-            .change_context(crate::utils::response_handling_fail_for_connector(
-                status_code,
-                "macros",
-            ))?;
+            .attach_printable_lazy(|| {
+                format!(
+                    "connector={}, flow={}, http_status={status_code}",
+                    self.1,
+                    std::any::type_name::<Flow>(),
+                )
+            })?;
+
+        let mapped_status = match mapped_status {
+            Ok(status) => status,
+            Err(error) if self.is_live_status_transformer() => {
+                tracing::warn!(
+                    connector = ?self.1,
+                    flow = std::any::type_name::<Flow>(),
+                    error = ?error,
+                    connector_request_reference_id = ?result
+                        .resource_common_data
+                        .connector_request_reference_id(),
+                    "status mapping failed in comparison mode"
+                );
+                return Ok(result);
+            }
+            Err(error) => return Err(error_stack::Report::new(error)),
+        };
 
         let Some(framework_status) = mapped_status.status() else {
             return Ok(result);
@@ -231,9 +250,14 @@ where
         >,
         status_code: u16,
     ) -> CustomResult<RouterDataV2<Flow, CommonData, Request, Response>, ConnectorError> {
-        RouterDataV2::<Flow, CommonData, Request, Response>::try_from(response).change_context(
-            crate::utils::response_handling_fail_for_connector(status_code, "macros"),
-        )
+        RouterDataV2::<Flow, CommonData, Request, Response>::try_from(response)
+            .attach_printable_lazy(|| {
+                format!(
+                    "connector={}, flow={}, http_status={status_code}",
+                    self.1,
+                    std::any::type_name::<Flow>(),
+                )
+            })
     }
 }
 

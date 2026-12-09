@@ -7,6 +7,26 @@ use common_enums::{AttemptStatus, DisputeStatus, PayoutStatus, RefundStatus};
 use common_utils::types::MinorUnit;
 
 use crate::connector_flow;
+use crate::connector_types::ConnectorEnum;
+
+/// Connectors whose modification endpoints acknowledge async processing and
+/// report the terminal outcome via webhook or sync.
+pub const ASYNC_ACK_STATUS_MAPPING_CONNECTORS: &[ConnectorEnum] = &[
+    // Capture and Void acknowledge processing; terminal outcomes arrive via webhooks.
+    ConnectorEnum::Adyen,
+    // Refund creation returns an identifier and Pending; the terminal outcome arrives via webhook.
+    ConnectorEnum::Volt,
+    // Refund creation returns an identifier and Pending; RSync or a webhook provides the outcome.
+    ConnectorEnum::Truelayer,
+    // Authorize and Refund return asynchronous acknowledgements; webhooks provide final outcomes.
+    ConnectorEnum::Trustly,
+    // Refund reports whether the request was accepted; RSync provides the terminal outcome.
+    ConnectorEnum::Easebuzz,
+    // Capture acknowledges an asynchronous transfer; PSync provides the terminal outcome.
+    ConnectorEnum::Finix,
+    // Capture and Refund return operation acknowledgements; sync flows provide final outcomes.
+    ConnectorEnum::Nexixpay,
+];
 
 pub trait FlowSpec {
     const NAME: &'static str;
@@ -33,7 +53,7 @@ pub enum ConnectorFlowStatus<Flow: FlowSpec> {
     Success(Flow::Success),
     Failure(Flow::Failure),
     NonTerminal(Flow::NonTerminal),
-    PreserveExistingStatus,
+    NoAttemptStatusUpdate,
 }
 
 impl<Flow: FlowSpec> ConnectorFlowStatus<Flow> {
@@ -42,7 +62,7 @@ impl<Flow: FlowSpec> ConnectorFlowStatus<Flow> {
             Self::Success(status) => Some((*status).into()),
             Self::Failure(status) => Some((*status).into()),
             Self::NonTerminal(status) => Some((*status).into()),
-            Self::PreserveExistingStatus => None,
+            Self::NoAttemptStatusUpdate => None,
         }
     }
 
@@ -51,7 +71,7 @@ impl<Flow: FlowSpec> ConnectorFlowStatus<Flow> {
             Self::Success(status) => Some(status.into()),
             Self::Failure(status) => Some(status.into()),
             Self::NonTerminal(status) => Some(status.into()),
-            Self::PreserveExistingStatus => None,
+            Self::NoAttemptStatusUpdate => None,
         }
     }
 }
@@ -60,28 +80,28 @@ impl<Flow: PaymentFlowSpec> From<ConnectorFlowStatus<Flow>> for AttemptStatus {
     fn from(status: ConnectorFlowStatus<Flow>) -> Self {
         status
             .into_status()
-            .expect("a status-preserving outcome cannot be converted to AttemptStatus")
+            .expect("an outcome that leaves the common attempt status unchanged cannot be converted to AttemptStatus")
     }
 }
 impl<Flow: RefundFlowSpec> From<ConnectorFlowStatus<Flow>> for RefundStatus {
     fn from(status: ConnectorFlowStatus<Flow>) -> Self {
         status
             .into_status()
-            .expect("a status-preserving outcome cannot be converted to RefundStatus")
+            .expect("an outcome that leaves the common attempt status unchanged cannot be converted to RefundStatus")
     }
 }
 impl<Flow: DisputeFlowSpec> From<ConnectorFlowStatus<Flow>> for DisputeStatus {
     fn from(status: ConnectorFlowStatus<Flow>) -> Self {
         status
             .into_status()
-            .expect("a status-preserving outcome cannot be converted to DisputeStatus")
+            .expect("an outcome that leaves the common attempt status unchanged cannot be converted to DisputeStatus")
     }
 }
 impl<Flow: PayoutFlowSpec> From<ConnectorFlowStatus<Flow>> for PayoutStatus {
     fn from(status: ConnectorFlowStatus<Flow>) -> Self {
         status
             .into_status()
-            .expect("a status-preserving outcome cannot be converted to PayoutStatus")
+            .expect("an outcome that leaves the common attempt status unchanged cannot be converted to PayoutStatus")
     }
 }
 
@@ -130,15 +150,31 @@ pub const fn const_contains_str(slice: &[&str], target: &str) -> bool {
     false
 }
 
-pub const fn const_contains_connector_type(slice: &[&str], connector_type: &str) -> bool {
+pub const fn const_contains_connector_type(slice: &[ConnectorEnum], connector_type: &str) -> bool {
     let mut i = 0;
     while i < slice.len() {
-        if const_connector_type_eq(connector_type, slice[i]) {
-            return true;
+        if let Some(expected) = async_ack_connector_type_name(slice[i]) {
+            if const_connector_type_eq(connector_type, expected) {
+                return true;
+            }
         }
         i += 1;
     }
     false
+}
+
+// Display uses snake_case and is not const; validation compares Rust type names.
+const fn async_ack_connector_type_name(connector: ConnectorEnum) -> Option<&'static str> {
+    match connector {
+        ConnectorEnum::Adyen => Some(stringify!(Adyen)),
+        ConnectorEnum::Volt => Some(stringify!(Volt)),
+        ConnectorEnum::Truelayer => Some(stringify!(Truelayer)),
+        ConnectorEnum::Trustly => Some(stringify!(Trustly)),
+        ConnectorEnum::Easebuzz => Some(stringify!(Easebuzz)),
+        ConnectorEnum::Finix => Some(stringify!(Finix)),
+        ConnectorEnum::Nexixpay => Some(stringify!(Nexixpay)),
+        _ => None,
+    }
 }
 
 const fn const_connector_type_eq(connector_type: &str, expected: &str) -> bool {
