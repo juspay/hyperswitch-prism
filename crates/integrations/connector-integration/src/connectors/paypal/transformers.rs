@@ -2970,13 +2970,10 @@ impl TryFrom<ResponseRouterData<PaypalRedirectResponse, Self>>
             },
             response: Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
-                redirection_data: Some(Box::new(RedirectForm::from((
-                    link.ok_or(crate::utils::response_handling_fail_for_connector(
-                        item.http_code,
-                        "paypal",
-                    ))?,
-                    Method::Get,
-                )))),
+                // An order only carries a payer-action link while it is waiting on the payer.
+                // Once the payer finishes (e.g. a wallet 3DS order moves to APPROVED), PayPal
+                // drops the link, so its absence is a valid state, not a malformed response.
+                redirection_data: link.map(|url| Box::new(RedirectForm::from((url, Method::Get)))),
                 mandate_reference: None,
                 connector_metadata: Some(connector_meta),
                 network_txn_id: None,
