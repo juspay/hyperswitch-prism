@@ -7,7 +7,8 @@ import {
   createCustomer,
   createReference,
   testReturnUrl,
-} from "../../../../../../test-data.js";
+} from "../../../../../../test-data/index.js";
+import { request } from "../../../../../../framework/request.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Automatically capture a card payment with external 3DS data",
@@ -30,12 +31,12 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, databaseEvidence, report, expected }) => {
     const customer = createCustomer();
     const response = await report.step(
       "Create and confirm with external 3DS proof",
       () =>
-        payments.createPayment("external-three-ds-payment", {
+        payments.createPayment("external-three-ds-payment", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
           amount: 6000,
           currency: "USD",
@@ -73,7 +74,7 @@ test(
           metadata: { authentication_source: "external_three_ds" },
           merchant_order_reference_id: createReference("order"),
           return_url: testReturnUrl,
-        }),
+        })),
     );
 
     await report.check(
@@ -109,7 +110,7 @@ test(
       ({ actual, expected }) => expect(actual).toMatchObject(expected),
     );
 
-    const recorded = await payments.readRecordedPayment(response.payment_id);
+    const recorded = await databaseEvidence.readPayment(response.payment_id);
     await report.check(
       "Recorded external 3DS outcome",
       {

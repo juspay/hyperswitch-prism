@@ -1,15 +1,17 @@
 import { expect } from "@playwright/test";
 import { test } from "../../../../../../framework/fixtures.js";
+import { request } from "../../../../../../framework/request.js";
 import { scenarioFromFile } from "../../../../../catalog.js";
 import {
   createAddress,
   createBrowserInfo,
   createCard,
   createCustomer,
+  createCustomerAcceptance,
   createOrderItem,
   createReference,
   testReturnUrl,
-} from "../../../../../../test-data.js";
+} from "../../../../../../test-data/index.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "One-time No3DS card — automatic capture, inline confirmation",
@@ -36,7 +38,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 test(
   scenario.title,
-  async ({ connector, merchant, payments, report, expected }) => {
+  async ({ connector, merchant, payments, databaseEvidence, report, expected }) => {
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const customer = createCustomer();
@@ -52,38 +54,30 @@ test(
     const payment = await report.step(
       "Create and confirm with automatic capture",
       async () => {
-        const response = await payments.createPayment("initial-payment", {
-          profile_id: merchant.profileId,
-          amount: 6000,
-          currency: "USD",
-          confirm: true,
-          authentication_type: "no_three_ds",
-          capture_method: "automatic",
-          payment_method: "card",
-          payment_method_type: "credit",
-          payment_method_data: { card: createCard(connector.card) },
-          billing: {
-            address: billingAddress,
-            phone,
-            email: customer.email,
-          },
-          shipping: { address: shippingAddress, phone, email: customer.email },
-          browser_info: browserInfo,
-          customer,
-          customer_acceptance: {
-            acceptance_type: "online",
-            online: {
-              ip_address: "192.0.2.1",
-              user_agent: "Synthetic E2E browser",
+        const response = await payments.createPayment(
+          "initial-payment",
+          request("payments/card-payment.json", {
+            profile_id: merchant.profileId,
+            confirm: true,
+            authentication_type: "no_three_ds",
+            capture_method: "automatic",
+            payment_method_data: { card: createCard(connector.card) },
+            billing: {
+              address: billingAddress,
+              phone,
+              email: customer.email,
             },
-          },
-          setup_future_usage: null,
-          description,
-          metadata,
-          merchant_order_reference_id: orderReference,
-          order_details: orderDetails,
-          return_url: testReturnUrl,
-        });
+            shipping: { address: shippingAddress, phone, email: customer.email },
+            browser_info: browserInfo,
+            customer,
+            customer_acceptance: createCustomerAcceptance(),
+            setup_future_usage: null,
+            description,
+            metadata,
+            merchant_order_reference_id: orderReference,
+            order_details: orderDetails,
+          }),
+        );
 
         const expectedConfirmation = expected("confirmation-fields", {
           status: "succeeded",
@@ -202,7 +196,7 @@ test(
     // 2. Read recorded facts for this payment and its active attempt.
     // This does not trigger or prove a fresh processor PSync call.
     await report.step("Verify recorded automatic payment", async () => {
-      const recorded = await payments.readRecordedPayment(payment.payment_id);
+      const recorded = await databaseEvidence.readPayment(payment.payment_id);
       await report.check(
         "Recorded payment outcome",
         {
