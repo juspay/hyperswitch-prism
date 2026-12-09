@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { ConnectorCard } from './connector/ConnectorCard'
+import { Coverage } from './coverage/Coverage.tsx' // explicit: coverage.ts beside it differs only in case
 import { loadAtlas } from './data'
 import { useSelection } from './state'
 import { Inspector } from './inspector/Inspector'
@@ -25,15 +27,17 @@ export default function App() {
 }
 
 function Shell({ atlas }: { atlas: Atlas }) {
-  const { view, station } = useSelection()
+  const { view, station, connector } = useSelection()
+  const con = atlas.connectors.find(c => c.id === connector)
   return (
     <div className="flex h-dvh flex-col">
       <TopBar atlas={atlas} />
       <div className="flex min-h-0 flex-1">
-        <main className="min-w-0 flex-1 overflow-auto">
+        <main key={view} className="min-w-0 flex-1 overflow-auto">{/* key: a view switch starts at the top */}
           <div role="tabpanel" id="view-panel" aria-labelledby={`tab-${view}`}>
+            {view === 'metro' && con && <ConnectorCard atlas={atlas} connector={con} />}
             {view === 'metro' && <Metro atlas={atlas} />}
-            {view === 'coverage' && <Notice title="Coverage">Payment types by connector, with counts, land here.</Notice>}
+            {view === 'coverage' && <Coverage atlas={atlas} />}
             {view === 'explore' && <Notice title="Explore">The knowledge graph of calls, types and connectors lands here.</Notice>}
           </div>
         </main>
