@@ -1888,6 +1888,12 @@ fn wallet_cit_and_verification_reject_encrypted_invalid_or_incomplete_credential
                 router_data: router_data::<Authorize, _>(authorize),
             })
             .expect_err("invalid wallet authorization");
+            if invalid == "encrypted" {
+                assert!(matches!(
+                    error.current_context(),
+                    IntegrationError::NotSupported { .. }
+                ));
+            }
             assert!(error
                 .current_context()
                 .integration_context()
@@ -1895,11 +1901,17 @@ fn wallet_cit_and_verification_reject_encrypted_invalid_or_incomplete_credential
                 .is_some());
             let mut setup = setup_data();
             setup.payment_method_data = payment_method;
-            assert!(TesouroSetupMandateRequest::try_from(TesouroRouterData {
+            let error = TesouroSetupMandateRequest::try_from(TesouroRouterData {
                 connector: Tesouro::<DefaultPCIHolder>::new().clone(),
                 router_data: router_data::<SetupMandate, _>(setup),
             })
-            .is_err());
+            .expect_err("invalid wallet verification");
+            if invalid == "encrypted" {
+                assert!(matches!(
+                    error.current_context(),
+                    IntegrationError::NotSupported { .. }
+                ));
+            }
         }
     }
 }

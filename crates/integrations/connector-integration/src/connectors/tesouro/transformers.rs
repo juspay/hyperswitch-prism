@@ -335,8 +335,9 @@ fn get_apple_pay_payment_method<T: PaymentMethodDataTypes>(
     let apple_pay_data = match &apple_pay.payment_data {
         ApplePayPaymentData::Decrypted(decrypted) => decrypted,
         ApplePayPaymentData::Encrypted(_) => {
-            return Err(IntegrationError::MissingRequiredField {
-                field_name: "decrypted apple pay data",
+            return Err(IntegrationError::NotSupported {
+                message: "Encrypted Apple Pay payload".to_string(),
+                connector: "Tesouro",
                 context: integration_ctx("Tesouro accepts decrypted Apple Pay network tokens", "Decrypt the wallet through Hyperswitch or the merchant before calling Prism; connector decryption is not supported"),
             }
             .into())
@@ -374,8 +375,9 @@ fn get_google_pay_payment_method<T: PaymentMethodDataTypes>(
     let google_pay_data = match &google_pay.tokenization_data {
         GpayTokenizationData::Decrypted(decrypted) => decrypted,
         GpayTokenizationData::Encrypted(_) => {
-            return Err(IntegrationError::MissingRequiredField {
-                field_name: "decrypted google pay data",
+            return Err(IntegrationError::NotSupported {
+                message: "Encrypted Google Pay payload".to_string(),
+                connector: "Tesouro",
                 context: integration_ctx("Tesouro accepts decrypted Google Pay network tokens", "Decrypt the wallet through Hyperswitch or the merchant before calling Prism; connector decryption is not supported"),
             }
             .into())

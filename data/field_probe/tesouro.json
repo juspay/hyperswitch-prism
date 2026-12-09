@@ -37,8 +37,8 @@
         "error": "This feature is not implemented: Only Card, Apple Pay and Google Pay payment methods are supported for Tesouro Authorize"
       },
       "ApplePay": {
-        "status": "error",
-        "error": "Stuck on field: decrypted apple pay data. Tesouro accepts decrypted Apple Pay network tokens — Missing required field: decrypted apple pay data. Tesouro accepts decrypted Apple Pay network tokens"
+        "status": "not_supported",
+        "error": "Encrypted Apple Pay payload is not supported by Tesouro. Tesouro accepts decrypted Apple Pay network tokens"
       },
       "ApplePayDecrypted": {
         "status": "supported",
@@ -263,8 +263,8 @@
         "error": "This feature is not implemented: Only Card, Apple Pay and Google Pay payment methods are supported for Tesouro Authorize"
       },
       "GooglePay": {
-        "status": "error",
-        "error": "Stuck on field: decrypted google pay data. Tesouro accepts decrypted Google Pay network tokens — Missing required field: decrypted google pay data. Tesouro accepts decrypted Google Pay network tokens"
+        "status": "not_supported",
+        "error": "Encrypted Google Pay payload is not supported by Tesouro. Tesouro accepts decrypted Google Pay network tokens"
       },
       "GooglePayDecrypted": {
         "status": "supported",
