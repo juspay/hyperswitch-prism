@@ -375,11 +375,12 @@
       "guest": false,
       "signal": {"identifiers": [], "station": "PaymentService.Authorize", "missing": "same"},
       "derived_from": null,
+      "patch": {"capture_method": "AUTOMATIC"},
       "verified_by": {
         "regression": [],
         "e2e": ["planned:payments/create-confirm/wallet/google-pay/merchant-decryption-automatic-capture-create-confirm"]
       },
-      "note": "HS vs merchant decryption arrive identical at prism level (inferred)."
+      "note": "HS vs merchant decryption arrive identical at prism level (inferred), so the hand-written patch equals wallet-hs-decrypt's."
     }
   ]
 }

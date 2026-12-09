@@ -81,7 +81,6 @@ class CatalogTest(unittest.TestCase):
             "wallet-merchant-decrypt": ["wallet_sheet"]})
         self.assertEqual(t["wallet-hs-decrypt"]["steps"][0],
                          {"station": "MerchantAuthenticationService.CreateClientAuthenticationToken", "optional": True})
-        self.assertEqual(t["wallet-merchant-decrypt"]["steps"], t["wallet-hs-decrypt"]["steps"])
         self.assertEqual(stations(t["mit-nti"]), ["RecurringPaymentService.Charge", "PaymentService.Get"])
         self.assertEqual(stations(t["cit-zero-auto"]), ["PaymentService.SetupRecurring"])
         self.assertEqual([i for i, x in t.items() if x["signal"]["missing"] == "no"],
@@ -150,7 +149,8 @@ class CatalogTest(unittest.TestCase):
             "overcapture": {"is_overcapture_enabled": True},
             "threeds": {"auth_type": "THREE_DS", "enrolled_for_3ds": True},
             "wallet-connector-decrypt": {"capture_method": "AUTOMATIC"},
-            "wallet-hs-decrypt": {"capture_method": "AUTOMATIC"}})  # every other type: {}
+            "wallet-hs-decrypt": {"capture_method": "AUTOMATIC"},
+            "wallet-merchant-decrypt": {"capture_method": "AUTOMATIC"}})  # every other type: {}
 
         def keys(o):  # every dict key, at any depth
             if isinstance(o, dict):
@@ -158,6 +158,11 @@ class CatalogTest(unittest.TestCase):
             return {k for v in o for k in keys(v)} if isinstance(o, list) else set()
         for x in CAT:
             self.assertEqual(keys(x["patch"]) & {"payment_method", "description", "phone_country_code"}, set(), x["id"])
+
+    def test_merchant_decrypt_converges(self):  # R29: identical to wallet-hs-decrypt at prism level
+        t = {x["id"]: x for x in CAT}
+        for k in ("patch", "pms", "steps"):
+            self.assertEqual(t["wallet-merchant-decrypt"][k], t["wallet-hs-decrypt"][k], k)
 
     def test_patch_station(self):  # R28
         t = {x["id"]: x for x in CAT}
