@@ -432,8 +432,6 @@ pub enum PaysafeHandleStatus {
     Failed,
     Expired,
     Completed,
-    #[serde(other)]
-    Unknown,
 }
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
@@ -460,9 +458,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             PaysafeHandleStatus::Failed | PaysafeHandleStatus::Expired => {
                 common_enums::PayoutStatus::Failure
             }
-            PaysafeHandleStatus::Initiated
-            | PaysafeHandleStatus::Processing
-            | PaysafeHandleStatus::Unknown => common_enums::PayoutStatus::Initiated,
+            PaysafeHandleStatus::Initiated | PaysafeHandleStatus::Processing => {
+                common_enums::PayoutStatus::Initiated
+            }
             PaysafeHandleStatus::Payable | PaysafeHandleStatus::Completed => {
                 common_enums::PayoutStatus::RequiresFulfillment
             }
