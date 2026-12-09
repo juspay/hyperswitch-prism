@@ -7,7 +7,7 @@ use common_utils::{
     consts::NO_ERROR_MESSAGE,
     ext_traits::Encode,
     pii::SecretSerdeValue,
-    types::{MinorUnit, Money, StringMajorUnit},
+    types::{AmountConvertor, MinorUnit, Money, StringMajorUnit},
 };
 use domain_types::{
     connector_flow::{
@@ -4320,7 +4320,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct WorldpayraftVoidInner {
-    pub misc_amounts_balances: WorldpayraftAmounts,
+    pub misc_amounts_balances: WorldpayraftReversalAmounts,
     account_codes_and_data: WorldpayraftCreditAccountData,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card_info: Option<WorldpayraftCardInfo<DefaultPCIHolder>>,
@@ -4344,6 +4344,69 @@ pub struct WorldpayraftVoidInner {
 #[derive(Debug, Serialize)]
 pub struct WorldpayraftVoidRequest {
     pub creditauth: WorldpayraftVoidInner,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WorldpayraftReversalAmounts {
+    transaction_amount: StringMajorUnit,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dispensed_amount: Option<StringMajorUnit>,
+}
+
+impl WorldpayraftReversalAmounts {
+    pub(super) fn new(
+        reversal: &Money,
+        original: Option<&Money>,
+        converter: &dyn AmountConvertor<Output = StringMajorUnit>,
+    ) -> Result<Self, error_stack::Report<errors::IntegrationError>> {
+        if reversal.amount() < MinorUnit::zero()
+            || original.is_some_and(|amount| {
+                amount.amount() < MinorUnit::zero() || amount.currency() != reversal.currency()
+            })
+        {
+            return Err(errors::IntegrationError::InvalidDataFormat {
+                field_name: "amount",
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "Worldpay RAFT reversal and original authorization amounts must be non-negative and use the same currency".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            }
+            .into());
+        }
+        let convert = |amount: &Money| {
+            converter.convert(amount).change_context(
+                errors::IntegrationError::AmountConversionFailed {
+                    context: errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "Worldpay RAFT reversal amounts must be in major currency units"
+                                .to_string(),
+                        ),
+                        ..Default::default()
+                    },
+                },
+            )
+        };
+        match original.filter(|amount| reversal.amount() < amount.amount()) {
+            Some(original) => {
+                let remaining = Money::from_minor_unit(
+                    original.amount() - reversal.amount(),
+                    original.currency(),
+                );
+                Ok(Self {
+                    transaction_amount: convert(original)?,
+                    dispensed_amount: Some(convert(&remaining)?),
+                })
+            }
+            // Full reversals after incremental auth can exceed the initial amount.
+            None => Ok(Self {
+                transaction_amount: convert(reversal)?,
+                dispensed_amount: None,
+            }),
+        }
+    }
 }
 
 // =============================================================================
@@ -4384,7 +4447,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 field_name: "amount",
                 context: errors::IntegrationErrorContext {
                     additional_context: Some(
-                        "Worldpay RAFT void requires the original authorized amount".to_string(),
+                        "Worldpay RAFT void requires the amount to reverse".to_string(),
                     ),
                     ..Default::default()
                 },
@@ -4402,22 +4465,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             })
         })?;
 
-        let transaction_amount = item
-            .connector
-            .amount_converter
-            .convert(amount)
-            .change_context(errors::IntegrationError::AmountConversionFailed {
-                context: errors::IntegrationErrorContext {
-                    additional_context: Some(
-                        "Worldpay RAFT requires the void amount in major currency units"
-                            .to_string(),
-                    ),
-                    ..Default::default()
-                },
-            })?;
-
         let metadata = WorldpayraftConnectorMetadata::try_from(
             router_data.request.connector_feature_data.as_ref(),
+        )?;
+        let misc_amounts_balances = WorldpayraftReversalAmounts::new(
+            amount,
+            metadata.original_authorized_amount.as_ref(),
+            item.connector.amount_converter,
         )?;
         let trace = metadata.trace_numbers()?;
         let (auth_num, retrieval_ref) = (&trace.authorization_number, &trace.retrieval_ref_number);
@@ -4452,7 +4506,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         Ok(Self {
             creditauth: WorldpayraftVoidInner {
-                misc_amounts_balances: WorldpayraftAmounts { transaction_amount },
+                misc_amounts_balances,
                 account_codes_and_data: WorldpayraftCreditAccountData {
                     from_account_selected: WorldpayraftAccountType::CreditCard,
                 },

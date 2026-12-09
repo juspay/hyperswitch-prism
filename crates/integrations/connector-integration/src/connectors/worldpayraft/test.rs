@@ -1,8 +1,10 @@
-use common_enums::{AttemptStatus, CardType};
+use common_enums::{AttemptStatus, CardType, Currency};
+use common_utils::types::{MinorUnit, Money, StringMajorUnitForConnector};
 
 use super::transformers::{
     is_sync_debit, psync_recovered_status, sync_api_transaction_id, WorldpayraftRefundTraceNumbers,
-    WorldpayraftResponseTraceNumbers, WorldpayraftSyncResponse, WorldpayraftTransactionType,
+    WorldpayraftResponseTraceNumbers, WorldpayraftReversalAmounts, WorldpayraftSyncResponse,
+    WorldpayraftTransactionType,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -12,6 +14,58 @@ fn check(condition: bool, message: &str) -> TestResult {
         Ok(())
     } else {
         Err(std::io::Error::other(message).into())
+    }
+}
+
+#[test]
+fn reversal_amounts_preserve_partial_and_full_reversal_contracts() -> TestResult {
+    for (reversal, original, expected) in [
+        (
+            10000,
+            Some(13800),
+            serde_json::json!({"TransactionAmount": "138.00", "DispensedAmount": "38.00"}),
+        ),
+        (
+            13800,
+            Some(13800),
+            serde_json::json!({"TransactionAmount": "138.00"}),
+        ),
+        (
+            17000,
+            Some(7600),
+            serde_json::json!({"TransactionAmount": "170.00"}),
+        ),
+        (200, None, serde_json::json!({"TransactionAmount": "2.00"})),
+    ] {
+        let reversal = Money::from_minor_unit(MinorUnit::new(reversal), Currency::USD);
+        let original =
+            original.map(|amount| Money::from_minor_unit(MinorUnit::new(amount), Currency::USD));
+        let amounts = WorldpayraftReversalAmounts::new(
+            &reversal,
+            original.as_ref(),
+            &StringMajorUnitForConnector,
+        )?;
+        check(
+            serde_json::to_value(amounts)? == expected,
+            "incorrect reversal amount payload",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn reversal_amounts_reject_negative_amounts_and_mismatched_currency() {
+    let original = Money::from_minor_unit(MinorUnit::new(13800), Currency::USD);
+    for reversal in [
+        Money::from_minor_unit(MinorUnit::new(-10000), Currency::USD),
+        Money::from_minor_unit(MinorUnit::new(10000), Currency::EUR),
+    ] {
+        assert!(WorldpayraftReversalAmounts::new(
+            &reversal,
+            Some(&original),
+            &StringMajorUnitForConnector,
+        )
+        .is_err());
     }
 }
 
