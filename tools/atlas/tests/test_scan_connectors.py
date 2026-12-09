@@ -375,6 +375,18 @@ class ScanConnectorsTest(unittest.TestCase):
         kept = ["c/contest.rs", "c/testing.rs", "c/test_utils.rs", "c/transformers.rs"]
         self.assertEqual([f for f in skipped + kept if TEST_FILE.search(f)], skipped)
 
+    def test_repeated_marker_raises(self):  # R17: Rust allows one impl per flow, so a repeat is a parse bug
+        with self.assertRaisesRegex(ValueError, r"x/stripe\.rs.*'Authorize'"):
+            parse_flows(STRIPE_AUTH_FIXTURE + MANUAL_FIXTURE, "x/stripe.rs")
+
+    def test_pre_steps_and_webhooks_src(self):  # R18
+        self.assertIn("fn should_do_access_token", line_at(C["paypal"]["pre_steps_src"]["should_do_access_token"]))
+        for c in C.values():
+            self.assertEqual(set(c["pre_steps_src"]), set(c["pre_steps"]), c["id"])
+            self.assertEqual(set(c["webhooks_src"]), set(c["webhooks"]), c["id"])
+            for name, s in c["webhooks_src"].items():
+                self.assertIn(f"fn {name}", line_at(s), c["id"])
+
 
 if __name__ == "__main__":
     unittest.main()

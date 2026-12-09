@@ -77,10 +77,15 @@ def _facts(text: str) -> list:
 
 
 def parse_flows(text: str, file: Optional[str] = None) -> dict:
-    """{FlowMarker: {status, reason, http_method, kind, request_type, src}}; the first fact for a marker wins."""
+    """{FlowMarker: {status, reason, http_method, kind, request_type, src}}. Rust allows one impl per flow, so a
+    marker parsed twice means the parse went wrong: raise rather than pick one."""
     flows = {}
     for idx, marker, fact in _facts(text):
-        flows.setdefault(marker, {**fact, "src": {"file": file, "line": line_of(text, idx)}})
+        line = line_of(text, idx)
+        if marker in flows:
+            raise ValueError(f"{file}: flow marker {marker!r} parsed twice "
+                             f"(lines {flows[marker]['src']['line']} and {line})")
+        flows[marker] = {**fact, "src": {"file": file, "line": line}}
     return flows
 
 
@@ -91,7 +96,7 @@ def _impl_block(masked: str, trait: str) -> Optional[int]:
 
 
 def _fns(masked: str, open_idx: int):
-    """(name, body) of each fn defined directly inside the block opening at open_idx."""
+    """(name, body, index of `fn`) of each fn defined directly inside the block opening at open_idx."""
     end, pos = balanced(masked, open_idx), open_idx + 1
     while True:
         m = FN.search(masked, pos, end)
@@ -99,24 +104,26 @@ def _fns(masked: str, open_idx: int):
             return
         body = masked.index("{", m.end())
         pos = balanced(masked, body) + 1
-        yield m.group(1), masked[body + 1:pos - 1]
+        yield m.group(1), masked[body + 1:pos - 1], m.start()
+
+
+def _impl_fns(text: str, trait: str) -> list:
+    """_fns of the first `impl … <trait> for …` block; [] when the file has none."""
+    masked = mask(text)
+    block = _impl_block(masked, trait)
+    return [] if block is None else list(_fns(masked, block))
 
 
 def parse_pre_steps(text: str) -> dict:
     """{should_* hook: "always" (body is `true`) | "conditional"} from the ValidationTrait impl; `false` is left out."""
-    masked = mask(text)
-    block = _impl_block(masked, "ValidationTrait")
-    if block is None:
-        return {}
     return {name: "always" if body.strip() == "true" else "conditional"
-            for name, body in _fns(masked, block) if name.startswith("should_") and body.strip() != "false"}
+            for name, body, _ in _impl_fns(text, "ValidationTrait")
+            if name.startswith("should_") and body.strip() != "false"}
 
 
 def parse_webhooks(text: str) -> dict:
     """{fn name: True} for each fn the IncomingWebhook impl defines."""
-    masked = mask(text)
-    block = _impl_block(masked, "IncomingWebhook")
-    return {} if block is None else {name: True for name, _ in _fns(masked, block)}
+    return {name: True for name, _, _ in _impl_fns(text, "IncomingWebhook")}
 
 
 def scan_connectors(repo: Path) -> dict[str, dict]:
@@ -131,10 +138,15 @@ def scan_connectors(repo: Path) -> dict[str, dict]:
             if path.stem in out:
                 raise ValueError(f"connector id {path.stem!r} is defined under two roots")
             file, auth = rel(repo, path), re.search(r"\bfn\s+get_auth_header\b", masked)
+            pre_steps = parse_pre_steps(text)
             out[path.stem] = {
                 "id": path.stem, "kind": kind, "struct": struct.group(1), "file": file,
-                "flows": parse_flows(text, file), "pre_steps": parse_pre_steps(text),
+                "flows": parse_flows(text, file), "pre_steps": pre_steps,
+                "pre_steps_src": {n: src(repo, path, line_of(text, i))
+                                  for n, _, i in _impl_fns(text, "ValidationTrait") if n in pre_steps},
                 "webhooks": parse_webhooks(text),
+                "webhooks_src": {n: src(repo, path, line_of(text, i))
+                                 for n, _, i in _impl_fns(text, "IncomingWebhook")},
                 "auth_src": src(repo, path, line_of(text, auth.start())) if auth else None,
                 "dir_files": [file] + sorted(rel(repo, p) for p in path.with_suffix("").rglob("*.rs")),
             }
