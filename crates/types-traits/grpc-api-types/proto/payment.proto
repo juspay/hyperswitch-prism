@@ -6398,19 +6398,20 @@ message RapidconnectConfig {
     // Not implemented yet.
     RapidconnectMotoConfig moto = 5;
   }
-  // Sent as CustSvcPhoneNumber (digits only, max 10).
+  // Optional overrides of Fiserv's merchant record, sent per transaction when set; invalid values are rejected.
+  // Sent as CustSvcPhoneNumber: digits only, 1-10.
   optional SecretString customer_service_phone_number = 6;
-  // Sent as MerchCatCode.
+  // Sent as MerchCatCode: exactly 4 digits.
   optional string merchant_category_code = 7;
-  // Sent as MerchName.
+  // Sent as MerchName: 1-38 characters.
   optional string merchant_name = 8;
-  // Sent as MerchAddr.
+  // Sent as MerchAddr: 1-30 characters.
   optional SecretString merchant_street_address = 9;
-  // Sent as MerchCity.
+  // Sent as MerchCity: 1-20 characters.
   optional string merchant_city = 10;
-  // Sent as MerchState (2 characters).
+  // Sent as MerchState: exactly 2 letters or digits.
   optional string merchant_state = 11;
-  // Sent as MerchPostalCode (max 9).
+  // Sent as MerchPostalCode: 1-9 letters, digits or spaces.
   optional string merchant_postal_code = 12;
   optional string base_url = 50;
 }
@@ -6420,6 +6421,8 @@ message RapidconnectEcommerceConfig {
   SecretString merchant_id = 1;
   // Ecommerce Datawire ID, sent as DID.
   SecretString datawire_id = 2;
+  // Required. Website of the merchant, sent as EcommURL: 1-32 characters, at most 13 for Visa and Discover.
+  optional string merchant_website_url = 3;
 }
 
 // Mail order / telephone order channel; carries no identifiers.

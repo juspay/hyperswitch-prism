@@ -150,6 +150,8 @@ pub enum RapidconnectPaymentChannel {
         merchant_id: Secret<String>,
         /// Ecommerce Datawire ID, sent as DID.
         datawire_id: Secret<String>,
+        /// Sent as EcommURL: 1-32 characters, at most 13 for Visa and Discover.
+        merchant_website_url: String,
     },
     // Not implemented yet.
     Moto,
@@ -1249,12 +1251,20 @@ pub enum ConnectorSpecificConfig {
         terminal_id: Secret<String>,
         tpp_id: Secret<String>,
         payment_channel: RapidconnectPaymentChannel,
+        // Optional overrides of Fiserv's merchant record, sent per transaction when set.
+        /// Sent as CustSvcPhoneNumber: digits only, 1-10.
         customer_service_phone_number: Option<Secret<String>>,
+        /// Sent as MerchCatCode: exactly 4 digits.
         merchant_category_code: Option<String>,
+        /// Sent as MerchName: 1-38 characters.
         merchant_name: Option<String>,
+        /// Sent as MerchAddr: 1-30 characters.
         merchant_street_address: Option<Secret<String>>,
+        /// Sent as MerchCity: 1-20 characters.
         merchant_city: Option<String>,
+        /// Sent as MerchState: exactly 2 letters or digits.
         merchant_state: Option<String>,
+        /// Sent as MerchPostalCode: 1-9 letters, digits or spaces.
         merchant_postal_code: Option<String>,
         base_url: Option<String>,
     },
@@ -3214,6 +3224,7 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                     ) => RapidconnectPaymentChannel::Ecommerce {
                         merchant_id: ecommerce.merchant_id.ok_or_else(err)?,
                         datawire_id: ecommerce.datawire_id.ok_or_else(err)?,
+                        merchant_website_url: ecommerce.merchant_website_url.ok_or_else(err)?,
                     },
                     grpc_api_types::payments::rapidconnect_config::PaymentChannel::Moto(_) => {
                         RapidconnectPaymentChannel::Moto

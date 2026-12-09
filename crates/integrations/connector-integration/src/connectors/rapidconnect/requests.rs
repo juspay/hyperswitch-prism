@@ -1,0 +1,418 @@
+//! Rapid Connect request wire types. Fields follow the gmfV15.04 XSD element order.
+
+use common_enums::Currency;
+use hyperswitch_masking::Secret;
+use serde::Serialize;
+use serde_with::skip_serializing_none;
+
+pub(super) const XML_DECLARATION: &str = r#"<?xml version="1.0" encoding="UTF-8"?>"#;
+pub(super) const GMF_NAMESPACE: &str = "com/fiserv/Merchant/gmfV15.04";
+
+// ===== Datawire envelope =====
+
+pub(super) const DATAWIRE_NAMESPACE: &str = "http://securetransport.dw/rcservice/xml";
+pub(super) const DATAWIRE_VERSION: &str = "3";
+// Seconds Datawire waits for Rapid Connect; allowed range 15-35 in production.
+pub(super) const DATAWIRE_CLIENT_TIMEOUT_SECS: &str = "30";
+// Datawire Parameter Guidelines: App and ServiceID are hard-coded.
+pub(super) const DATAWIRE_APP: &str = "RAPIDCONNECTSRS";
+pub(super) const DATAWIRE_SERVICE_ID: &str = "160";
+pub(super) const DATAWIRE_PAYLOAD_ENCODING: &str = "cdata";
+
+#[derive(Debug, Serialize)]
+#[serde(rename = "Request")]
+pub struct DatawireRequest {
+    #[serde(rename = "@Version")]
+    pub version: &'static str,
+    #[serde(rename = "@ClientTimeout")]
+    pub client_timeout: &'static str,
+    #[serde(rename = "@xmlns")]
+    pub xmlns: &'static str,
+    #[serde(rename = "ReqClientID")]
+    pub client_id: DatawireClientId,
+    #[serde(rename = "Transaction")]
+    pub transaction: DatawireTransaction,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DatawireClientId {
+    #[serde(rename = "DID")]
+    pub datawire_id: Secret<String>,
+    #[serde(rename = "App")]
+    pub app: &'static str,
+    /// `{GroupID}{MID}|{TID padded to 8}`.
+    #[serde(rename = "Auth")]
+    pub auth: Secret<String>,
+    /// `0{STAN}V{TPPID}`.
+    #[serde(rename = "ClientRef")]
+    pub client_ref: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DatawireTransaction {
+    #[serde(rename = "ServiceID")]
+    pub service_id: &'static str,
+    #[serde(rename = "Payload")]
+    pub payload: DatawirePayload,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DatawirePayload {
+    #[serde(rename = "@Encoding")]
+    pub encoding: &'static str,
+    /// The rendered GMF document; holds card data.
+    #[serde(rename = "$text")]
+    pub gmf: Secret<String>,
+}
+
+// ===== GMF credit request =====
+
+#[derive(Debug, Serialize)]
+#[serde(rename = "GMF")]
+pub struct GmfCreditRequest {
+    #[serde(rename = "@xmlns")]
+    pub xmlns: &'static str,
+    #[serde(rename = "CreditRequest")]
+    pub credit_request: CreditRequest,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct CreditRequest {
+    #[serde(rename = "CommonGrp")]
+    pub common: CommonGroup,
+    #[serde(rename = "AltMerchNameAndAddrGrp")]
+    pub merchant_override: Option<MerchantOverrideGroup>,
+    #[serde(rename = "CardGrp")]
+    pub card: CardGroup,
+    #[serde(rename = "TknGrp")]
+    pub token: Option<TokenGroup>,
+    #[serde(rename = "EcommGrp")]
+    pub ecommerce: EcommerceGroup,
+    #[serde(rename = "SecrTxnGrp")]
+    pub secure_transaction: Option<SecureTransactionGroup>,
+    #[serde(rename = "$value")]
+    pub brand: Option<BrandGroup>,
+    #[serde(rename = "CustInfoGrp")]
+    pub customer_info: Option<CustomerInfoGroup>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct CommonGroup {
+    #[serde(rename = "PymtType")]
+    pub payment_type: PaymentType,
+    #[serde(rename = "TxnType")]
+    pub transaction_type: TransactionType,
+    #[serde(rename = "LocalDateTime")]
+    pub local_date_time: String,
+    #[serde(rename = "TrnmsnDateTime")]
+    pub transmission_date_time: String,
+    #[serde(rename = "STAN")]
+    pub stan: String,
+    #[serde(rename = "RefNum")]
+    pub reference_number: String,
+    #[serde(rename = "OrderNum")]
+    pub order_number: String,
+    #[serde(rename = "TPPID")]
+    pub tpp_id: Secret<String>,
+    #[serde(rename = "TermID")]
+    pub terminal_id: Secret<String>,
+    #[serde(rename = "MerchID")]
+    pub merchant_id: Secret<String>,
+    #[serde(rename = "MerchCatCode")]
+    pub merchant_category_code: Option<String>,
+    #[serde(rename = "POSEntryMode")]
+    pub pos_entry_mode: PosEntryMode,
+    #[serde(rename = "POSCondCode")]
+    pub pos_condition_code: PosConditionCode,
+    #[serde(rename = "TermCatCode")]
+    pub terminal_category: TerminalCategory,
+    #[serde(rename = "TermEntryCapablt")]
+    pub terminal_entry_capability: TerminalEntryCapability,
+    #[serde(rename = "TxnAmt")]
+    pub amount: String,
+    #[serde(
+        rename = "TxnCrncy",
+        serialize_with = "crate::utils::serialize_currency_as_iso4217_numeric"
+    )]
+    pub currency: Currency,
+    #[serde(rename = "TermLocInd")]
+    pub terminal_location: TerminalLocation,
+    #[serde(rename = "CardCaptCap")]
+    pub card_capture_capability: CardCaptureCapability,
+    #[serde(rename = "GroupID")]
+    pub group_id: Secret<String>,
+    #[serde(rename = "DigWltInd")]
+    pub digital_wallet_indicator: Option<DigitalWalletIndicator>,
+    #[serde(rename = "DigWltProgType")]
+    pub digital_wallet_program: Option<DigitalWalletProgram>,
+}
+
+/// Soft descriptor: per-transaction override of Fiserv's merchant record.
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct MerchantOverrideGroup {
+    #[serde(rename = "MerchName")]
+    pub name: Option<String>,
+    #[serde(rename = "MerchAddr")]
+    pub street_address: Option<Secret<String>>,
+    #[serde(rename = "MerchCity")]
+    pub city: Option<String>,
+    #[serde(rename = "MerchState")]
+    pub state: Option<String>,
+    #[serde(rename = "MerchPostalCode")]
+    pub postal_code: Option<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct CardGroup {
+    #[serde(rename = "AcctNum")]
+    pub account_number: Secret<String>,
+    /// YYYYMM.
+    #[serde(rename = "CardExpiryDate")]
+    pub expiry_date: Secret<String>,
+    #[serde(rename = "CardType")]
+    pub card_type: CardType,
+    #[serde(rename = "CCVInd")]
+    pub cvv_indicator: Option<CvvIndicator>,
+    #[serde(rename = "CCVData")]
+    pub cvv: Option<Secret<String>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TokenGroup {
+    /// Amex wallet cryptogram.
+    #[serde(rename = "TknBlkA")]
+    pub token_block_a: Secret<String>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct EcommerceGroup {
+    #[serde(rename = "EcommTxnInd")]
+    pub transaction_indicator: EcommerceIndicator,
+    #[serde(rename = "CustSvcPhoneNumber")]
+    pub customer_service_phone_number: Option<Secret<String>>,
+    #[serde(rename = "EcommURL")]
+    pub website_url: String,
+}
+
+/// Wallet cryptograms; each network uses its own fields.
+#[skip_serializing_none]
+#[derive(Debug, Default, Serialize)]
+pub struct SecureTransactionGroup {
+    #[serde(rename = "VisaSecrTxnAD")]
+    pub visa_cryptogram: Option<Secret<String>>,
+    #[serde(rename = "UCAFCollectInd")]
+    pub ucaf_collection: Option<UcafCollection>,
+    #[serde(rename = "DiscAuthType")]
+    pub discover_authentication_type: Option<DiscoverAuthenticationType>,
+    #[serde(rename = "DiscSecData")]
+    pub discover_cryptogram: Option<Secret<String>>,
+    #[serde(rename = "TknAVD")]
+    pub mastercard_cryptogram: Option<Secret<String>>,
+}
+
+/// XSD choice: at most one card-brand group per request.
+#[derive(Debug, Serialize)]
+pub enum BrandGroup {
+    #[serde(rename = "VisaGrp")]
+    Visa(VisaGroup),
+    #[serde(rename = "MCGrp")]
+    Mastercard(MastercardGroup),
+    #[serde(rename = "DSGrp")]
+    Discover(DiscoverGroup),
+    #[serde(rename = "AmexGrp")]
+    Amex(AmexGroup),
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct VisaGroup {
+    #[serde(rename = "ACI")]
+    pub aci: VisaAci,
+    #[serde(rename = "VisaAuthInd")]
+    pub auth_indicator: Option<VisaAuthIndicator>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MastercardGroup {
+    #[serde(rename = "FinAuthInd")]
+    pub final_auth_indicator: MastercardFinalAuth,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DiscoverGroup {
+    #[serde(rename = "DiscAuthInd")]
+    pub auth_indicator: DiscoverAuthIndicator,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AmexGroup {
+    #[serde(rename = "AmexAuthInd")]
+    pub auth_indicator: AmexAuthIndicator,
+}
+
+/// AVS data.
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct CustomerInfoGroup {
+    #[serde(rename = "AVSBillingAddr")]
+    pub billing_address: Option<Secret<String>>,
+    #[serde(rename = "AVSBillingPostalCode")]
+    pub billing_postal_code: Option<Secret<String>>,
+}
+
+// ===== Wire values =====
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum PaymentType {
+    Credit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum TransactionType {
+    /// Authorization only; captured later with a Completion.
+    Authorization,
+    /// Authorization and capture in one message.
+    Sale,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum CardType {
+    Visa,
+    MasterCard,
+    Amex,
+    Discover,
+    Diners,
+    #[serde(rename = "JCB")]
+    Jcb,
+}
+
+/// Entry mode (2 digits) + PIN capability (1 digit, 0 = unspecified).
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum PosEntryMode {
+    #[serde(rename = "010")]
+    ManualKeyEntry,
+    #[serde(rename = "080")]
+    AmexDigitalWallet,
+    #[serde(rename = "820")]
+    DiscoverInApp,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum PosConditionCode {
+    #[serde(rename = "59")]
+    Ecommerce,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum TerminalCategory {
+    #[serde(rename = "00")]
+    Unspecified,
+    #[serde(rename = "07")]
+    EcommerceCustomerPresent,
+    #[serde(rename = "09")]
+    MobilePos,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum TerminalEntryCapability {
+    #[serde(rename = "01")]
+    TerminalNotUsed,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum TerminalLocation {
+    #[serde(rename = "1")]
+    OffPremises,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum CardCaptureCapability {
+    #[serde(rename = "0")]
+    NoCaptureCapability,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum DigitalWalletIndicator {
+    #[serde(rename = "Passthru")]
+    PassThrough,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum DigitalWalletProgram {
+    ApplePay,
+    #[serde(rename = "AndroidPay")]
+    GooglePay,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum CvvIndicator {
+    #[serde(rename = "Prvded")]
+    Provided,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum EcommerceIndicator {
+    /// Fully authenticated, or an in-app wallet payment with ECI 05.
+    #[serde(rename = "01")]
+    Secure,
+    #[serde(rename = "03")]
+    ChannelEncrypted,
+    /// Amex wallet carrying Token Block A.
+    #[serde(rename = "05")]
+    AmexDigitalWallet,
+    #[serde(rename = "07")]
+    MastercardDigitalEnablement,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum UcafCollection {
+    #[serde(rename = "2")]
+    FullyAuthenticated,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum DiscoverAuthenticationType {
+    #[serde(rename = "1")]
+    InAppCryptogram,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum VisaAci {
+    /// The normal value for ecommerce Auth/Sale, and the one in the Fiserv samples.
+    #[serde(rename = "Y")]
+    RequestsCps,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
+pub enum MastercardFinalAuth {
+    #[serde(rename = "0")]
+    PreAuthorization,
+    #[serde(rename = "1")]
+    Final,
+}
+
+/// Sent on an Authorization that may get incremental authorizations.
+#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
+pub enum VisaAuthIndicator {
+    #[serde(rename = "EstAuth")]
+    EstimatedAuthorization,
+}
+
+/// Sent on an Authorization that may get incremental authorizations.
+#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
+pub enum AmexAuthIndicator {
+    #[serde(rename = "EstAuth")]
+    EstimatedAuthorization,
+}
+
+/// Sent on an Authorization that may get incremental authorizations.
+#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
+pub enum DiscoverAuthIndicator {
+    #[serde(rename = "PreAuth")]
+    PreAuthorization,
+}

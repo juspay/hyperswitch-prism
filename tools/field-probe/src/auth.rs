@@ -959,6 +959,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             payment_channel: RapidconnectPaymentChannel::Ecommerce {
                 merchant_id: id(),
                 datawire_id: id(),
+                merchant_website_url: "www.example.com".to_string(),
             },
             customer_service_phone_number: None,
             merchant_category_code: None,

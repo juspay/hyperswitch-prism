@@ -1,20 +1,19 @@
+mod requests;
+mod responses;
+mod test;
 pub mod transformers;
 
 use std::fmt::Debug;
 
-use common_enums::CurrencyUnit;
-use common_utils::{
-    consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
-    errors::CustomResult,
-    events,
-    ext_traits::ByteSliceExt,
-};
+use common_enums::{AttemptStatus, CurrencyUnit};
+use common_utils::{errors::CustomResult, events};
 use domain_types::{
-    connector_flow,
-    connector_types::*,
+    connector_flow::Authorize,
+    connector_types::{PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData},
     errors,
     payment_method_data::PaymentMethodDataTypes,
-    router_data::{ConnectorSpecificConfig, FlowStatus},
+    router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
+    router_data_v2::RouterDataV2,
     router_response_types::Response,
     types::Connectors,
 };
@@ -25,30 +24,53 @@ use interfaces::{
     decode::BodyDecoding,
 };
 use serde::Serialize;
-use transformers as rapidconnect;
+use transformers::{
+    self as rapidconnect, RapidconnectAuthorizeRequest, RapidconnectAuthorizeResponse,
+};
 
-use crate::{connectors::macros, with_error_response_body};
+use super::macros::{self, GetSoapXml};
+use crate::{types::ResponseRouterData, with_error_response_body};
 
-#[derive(Debug, Clone)]
-pub struct Rapidconnect<T: PaymentMethodDataTypes> {
-    payment_method_type: std::marker::PhantomData<T>,
+const CONTENT_TYPE_XML: &str = "text/xml";
+// Datawire requires "<application> v<version>".
+const USER_AGENT: &str = concat!("Prism v", env!("CARGO_PKG_VERSION"));
+
+pub(crate) mod headers {
+    pub(crate) const CONTENT_TYPE: &str = "Content-Type";
+    pub(crate) const USER_AGENT: &str = "User-Agent";
 }
 
-impl<T: PaymentMethodDataTypes> Rapidconnect<T> {
-    pub const fn new() -> &'static Self {
-        &Self {
-            payment_method_type: std::marker::PhantomData,
+// UMF 1.1.5: amounts are minor units with implied decimals (USD 12034 = 120.34).
+macros::create_amount_converter_wrapper!(connector_name: Rapidconnect, amount_type: StringMinorUnit);
+
+macros::create_all_prerequisites!(
+    connector_name: Rapidconnect,
+    generic_type: T,
+    api: [
+        (
+            flow: Authorize,
+            request_body: RapidconnectAuthorizeRequest,
+            response_body: RapidconnectAuthorizeResponse,
+            response_format: xml,
+            router_data: RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        )
+    ],
+    amount_converters: [],
+    member_functions: {
+        pub fn connector_base_url_payments<'a, F, Req, Res>(
+            &self,
+            req: &'a RouterDataV2<F, PaymentFlowData, Req, Res>,
+        ) -> &'a str {
+            &req.resource_common_data.connectors.rapidconnect.base_url
         }
     }
-}
+);
 
-// =============================================================================
-// FLOW IMPLEMENTATIONS
-// =============================================================================
-// add_connector.sh appends the flow stubs to the bottom of this file via
-// `macros::macro_connector_flow_status_impls!`. Replace a stub with a real
-// `macros::macro_connector_implementation!(...)` block as you implement each
-// flow - see connectors/xendit.rs or connectors/travelhub.rs.
+impl GetSoapXml for RapidconnectAuthorizeRequest {
+    fn to_soap_xml(&self) -> String {
+        self.xml()
+    }
+}
 
 // =============================================================================
 // CONNECTOR COMMON IMPLEMENTATION
@@ -60,27 +82,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         "rapidconnect"
     }
 
-    // Read the vendor spec and match its wire format. There is no safe default:
-    // on HEAD the split across real connectors is StringMajorUnit 34,
-    // FloatMajorUnit 26, MinorUnit 21, StringMinorUnit 19 - guessing
-    // `StringMinorUnit` is wrong roughly four times out of five.
-    //
-    // The five amount types live in crates/common/common_utils/src/types.rs:
-    //   MinorUnit             - integer minor units      (1000)
-    //   StringMinorUnit       - string minor units       ("1000")
-    //   StringMajorUnit       - string major units       ("10.00")
-    //   FloatMajorUnit        - float major units        (10.0)
-    //   StringTwoDecimalUnit  - string, always 2 dp      ("10.00")
-    //
-    // `get_currency_unit` only says Base vs Minor; the concrete conversion type
-    // is chosen in the `amount_converter` on the connector struct. Set both to
-    // whatever the vendor's request/response examples actually show.
     fn get_currency_unit(&self) -> CurrencyUnit {
         CurrencyUnit::Minor
     }
 
     fn common_get_content_type(&self) -> &'static str {
-        "application/json"
+        CONTENT_TYPE_XML
     }
 
     fn base_url<'a>(&self, connectors: &'a Connectors) -> &'a str {
@@ -100,70 +107,73 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         Ok(vec![])
     }
 
+    /// HTTP 4xx from Datawire (D15a): the request was refused, so the payment failed.
     fn build_error_response(
         &self,
         res: Response,
         event_builder: Option<&mut events::Event>,
         _connector_config: &ConnectorSpecificConfig,
-    ) -> CustomResult<domain_types::router_data::ErrorResponse, errors::ConnectorError> {
-        let response: rapidconnect::RapidconnectErrorResponse = res
-            .response
-            .parse_struct("RapidconnectErrorResponse")
-            .change_context(crate::utils::response_deserialization_fail(
-                res.status_code,
-                "rapidconnect: error body did not match the documented error shape",
-            ))?;
-
+    ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+        // The body is not read: Rapid Connect data only arrives on a 2xx.
+        let response = rapidconnect::RapidconnectHttpError {
+            http_status: res.status_code,
+        };
         with_error_response_body!(event_builder, response);
-
-        // `attempt_status` is `Option<FlowStatus>`, and this method is shared by
-        // EVERY flow of this connector - Authorize, PSync, Capture, Void, Refund,
-        // RSync. Two ways to get this wrong:
-        //
-        //   1. Hardcoding a terminal payment failure
-        //      (`Some(FlowStatus::Payment(AttemptStatus::Failure))`). A 4xx on
-        //      PSync for an already-charged payment then reports a CHARGED
-        //      payment as FAILURE.
-        //   2. Hardcoding `None` for everything. A hard-declined refund then
-        //      stays Pending and the framework retries it forever.
-        //
-        // Correct shape: branch on the connector's OWN error code. Set a terminal
-        // status only for codes the vendor documents as final, and pick the
-        // FlowStatus arm that matches the flow the code came from
-        // (`FlowStatus::Refund(RefundStatus::Failure)` for refund-side codes).
-        //
-        // Exemplars to copy:
-        //   connectors/flywire.rs  - full form, refund-aware classification
-        //   connectors/noon.rs     - minimal form, one terminal code
-        let attempt_status: Option<FlowStatus> = None;
-
-        Ok(domain_types::router_data::ErrorResponse {
+        Ok(ErrorResponse {
             status_code: res.status_code,
-            // Never `.unwrap_or_default()` here: an empty `code`/`message` is
-            // indistinguishable from a connector that really returned "". The
-            // NO_ERROR_CODE / NO_ERROR_MESSAGE sentinels are what the rest of
-            // the platform greps for.
-            code: response
-                .code
-                .clone()
-                .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
-            message: response
-                .message
-                .clone()
-                .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-            reason: response.message.clone(),
-            attempt_status,
+            code: res.status_code.to_string(),
+            message: format!("Datawire returned HTTP {}", res.status_code),
+            reason: None,
+            attempt_status: Some(FlowStatus::Payment(AttemptStatus::Failure)),
             typed_connector_response: macros::serialize_typed_connector_payload(
                 &response,
                 "typed_connector_response",
             ),
-            // `ErrorResponse` has 13 fields and `impl Default`
-            // (crates/types-traits/domain_types/src/router_data.rs). Use the
-            // functional-update tail so a new field upstream does not break this.
             ..Default::default()
         })
     }
 }
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentAuthorizeV2<T> for Rapidconnect<T>
+{
+}
+
+// =============================================================================
+// AUTHORIZE FLOW: Sale (automatic capture) or Authorization (manual capture)
+// =============================================================================
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Rapidconnect,
+    curl_request: SoapXml(RapidconnectAuthorizeRequest),
+    curl_response: RapidconnectAuthorizeResponse,
+    flow_name: Authorize,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsAuthorizeData<T>,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            _req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            Ok(vec![
+                (headers::CONTENT_TYPE.to_string(), CONTENT_TYPE_XML.to_string().into()),
+                (headers::USER_AGENT.to_string(), USER_AGENT.to_string().into()),
+            ])
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            // Datawire has one endpoint; the payload says what to do.
+            Ok(self.connector_base_url_payments(req).to_string())
+        }
+    }
+);
 
 // =============================================================================
 // BODY DECODING IMPLEMENTATION
@@ -262,7 +272,6 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         GetConnectorCustomer,
         MandateRevoke,
         Authenticate,
-        Authorize,
         Capture,
         IncrementalAuthorization,
         CreateOrder,
