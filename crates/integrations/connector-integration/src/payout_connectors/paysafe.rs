@@ -348,17 +348,6 @@ macros::macro_connector_implementation!(
                         ..Default::default()
                     },
                 })?;
-            if matches!(credit_id, "." | "..") {
-                return Err(IntegrationError::InvalidDataFormat {
-                    field_name: "connector_payout_id",
-                    context: IntegrationErrorContext {
-                        additional_context: Some(
-                            "Paysafe standalone-credit ID cannot be a URL dot segment".to_string(),
-                        ),
-                        ..Default::default()
-                    },
-                }.into());
-            }
             Ok(format!(
                 "{}v1/standalonecredits/{}",
                 self.base_url(&req.resource_common_data.connectors),

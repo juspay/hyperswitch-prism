@@ -618,8 +618,6 @@ pub enum PaysafeTransactionRequestStatus {
     Cancelled,
     Expired,
     Completed,
-    #[serde(other)]
-    Unknown,
 }
 
 impl From<PaysafeTransactionRequestStatus> for common_enums::PayoutStatus {
@@ -627,9 +625,7 @@ impl From<PaysafeTransactionRequestStatus> for common_enums::PayoutStatus {
         match item {
             PaysafeTransactionRequestStatus::Received
             | PaysafeTransactionRequestStatus::Initiated => Self::Initiated,
-            PaysafeTransactionRequestStatus::Pending | PaysafeTransactionRequestStatus::Unknown => {
-                Self::Pending
-            }
+            PaysafeTransactionRequestStatus::Pending => Self::Pending,
             PaysafeTransactionRequestStatus::Completed => Self::Success,
             PaysafeTransactionRequestStatus::Failed => Self::Failure,
             PaysafeTransactionRequestStatus::Cancelled => Self::Cancelled,
