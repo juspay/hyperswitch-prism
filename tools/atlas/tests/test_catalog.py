@@ -66,14 +66,22 @@ class CatalogTest(unittest.TestCase):
             self.assertIn("customer", t[g]["note"])
         for i in ("mit-nti", "mit-nt-nti", "external-3ds"):  # R28
             self.assertIn("patch defined in Plan 2 (needs structured objects)", t[i]["note"])
-        self.assertEqual(stations(t["onetime-manual"]),
-                         ["PaymentService.Authorize", "PaymentService.Capture", "PaymentService.Get"])
+        auth, cap, setup = "PaymentService.Authorize", "PaymentService.Capture", "PaymentService.SetupRecurring"
+        charge, client = "RecurringPaymentService.Charge", "MerchantAuthenticationService.CreateClientAuthenticationToken"
+        self.assertEqual({i: stations(x) for i, x in t.items()}, {  # R31: sync (PaymentService.Get) is a branch
+            "guest-auto": [auth], "guest-manual": [auth, cap], "onetime-auto": [auth], "onetime-manual": [auth, cap],
+            "cit-nonzero-manual": [auth, cap], "cit-nonzero-auto": [auth], "cit-zero-auto": [setup],
+            "cit-zero-manual": [setup], "repeat-cit": [auth], "mit-mandate-id": [charge], "mit-nti": [charge],
+            "mit-nt-nti": [charge], "incremental-auth": [auth, "PaymentService.IncrementalAuthorization", cap],
+            "partial-capture": [auth, cap], "overcapture": [auth, cap],
+            "threeds": [f"{AUTHN}.PreAuthenticate", f"{AUTHN}.Authenticate", f"{AUTHN}.PostAuthenticate", auth, cap],
+            "external-3ds": [auth], "wallet-connector-decrypt": [client, auth], "wallet-hs-decrypt": [client, auth],
+            "wallet-merchant-decrypt": [client, auth]})
         self.assertEqual(t["threeds"]["steps"], [
             {"station": f"{AUTHN}.PreAuthenticate", "optional": True},
             {"station": f"{AUTHN}.Authenticate", "optional": True},
             {"station": f"{AUTHN}.PostAuthenticate", "optional": True},
-            {"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"},
-            {"station": "PaymentService.Get"}])
+            {"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}])
         self.assertEqual(t["threeds"]["base"], "onetime-manual")
         self.assertEqual({i: x["side_steps"] for i, x in t.items() if x["side_steps"]}, {
             "threeds": ["challenge_3ds", "redirect"], "external-3ds": ["external_3ds"],
@@ -81,8 +89,6 @@ class CatalogTest(unittest.TestCase):
             "wallet-merchant-decrypt": ["wallet_sheet"]})
         self.assertEqual(t["wallet-hs-decrypt"]["steps"][0],
                          {"station": "MerchantAuthenticationService.CreateClientAuthenticationToken", "optional": True})
-        self.assertEqual(stations(t["mit-nti"]), ["RecurringPaymentService.Charge", "PaymentService.Get"])
-        self.assertEqual(stations(t["cit-zero-auto"]), ["PaymentService.SetupRecurring"])
         self.assertEqual([i for i, x in t.items() if x["signal"]["missing"] == "no"],
                          ["mit-mandate-id", "mit-nti", "mit-nt-nti"])
         for x in CAT:  # verified_by.regression is the derived_from scenario, when there is one

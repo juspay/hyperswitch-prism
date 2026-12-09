@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "tools/atlas/web/public/data"
 STATES = {"works", "same", "no", "unknown"}
 EVIDENCE = {"ran", "declared", "tested", "inferred"}
+WARNING_KINDS = {"impl_probe_error", "probe_without_impl", "probe_disagrees", "format_mismatch", "unjoined_name",
+                 "unmapped_marker", "unmapped_probe_flow", "unprobed_authenticator"}
 AUTHN = "PaymentMethodAuthenticationService"
 
 
@@ -66,6 +68,11 @@ def every_support_value_is_a_state(a, detail):
 def every_ev_is_known(a, detail):
     bad = sorted({str(d["ev"]) for d in _dicts(a) if "ev" in d and d["ev"] not in EVIDENCE})
     assert not bad, f"unknown evidence values: {bad}"
+
+
+def every_warning_kind_is_known(a, detail):
+    bad = sorted({w["kind"] for w in a["warnings"]} - WARNING_KINDS)
+    assert not bad, f"unknown warning kinds: {bad}"
 
 
 def every_src_points_into_the_repo(a, detail):
@@ -131,7 +138,7 @@ def stored_credential_readers(a, detail):
 
 
 CHECKS = [every_step_station_exists, every_connector_station_is_known, every_implemented_fact_has_src,
-          every_support_value_is_a_state, every_ev_is_known, every_src_points_into_the_repo,
+          every_support_value_is_a_state, every_ev_is_known, every_warning_kind_is_known, every_src_points_into_the_repo,
           enough_connectors_and_stations, stripe_authorize, adyen_api_key_json, paypal_oauth_server_token,
           cybersource_signed, netcetera_authenticates, zero_cit_is_setup_recurring, stored_credential_readers]
 

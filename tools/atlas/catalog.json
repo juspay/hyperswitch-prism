@@ -4,7 +4,7 @@
       "id": "guest-auto",
       "name": "Guest, auto capture",
       "family": "one_time",
-      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Get"}],
+      "steps": [{"station": "PaymentService.Authorize"}],
       "side_steps": [],
       "pms": ["Card"],
       "base": null,
@@ -22,7 +22,7 @@
       "id": "guest-manual",
       "name": "Guest, manual capture",
       "family": "one_time",
-      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}, {"station": "PaymentService.Get"}],
+      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}],
       "side_steps": [],
       "pms": ["Card"],
       "base": null,
@@ -40,7 +40,7 @@
       "id": "onetime-auto",
       "name": "One-time, auto capture",
       "family": "one_time",
-      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Get"}],
+      "steps": [{"station": "PaymentService.Authorize"}],
       "side_steps": [],
       "pms": ["Card"],
       "base": "guest-auto",
@@ -60,7 +60,7 @@
       "id": "onetime-manual",
       "name": "One-time, manual capture",
       "family": "one_time",
-      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}, {"station": "PaymentService.Get"}],
+      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}],
       "side_steps": [],
       "pms": ["Card"],
       "base": "guest-manual",
@@ -171,7 +171,7 @@
       "id": "mit-mandate-id",
       "name": "Recurring MIT, connector mandate id",
       "family": "recurring",
-      "steps": [{"station": "RecurringPaymentService.Charge"}, {"station": "PaymentService.Get"}],
+      "steps": [{"station": "RecurringPaymentService.Charge"}],
       "side_steps": [],
       "pms": ["Card"],
       "base": null,
@@ -192,7 +192,7 @@
       "id": "mit-nti",
       "name": "Recurring MIT, network transaction id",
       "family": "recurring",
-      "steps": [{"station": "RecurringPaymentService.Charge"}, {"station": "PaymentService.Get"}],
+      "steps": [{"station": "RecurringPaymentService.Charge"}],
       "side_steps": [],
       "pms": ["Card"],
       "base": null,
@@ -209,7 +209,7 @@
       "id": "mit-nt-nti",
       "name": "Recurring MIT, network token + NTI",
       "family": "recurring",
-      "steps": [{"station": "RecurringPaymentService.Charge"}, {"station": "PaymentService.Get"}],
+      "steps": [{"station": "RecurringPaymentService.Charge"}],
       "side_steps": [],
       "pms": ["Card"],
       "base": null,
@@ -243,7 +243,7 @@
       "id": "partial-capture",
       "name": "Partial capture",
       "family": "capture",
-      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}, {"station": "PaymentService.Get"}],
+      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}],
       "side_steps": [],
       "pms": ["Card"],
       "base": "onetime-manual",
@@ -283,8 +283,7 @@
         {"station": "PaymentMethodAuthenticationService.Authenticate", "optional": true},
         {"station": "PaymentMethodAuthenticationService.PostAuthenticate", "optional": true},
         {"station": "PaymentService.Authorize"},
-        {"station": "PaymentService.Capture"},
-        {"station": "PaymentService.Get"}
+        {"station": "PaymentService.Capture"}
       ],
       "side_steps": ["challenge_3ds", "redirect"],
       "pms": ["Card"],
@@ -324,8 +323,7 @@
       "family": "wallet",
       "steps": [
         {"station": "MerchantAuthenticationService.CreateClientAuthenticationToken", "optional": true},
-        {"station": "PaymentService.Authorize"},
-        {"station": "PaymentService.Get"}
+        {"station": "PaymentService.Authorize"}
       ],
       "side_steps": ["wallet_sheet"],
       "pms": ["ApplePay", "GooglePay"],
@@ -345,8 +343,7 @@
       "family": "wallet",
       "steps": [
         {"station": "MerchantAuthenticationService.CreateClientAuthenticationToken", "optional": true},
-        {"station": "PaymentService.Authorize"},
-        {"station": "PaymentService.Get"}
+        {"station": "PaymentService.Authorize"}
       ],
       "side_steps": ["wallet_sheet"],
       "pms": ["ApplePayDecrypted", "GooglePayDecrypted"],
@@ -366,8 +363,7 @@
       "family": "wallet",
       "steps": [
         {"station": "MerchantAuthenticationService.CreateClientAuthenticationToken", "optional": true},
-        {"station": "PaymentService.Authorize"},
-        {"station": "PaymentService.Get"}
+        {"station": "PaymentService.Authorize"}
       ],
       "side_steps": ["wallet_sheet"],
       "pms": ["ApplePayDecrypted", "GooglePayDecrypted"],

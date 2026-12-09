@@ -27,15 +27,14 @@ def st(status="implemented", probe="supported", reason="", pms=None):
 
 def conn(pre_steps=(), over=None):
     """A model connector: Authorize is pm-aware (pms), the other stations carry one default probe status."""
-    stations = {AUTH: st(probe=None, pms={"Card": "supported", "Klarna": "not_supported"}), CAPTURE: st(), GET: st(),
-                CHARGE: st()}
+    stations = {AUTH: st(probe=None, pms={"Card": "supported", "Klarna": "not_supported"}), CAPTURE: st(), CHARGE: st()}
     stations.update(over or {})
     return {"pre_steps": list(pre_steps), "stations": stations}
 
 
 C_OK = C_NO_PREAUTH = conn()
 C_STUB_CAPTURE = conn(over={CAPTURE: st("stub", probe="not_implemented", reason="manual capture is not supported")})
-C_PROBE_ERROR = conn(over={GET: st(probe="error")})
+C_PROBE_ERROR = conn(over={AUTH: st(probe=None, pms={"Card": "error"})})
 C_NEEDS_CUSTOMER = conn(pre_steps=[CUSTOMER], over={CUSTOMER: st()})
 
 
@@ -44,13 +43,12 @@ def ty(tid, steps, ids=(), base=None, guest=False, missing="same", station=AUTH)
             "base": base, "guest": guest, "signal": {"identifiers": list(ids), "station": station, "missing": missing}}
 
 
-T_AUTO = ty("onetime-auto", [AUTH, GET])
-T_MANUAL = ty("onetime-manual", [AUTH, CAPTURE, GET])
+T_AUTO = ty("onetime-auto", [AUTH])  # R31: no type steps through PaymentService.Get (a branch)
+T_MANUAL = ty("onetime-manual", [AUTH, CAPTURE])
 T_REPEAT = ty("repeat-cit", [AUTH], ids=["is_stored_credential"], base="onetime-auto")
-T_3DS = ty("threeds", [{"station": PRE_AUTH, "optional": True}, AUTH, CAPTURE, GET], ids=["auth_type"],
-           base="onetime-manual")
-T_GUEST = ty("guest-auto", [AUTH, GET], guest=True)
-T_MIT = ty("mit-mandate-id", [CHARGE, GET], ids=["ConnectorMandateId"], missing="no", station=CHARGE)
+T_3DS = ty("threeds", [{"station": PRE_AUTH, "optional": True}, AUTH, CAPTURE], ids=["auth_type"], base="onetime-manual")
+T_GUEST = ty("guest-auto", [AUTH], guest=True)
+T_MIT = ty("mit-mandate-id", [CHARGE], ids=["ConnectorMandateId"], missing="no", station=CHARGE)
 REF_TRUE = {"is_stored_credential": True, "auth_type": True, "ConnectorMandateId": True}
 REF_FALSE = dict.fromkeys(REF_TRUE, False)
 
@@ -99,7 +97,7 @@ class RollupTest(unittest.TestCase):
 
     def test_guest_skips_customer_prestep(self):
         self.assertNotIn("CustomerService.Create", steps_for(C_NEEDS_CUSTOMER, T_GUEST))
-        self.assertEqual(steps_for(C_NEEDS_CUSTOMER, T_AUTO), [CUSTOMER, AUTH, GET])
+        self.assertEqual(steps_for(C_NEEDS_CUSTOMER, T_AUTO), [CUSTOMER, AUTH])
 
     def test_rollup_reason_and_station(self):  # R6 (station per state), R7 (missing == "no" wording)
         self.assertEqual(rollup(C_OK, T_REPEAT, "Card", REF_TRUE), ("works", "", None))
@@ -111,22 +109,41 @@ class RollupTest(unittest.TestCase):
                          "Capture: manual capture is not supported")
         self.assertEqual(rollup(C_OK, T_MANUAL, "Klarna", REF_TRUE), ("no", f"{AUTH}: Klarna not supported", AUTH))
         self.assertEqual(rollup(C_PROBE_ERROR, T_AUTO, "Card", REF_TRUE),
-                         ("unknown", "probe could not confirm every step", GET))
+                         ("unknown", "probe could not confirm every step", AUTH))
         self.assertEqual(rollup(C_OK, T_MIT, "Card", REF_FALSE),
                          ("no", "ConnectorMandateId not handled by connector code", CHARGE))
-        self.assertEqual(rollup(C_OK, ty("w", [AUTH, GET], base="wallet-hs-decrypt"), "Card", {}),
+        self.assertEqual(rollup(C_OK, ty("w", [AUTH], base="wallet-hs-decrypt"), "Card", {}),
                          ("same", "identical to wallet-hs-decrypt at prism level", AUTH))
+
+    def test_only_supported_confirms_a_non_pm_step(self):  # R32: any other probe status is a gap, so unknown
+        for probe in ("not_implemented", "not_supported", "error", None):
+            self.assertEqual(rollup(conn(over={CAPTURE: st(probe=probe)}), T_MANUAL, "Card", REF_TRUE),
+                             ("unknown", "probe could not confirm every step", CAPTURE), probe)
 
 
 class ConnectorStationsTest(unittest.TestCase):
-    def test_runtime_stub(self):  # R14: implemented in source, every probe entry not_implemented
-        keys = {CAPTURE: "capture"}
-        c = {"id": "acme", "flows": {"Capture": flow()}, "webhooks": {}, "webhooks_src": {}, "dir_files": []}
-        cap = connector_stations(REPO, c, {"capture": {"default": probe_entry("not_implemented")}}, keys)[0][CAPTURE]
-        self.assertEqual((cap["status"], cap["ev"], cap["src"]), ("stub", "ran", {"file": "x.rs", "line": 7}))
-        self.assertEqual(cap["reason"], "transformer returns not-implemented at runtime")
-        cap = connector_stations(REPO, c, {"capture": {"default": probe_entry("supported")}}, keys)[0][CAPTURE]
-        self.assertEqual((cap["status"], cap["ev"]), ("implemented", "declared"))
+    def test_runtime_stub_webhook(self):  # R14, which R32 keeps for ParseEvent / HandleEvent only
+        ev, keys = "EventService.ParseEvent", {"EventService.ParseEvent": "parse_event"}
+        c = {"id": "acme", "flows": {}, "webhooks": {"get_event_type": True},
+             "webhooks_src": {"get_event_type": {"file": "x.rs", "line": 9}}, "dir_files": []}
+        got = connector_stations(REPO, c, {"parse_event": {"default": probe_entry("not_implemented")}}, keys)[0][ev]
+        self.assertEqual((got["status"], got["ev"], got["src"]), ("stub", "ran", {"file": "x.rs", "line": 9}))
+        self.assertEqual(got["reason"], "transformer returns not-implemented at runtime")
+        got = connector_stations(REPO, c, {"parse_event": {"default": probe_entry("supported")}}, keys)[0][ev]
+        self.assertEqual((got["status"], got["ev"]), ("implemented", "ran"))
+
+    def test_probe_gap_on_an_implemented_flow(self):  # R32: no stub conversion; unknown, plus probe_disagrees
+        keys = {AUTH: "authorize", CAPTURE: "capture"}
+        c = {"id": "acme", "flows": {"Authorize": flow(), "Capture": flow()}, "webhooks": {}, "webhooks_src": {},
+             "dir_files": []}
+        for got, kind in (("not_implemented", "probe_disagrees"), ("not_supported", "probe_disagrees"),
+                          ("error", "impl_probe_error")):
+            probe = {"authorize": {"Card": probe_entry("supported")}, "capture": {"default": probe_entry(got)}}
+            stations, warns = connector_stations(REPO, c, probe, keys)
+            self.assertEqual((stations[CAPTURE]["status"], stations[CAPTURE]["ev"]), ("implemented", "declared"), got)
+            self.assertEqual([(w["kind"], w["station"]) for w in warns], [(kind, CAPTURE)], got)
+            self.assertEqual(rollup({"pre_steps": [], "stations": stations}, T_MANUAL, "Card", REF_TRUE),
+                             ("unknown", "probe could not confirm every step", CAPTURE), got)
 
     def test_disagreement_warnings(self):
         form = {"url": "https://x.test/pay", "method": "Post", "headers": {"content-type": "application/x-www-form-urlencoded"},
@@ -189,6 +206,16 @@ class RealModelTest(unittest.TestCase):
         self.assertEqual((set(r), r["station"]), ({"text", "station"}, "PaymentService.Authorize"))
         self.assertIn("is_stored_credential", r["text"])
 
+    def test_probe_gaps_are_not_no(self):  # R31 + R32
+        adyen = self.conn["adyen"]["support"]
+        self.assertNotEqual(adyen["onetime-manual"]["Card"], "no")
+        self.assertEqual(adyen["guest-auto"]["Card"], "works")
+        stubbed = {sid for c in self.atlas["connectors"] for sid, st in c["stations"].items()
+                   if st["reason"] == "transformer returns not-implemented at runtime" and st["src"]}
+        self.assertLessEqual(stubbed, {"EventService.ParseEvent", "EventService.HandleEvent"})
+        self.assertIn(("adyen", "PaymentService.Get"),
+                      {(w["connector"], w["station"]) for w in self.atlas["warnings"] if w["kind"] == "probe_disagrees"})
+
     def test_type_steps(self):  # R6
         steps = self.conn["paypal"]["type_steps"]["guest-auto"]
         self.assertEqual(steps[0], "MerchantAuthenticationService.CreateServerAuthenticationToken")
@@ -232,10 +259,11 @@ class RealModelTest(unittest.TestCase):
         c["adyen"]["support"]["guest-auto"]["Card"] = "maybe"
         c["paypal"]["stations"]["PaymentService.Authorize"]["src"] = None
         c["plaid"]["stations"]["PaymentService.Nope"] = {"status": "unknown", "ev": "guessed"}
+        bad["warnings"].append({"kind": "vibes", "connector": None, "station": None, "detail": ""})
         failed = {f.split(":")[0] for f in check.run(bad, self.details.__getitem__)}
         self.assertEqual(failed, {"stripe_authorize", "every_src_points_into_the_repo", "every_support_value_is_a_state",
                                   "every_implemented_fact_has_src", "every_connector_station_is_known",
-                                  "every_ev_is_known"})
+                                  "every_ev_is_known", "every_warning_kind_is_known"})
 
 
 if __name__ == "__main__":

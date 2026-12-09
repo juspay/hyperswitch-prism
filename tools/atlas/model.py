@@ -23,7 +23,7 @@ REPO_URL = "https://github.com/juspay/hyperswitch-prism"
 STATES = ("works", "same", "no", "unknown")
 WEBHOOK_FLOWS = {"parse_event", "handle_event"}  # incoming webhook bodies (url ""): never auth or format evidence
 FROM_PROBE = {"not_implemented": "stub", "not_supported": "unsupported"}
-RUNTIME_STUB = "transformer returns not-implemented at runtime"  # R14
+RUNTIME_STUB = "transformer returns not-implemented at runtime"  # R14 (webhook stations only, R32)
 
 
 def norm(s: str) -> str:
@@ -63,7 +63,8 @@ def steps_for(conn: dict, t: dict) -> list:
 def rollup(conn: dict, t: dict, pm: str, refs: dict, labels: Optional[dict] = None) -> tuple:
     """(state, reason, station) for one payment type and payment method. station is the failing step for "no", the
     signal station for "same", the first unconfirmed step for "unknown", None for "works". refs: references() over
-    the type's signal identifiers. A step's probe status is its pm's for pm-aware flows (pms), else its default."""
+    the type's signal identifiers. Only a "supported" probe status confirms a step (R32): the pm's for pm-aware flows
+    (pms), else the default. A pm the probe says is not_implemented / not_supported is "no"; any other gap is unknown."""
     name = (labels or {}).get
     unknown = None
     for sid in steps_for(conn, t):
@@ -74,7 +75,7 @@ def rollup(conn: dict, t: dict, pm: str, refs: dict, labels: Optional[dict] = No
         ps = st.get("probe") if pms is None else pms.get(pm)
         if pms is not None and st["status"] == "implemented" and ps in FROM_PROBE:
             return "no", f"{name(sid, sid)}: {pm} not supported", sid
-        if unknown is None and (st["status"] != "implemented" or ps in (None, "error")):
+        if unknown is None and (st["status"] != "implemented" or ps != "supported"):
             unknown = sid
     if unknown:
         return "unknown", "probe could not confirm every step", unknown
@@ -155,6 +156,10 @@ def _station_warnings(cid: str, sid: str, fact: dict, kind: Optional[str], entri
     if fact["status"] == "implemented" and errors:
         where = f" on {len(errors)}/{len(entries)} pms, e.g. {errors[0]}" if len(entries) > 1 else ""
         out.append(_warn("impl_probe_error", cid, sid, f"probe error{where}: {entries[errors[0]]['error']}"))
+    if fact["status"] == "implemented" and fact["pms"] is None and fact["probe"] in FROM_PROBE:  # R32
+        error = _first_error(entries)
+        out.append(_warn("probe_disagrees", cid, sid,
+                         f"source implements it, but the probe says {fact['probe']}" + (f": {error}" if error else "")))
     supported = [pm for pm, e in entries.items() if e["status"] == "supported"]
     if fact["status"] != "implemented" and supported:
         out.append(_warn("probe_without_impl", cid, sid,
@@ -183,8 +188,9 @@ def connector_stations(repo: Path, conn: dict, probe: dict, flow_keys: dict) -> 
         else:
             continue
         statuses = {pm: e["status"] for pm, e in entries.items()}
-        if fact["status"] == "implemented" and fact["ev"] == "declared" and set(statuses.values()) == {"not_implemented"}:
-            fact.update(status="stub", ev="ran", reason=RUNTIME_STUB)  # R14: a runtime stub behind a real macro
+        if (flow_keys[sid] in WEBHOOK_FLOWS and fact["status"] == "implemented" and fact["ev"] == "declared"
+                and set(statuses.values()) == {"not_implemented"}):
+            fact.update(status="stub", ev="ran", reason=RUNTIME_STUB)  # R14, kept by R32 for webhook stations only
         samples = sorted(((pm, e["sample"]) for pm, e in entries.items() if e["status"] == "supported" and e["sample"]
                           and flow_keys[sid] not in WEBHOOK_FLOWS), key=lambda x: x[0] != "Card")  # Card first
         pm_aware = flow_keys[sid] in PM_AWARE_FLOWS
