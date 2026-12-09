@@ -736,7 +736,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
             _ => {
                 return Err(error_stack::report!(IntegrationError::NotImplemented(
-                    "Eron only supports PaymentMethodData::CardRedirect(Webpay {}) and \
+                    "Eron only supports PaymentMethodData::CardRedirect(Webpay {}) or the \
+                     generic CardRedirect {} (both sent as WebPay), and \
                      PaymentMethodData::BankTransfer(LocalBankTransfer { .. }) — no card data \
                      is sent to /v3/deposits"
                         .to_string(),

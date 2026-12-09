@@ -6239,8 +6239,9 @@ message TravelhubConfig {
 message EronConfig {
   // Eron API Key -- sent verbatim in the X-Login header
   SecretString api_key = 1;
-  // Eron read-only API Key -- not used: every Eron call, deposit and refund
-  // status included, sends api_key as X-Login. Kept for wire compatibility.
+  // Eron read-only API Key -- required (credentials are rejected without it)
+  // but never sent: every Eron call, deposit and refund status included,
+  // sends api_key as X-Login. Kept for wire compatibility.
   SecretString key1 = 2;
   // Eron API Signature -- HMAC key only, never transmitted
   SecretString api_secret = 3;
