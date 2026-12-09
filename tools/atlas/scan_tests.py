@@ -14,11 +14,14 @@ SPECS = Path("tests/regression/src/connector_specs")
 E2E = Path("tests/e2e/scenarios")
 ENVS = ["development", "sandbox", "production"]
 
-# One token of the scenarioIds array body: separators, a comment, an id, the closing bracket, or anything else ("bad":
-# a spread, a single-quoted or template string, an escape), which raises instead of dropping an id.
-ARRAY_TOKEN = re.compile(r'[\s,]+|//[^\n]*|/\*.*?\*/|"(?P<id>[^"\\\n]*)"|(?P<end>\])|(?P<bad>.)', re.S)
+# One token of the scenarioIds array body: separators, a comment, a "…" or '…' id, the closing bracket, or anything
+# else ("bad": a spread, a template string, an escape), which raises instead of dropping an id.
+ARRAY_TOKEN = re.compile(r"""[\s,]+|//[^\n]*|/\*.*?\*/|"(?P<id>[^"\\\n]*)"|'(?P<sq_id>[^'\\\n]*)'"""
+                         r"|(?P<end>\])|(?P<bad>.)", re.S)
 SECTION = re.compile(r"^\s*\[([^\]]*)\]")
-URL_LINE = re.compile(r'^([a-z0-9_]+)\.([a-z0-9_]+)\s*=\s*"(.*)"\s*$')
+# connector.key = "value", with an optional trailing comment. The value is a TOML basic string: it ends at the first
+# unescaped quote, so a quote inside the comment can't extend it, and its escapes stay raw.
+URL_LINE = re.compile(r'^([a-z0-9_]+)\.([a-z0-9_]+)\s*=\s*"((?:\\.|[^"\\])*)"\s*(?:#.*)?$')
 
 
 def _json(path: Path):
@@ -79,8 +82,8 @@ def parse_catalog_ids(text: str, file: str) -> list[str]:
         if tok.lastgroup == "bad":
             rest = text[tok.start():].split("\n", 1)[0]
             raise ValueError(f"{file}:{line_of(text, tok.start())}: cannot read {rest!r} in scenarioIds")
-        if tok.lastgroup == "id":
-            ids.append(tok.group("id"))
+        if tok.lastgroup in ("id", "sq_id"):
+            ids.append(tok.group(tok.lastgroup))
     else:
         raise ValueError(f"{file}: scenarioIds is never closed")
     if not ids:
@@ -97,9 +100,9 @@ def load_e2e_catalog(repo: Path) -> list[str]:
     return ids + ["planned:" + rel(root, p).removesuffix(".planned.ts") for p in sorted(root.rglob("*.planned.ts"))]
 
 
-def parse_connector_urls(text: str, file: str) -> dict[str, dict[str, str]]:
-    """{connector: {key: raw value}} from the [connectors] table, up to the next [section]. Blank and # lines are
-    skipped; any other line URL_LINE can't read raises."""
+def parse_connector_urls(text: str, file: str) -> dict[str, dict[str, tuple[str, int]]]:
+    """{connector: {key: (raw value, line)}} from the [connectors] table, up to the next [section]. Blank and # lines
+    are skipped; any other line URL_LINE can't read raises."""
     out, table = {}, None
     for n, line in enumerate(text.splitlines(), 1):
         head = SECTION.match(line)
@@ -109,18 +112,29 @@ def parse_connector_urls(text: str, file: str) -> dict[str, dict[str, str]]:
             m = URL_LINE.match(line)
             if not m:
                 raise ValueError(f"{file}:{n}: cannot read [connectors] line {line!r}")
-            out.setdefault(m.group(1), {})[m.group(2)] = m.group(3)
+            out.setdefault(m.group(1), {})[m.group(2)] = (m.group(3), n)
     if not out:
         raise ValueError(f"{file}: no [connectors] entries")
     return out
 
 
+def _base_urls(repo: Path) -> tuple:
+    """(values, srcs), both {connector: {env: {key: …}}}, from one parse of each config/<env>.toml."""
+    values, srcs = {}, {}
+    for env in ENVS:
+        path = repo / "config" / f"{env}.toml"
+        for conn, entries in parse_connector_urls(path.read_text(encoding="utf-8"), rel(repo, path)).items():
+            values.setdefault(conn, {})[env] = {key: value for key, (value, _) in entries.items()}
+            srcs.setdefault(conn, {})[env] = {key: src(repo, path, line) for key, (_, line) in entries.items()}
+    return values, srcs
+
+
 def load_base_urls(repo: Path) -> dict[str, dict[str, dict[str, str]]]:
     """{connector: {env: {key: raw value}}} over config/<env>.toml. Values stay raw: templates such as
     {{merchant_endpoint_prefix}} are filled per merchant at runtime."""
-    out = {}
-    for env in ENVS:
-        path = repo / "config" / f"{env}.toml"
-        for conn, urls in parse_connector_urls(path.read_text(encoding="utf-8"), rel(repo, path)).items():
-            out.setdefault(conn, {})[env] = urls
-    return out
+    return _base_urls(repo)[0]
+
+
+def load_base_url_srcs(repo: Path) -> dict[str, dict[str, dict[str, dict]]]:
+    """{connector: {env: {key: {"file", "line"}}}}: the config line behind each load_base_urls value."""
+    return _base_urls(repo)[1]

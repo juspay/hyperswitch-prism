@@ -6,8 +6,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools/atlas"))
 
-from scan_tests import (load_base_urls, load_connector_specs, load_e2e_catalog, load_suites,  # noqa: E402
-                        parse_catalog_ids, parse_connector_urls)
+from scan_tests import (load_base_url_srcs, load_base_urls, load_connector_specs, load_e2e_catalog,  # noqa: E402
+                        load_suites, parse_catalog_ids, parse_connector_urls)
 
 # Verbatim: tests/e2e/scenarios/catalog.ts:3-6, 26-28. Built: the commented-out id and the block comment holding a `]`.
 CATALOG_FIXTURE = """/** Canonical IDs only. Each executable spec owns its metadata and setup requirements. */
@@ -53,6 +53,10 @@ def write(repo, path, text):
     p = repo / path
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text, encoding="utf-8")
+
+
+def line_at(src):
+    return (REPO / src["file"]).read_text(encoding="utf-8").splitlines()[src["line"] - 1]
 
 
 class ScanTestsTest(unittest.TestCase):
@@ -126,16 +130,41 @@ class ScanTestsTest(unittest.TestCase):
 
     def test_parse_connector_urls(self):
         self.assertEqual(parse_connector_urls(TOML_FIXTURE, "x.toml"), {
-            "fire": {"base_url": "https://api.fire.com", "secondary_base_url": "https://securebankpay.com"},
-            "adyen": {"base_url": "https://{{merchant_endpoint_prefix}}-checkout-live.adyenpayments.com/checkout/",
-                      "dispute_base_url": "https://{{merchant_endpoint_prefix}}-ca-live.adyen.com/"},
-            "flywire": {"base_url": "https://api-platform.flywire.com"},
-            "givepayments": {"base_url": "https://api-sandbox.givepayments.com"}})
-        with self.assertRaisesRegex(ValueError, r"x\.toml:3: .*# live"):  # a TOML line the regex can't read
+            "fire": {"base_url": ("https://api.fire.com", 10), "secondary_base_url": ("https://securebankpay.com", 11)},
+            "adyen": {
+                "base_url": ("https://{{merchant_endpoint_prefix}}-checkout-live.adyenpayments.com/checkout/", 12),
+                "dispute_base_url": ("https://{{merchant_endpoint_prefix}}-ca-live.adyen.com/", 13)},
+            "flywire": {"base_url": ("https://api-platform.flywire.com", 14)},
+            "givepayments": {"base_url": ("https://api-sandbox.givepayments.com", 15)}})
+        with self.assertRaisesRegex(ValueError, r"x\.toml:3: .*api\.stripe"):  # malformed: the value is not a string
             parse_connector_urls('[connectors]\nfire.base_url = "https://api.fire.com"\n'
-                                 'stripe.base_url = "https://api.stripe.com/" # live\n', "x.toml")
+                                 'stripe.base_url = https://api.stripe.com/\n', "x.toml")
         with self.assertRaisesRegex(ValueError, r"x\.toml: no \[connectors\] entries"):
             parse_connector_urls("[server]\nport = 8000\n", "x.toml")
+
+    def test_connector_url_trailing_comment(self):  # R20: valid TOML parses; only a malformed line is loud
+        self.assertEqual(parse_connector_urls('[connectors]\nstripe.base_url = "https://api.stripe.com/"  # "live"\n'
+                                              'fire.base_url = "https://api.fire.com"#tight\n', "x.toml"),
+                         {"stripe": {"base_url": ("https://api.stripe.com/", 2)},
+                          "fire": {"base_url": ("https://api.fire.com", 3)}})
+        with self.assertRaisesRegex(ValueError, r"x\.toml:2: "):  # an unescaped quote inside the value
+            parse_connector_urls('[connectors]\nstripe.base_url = "https://api."stripe".com/"\n', "x.toml")
+
+    def test_catalog_single_quotes(self):  # R20
+        self.assertEqual(parse_catalog_ids("export const scenarioIds = [\n  'payments/a',\n  \"payments/b\",\n"
+                                           "] as const;", "c.ts"), ["payments/a", "payments/b"])
+
+    def test_base_url_srcs(self):  # R19
+        srcs = load_base_url_srcs(REPO)
+        s = srcs["stripe"]["development"]["base_url"]
+        self.assertEqual(s["file"], "config/development.toml")
+        self.assertIn("stripe.base_url", line_at(s))
+        for conn, envs in load_base_urls(REPO).items():  # every value has a src, and it reads back as its own line
+            for env, urls in envs.items():
+                for key in urls:
+                    s = srcs[conn][env][key]
+                    self.assertEqual((s["file"], line_at(s).split("=")[0].strip()),
+                                     (f"config/{env}.toml", f"{conn}.{key}"))
 
     def test_optional_files(self):
         with tempfile.TemporaryDirectory() as tmp:
