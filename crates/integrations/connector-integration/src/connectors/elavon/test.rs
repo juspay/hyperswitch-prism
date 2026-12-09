@@ -282,6 +282,54 @@ fn three_ds_challenge_result_response_parses_success_failure_and_error() {
 }
 
 #[test]
+fn cres_from_another_authentication_is_refused() {
+    assert!(check_cres_belongs_to_authentication("t-1", None).is_ok());
+    assert!(check_cres_belongs_to_authentication("t-1", Some("t-1")).is_ok());
+    assert!(check_cres_belongs_to_authentication("t-2", Some("t-1")).is_err());
+}
+
+#[test]
+fn echoed_challenge_ares_goes_to_post_authenticate_not_authorize() {
+    use common_enums::{AuthenticationType, PaymentMethod};
+    use domain_types::payment_method_data::DefaultPCIHolder;
+    use interfaces::connector_types::{AuthenticationStep, RedirectState, ValidationTrait};
+
+    use crate::connectors::Elavon;
+
+    let a_res = |body: &str| match serde_json::from_str::<ElavonThreeDsAuthenticateResponse>(body)
+        .expect("ARes")
+    {
+        ElavonThreeDsAuthenticateResponse::Result { a_res, .. } => a_res.authentication_data(),
+        ElavonThreeDsAuthenticateResponse::Error { .. } => panic!("expected an ARes"),
+    };
+    let challenge = a_res(
+        r#"{"aRes":{"threeDSServerTransID":"t","dsTransID":"d","transStatus":"C","acsURL":"https://acs"},"creq":"abc"}"#,
+    );
+    let frictionless = a_res(
+        r#"{"aRes":{"threeDSServerTransID":"t","dsTransID":"d","transStatus":"Y","authenticationValue":"cavv","eci":"05"}}"#,
+    );
+    let connector = Elavon::<DefaultPCIHolder>::new();
+    let step = |state, data| {
+        connector.next_authentication_step(
+            AuthenticationType::ThreeDs,
+            PaymentMethod::Card,
+            state,
+            None,
+            None,
+            Some(data),
+        )
+    };
+    assert_eq!(
+        step(RedirectState::RedirectWithParams, &challenge),
+        AuthenticationStep::PostAuthenticate
+    );
+    assert_eq!(
+        step(RedirectState::InitialRequest, &frictionless),
+        AuthenticationStep::Authorize
+    );
+}
+
+#[test]
 fn google_pay_request_carries_external_three_ds_results_only_when_given() {
     let request = |three_ds| WalletPaymentRequest {
         ssl_transaction_type: TransactionType::CcSale,

@@ -122,7 +122,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // 3DS results run elsewhere go straight on the payment.
         if auth_type != common_enums::AuthenticationType::ThreeDs
             || payment_method != common_enums::PaymentMethod::Card
-            || authentication_data.is_some_and(|data| data.has_external_authentication())
+            || authentication_data.is_some_and(|data| {
+                // A challenge ARes echoed back carries dsTransID but no CAVV yet: it still
+                // needs PostAuthenticate, not the payment.
+                data.has_external_authentication()
+                    && data.authentication_stage
+                        != Some(common_enums::AuthenticationStage::ChallengePending)
+            })
         {
             return AuthenticationStep::Authorize;
         }
@@ -810,9 +816,9 @@ macros::macro_connector_implementation!(
             &self,
             res: Response,
             _event_builder: Option<&mut events::Event>,
-            connector_config: &ConnectorSpecificConfig,
+            _connector_config: &ConnectorSpecificConfig,
         ) -> CustomResult<ErrorResponse, ConnectorError> {
-            Ok(elavon::build_three_ds_error_response(&res, connector_config))
+            Ok(elavon::build_three_ds_error_response(&res))
         }
     }
 );
@@ -859,9 +865,9 @@ macros::macro_connector_implementation!(
             &self,
             res: Response,
             _event_builder: Option<&mut events::Event>,
-            connector_config: &ConnectorSpecificConfig,
+            _connector_config: &ConnectorSpecificConfig,
         ) -> CustomResult<ErrorResponse, ConnectorError> {
-            Ok(elavon::build_three_ds_error_response(&res, connector_config))
+            Ok(elavon::build_three_ds_error_response(&res))
         }
     }
 );

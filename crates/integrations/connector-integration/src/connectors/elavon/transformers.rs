@@ -3200,6 +3200,7 @@ pub struct ElavonAReq<
     bill_addr_line2: Option<Secret<String>>,
     bill_addr_city: Option<Secret<String>>,
     bill_addr_post_code: Option<Secret<String>>,
+    bill_addr_state: Option<Secret<String>>,
     bill_addr_country: Option<String>,
     #[serde(rename = "notificationURL")]
     notification_url: String,
@@ -3373,6 +3374,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 bill_addr_line2: billing.and_then(|b| b.line2.clone()),
                 bill_addr_city: billing.and_then(|b| b.city.clone()),
                 bill_addr_post_code: billing.and_then(|b| b.zip.clone()),
+                // EMV: the ISO 3166-2 subdivision code, at most 3 characters. A state that does
+                // not reduce to one is left out rather than failing the authentication.
+                bill_addr_state: billing
+                    .and_then(|b| b.to_state_code_as_optional().ok().flatten())
+                    .filter(|code| (1..=3).contains(&code.peek().len())),
                 bill_addr_country: billing.and_then(|b| b.country).map(|country| {
                     format!("{:03}", common_enums::CountryAlpha2::to_numeric(country))
                 }),
@@ -3448,7 +3454,7 @@ pub struct ElavonThreeDsResult {
 }
 
 impl ElavonThreeDsResult {
-    fn authentication_data(&self) -> AuthenticationData {
+    pub(super) fn authentication_data(&self) -> AuthenticationData {
         let authentication_stage = match self.trans_status {
             TransactionStatus::ChallengeRequired => {
                 common_enums::AuthenticationStage::ChallengePending
@@ -3644,7 +3650,38 @@ pub(super) fn get_three_ds_server_trans_id<T: PaymentMethodDataTypes>(
         .as_str()
         .or_else(|| payload.get("cres").and_then(|value| value.as_str()))
         .ok_or_else(missing_cres)?;
-    get_three_ds_server_trans_id_from_cres(cres)
+    let cres_id = get_three_ds_server_trans_id_from_cres(cres)?;
+    check_cres_belongs_to_authentication(
+        &cres_id,
+        request
+            .authentication_data
+            .as_ref()
+            .and_then(|data| data.threeds_server_transaction_id.as_deref()),
+    )?;
+    Ok(cres_id)
+}
+
+/// A `cres` replayed from another challenge on the same terminal would pull that result's
+/// CAVV/ECI onto this payment, so its ID must match the one PreAuthenticate started.
+pub(super) fn check_cres_belongs_to_authentication(
+    cres_id: &str,
+    started_id: Option<&str>,
+) -> Result<(), error_stack::Report<IntegrationError>> {
+    match started_id {
+        Some(started_id) if started_id != cres_id => {
+            Err(report!(IntegrationError::InvalidDataFormat {
+                field_name: "redirect_response.payload.cres",
+                context: IntegrationErrorContext {
+                    additional_context: Some(format!(
+                        "cres threeDSServerTransID {cres_id} does not match the \
+                         authentication started for this payment ({started_id})"
+                    )),
+                    ..Default::default()
+                },
+            }))
+        }
+        _ => Ok(()),
+    }
 }
 
 pub(super) fn get_three_ds_server_trans_id_from_cres(
@@ -3721,10 +3758,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+const THREE_DS_ERROR_BODY_MAX_CHARS: usize = 512;
+
 /// Error body for a non-2xx answer from the 3DS Server (bad or expired token, bad request).
 pub(super) fn build_three_ds_error_response(
     res: &domain_types::router_response_types::Response,
-    _connector_config: &ConnectorSpecificConfig,
 ) -> ErrorResponse {
     #[derive(Deserialize)]
     struct Body {
@@ -3736,7 +3774,13 @@ pub(super) fn build_three_ds_error_response(
             status_code: res.status_code,
             code: NO_ERROR_CODE.to_string(),
             message: "Elavon 3DS Server error".to_string(),
-            reason: Some(String::from_utf8_lossy(&res.response).into_owned()),
+            // A gateway error page can be large HTML; keep the start.
+            reason: Some(
+                String::from_utf8_lossy(&res.response)
+                    .chars()
+                    .take(THREE_DS_ERROR_BODY_MAX_CHARS)
+                    .collect(),
+            ),
             // An expired token (401) or a 5xx is not an issuer decision.
             attempt_status: None,
             connector_transaction_id: None,
