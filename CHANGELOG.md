@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.04.0-hotfix1
+
+### Bug Fixes
+
+- **connectors:** Validate callback configuration for PayHere and Globalpay ([#3033](https://github.com/juspay/connector-service/pull/3033)) ([`a765239`](https://github.com/juspay/connector-service/commit/a76523963ae365eaccd7069377eba93a5d108f52))
+
+**Full Changelog:** [`2026.12.04.0...2026.12.04.0-hotfix1`](https://github.com/juspay/connector-service/compare/2026.12.04.0...2026.12.04.0-hotfix1)
+
+- - -
+
 ## 2026.12.04.0
 
 ### Features
