@@ -2088,6 +2088,45 @@ pub struct PhonepeWebhookPayloadData {
     pub payment_instrument: Option<serde_json::Value>,
 }
 
+impl PhonepeWebhookPayload {
+    /// Resolve the attempt status for a callback.
+    ///
+    /// `data.state` is authoritative. When it is not one of the documented
+    /// values, the envelope `code` (PAYMENT_SUCCESS / PAYMENT_ERROR ...) decides,
+    /// so a declined or cancelled payment is never left pending. A callback that
+    /// says `success: false` is never reported as charged; it stays pending
+    /// until PSync reconciles it.
+    pub fn attempt_status(&self) -> common_enums::AttemptStatus {
+        let from_state = match self.data.state.as_str() {
+            "COMPLETED" => Some(common_enums::AttemptStatus::Charged),
+            "FAILED" => Some(common_enums::AttemptStatus::Failure),
+            "PENDING" => Some(common_enums::AttemptStatus::Pending),
+            _ => None,
+        };
+        let status = from_state.unwrap_or_else(|| match self.code.as_deref() {
+            Some("PAYMENT_SUCCESS") => common_enums::AttemptStatus::Charged,
+            Some("PAYMENT_ERROR" | "PAYMENT_DECLINED" | "PAYMENT_CANCELLED" | "TIMED_OUT") => {
+                common_enums::AttemptStatus::Failure
+            }
+            _ => common_enums::AttemptStatus::Pending,
+        });
+        if !self.success && status == common_enums::AttemptStatus::Charged {
+            common_enums::AttemptStatus::Pending
+        } else {
+            status
+        }
+    }
+
+    /// Event type matching [`Self::attempt_status`].
+    pub fn event_type(&self) -> EventType {
+        match self.attempt_status() {
+            common_enums::AttemptStatus::Charged => EventType::PaymentIntentSuccess,
+            common_enums::AttemptStatus::Failure => EventType::PaymentIntentFailure,
+            _ => EventType::PaymentIntentProcessing,
+        }
+    }
+}
+
 /// Map the documented `data.state` value (COMPLETED / FAILED / PENDING) to a UCS EventType
 pub fn map_phonepe_webhook_state_to_event_type(state: &str) -> EventType {
     match state {
@@ -2536,5 +2575,47 @@ mod webhook_tests {
             compute_phonepe_webhook_checksum(&response, &Secret::new(salt.to_string()), "1")
                 .expect("checksum computes");
         assert_eq!(actual, expected);
+    }
+
+    fn payload(success: bool, code: Option<&str>, state: &str) -> super::PhonepeWebhookPayload {
+        serde_json::from_value(serde_json::json!({
+            "success": success,
+            "code": code,
+            "message": "m",
+            "data": {
+                "merchantId": "M",
+                "merchantTransactionId": "T",
+                "transactionId": "X",
+                "state": state
+            }
+        }))
+        .expect("payload")
+    }
+
+    #[test]
+    fn unknown_state_falls_back_to_code() {
+        use common_enums::AttemptStatus::{Charged, Failure, Pending};
+        assert_eq!(
+            payload(false, Some("PAYMENT_CANCELLED"), "WEIRD").attempt_status(),
+            Failure
+        );
+        assert_eq!(
+            payload(false, Some("PAYMENT_ERROR"), "WEIRD").attempt_status(),
+            Failure
+        );
+        assert_eq!(
+            payload(true, Some("PAYMENT_SUCCESS"), "WEIRD").attempt_status(),
+            Charged
+        );
+        assert_eq!(payload(true, None, "WEIRD").attempt_status(), Pending);
+    }
+
+    #[test]
+    fn failed_success_flag_is_never_charged() {
+        use common_enums::AttemptStatus::Pending;
+        assert_eq!(
+            payload(false, Some("PAYMENT_SUCCESS"), "COMPLETED").attempt_status(),
+            Pending
+        );
     }
 }

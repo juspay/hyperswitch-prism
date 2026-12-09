@@ -196,9 +196,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         request: RequestDetails,
     ) -> Result<EventType, error_stack::Report<WebhookError>> {
         let payload = phonepe::decode_phonepe_webhook_payload(&request.body)?;
-        Ok(phonepe::map_phonepe_webhook_state_to_event_type(
-            &payload.data.state,
-        ))
+        Ok(payload.event_type())
     }
 
     fn process_payment_webhook(
@@ -210,7 +208,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<WebhookDetailsResponse, error_stack::Report<WebhookError>> {
         let payload = phonepe::decode_phonepe_webhook_payload(&request.body)?;
 
-        let status = phonepe::map_phonepe_webhook_state_to_attempt_status(&payload.data.state);
+        let status = payload.attempt_status();
 
         // On failure, the granular `responseCode` is the error code and the envelope
         // `message` is the human-readable description.
