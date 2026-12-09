@@ -1,0 +1,381 @@
+{
+  "types": [
+    {
+      "id": "guest-auto",
+      "name": "Guest, auto capture",
+      "family": "one_time",
+      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Get"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": null,
+      "guest": true,
+      "signal": {"identifiers": [], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": null,
+      "patch": {"customer": null},
+      "verified_by": {
+        "regression": [],
+        "e2e": ["payments/create-confirm/card/one-time/no3ds/guest-automatic-capture-create-confirm"]
+      },
+      "note": "Inferred: every regression Authorize scenario sends a customer, so the guest request (customer removed) is hand-written."
+    },
+    {
+      "id": "guest-manual",
+      "name": "Guest, manual capture",
+      "family": "one_time",
+      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}, {"station": "PaymentService.Get"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": null,
+      "guest": true,
+      "signal": {"identifiers": [], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": null,
+      "patch": {"customer": null},
+      "verified_by": {
+        "regression": [],
+        "e2e": ["payments/create-confirm/card/one-time/no3ds/guest-manual-capture-create-confirm"]
+      },
+      "note": "Inferred: every regression Authorize scenario sends a customer, so the guest request (customer removed) is hand-written."
+    },
+    {
+      "id": "onetime-auto",
+      "name": "One-time, auto capture",
+      "family": "one_time",
+      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Get"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": "guest-auto",
+      "guest": false,
+      "signal": {"identifiers": ["customer_id", "customer_name", "get_customer_id"], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": "PaymentService/Authorize/no3ds_auto_capture_credit_card",
+      "verified_by": {
+        "regression": ["PaymentService/Authorize/no3ds_auto_capture_credit_card"],
+        "e2e": [
+          "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm",
+          "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-then-confirm"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "id": "onetime-manual",
+      "name": "One-time, manual capture",
+      "family": "one_time",
+      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}, {"station": "PaymentService.Get"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": "guest-manual",
+      "guest": false,
+      "signal": {"identifiers": ["customer_id", "customer_name", "get_customer_id"], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": "PaymentService/Authorize/no3ds_manual_capture_credit_card",
+      "verified_by": {
+        "regression": ["PaymentService/Authorize/no3ds_manual_capture_credit_card"],
+        "e2e": [
+          "payments/create-confirm/card/one-time/no3ds/manual-capture-create-confirm",
+          "payments/create-confirm/card/one-time/no3ds/manual-capture-create-then-confirm"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "id": "cit-nonzero-manual",
+      "name": "Non-zero CIT mandate setup, manual capture",
+      "family": "mandate_setup",
+      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": "onetime-manual",
+      "guest": false,
+      "signal": {"identifiers": ["setup_future_usage", "off_session", "customer_acceptance"], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": null,
+      "verified_by": {
+        "regression": [],
+        "e2e": ["payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-manual-capture-setup-mandate-then-recurring"]
+      },
+      "note": "Inferred: no regression scenario sets up a mandate through Authorize; e2e only."
+    },
+    {
+      "id": "cit-nonzero-auto",
+      "name": "Non-zero CIT mandate setup, auto capture",
+      "family": "mandate_setup",
+      "steps": [{"station": "PaymentService.Authorize"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": "onetime-auto",
+      "guest": false,
+      "signal": {"identifiers": ["setup_future_usage", "off_session", "customer_acceptance"], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": null,
+      "verified_by": {
+        "regression": [],
+        "e2e": [
+          "payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-setup-mandate-then-recurring",
+          "planned:payments/create-confirm/card/mandate-setup/no3ds/nonzero-amount-automatic-capture-create-confirm"
+        ]
+      },
+      "note": "Inferred: no regression scenario sets up a mandate through Authorize; e2e only."
+    },
+    {
+      "id": "cit-zero-auto",
+      "name": "Zero-amount CIT mandate setup, auto",
+      "family": "mandate_setup",
+      "steps": [{"station": "PaymentService.SetupRecurring"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": null,
+      "guest": false,
+      "signal": {"identifiers": [], "station": "PaymentService.SetupRecurring", "missing": "same"},
+      "derived_from": "PaymentService/SetupRecurring/setup_recurring",
+      "verified_by": {
+        "regression": ["PaymentService/SetupRecurring/setup_recurring"],
+        "e2e": ["payments/create-confirm/card/recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring"]
+      },
+      "note": ""
+    },
+    {
+      "id": "cit-zero-manual",
+      "name": "Zero-amount CIT mandate setup, manual",
+      "family": "mandate_setup",
+      "steps": [{"station": "PaymentService.SetupRecurring"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": "cit-zero-auto",
+      "guest": false,
+      "signal": {"identifiers": [], "station": "PaymentService.SetupRecurring", "missing": "same"},
+      "derived_from": "PaymentService/SetupRecurring/setup_recurring",
+      "verified_by": {
+        "regression": ["PaymentService/SetupRecurring/setup_recurring"],
+        "e2e": ["payments/create-confirm/card/recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring"]
+      },
+      "note": "Inferred: SetupRecurring has no capture_method, so zero-amount manual and auto CITs send the same request."
+    },
+    {
+      "id": "repeat-cit",
+      "name": "Repeat CIT (saved card)",
+      "family": "recurring",
+      "steps": [{"station": "PaymentService.Authorize"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": "onetime-auto",
+      "guest": false,
+      "signal": {"identifiers": ["is_stored_credential"], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": null,
+      "verified_by": {
+        "regression": [],
+        "e2e": ["payments/create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm"]
+      },
+      "note": "Inferred: no regression scenario sets is_stored_credential; e2e only."
+    },
+    {
+      "id": "mit-mandate-id",
+      "name": "Recurring MIT, connector mandate id",
+      "family": "recurring",
+      "steps": [{"station": "RecurringPaymentService.Charge"}, {"station": "PaymentService.Get"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": null,
+      "guest": false,
+      "signal": {"identifiers": ["ConnectorMandateId"], "station": "RecurringPaymentService.Charge", "missing": "no"},
+      "derived_from": "RecurringPaymentService/Charge/recurring_charge",
+      "verified_by": {
+        "regression": ["RecurringPaymentService/Charge/recurring_charge"],
+        "e2e": [
+          "payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-manual-capture-setup-mandate-then-recurring",
+          "payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-setup-mandate-then-recurring",
+          "payments/create-confirm/card/recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "id": "mit-nti",
+      "name": "Recurring MIT, network transaction id",
+      "family": "recurring",
+      "steps": [{"station": "RecurringPaymentService.Charge"}, {"station": "PaymentService.Get"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": null,
+      "guest": false,
+      "signal": {"identifiers": ["NetworkMandateId"], "station": "RecurringPaymentService.Charge", "missing": "no"},
+      "derived_from": null,
+      "verified_by": {
+        "regression": [],
+        "e2e": ["payments/create-confirm/card/recurring/network-transaction-id/no3ds/setup-mandate-then-recurring"]
+      },
+      "note": "Inferred: no regression scenario charges with a network transaction id; e2e only."
+    },
+    {
+      "id": "mit-nt-nti",
+      "name": "Recurring MIT, network token + NTI",
+      "family": "recurring",
+      "steps": [{"station": "RecurringPaymentService.Charge"}, {"station": "PaymentService.Get"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": null,
+      "guest": false,
+      "signal": {"identifiers": ["NetworkTokenWithNTI"], "station": "RecurringPaymentService.Charge", "missing": "no"},
+      "derived_from": null,
+      "verified_by": {
+        "regression": [],
+        "e2e": ["planned:payments/create-confirm/card/recurring/network-token-nti/no3ds/setup-mandate-then-recurring"]
+      },
+      "note": "Inferred: no regression scenario charges with a network token + NTI, and the e2e scenario is only planned."
+    },
+    {
+      "id": "incremental-auth",
+      "name": "Incremental authorization",
+      "family": "capture",
+      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.IncrementalAuthorization"}, {"station": "PaymentService.Capture"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": "onetime-manual",
+      "guest": false,
+      "signal": {"identifiers": ["request_incremental_authorization"], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": "PaymentService/Authorize/no3ds_manual_capture_incremental_auth",
+      "verified_by": {
+        "regression": ["PaymentService/Authorize/no3ds_manual_capture_incremental_auth"],
+        "e2e": ["payments/incremental-authorization/increase-authorized-amount"]
+      },
+      "note": ""
+    },
+    {
+      "id": "partial-capture",
+      "name": "Partial capture",
+      "family": "capture",
+      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}, {"station": "PaymentService.Get"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": "onetime-manual",
+      "guest": false,
+      "signal": {"identifiers": ["amount_to_capture", "minor_amount_to_capture"], "station": "PaymentService.Capture", "missing": "same"},
+      "derived_from": "PaymentService/Capture/capture_partial_amount",
+      "verified_by": {
+        "regression": ["PaymentService/Capture/capture_partial_amount"],
+        "e2e": ["payments/capture/partial-capture-authorized-payment"]
+      },
+      "note": ""
+    },
+    {
+      "id": "overcapture",
+      "name": "Overcapture",
+      "family": "capture",
+      "steps": [{"station": "PaymentService.Authorize"}, {"station": "PaymentService.Capture"}],
+      "side_steps": [],
+      "pms": ["Card"],
+      "base": "onetime-manual",
+      "guest": false,
+      "signal": {"identifiers": ["is_overcapture_enabled"], "station": "PaymentService.Capture", "missing": "same"},
+      "derived_from": null,
+      "verified_by": {
+        "regression": [],
+        "e2e": ["payments/capture/overcapture-authorized-payment"]
+      },
+      "note": "Inferred: no regression scenario sets is_overcapture_enabled; e2e only."
+    },
+    {
+      "id": "threeds",
+      "name": "3DS",
+      "family": "authentication",
+      "steps": [
+        {"station": "PaymentMethodAuthenticationService.PreAuthenticate", "optional": true},
+        {"station": "PaymentMethodAuthenticationService.Authenticate", "optional": true},
+        {"station": "PaymentMethodAuthenticationService.PostAuthenticate", "optional": true},
+        {"station": "PaymentService.Authorize"},
+        {"station": "PaymentService.Capture"},
+        {"station": "PaymentService.Get"}
+      ],
+      "side_steps": ["challenge_3ds", "redirect"],
+      "pms": ["Card"],
+      "base": "onetime-manual",
+      "guest": false,
+      "signal": {"identifiers": ["auth_type", "is_three_ds", "enrolled_for_3ds"], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": "PaymentService/Authorize/threeds_manual_capture_credit_card",
+      "verified_by": {
+        "regression": ["PaymentService/Authorize/threeds_manual_capture_credit_card"],
+        "e2e": [
+          "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-redirect-challenge",
+          "payments/create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication"
+        ]
+      },
+      "note": "The only regression 3DS scenario is manual capture, so this line captures and its base is onetime-manual; the e2e scenarios capture automatically."
+    },
+    {
+      "id": "external-3ds",
+      "name": "External 3DS",
+      "family": "authentication",
+      "steps": [{"station": "PaymentService.Authorize"}],
+      "side_steps": ["external_3ds"],
+      "pms": ["Card"],
+      "base": "onetime-auto",
+      "guest": false,
+      "signal": {"identifiers": ["authentication_data"], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": null,
+      "verified_by": {
+        "regression": [],
+        "e2e": ["payments/create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm"]
+      },
+      "note": "Inferred: no regression scenario sends authentication_data; e2e only."
+    },
+    {
+      "id": "wallet-connector-decrypt",
+      "name": "Wallet, connector decryption",
+      "family": "wallet",
+      "steps": [
+        {"station": "MerchantAuthenticationService.CreateClientAuthenticationToken", "optional": true},
+        {"station": "PaymentService.Authorize"},
+        {"station": "PaymentService.Get"}
+      ],
+      "side_steps": ["wallet_sheet"],
+      "pms": ["ApplePay", "GooglePay"],
+      "base": null,
+      "guest": false,
+      "signal": {"identifiers": [], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": "PaymentService/Authorize/no3ds_auto_capture_google_pay_encrypted",
+      "verified_by": {
+        "regression": ["PaymentService/Authorize/no3ds_auto_capture_google_pay_encrypted"],
+        "e2e": ["planned:payments/create-confirm/wallet/google-pay/connector-decryption-automatic-capture-create-confirm"]
+      },
+      "note": "Regression covers the Google Pay encrypted token only; Apple Pay is inferred to follow the same path."
+    },
+    {
+      "id": "wallet-hs-decrypt",
+      "name": "Wallet, Hyperswitch decryption",
+      "family": "wallet",
+      "steps": [
+        {"station": "MerchantAuthenticationService.CreateClientAuthenticationToken", "optional": true},
+        {"station": "PaymentService.Authorize"},
+        {"station": "PaymentService.Get"}
+      ],
+      "side_steps": ["wallet_sheet"],
+      "pms": ["ApplePayDecrypted", "GooglePayDecrypted"],
+      "base": null,
+      "guest": false,
+      "signal": {"identifiers": [], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": "PaymentService/Authorize/no3ds_auto_capture_apple_pay_decrypted",
+      "verified_by": {
+        "regression": ["PaymentService/Authorize/no3ds_auto_capture_apple_pay_decrypted"],
+        "e2e": ["planned:payments/create-confirm/wallet/google-pay/hyperswitch-decryption-automatic-capture-create-confirm"]
+      },
+      "note": ""
+    },
+    {
+      "id": "wallet-merchant-decrypt",
+      "name": "Wallet, merchant decryption",
+      "family": "wallet",
+      "steps": [
+        {"station": "MerchantAuthenticationService.CreateClientAuthenticationToken", "optional": true},
+        {"station": "PaymentService.Authorize"},
+        {"station": "PaymentService.Get"}
+      ],
+      "side_steps": ["wallet_sheet"],
+      "pms": ["ApplePayDecrypted", "GooglePayDecrypted"],
+      "base": "wallet-hs-decrypt",
+      "guest": false,
+      "signal": {"identifiers": [], "station": "PaymentService.Authorize", "missing": "same"},
+      "derived_from": null,
+      "verified_by": {
+        "regression": [],
+        "e2e": ["planned:payments/create-confirm/wallet/google-pay/merchant-decryption-automatic-capture-create-confirm"]
+      },
+      "note": "HS vs merchant decryption arrive identical at prism level (inferred)."
+    }
+  ]
+}
