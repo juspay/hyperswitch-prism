@@ -428,7 +428,7 @@ const _SECRET_STRING_FIELDS: Record<string, readonly string[]> = {
   PayoutServiceEnrollDisburseAccountRequest: ["accessToken"],
   PayoutMethodEligibilityRequest: ["connectorFeatureData", "accessToken"],
   PayoutMethodEligibilityResponse: ["connectorMetadata"],
-  ConnectorError: ["rawConnectorResponse", "rawConnectorRequest"],
+  ConnectorError: ["rawConnectorResponse", "rawConnectorRequest", "typedConnectorResponse"],
   SurchargeServiceCalculateRequest: ["postalCode"],
   DisputeServiceSubmitEvidenceRequest: ["customerEmailAddress", "customerName", "customerPurchaseIp"],
   DisputeServiceSubmitEvidenceResponse: ["rawConnectorRequest", "typedConnectorRequest", "rawConnectorResponse", "typedConnectorResponse"],

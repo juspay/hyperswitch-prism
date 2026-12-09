@@ -348,9 +348,9 @@ impl
         match response {
             Ok(token_res) => {
                 event_builder.map(|i| i.set_connector_response(&token_res));
-                let typed = events::MaskedSerdeValue::from_masked_optional(
+                let typed = crate::connectors::macros::serialize_typed_connector_payload(
                     &token_res,
-                    "connector_response",
+                    "typed_connector_response",
                 );
                 let mut result = RouterDataV2 {
                     response: Ok(ServerAuthenticationTokenResponseData {
@@ -362,7 +362,7 @@ impl
                 };
                 result
                     .resource_common_data
-                    .set_typed_connector_response(typed.map(|v| v.inner().to_string()));
+                    .set_typed_connector_response(typed);
                 Ok(result)
             }
             Err(error) => {
