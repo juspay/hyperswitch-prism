@@ -88,9 +88,11 @@ def infer_auth(sample: Optional[dict], pre_steps: dict) -> dict:
         return out("bearer", "authorization", "Authorization: Bearer {api_key}", line)
     if auth.lower().startswith("basic "):
         return out("basic", "authorization", "Authorization: Basic base64({api_key}:{api_secret})", line)
-    for k, v in headers.items():
-        if CRED.search(v):
-            return out("api_key_header", k, f"{k}: {{api_key}}", f"{k}: {v}")
+    creds = [k for k, v in headers.items() if CRED.search(v)]  # R42: every credential header, value text kept
+    if creds:
+        return out("multi_header" if len(creds) > 1 else "api_key_header", ", ".join(creds),
+                   " · ".join(f"{k}: {CRED.sub('{credential}', headers[k])}" for k in creds),
+                   "; ".join(f"{k}: {headers[k]}" for k in creds))
     m = CRED.search(sample.get("body") or "")
     if m:
         return out("body", evidence=f"body: {m.group()}")

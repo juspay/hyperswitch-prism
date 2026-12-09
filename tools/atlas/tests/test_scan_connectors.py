@@ -1,12 +1,13 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools/atlas"))
 
-from scan_connectors import (TEST_FILE, parse_flows, parse_pre_steps, parse_webhooks, references,  # noqa: E402
-                             scan_connectors)
+from scan_connectors import (TEST_FILE, code_refs, parse_flows, parse_pre_steps, parse_webhooks,  # noqa: E402
+                             references, refusals, scan_connectors)
 from util import balanced  # noqa: E402
 
 # Verbatim excerpts of crates/integrations/connector-integration/src/connectors/<file> (line ranges as noted;
@@ -292,6 +293,25 @@ EMPTY_IMPL_FIXTURE = r"""impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 
 RUST_CALL = r"""f(a: &'static str, '{', '"', '\'', "(\")", r#"name="{field}" value=""#, /* ( */ // )
   x) + g("tail")"""
 
+REFUSAL_FIXTURE = """\
+        // Novalnet has no field for authentication_data, so it is refused.
+        // external 3DS data is refused for every payment-method arm.
+        if item.router_data.request.authentication_data.is_some() {
+            return Err(IntegrationError::NotSupported {
+                message: "external 3DS authentication data".to_string(),
+                connector: "Novalnet",
+                context: IntegrationErrorContext {
+                    suggested_action: Some("Omit authentication_data; Novalnet authenticates".to_string()),
+                },
+            }
+            .into());
+        }
+"""
+READ_FIXTURE = """\
+        let cavv = item.router_data.request.authentication_data.as_ref().map(|a| a.cavv.clone());
+        let eci = None;
+"""
+
 C = None  # scan_connectors(REPO), set once in setUpClass
 
 
@@ -374,6 +394,30 @@ class ScanConnectorsTest(unittest.TestCase):
         skipped = ["c/test.rs", "c/tests.rs", "c/foo_test.rs", "c/recovery_tests.rs", "c/tests/x.rs", "c/test/x.rs"]
         kept = ["c/contest.rs", "c/testing.rs", "c/test_utils.rs", "c/transformers.rs"]
         self.assertEqual([f for f in skipped + kept if TEST_FILE.search(f)], skipped)
+
+    def test_refusal(self):  # R43: shaped like novalnet/transformers.rs:373-391
+        self.assertEqual(code_refs(REFUSAL_FIXTURE, "authentication_data"), [(3, True)])  # the string mention is masked
+        self.assertEqual(code_refs(READ_FIXTURE, "authentication_data"), [(1, False)])
+        self.assertEqual(code_refs("x.authentication_data.is_some();\n\n\n\n\nErr(NotSupported)", "authentication_data"),
+                         [(1, False)])  # 5 lines on is out of the window
+
+    def test_refusals_only_when_every_reference_refuses(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            (repo / "c").mkdir()
+            (repo / "c/a.rs").write_text(REFUSAL_FIXTURE)
+            (repo / "c/b.rs").write_text(READ_FIXTURE)
+            (repo / "c/tests.rs").write_text(READ_FIXTURE)
+            only = {"dir_files": ["c/a.rs", "c/tests.rs"]}
+            self.assertEqual(refusals(repo, only, ["authentication_data", "auth_type"]),
+                             {"authentication_data": [{"file": "c/a.rs", "line": 3}], "auth_type": []})
+            mixed = {"dir_files": ["c/a.rs", "c/b.rs"]}
+            self.assertEqual(refusals(repo, mixed, ["authentication_data"]), {"authentication_data": []})
+
+    def test_real_refusal(self):  # R43
+        self.assertEqual(refusals(REPO, C["novalnet"], ["authentication_data"])["authentication_data"],
+                         [{"file": C["novalnet"]["file"][:-3] + "/transformers.rs", "line": 373}])
+        self.assertEqual(refusals(REPO, C["paypal"], ["is_stored_credential"])["is_stored_credential"], [])
 
     def test_repeated_marker_raises(self):  # R17: Rust allows one impl per flow, so a repeat is a parse bug
         with self.assertRaisesRegex(ValueError, r"x/stripe\.rs.*'Authorize'"):

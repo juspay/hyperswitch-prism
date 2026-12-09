@@ -110,7 +110,8 @@ Payment types live in `tools/atlas/catalog.json`. To add one, copy a similar ent
 - `pms`: the payment methods it applies to
 - `base`: the simpler type it builds on, or `null`
 - `signal.identifiers`: the fields that make it different. If the connector reads none of them, the type is ◑
-  (`missing: "same"`) or ✕ (`missing: "no"`).
+  (`missing: "same"`) or ✕ (`missing: "no"`). If every code reference to them only returns a `NotSupported` /
+  `NotImplemented` error (within 4 lines), the connector refuses the type: ✕ "connector refuses <field>".
 - `derived_from`: a regression scenario (`Service/Rpc/scenario`) to derive the request patch from. Use an explicit
   `patch` instead when no scenario fits, and say so in `note`.
 - `verified_by`: the regression and e2e scenarios that cover it.
@@ -130,4 +131,6 @@ change, then open a PR. A "Found in code" type is a good candidate for promotion
 - Probe samples are normalized (dates, ids and digests become placeholders) and signed with fake credentials, so a
   request shows the shape, not a real call.
 - Auth scheme is `inferred` from one sample. When it reads `unknown`, the probe found no credential in headers, body or
-  query.
+  query. Header schemes list every header carrying a fake credential, with `{credential}` in its place
+  (`multi_header` when there are several). The probe's fake values are normalized, so which credential goes in which
+  header (username, password, merchant id…) is not known; check `get_auth_header`.

@@ -23,6 +23,8 @@ STATUS_LIST = re.compile(r"\b(not_implemented|not_supported)\s*:\s*\[")
 STATUS = {"not_implemented": "stub", "not_supported": "unsupported"}
 STRUCT = re.compile(r"\bmacro_connector_flow_status_impls!\s*\(\s*connector\s*:\s*(\w+)")
 FN = re.compile(r"\bfn\s+(\w+)")
+# R43: a reference whose line or next 4 (masked) lines name one of these is the connector refusing the field.
+REFUSAL = re.compile(r"NotSupported|NotImplemented|not_supported|not_implemented")
 
 
 def _field(head: str, name: str) -> Optional[str]:
@@ -157,3 +159,27 @@ def references(repo: Path, conn: dict, identifiers: list[str]) -> dict[str, bool
     """{identifier: appears as a whole word in the connector's own non-test files}. Plain text, so comments count."""
     blob = "\n".join((repo / f).read_text(encoding="utf-8") for f in conn["dir_files"] if not TEST_FILE.search(f))
     return {i: re.search(rf"\b{re.escape(i)}\b", blob) is not None for i in identifiers}
+
+
+def code_refs(text: str, identifier: str) -> list:
+    """(line, refused) for each whole-word identifier in the masked text (comments and strings don't count); refused
+    when that line or one of the next 4 names a not-supported / not-implemented error (R43)."""
+    masked = mask(text)
+    lines = masked.split("\n")
+    out = []
+    for m in re.finditer(rf"\b{re.escape(identifier)}\b", masked):
+        ln = line_of(masked, m.start())
+        out.append((ln, REFUSAL.search("\n".join(lines[ln - 1:ln + 4])) is not None))
+    return out
+
+
+def refusals(repo: Path, conn: dict, identifiers: list[str]) -> dict[str, list]:
+    """{identifier: [src of each refusal]} when every code reference in the connector's own non-test files is a
+    refusal; [] when there is none or any reference is a real read."""
+    refs = {i: [] for i in identifiers}
+    for f in conn["dir_files"]:
+        if not TEST_FILE.search(f):
+            text = (repo / f).read_text(encoding="utf-8")
+            for i in identifiers:
+                refs[i] += [({"file": f, "line": ln}, refused) for ln, refused in code_refs(text, i)]
+    return {i: [w for w, _ in r] if r and all(refused for _, refused in r) else [] for i, r in refs.items()}

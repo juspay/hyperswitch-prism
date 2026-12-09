@@ -25,6 +25,21 @@ class ProbeDataTest(unittest.TestCase):
         self.assertEqual((a["scheme"], a["header"]), ("api_key_header", "x-api-key"))
     def test_auth_signed(self):
         self.assertEqual(infer_auth(S({"digest":"SHA-256=x","signature":'keyid="probe_key", algorithm="HmacSHA256"'}), {})["scheme"], "signed")
+    def test_auth_multi_header(self):  # R42: jpmorganorbital.rs get_auth_header sends three credentials
+        a = infer_auth(S({"content-type": "application/json", "merchantid": "probe_key",
+                          "orbitalconnectionpassword": "probe_key", "orbitalconnectionusername": "probe_key",
+                          "via": "HyperSwitch"}), {})
+        self.assertEqual(a["scheme"], "multi_header")
+        for h in ("merchantid", "orbitalconnectionpassword", "orbitalconnectionusername"):
+            self.assertIn(f"{h}: {{credential}}", a["template"])
+        self.assertEqual(a["template"].count(" · "), 2)
+        self.assertNotIn("{api_key}", a["template"])
+        self.assertNotIn("via", a["template"])
+    def test_auth_header_keeps_value_prefix(self):  # R42: calida, worldpayraft
+        calida = infer_auth(S({"authorization": "token probe_key"}), {})
+        self.assertEqual((calida["scheme"], calida["template"]), ("api_key_header", "authorization: token {credential}"))
+        raft = infer_auth(S({"authorization": 'VANTIV license="probe_key"'}), {})
+        self.assertEqual(raft["template"], 'authorization: VANTIV license="{credential}"')
     def test_wire_format(self):
         self.assertEqual(wire_format(S({"content-type":"application/x-www-form-urlencoded"}, body="a=1")), "form")
         self.assertEqual(wire_format(S({"content-type":"application/json;charset=utf-8"}, body="{}")), "json")

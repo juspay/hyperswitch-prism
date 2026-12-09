@@ -7,6 +7,7 @@ export type NodeKind = 'st' | 'pt' | 'auth' | 'fmt' | 'pmf' | 'cn'
 
 const AUTH_LABEL: Record<string, string> = {
   basic: 'Basic auth', bearer: 'Bearer token', oauth: 'OAuth', api_key_header: 'API key header',
+  multi_header: 'Several credential headers',
   signed: 'Signed request', body: 'Key in body', query: 'Key in query', unknown: 'Auth unknown',
 }
 const FORMAT_LABEL: Record<string, string> = {

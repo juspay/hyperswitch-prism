@@ -95,7 +95,7 @@ export function ConnectorCard({ atlas, connector }: { atlas: Atlas; connector: C
               </summary>
               <ul className="mt-1.5 flex flex-wrap gap-1.5">
                 {signals.map(([id, s]) => (
-                  <li key={id} title={`${id}: ${s.read ? 'read' : 'not read'} by its code`}
+                  <li key={id} title={`${id}: ${s.read ? 'read' : s.refused ? 'refused (not-supported error)' : 'not read'} by its code`}
                     className="flex items-center gap-1 rounded-[3px] bg-sunk px-1.5 font-mono text-[12px]">
                     <StateGlyph state={s.read ? 'works' : 'no'} size={10} />{id}
                   </li>

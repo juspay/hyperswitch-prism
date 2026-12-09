@@ -126,6 +126,17 @@ class RollupTest(unittest.TestCase):
         self.assertEqual(rollup(C_OK, ty("w", [AUTH], base="wallet-hs-decrypt"), "Card", {}),
                          ("same", "identical to wallet-hs-decrypt at prism level", AUTH))
 
+    def test_refused_signal_is_no(self):  # R43
+        t = ty("external-3ds", [AUTH], ids=["authentication_data"], base="onetime-auto")
+        where = {"file": "c/transformers.rs", "line": 373}
+        self.assertEqual(rollup(C_OK, t, "Card", {"authentication_data": True}, refused={"authentication_data": [where]}),
+                         ("no", "connector refuses authentication_data (c/transformers.rs:373)", AUTH))
+        self.assertEqual(rollup(C_OK, t, "Card", {"authentication_data": True}, refused={"authentication_data": []}),
+                         ("works", "", None))  # a real read anywhere counts as read
+        two = ty("x", [AUTH], ids=["a", "b"], base="onetime-auto")
+        self.assertEqual(rollup(C_OK, two, "Card", {"a": True, "b": True}, refused={"a": [where], "b": []})[0], "works")
+        self.assertEqual(rollup(C_OK, two, "Card", {"a": True, "b": False}, refused={"a": [where], "b": []})[0], "no")
+
     def test_only_supported_confirms_a_non_pm_step(self):  # R32: any other probe status is a gap, so unknown
         for probe in ("not_implemented", "not_supported", "error", None):
             self.assertEqual(rollup(conn(over={CAPTURE: st(probe=probe)}), T_MANUAL, "Card", REF_TRUE),
@@ -241,6 +252,17 @@ class RealModelTest(unittest.TestCase):
         r = s["reasons"]["repeat-cit"]["Card"]
         self.assertEqual((set(r), r["station"]), ({"text", "station"}, "PaymentService.Authorize"))
         self.assertIn("is_stored_credential", r["text"])
+
+    def test_factcheck_r42_r43(self):
+        nov = self.conn["novalnet"]
+        self.assertEqual(nov["support"]["external-3ds"]["Card"], "no")
+        self.assertTrue(nov["reasons"]["external-3ds"]["Card"]["text"].startswith("connector refuses authentication_data ("))
+        self.assertEqual(nov["signals"]["authentication_data"]["read"], False)
+        self.assertEqual(nov["signals"]["authentication_data"]["refused"], True)
+        self.assertEqual(self.conn["jpmorganorbital"]["auth"]["scheme"], "multi_header")
+        self.assertEqual(self.conn["stripe"]["support"]["repeat-cit"]["Card"], "same")
+        for cid in ("elavon", "jpmorgan", "paypal", "worldpayraft"):
+            self.assertEqual(self.conn[cid]["support"]["repeat-cit"]["Card"], "works", cid)
 
     def test_probe_gaps_are_not_no(self):  # R31 + R32
         adyen = self.conn["adyen"]["support"]

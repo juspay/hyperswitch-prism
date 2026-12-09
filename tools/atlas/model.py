@@ -14,7 +14,7 @@ import catalog
 from crosswalk import (ALIASES, BODY_KINDS, FAMILIES, MACRO_FORMAT, MARKER_TO_STATION, MARKERLESS, PHASES,
                        PM_AWARE_FLOWS, PRE_STEP_HOOKS, SIDE_STEPS, SKIPPED_HOOKS, STATION_ORDER)
 from probe_data import infer_auth, load_probe, wire_format
-from scan_connectors import TEST_FILE, references, scan_connectors
+from scan_connectors import TEST_FILE, references, refusals, scan_connectors
 from scan_protos import docs, load_protos, shape_signals
 from scan_tests import load_base_url_srcs, load_base_urls, load_connector_specs, load_e2e_catalog, load_suites
 from util import line_of, mask, src
@@ -68,10 +68,10 @@ def steps_for(conn: dict, t: dict) -> list:
 
 
 def rollup(conn: dict, t: dict, pm: str, refs: dict, labels: Optional[dict] = None,
-           errors: Optional[dict] = None) -> tuple:
+           errors: Optional[dict] = None, refused: Optional[dict] = None) -> tuple:
     """(state, reason, station) for one payment type and payment method. station is the failing step for "no", the
     signal station for "same", the first unconfirmed step for "unknown", None for "works". refs: references() over
-    the type's signal identifiers; errors: {(station, pm or "default"): probe error}, appended to probe-based reasons.
+    the type's signal identifiers; refused: refusals() over them; errors: {(station, pm or "default"): probe error}, appended to probe-based reasons.
     Only a "supported" probe status confirms a step (R32): the pm's for pm-aware flows (pms), else the default. A pm
     the probe refuses (not_implemented / not_supported) is "no", unless the station lists it in probe_gaps (R34)."""
     name, err = (labels or {}).get, (errors or {}).get
@@ -89,7 +89,11 @@ def rollup(conn: dict, t: dict, pm: str, refs: dict, labels: Optional[dict] = No
             unknown = (sid, key)
     if unknown:
         return "unknown", "probe could not confirm every step" + _tail(err(unknown)), unknown[0]
-    signal, ids = t["signal"], t["signal"]["identifiers"]
+    signal, ids, refused = t["signal"], t["signal"]["identifiers"], refused or {}
+    refusing = [i for i in ids if refused.get(i)]
+    if refusing and not any(refs.get(i) and not refused.get(i) for i in ids):  # R43: only refusals, no real read
+        where = refused[refusing[0]][0]
+        return "no", f"connector refuses {refusing[0]} ({where['file']}:{where['line']})", signal["station"]
     if ids and not any(refs.get(i) for i in ids):
         text = (f"{', '.join(ids)} not handled by connector code" if signal["missing"] == "no"
                 else f"{', '.join(ids)} not read; same request as {t['base']}")
@@ -273,6 +277,7 @@ def _connector(repo: Path, c: dict, probe: dict, ctx: dict) -> tuple:
     stations, warns = connector_stations(repo, c, probe, ctx["flow_keys"])
     hooks = {PRE_STEP_HOOKS[h]: v for h, v in c["pre_steps"].items() if h in PRE_STEP_HOOKS}
     refs = references(repo, c, ctx["identifiers"]) if payment else {}
+    refused = refusals(repo, c, ctx["identifiers"]) if payment else {}
     out = {
         "id": cid, "name": docs.display_name(cid), "kind": c["kind"], "authenticator": not payment,
         "src": {"file": c["file"], "line": 1},
@@ -286,7 +291,7 @@ def _connector(repo: Path, c: dict, probe: dict, ctx: dict) -> tuple:
         "webhooks": c["webhooks"], "webhooks_src": c["webhooks_src"],
         "supported_suites": (ctx["specs"].get(key) or {}).get("supported_suites") or [],
         "stations": stations,
-        "signals": {i: {"read": refs[i], "ev": "declared"} for i in refs},
+        "signals": {i: {"read": refs[i] and not refused[i], "refused": bool(refused[i]), "ev": "declared"} for i in refs},
         "support": {}, "reasons": {}, "type_steps": {},
     }
     samples = _samples(probe, ctx["flow_keys"])
@@ -295,7 +300,7 @@ def _connector(repo: Path, c: dict, probe: dict, ctx: dict) -> tuple:
         for t in ctx["types"]:
             out["type_steps"][t["id"]] = steps_for(out, t)
             for pm in t["pms"]:
-                state, text, at = rollup(out, t, pm, refs, ctx["labels"], errors)
+                state, text, at = rollup(out, t, pm, refs, ctx["labels"], errors, refused)
                 out["support"].setdefault(t["id"], {})[pm] = state
                 out["reasons"].setdefault(t["id"], {})[pm] = {"text": text, "station": at}
     else:

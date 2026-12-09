@@ -103,12 +103,13 @@ export interface PmFamily {
   pms: { id: string; label: string }[]
 }
 
-export type AuthScheme = 'basic' | 'bearer' | 'oauth' | 'api_key_header' | 'signed' | 'body' | 'query' | 'unknown'
+export type AuthScheme = 'basic' | 'bearer' | 'oauth' | 'api_key_header' | 'multi_header' | 'signed' | 'body' | 'query' | 'unknown'
 
 export interface Auth {
   scheme: AuthScheme
   header: string | null // header name(s); null for body / query / unknown
-  template: string | null // e.g. "Authorization: Basic base64({api_key}:{api_secret})"
+  template: string | null // e.g. "Authorization: Basic base64({api_key}:{api_secret})"; header schemes put
+  // {credential} where each fake credential sat and join several headers with " · "
   ev: Ev
   evidence: string // what in the probe sample the inference matched
 }
@@ -153,7 +154,8 @@ export interface Connector {
   webhooks_src: Record<string, Src>
   supported_suites: string[] // regression suites "Service/Rpc" its spec lists
   stations: Record<string, ConnectorStation>
-  signals: Record<string, { read: boolean; ev: Ev }> // does its code read each signal identifier
+  // does its code read each signal identifier; refused: every code reference only returns a not-supported error
+  signals: Record<string, { read: boolean; refused: boolean; ev: Ev }>
   support: Record<string, Record<string, SupportState>> // type id -> pm -> state
   reasons: Record<string, Record<string, Reason>> // type id -> pm -> why
   type_steps: Record<string, string[]> // type id -> its stations for this connector (pre-steps + steps)
