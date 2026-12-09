@@ -15,9 +15,9 @@ import { request } from "../../../framework/request.js";
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Force-sync an unfinished 3DS card payment",
   description:
-    "Create a 3DS payment that requires customer action, then retrieve it with force_sync=true so HS performs PSync through UCS before authentication is completed.",
+    "Create a 3DS payment that requires customer action, then request a processor read through UCS before authentication is completed.",
   verifies:
-    "Verify the exact customer-action precondition, generated action, payment identity, synchronized response, ownership and recorded UCS outcome.",
+    "Verify the customer-action precondition, retrieved payment, and stored state. Check for the UCS payment-sync connector call when correlated evidence is available.",
   requirements: {
     connectorAccount: {
       paymentMethodsEnabled: [
@@ -155,6 +155,13 @@ test(
         ({ actual, expected }) => expect(actual).toBe(expected),
       );
     });
+
+    await report.checkUcs(
+      "UCS read the payment from the connector",
+      { method: "GET", path: `/payments/${payment.payment_id}`, flow: "Psync" },
+      { found: true },
+      ({ actual, expected }) => expect(actual).toEqual(expected),
+    );
 
     await report.step("Verify recorded synchronized payment", async () => {
       const recorded = await databaseEvidence.readPayment(payment.payment_id);

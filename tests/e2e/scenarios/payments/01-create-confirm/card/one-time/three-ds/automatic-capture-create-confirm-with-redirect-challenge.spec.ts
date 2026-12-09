@@ -14,6 +14,7 @@ import type { Json } from "../../../../../../framework/json.js";
 import {
   challengeActionLabel,
   completeThreeDsChallenge,
+  expectMerchantReturn,
 } from "../../../../../../framework/browser/three-ds/challenge.js";
 import { request } from "../../../../../../framework/request.js";
 
@@ -198,13 +199,7 @@ test(
     );
     await report.step(
       "Verify the shopper returns to the merchant",
-      async () => {
-        const target = new URL(testReturnUrl);
-        await expect(page).toHaveURL(
-          (url) =>
-            url.origin === target.origin && url.pathname === target.pathname,
-        );
-      },
+      () => expectMerchantReturn(page, testReturnUrl),
     );
 
     const completed = await report.step(
@@ -309,9 +304,9 @@ function requiredRedirectUrl(response: Json): string {
   if (!nonempty(value)) {
     throw new Error("Payment response must contain a 3DS redirect URL");
   }
-  return value as string;
+  return value;
 }
 
-function nonempty(value: unknown): boolean {
+function nonempty(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
