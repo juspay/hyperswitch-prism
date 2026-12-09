@@ -176,7 +176,7 @@
       "pms": ["Card"],
       "base": null,
       "guest": false,
-      "signal": {"identifiers": ["ConnectorMandateId"], "station": "RecurringPaymentService.Charge", "missing": "no"},
+      "signal": {"identifiers": [], "station": "RecurringPaymentService.Charge", "missing": "same"},
       "derived_from": "RecurringPaymentService/Charge/recurring_charge",
       "verified_by": {
         "regression": ["RecurringPaymentService/Charge/recurring_charge"],
@@ -186,7 +186,7 @@
           "payments/create-confirm/card/recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring"
         ]
       },
-      "note": ""
+      "note": "No identifiers: the probe's base RecurringPaymentService.Charge request is itself a connector mandate id MIT, so the probe running it decides (connectors read the id through accessors such as connector_mandate_id(), which a name match would miss)."
     },
     {
       "id": "mit-nti",
@@ -197,7 +197,7 @@
       "pms": ["Card"],
       "base": null,
       "guest": false,
-      "signal": {"identifiers": ["NetworkMandateId"], "station": "RecurringPaymentService.Charge", "missing": "no"},
+      "signal": {"identifiers": ["NetworkMandateId", "get_network_mandate_id", "get_optional_network_transaction_id", "is_network_transaction_id_flow"], "station": "RecurringPaymentService.Charge", "missing": "unknown"},
       "derived_from": null,
       "verified_by": {
         "regression": [],
@@ -214,7 +214,7 @@
       "pms": ["Card"],
       "base": null,
       "guest": false,
-      "signal": {"identifiers": ["NetworkTokenWithNTI"], "station": "RecurringPaymentService.Charge", "missing": "no"},
+      "signal": {"identifiers": ["NetworkTokenWithNTI"], "station": "RecurringPaymentService.Charge", "missing": "unknown"},
       "derived_from": null,
       "verified_by": {
         "regression": [],
@@ -289,7 +289,7 @@
       "pms": ["Card"],
       "base": "onetime-manual",
       "guest": false,
-      "signal": {"identifiers": ["auth_type", "is_three_ds", "enrolled_for_3ds"], "station": "PaymentService.Authorize", "missing": "same"},
+      "signal": {"identifiers": ["AuthenticationType::ThreeDs", "is_three_ds", "enrolled_for_3ds"], "station": "PaymentService.Authorize", "missing": "same"},
       "derived_from": "PaymentService/Authorize/threeds_manual_capture_credit_card",
       "verified_by": {
         "regression": ["PaymentService/Authorize/threeds_manual_capture_credit_card"],

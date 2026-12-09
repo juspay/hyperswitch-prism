@@ -53,6 +53,7 @@ class CatalogTest(unittest.TestCase):
                  "signal.station 'PaymentService.Capture'":
                      [{**g, "signal": {**g["signal"], "station": "PaymentService.Capture"}}],
                  "signal.missing 'partial'": [{**g, "signal": {**g["signal"], "missing": "partial"}}],
+                 "signal.missing 'no'": [{**g, "signal": {**g["signal"], "missing": "no"}}],  # C3: a miss is never ✕
                  "side_steps": [{**g, "side_steps": ["teleport"]}]}
         for error, types in cases.items():
             with self.subTest(error), self.assertRaisesRegex(ValueError, error):
@@ -89,8 +90,11 @@ class CatalogTest(unittest.TestCase):
             "wallet-merchant-decrypt": ["wallet_sheet"]})
         self.assertEqual(t["wallet-hs-decrypt"]["steps"][0],
                          {"station": "MerchantAuthenticationService.CreateClientAuthenticationToken", "optional": True})
-        self.assertEqual([i for i, x in t.items() if x["signal"]["missing"] == "no"],
-                         ["mit-mandate-id", "mit-nti", "mit-nt-nti"])
+        self.assertEqual([i for i, x in t.items() if x["signal"]["missing"] == "unknown"], ["mit-nti", "mit-nt-nti"])
+        # C3: the probe's base Charge request is a connector mandate id MIT, so the probe decides; no name match
+        self.assertEqual(t["mit-mandate-id"]["signal"]["identifiers"], [])
+        # C1: never auth_type, which most connectors use for their credentials (auth_type: &ConnectorSpecificConfig)
+        self.assertEqual(t["threeds"]["signal"]["identifiers"], ["AuthenticationType::ThreeDs", "is_three_ds", "enrolled_for_3ds"])
         for x in CAT:  # verified_by.regression is the derived_from scenario, when there is one
             self.assertEqual(x["verified_by"]["regression"], [x["derived_from"]] if x["derived_from"] else [], x["id"])
 

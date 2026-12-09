@@ -12,7 +12,9 @@ from util import line_of, rel, src
 ROOT = Path(__file__).resolve().parents[2]
 FAMILIES = {"one_time", "mandate_setup", "recurring", "capture", "authentication", "wallet"}  # not "discovered"
 SIDE_STEPS = {"wallet_sheet", "challenge_3ds", "redirect", "external_3ds"}
-MISSING = ("same", "no")
+# The state when connector code references none of a type's identifiers. Never "no": a name match that misses is
+# static evidence only, while reaching the signal check means the probe ran every step, so it is ◑ or ? (C3).
+MISSING = ("same", "unknown")
 PLACEHOLDER = "auto_generate"  # the regression harness fills it in at runtime, so it is never a request difference
 # Keys derive_patch never reports, at any depth. The payment method is its own dimension (a type's pms); the
 # free-text description and the address phone country code are regression-fixture noise, not a payment type.
@@ -51,7 +53,7 @@ def validate(types: list[dict], stations: set) -> list[dict]:
         if signal["station"] not in steps:
             raise ValueError(f"{tid}: signal.station {signal['station']!r} is not one of its steps")
         if signal["missing"] not in MISSING:
-            raise ValueError(f"{tid}: signal.missing {signal['missing']!r} is not 'same' or 'no'")
+            raise ValueError(f"{tid}: signal.missing {signal['missing']!r} is not 'same' or 'unknown'")
         if not SIDE_STEPS.issuperset(t["side_steps"]):
             raise ValueError(f"{tid}: side_steps {t['side_steps']} not all in {sorted(SIDE_STEPS)}")
     return types

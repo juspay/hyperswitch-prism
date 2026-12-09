@@ -161,12 +161,6 @@ def scan_connectors(repo: Path) -> dict[str, dict]:
     return out
 
 
-def references(repo: Path, conn: dict, identifiers: list[str]) -> dict[str, bool]:
-    """{identifier: appears as a whole word in the connector's own non-test files}. Plain text, so comments count."""
-    blob = "\n".join((repo / f).read_text(encoding="utf-8") for f in conn["dir_files"] if not TEST_FILE.search(f))
-    return {i: re.search(rf"\b{re.escape(i)}\b", blob) is not None for i in identifiers}
-
-
 def code_refs(text: str, identifier: str) -> list:
     """(line, refused) for each whole-word identifier in the masked text (comments and strings don't count). R44:
     refused only when its line is an existence check on it (`<id>[.as_ref()].is_some()` / `.is_some_and(`, or
@@ -189,13 +183,15 @@ def code_refs(text: str, identifier: str) -> list:
     return out
 
 
-def refusals(repo: Path, conn: dict, identifiers: list[str]) -> dict[str, list]:
-    """{identifier: [src of each refusal]} when every code reference in the connector's own non-test files is a
-    refusal; [] when there is none or any reference is a real read."""
-    refs = {i: [] for i in identifiers}
+def signal_refs(repo: Path, conn: dict, identifiers: list[str]) -> dict[str, dict]:
+    """{identifier: {"read": [src…], "refused": [src…]}}: every whole-word code reference to it in the connector's own
+    non-test files, split by code_refs' refusal rule. Masked, so a mention in a comment or a string literal (an error
+    message saying "network mandates not supported") is no reference at all."""
+    out = {i: {"read": [], "refused": []} for i in identifiers}
     for f in conn["dir_files"]:
         if not TEST_FILE.search(f):
             text = (repo / f).read_text(encoding="utf-8")
             for i in identifiers:
-                refs[i] += [({"file": f, "line": ln}, refused) for ln, refused in code_refs(text, i)]
-    return {i: [w for w, _ in r] if r and all(refused for _, refused in r) else [] for i, r in refs.items()}
+                for ln, refused in code_refs(text, i):
+                    out[i]["refused" if refused else "read"].append({"file": f, "line": ln})
+    return out

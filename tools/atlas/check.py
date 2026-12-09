@@ -3,15 +3,19 @@
     python3 tools/atlas/check.py        (or: python3 tools/atlas/atlas.py check)
 """
 import json
+import re
 import sys
 from pathlib import Path
+
+from scan_connectors import TEST_FILE
+from util import mask
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "tools/atlas/web/public/data"
 STATES = {"works", "same", "no", "unknown"}
 EVIDENCE = {"ran", "declared", "tested", "inferred"}
 WARNING_KINDS = {"impl_probe_error", "probe_without_impl", "probe_disagrees", "format_mismatch", "unjoined_name",
-                 "unmapped_marker", "unmapped_probe_flow", "unprobed_authenticator"}
+                 "unmapped_marker", "unmapped_probe_flow", "unprobed_authenticator", "unprobed_connector"}
 AUTHN = "PaymentMethodAuthenticationService"
 
 
@@ -87,6 +91,19 @@ def every_src_points_into_the_repo(a, detail):
     assert not bad, f"{len(bad)} src links point nowhere, e.g. {bad[:3]}"
 
 
+def station_states_agree_with_the_rollup(a, detail):  # I2: the views show these, so they must match the cells
+    bad = []
+    for c in a["connectors"]:
+        for t in a["payment_types"]:
+            for pm, state in c["support"].get(t["id"], {}).items():
+                for sid in c["type_steps"][t["id"]] if state == "works" else ():
+                    st = c["stations"].get(sid) or {}
+                    got = st.get("state") if st.get("pm_states") is None else st["pm_states"].get(pm)
+                    if got != "works":
+                        bad.append((c["id"], t["id"], pm, sid, got))
+    assert not bad, f"{len(bad)} ● cells with a step the station state doesn't call works, e.g. {bad[:3]}"
+
+
 def enough_connectors_and_stations(a, detail):
     assert len(a["connectors"]) >= 119, f"{len(a['connectors'])} connectors"
     assert len(a["stations"]) >= 28, f"{len(a['stations'])} stations"
@@ -137,10 +154,36 @@ def stored_credential_readers(a, detail):
     assert not missing, f"is_stored_credential not read by {sorted(missing)}"
 
 
+THREE_DS = re.compile(r"AuthenticationType::ThreeDs\b|\bis_three_ds\b|\benrolled_for_3ds\b")
+
+
+def threeds_rests_on_3ds_code(a, detail):  # C1: never on `auth_type`, the credentials parameter of most connectors
+    bad = []
+    for c in a["connectors"]:
+        if c["support"].get("threeds", {}).get("Card") == "works":
+            files = [f for f in detail(c["id"])["dir_files"] if not TEST_FILE.search(f)]
+            if not any(THREE_DS.search(mask((ROOT / f).read_text(encoding="utf-8"))) for f in files):
+                bad.append(c["id"])
+    assert not bad, f"threeds ● without 3DS code: {bad}"
+
+
+def mandate_id_mit_is_decided_by_the_probe(a, detail):  # C3: it reads the mandate id via connector_mandate_id()
+    for cid in ("etisalat", "givepayments", "ppro", "trustpayments"):
+        assert _conn(a, cid)["support"]["mit-mandate-id"]["Card"] != "no", cid
+
+
+def comment_mentions_are_not_reads(a, detail):  # C2: merchante names NTI only in NotSupported error text
+    for tid in ("mit-nti", "mit-nt-nti"):
+        assert _conn(a, "merchante")["support"][tid]["Card"] != "works", tid
+    assert _conn(a, "citigate")["support"]["partial-capture"]["Card"] != "works"
+
+
 CHECKS = [every_step_station_exists, every_connector_station_is_known, every_implemented_fact_has_src,
           every_support_value_is_a_state, every_ev_is_known, every_warning_kind_is_known, every_src_points_into_the_repo,
           enough_connectors_and_stations, stripe_authorize, adyen_api_key_json, paypal_oauth_server_token,
-          cybersource_signed, netcetera_authenticates, zero_cit_is_setup_recurring, stored_credential_readers]
+          cybersource_signed, netcetera_authenticates, zero_cit_is_setup_recurring, stored_credential_readers,
+          station_states_agree_with_the_rollup, threeds_rests_on_3ds_code, mandate_id_mit_is_decided_by_the_probe,
+          comment_mentions_are_not_reads]
 
 
 def run(a: dict, detail) -> list:

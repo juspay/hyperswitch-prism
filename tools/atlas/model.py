@@ -14,7 +14,7 @@ import catalog
 from crosswalk import (ALIASES, BODY_KINDS, FAMILIES, MACRO_FORMAT, MARKER_TO_STATION, MARKERLESS, PHASES,
                        PM_AWARE_FLOWS, PRE_STEP_HOOKS, SIDE_STEPS, SKIPPED_HOOKS, STATION_ORDER)
 from probe_data import infer_auth, load_probe, wire_format
-from scan_connectors import TEST_FILE, references, refusals, scan_connectors
+from scan_connectors import TEST_FILE, scan_connectors, signal_refs
 from scan_protos import docs, load_protos, shape_signals
 from scan_tests import load_base_url_srcs, load_base_urls, load_connector_specs, load_e2e_catalog, load_suites
 from util import line_of, mask, src
@@ -24,6 +24,9 @@ STATES = ("works", "same", "no", "unknown")
 WEBHOOK_FLOWS = {"parse_event", "handle_event"}  # incoming webhook bodies (url ""): never auth or format evidence
 FROM_PROBE = {"not_implemented": "stub", "not_supported": "unsupported"}
 RUNTIME_STUB = "transformer returns not-implemented at runtime"  # R14 (webhook stations only, R32)
+# The shared payment-method classifier's error for a variant it can't map yet (domain_types/src/types.rs, the
+# `payment_method: Some(_)` arm): raised before any connector code runs, so it says nothing about the connector.
+FRAMEWORK_REFUSAL = "The provided payment method variant is not yet supported by this flow"
 
 
 def norm(s: str) -> str:
@@ -38,8 +41,10 @@ def _tail(error: Optional[str]) -> str:
     return " — " + (error if len(error) <= 160 else error[:159] + "…")
 
 
-def git_stamp(repo: Path, run=subprocess.run) -> dict:
-    """HEAD, branch, dirtiness and distance from origin/main; behind / ahead are None when that can't be read."""
+def git_stamp(repo: Path, run=subprocess.run, fetched: bool = True) -> dict:
+    """HEAD, branch, dirtiness and distance from origin/main. behind / ahead are None when that can't be read, or when
+    this build's fetch failed (fetched=False): an old origin/main ref would show a stale map as fresh (I3). dirty
+    counts untracked files too (`git status --porcelain`, ignored files excluded), and a git failure raises (I4)."""
     def git(*args) -> Optional[str]:
         p = run(["git", *args], cwd=repo, capture_output=True, text=True)
         return p.stdout.strip() if p.returncode == 0 else None
@@ -47,11 +52,14 @@ def git_stamp(repo: Path, run=subprocess.run) -> dict:
     commit = git("rev-parse", "HEAD")
     if not commit:
         raise RuntimeError(f"cannot read HEAD of {repo}")
-    counts = git("rev-list", "--left-right", "--count", "origin/main...HEAD")
+    status = git("status", "--porcelain")
+    if status is None:
+        raise RuntimeError(f"git status failed in {repo}, so dirtiness is unknown")
+    counts = git("rev-list", "--left-right", "--count", "origin/main...HEAD") if fetched else None
     behind, ahead = (int(n) for n in counts.split()) if counts else (None, None)
     return {"commit": commit, "short": git("rev-parse", "--short", "HEAD"),
             "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
-            "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "dirty": bool(git("diff", "HEAD")),
+            "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "dirty": bool(status),
             "behind": behind, "ahead": ahead, "repo_url": REPO_URL}
 
 
@@ -67,40 +75,55 @@ def steps_for(conn: dict, t: dict) -> list:
     return list(dict.fromkeys(pre + own))
 
 
-def rollup(conn: dict, t: dict, pm: str, refs: dict, labels: Optional[dict] = None,
-           errors: Optional[dict] = None, refused: Optional[dict] = None) -> tuple:
-    """(state, reason, station) for one payment type and payment method. station is the failing step for "no", the
-    signal station for "same", the first unconfirmed step for "unknown", None for "works". refs: references() over
-    the type's signal identifiers; refused: refusals() over them; errors: {(station, pm or "default"): probe error}, appended to probe-based reasons.
-    Only a "supported" probe status confirms a step (R32): the pm's for pm-aware flows (pms), else the default. A pm
-    the probe refuses (not_implemented / not_supported) is "no", unless the station lists it in probe_gaps (R34)."""
+def station_state(st: dict, pm: Optional[str]) -> str:
+    """One connector's state at one station: what the roll-up reads and what every view shows (I2). Only a
+    "supported" probe status confirms a step (R32): the pm's for pm-aware flows (pms), else the default. A pm the
+    probe refuses (not_implemented / not_supported) is "no", unless the station lists it in probe_gaps (R34)."""
+    if st["status"] in ("stub", "unsupported"):
+        return "no"
+    pms = st.get("pms")
+    ps = st.get("probe") if pms is None else pms.get(pm)
+    if st["status"] != "implemented" or (pms is not None and pm in (st.get("probe_gaps") or ())):
+        return "unknown"
+    return "works" if ps == "supported" else "no" if pms is not None and ps in FROM_PROBE else "unknown"
+
+
+def rollup(conn: dict, t: dict, pm: str, sigs: dict, labels: Optional[dict] = None,
+           errors: Optional[dict] = None) -> tuple:
+    """(state, reason, station, ev, src) for one payment type and payment method. station is the failing step for
+    "no", the signal station for "same", the first unconfirmed step for "unknown", None for "works". ev is what
+    decided the cell (I1): "ran" for probe steps alone, "declared" for a signal reference, "inferred" for a
+    convergence; src the code that decided it, when one line did (M10). sigs: signal_refs() over the type's
+    identifiers; errors: {(station, pm or "default"): probe error}, appended to probe-based reasons."""
     name, err = (labels or {}).get, (errors or {}).get
     unknown = None
     for sid in steps_for(conn, t):
         st = conn["stations"].get(sid) or {"status": "unknown"}
-        if st["status"] in ("stub", "unsupported"):
-            return "no", f"{name(sid, sid)}: {st.get('reason') or st['status']}", sid
-        pms = st.get("pms")
-        key = "default" if pms is None else pm
-        ps = st.get("probe") if pms is None else pms.get(pm)
-        if pms is not None and st["status"] == "implemented" and ps in FROM_PROBE and pm not in (st.get("probe_gaps") or ()):
-            return "no", f"{name(sid, sid)}: {pm} refused by probe{_tail(err((sid, pm)))}", sid
-        if unknown is None and (st["status"] != "implemented" or ps != "supported"):
-            unknown = (sid, key)
+        state, key = station_state(st, pm), "default" if st.get("pms") is None else pm
+        if state == "no" and st["status"] != "implemented":
+            text = f"{name(sid, sid)}: {st.get('reason') or st['status']}"
+            return "no", text, sid, st.get("ev", "declared"), st.get("src")
+        if state == "no":
+            return "no", f"{name(sid, sid)}: {pm} refused by probe{_tail(err((sid, pm)))}", sid, "ran", None
+        if state == "unknown" and unknown is None:  # "ran" when the probe said something there, else nothing did
+            probed = (st.get("probe") if st.get("pms") is None else st["pms"].get(pm)) is not None
+            unknown = (sid, key, "ran" if probed else "inferred")
     if unknown:
-        return "unknown", "probe could not confirm every step" + _tail(err(unknown)), unknown[0]
-    signal, ids, refused = t["signal"], t["signal"]["identifiers"], refused or {}
-    refusing = [i for i in ids if refused.get(i)]
-    if refusing and not any(refs.get(i) and not refused.get(i) for i in ids):  # R43: only refusals, no real read
-        where = refused[refusing[0]][0]
-        return "no", f"connector refuses {refusing[0]} ({where['file']}:{where['line']})", signal["station"]
-    if ids and not any(refs.get(i) for i in ids):
-        text = (f"{', '.join(ids)} not handled by connector code" if signal["missing"] == "no"
-                else f"{', '.join(ids)} not read; same request as {t['base']}")
-        return signal["missing"], text, signal["station"]
+        return "unknown", "probe could not confirm every step" + _tail(err(unknown[:2])), unknown[0], unknown[2], None
+    signal, ids = t["signal"], t["signal"]["identifiers"]
+    read = [sigs[i]["read"][0] for i in ids if (sigs.get(i) or {}).get("read")]
+    refusing = [i for i in ids if (sigs.get(i) or {}).get("refused")]
+    if refusing and not read:  # R43: only refusals, no real read
+        where = sigs[refusing[0]]["refused"][0]
+        return ("no", f"connector refuses {refusing[0]} ({where['file']}:{where['line']})", signal["station"],
+                "declared", where)
+    if ids and not read:  # C3: a name match that misses is static evidence only, never "no"
+        text = (f"{', '.join(ids)} not found in connector code, and the probe never runs this variant"
+                if signal["missing"] == "unknown" else f"{', '.join(ids)} not read; same request as {t['base']}")
+        return signal["missing"], text, signal["station"], "declared", None
     if not ids and t["base"]:
-        return "same", f"identical to {t['base']} at prism level", signal["station"]
-    return "works", "", None
+        return "same", f"identical to {t['base']} at prism level", signal["station"], "inferred", None
+    return ("works", "", None, "declared", read[0]) if ids else ("works", "", None, "ran", None)
 
 
 # ---- station facts per connector ---------------------------------------------------------------------------------
@@ -177,7 +200,7 @@ def _station_warnings(cid: str, sid: str, fact: dict, kind: Optional[str], entri
     if fact["status"] != "implemented" and supported:
         out.append(_warn("probe_without_impl", cid, sid,
                          f"probe supported ({_some(supported, 3)}) but status is {fact['status']}"))
-    seen = sorted({wire_format(s) for _, s in samples})
+    seen = sorted({wire_format(s) for _, s in samples} - {"none"})  # M2: no captured body is not a format
     if kind in BODY_KINDS and seen and seen != [MACRO_FORMAT[kind]]:
         out.append(_warn("format_mismatch", cid, sid,
                          f"macro curl_request {kind} ({MACRO_FORMAT[kind]}) but the probe sample is {', '.join(seen)}"))
@@ -211,17 +234,27 @@ def connector_stations(repo: Path, conn: dict, probe: dict, flow_keys: dict) -> 
         pm_aware = flow_keys[sid] in PM_AWARE_FLOWS
         # R34: pm refusals the probe can't be trusted on (a local flow sends nothing; a connector that tokenizes first
         # refuses the raw card the probe sends to its later steps; the probe's capture method) are gaps, not "no".
+        # I8: so is a FRAMEWORK_REFUSAL, and every other pm refused with one identical error (cashtocode: "The given
+        # currency is not configured…"): that is the probe's request or config, not a payment-method fact.
+        framework = {pm for pm, e in entries.items() if FRAMEWORK_REFUSAL in (e["error"] or "")}
+        own = [e for pm, e in entries.items() if pm not in framework]
+        uniform = len(own) > 1 and {e["status"] for e in own} <= set(FROM_PROBE) and len({e["error"] for e in own}) == 1
         gaps = [pm for pm, e in entries.items() if fact["status"] == "implemented" and e["status"] in FROM_PROBE
-                and (kind == "local" or (tokenizes and sid != tokenize) or "capture" in (e["error"] or "").lower())]
+                and (pm in framework or uniform or kind == "local" or (tokenizes and sid != tokenize)
+                     or "capture" in (e["error"] or "").lower())]
         fact.update(format=MACRO_FORMAT.get(kind) or (wire_format(samples[0][1]) if samples else None),
                     http_method=fact["http_method"] or (samples[0][1]["method"].upper() if samples else None),
                     probe=None if pm_aware else statuses.get("default"), pms=statuses if pm_aware else None,
                     probe_gaps=gaps if pm_aware else None)
+        fact.update(state=None if pm_aware else station_state(fact, None),  # I2: the views read these, never re-derive
+                    pm_states={pm: station_state(fact, pm) for pm in statuses} if pm_aware else None)
         stations[sid] = fact
         warns += _station_warnings(conn["id"], sid, fact, kind, entries, samples)
+        gaps = [pm for pm in gaps if pm not in framework]  # every connector has these: no warning for them
         if pm_aware and gaps:
             why = ("a local flow sends no HTTP request" if kind == "local" else
-                   "the connector tokenizes first" if tokenizes and sid != tokenize else "the probe's capture method")
+                   "the connector tokenizes first" if tokenizes and sid != tokenize else
+                   "every payment method refused with one error" if uniform else "the probe's capture method")
             warns.append(_warn("probe_disagrees", conn["id"], sid, f"source implements it, but the probe refuses "
                                f"{len(gaps)}/{len(entries)} pms ({_some(gaps, 3)}), read as a probe gap: {why}"
                                + _tail(_first_error({pm: entries[pm] for pm in gaps}))))
@@ -276,8 +309,7 @@ def _connector(repo: Path, c: dict, probe: dict, ctx: dict) -> tuple:
     probe = probe if payment else {}  # R22: an authenticator keeps its source-declared status
     stations, warns = connector_stations(repo, c, probe, ctx["flow_keys"])
     hooks = {PRE_STEP_HOOKS[h]: v for h, v in c["pre_steps"].items() if h in PRE_STEP_HOOKS}
-    refs = references(repo, c, ctx["identifiers"]) if payment else {}
-    refused = refusals(repo, c, ctx["identifiers"]) if payment else {}
+    sigs = signal_refs(repo, c, ctx["identifiers"]) if payment else {}
     out = {
         "id": cid, "name": docs.display_name(cid), "kind": c["kind"], "authenticator": not payment,
         "src": {"file": c["file"], "line": 1},
@@ -291,18 +323,22 @@ def _connector(repo: Path, c: dict, probe: dict, ctx: dict) -> tuple:
         "webhooks": c["webhooks"], "webhooks_src": c["webhooks_src"],
         "supported_suites": (ctx["specs"].get(key) or {}).get("supported_suites") or [],
         "stations": stations,
-        "signals": {i: {"read": refs[i] and not refused[i], "refused": bool(refused[i]), "ev": "declared"} for i in refs},
+        "signals": {i: {"read": bool(r["read"]), "refused": bool(r["refused"] and not r["read"]), "ev": "declared",
+                        "src": (r["read"] or r["refused"] or [None])[0]} for i, r in sigs.items()},  # M10
         "support": {}, "reasons": {}, "type_steps": {},
     }
     samples = _samples(probe, ctx["flow_keys"])
     errors = {(sid, pm): s["error"] for sid, pms in samples.items() for pm, s in pms.items() if s["error"]}
     if payment:
+        if not probe:  # I5: a probe file that never got written reads all-? otherwise, with no word why
+            warns.append(_warn("unprobed_connector", cid, None, "no probe output for this payment connector, so "
+                               "every step reads ?"))
         for t in ctx["types"]:
             out["type_steps"][t["id"]] = steps_for(out, t)
             for pm in t["pms"]:
-                state, text, at = rollup(out, t, pm, refs, ctx["labels"], errors, refused)
+                state, text, at, ev, where = rollup(out, t, pm, sigs, ctx["labels"], errors)
                 out["support"].setdefault(t["id"], {})[pm] = state
-                out["reasons"].setdefault(t["id"], {})[pm] = {"text": text, "station": at}
+                out["reasons"].setdefault(t["id"], {})[pm] = {"text": text, "station": at, "ev": ev, "src": where}
     else:
         warns.append(_warn("unprobed_authenticator", cid, None, "the probe iterates payment connectors only, so these "
                            "stations are source-declared and the connector is left out of payment-type support"))
@@ -357,8 +393,8 @@ def _pm_families(probe: dict) -> list:
     return fams + ([{"id": "other", "label": "Other", "pms": [{"id": k, "label": k} for k in rest]}] if rest else [])
 
 
-def build_model(repo: Path, probe_dir: Path) -> tuple:
-    """(atlas, details): atlas.json schema 1 and {connector id: detail}."""
+def build_model(repo: Path, probe_dir: Path, fetched: bool = True) -> tuple:
+    """(atlas, details): atlas.json schema 1 and {connector id: detail}. fetched: this build refreshed origin/main."""
     protos, suites = load_protos(repo), load_suites(repo)
     rpcs = protos["rpcs"]
     _check_crosswalk(rpcs)
@@ -392,7 +428,8 @@ def build_model(repo: Path, probe_dir: Path) -> tuple:
     keys = Counter(k for flows in probe.values() for k in flows if k not in known)
     warnings += [_warn("unmapped_probe_flow", None, None, f"probe flow {k!r} matches no RPC flow key ({n} connectors)")
                  for k, n in sorted(keys.items())]
-    atlas = {"schema": 1, "build": git_stamp(repo), "phases": PHASES, "stations": _stations(protos, suites, labels),
+    atlas = {"schema": 1, "build": git_stamp(repo, fetched=fetched), "phases": PHASES,
+             "stations": _stations(protos, suites, labels),
              "side_steps": SIDE_STEPS, "families": FAMILIES, "payment_types": types,
              "discovered": catalog.discover(shape_signals(protos), types, suites, load_e2e_catalog(repo), repo),
              "pm_families": _pm_families(probe), "connectors": connectors, "warnings": warnings}

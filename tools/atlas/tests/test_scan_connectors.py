@@ -7,7 +7,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools/atlas"))
 
 from scan_connectors import (TEST_FILE, code_refs, parse_flows, parse_pre_steps, parse_webhooks,  # noqa: E402
-                             references, refusals, scan_connectors)
+                             scan_connectors, signal_refs)
 from util import balanced  # noqa: E402
 
 # Verbatim excerpts of crates/integrations/connector-integration/src/connectors/<file> (line ranges as noted;
@@ -365,7 +365,7 @@ class ScanConnectorsTest(unittest.TestCase):
         self.assertEqual(C["paypal"]["pre_steps"].get("should_do_access_token"), "always")
         for m in ["PreAuthenticate", "Authenticate", "PostAuthenticate"]:
             self.assertEqual(C["netcetera"]["flows"][m]["status"], "implemented")
-        self.assertTrue(references(REPO, C["paypal"], ["is_stored_credential"])["is_stored_credential"])
+        self.assertTrue(signal_refs(REPO, C["paypal"], ["is_stored_credential"])["is_stored_credential"]["read"])
 
     def test_real_repo_sources(self):
         s = C["stripe"]
@@ -387,13 +387,32 @@ class ScanConnectorsTest(unittest.TestCase):
                          ("authenticator", "authenticator", "payment"))
 
     def test_references_ignore_test_files(self):  # R16
-        reads = {c["id"] for c in C.values()
-                 if references(REPO, c, ["is_stored_credential"])["is_stored_credential"]}
+        reads = {c["id"] for c in C.values() if signal_refs(REPO, c, ["is_stored_credential"])["is_stored_credential"]["read"]}
         self.assertEqual(reads, {"elavon", "jpmorgan", "paypal", "tsys_transit", "worldpayraft"})
         self.assertIn(C["adyen"]["file"][:-3] + "/test.rs", C["adyen"]["dir_files"])  # dir_files stays complete
         skipped = ["c/test.rs", "c/tests.rs", "c/foo_test.rs", "c/recovery_tests.rs", "c/tests/x.rs", "c/test/x.rs"]
         kept = ["c/contest.rs", "c/testing.rs", "c/test_utils.rs", "c/transformers.rs"]
         self.assertEqual([f for f in skipped + kept if TEST_FILE.search(f)], skipped)
+
+    def test_comments_and_strings_are_not_references(self):  # C2: merchante, citigate
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            (repo / "c").mkdir()
+            (repo / "c/a.rs").write_text(
+                "// the request carries `amount_to_capture` but never the amount\n"
+                'let e = "network mandates (NetworkMandateId) are not supported";\n'
+                "let x = req.minor_amount_to_capture;\n")
+            got = signal_refs(repo, {"dir_files": ["c/a.rs"]}, ["amount_to_capture", "NetworkMandateId",
+                                                                  "minor_amount_to_capture"])
+        self.assertEqual(got, {"amount_to_capture": {"read": [], "refused": []},
+                               "NetworkMandateId": {"read": [], "refused": []},
+                               "minor_amount_to_capture": {"read": [{"file": "c/a.rs", "line": 3}], "refused": []}})
+
+    def test_real_comment_only_mentions(self):  # C2 on the review's examples
+        nm = signal_refs(REPO, C["merchante"], ["NetworkMandateId", "NetworkTokenWithNTI"])
+        self.assertEqual(nm["NetworkMandateId"]["read"], [])
+        self.assertEqual(nm["NetworkTokenWithNTI"]["read"], [])
+        self.assertEqual(signal_refs(REPO, C["citigate"], ["amount_to_capture"])["amount_to_capture"]["read"], [])
 
     def test_refusal(self):  # R43: shaped like novalnet/transformers.rs:373-391
         self.assertEqual(code_refs(REFUSAL_FIXTURE, "authentication_data"), [(3, True)])  # the string mention is masked
@@ -461,23 +480,25 @@ class ScanConnectorsTest(unittest.TestCase):
         self.assertEqual(code_refs("let m = MandateReferenceId::NetworkMandateId(x);\nErr(IntegrationError::NotSupported)",
                                    "NetworkMandateId"), [(1, False)])  # an expression, not an arm
 
-    def test_refusals_only_when_every_reference_refuses(self):
+    def test_signal_refs_split_reads_and_refusals(self):
         with tempfile.TemporaryDirectory() as d:
             repo = Path(d)
             (repo / "c").mkdir()
             (repo / "c/a.rs").write_text(REFUSAL_FIXTURE)
             (repo / "c/b.rs").write_text(READ_FIXTURE)
             (repo / "c/tests.rs").write_text(READ_FIXTURE)
-            only = {"dir_files": ["c/a.rs", "c/tests.rs"]}
-            self.assertEqual(refusals(repo, only, ["authentication_data", "auth_type"]),
-                             {"authentication_data": [{"file": "c/a.rs", "line": 3}], "auth_type": []})
-            mixed = {"dir_files": ["c/a.rs", "c/b.rs"]}
-            self.assertEqual(refusals(repo, mixed, ["authentication_data"]), {"authentication_data": []})
+            only = signal_refs(repo, {"dir_files": ["c/a.rs", "c/tests.rs"]}, ["authentication_data", "auth_type"])
+            self.assertEqual(only, {"authentication_data": {"read": [], "refused": [{"file": "c/a.rs", "line": 3}]},
+                                    "auth_type": {"read": [], "refused": []}})
+            mixed = signal_refs(repo, {"dir_files": ["c/a.rs", "c/b.rs"]}, ["authentication_data"])
+            self.assertEqual(mixed["authentication_data"]["read"], [{"file": "c/b.rs", "line": 1}])
 
     def test_real_refusal(self):  # R43
-        self.assertEqual(refusals(REPO, C["novalnet"], ["authentication_data"])["authentication_data"],
-                         [{"file": C["novalnet"]["file"][:-3] + "/transformers.rs", "line": 373}])
-        self.assertEqual(refusals(REPO, C["paypal"], ["is_stored_credential"])["is_stored_credential"], [])
+        self.assertEqual(signal_refs(REPO, C["novalnet"], ["authentication_data"])["authentication_data"],
+                         {"read": [], "refused": [{"file": C["novalnet"]["file"][:-3] + "/transformers.rs", "line": 373}]})
+        paypal = signal_refs(REPO, C["paypal"], ["is_stored_credential"])["is_stored_credential"]
+        self.assertTrue(paypal["read"])
+        self.assertEqual(paypal["refused"], [])
 
     def test_repeated_marker_raises(self):  # R17: Rust allows one impl per flow, so a repeat is a parse bug
         with self.assertRaisesRegex(ValueError, r"x/stripe\.rs.*'Authorize'"):
