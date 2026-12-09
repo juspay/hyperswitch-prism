@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { loadAtlas } from './data'
 import { useSelection } from './state'
+import { Inspector } from './inspector/Inspector'
 import { Metro } from './metro/Metro'
 import type { Atlas } from './types'
 import { TopBar } from './ui/TopBar'
@@ -51,21 +52,3 @@ function Notice({ title, children }: { title: string; children?: ReactNode }) {
   )
 }
 
-// Stands in for the step inspector: the drawer opens when a view selects a station.
-function Inspector({ atlas, station }: { atlas: Atlas; station: string }) {
-  const { set } = useSelection()
-  const st = atlas.stations.find(s => s.id === station)
-  return (
-    <aside aria-label="Inspector" onKeyDown={e => { if (e.key === 'Escape') set({ station: undefined }) }}
-      className="w-[26rem] max-w-full shrink-0 overflow-auto border-l border-rule px-5 py-4">
-      <div className="flex items-baseline justify-between gap-4">
-        <h2 className="text-lg font-semibold">{st?.label ?? station}</h2>
-        <button type="button" onClick={() => set({ station: undefined })} className="text-sm text-ink-2 hover:text-ink">
-          Close
-        </button>
-      </div>
-      <p className="font-mono text-xs text-muted">{station}</p>
-      {st && <p className="mt-3 text-sm text-ink-2">{st.description}</p>}
-    </aside>
-  )
-}
