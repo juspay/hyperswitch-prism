@@ -4,7 +4,10 @@ use std::fmt::Debug;
 
 use common_enums::{AttemptStatus, CurrencyUnit, RefundStatus};
 use common_utils::{
-    crypto::VerifySignature, errors::CustomResult, events, ext_traits::ByteSliceExt,
+    crypto::{constant_time_equal, GenerateDigest},
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
     types::StringMinorUnit,
 };
 use domain_types::{
@@ -345,14 +348,22 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             )
         })?;
 
+        if secrets.secret.is_empty() {
+            return Err(WebhookError::WebhookVerificationSecretInvalid.into());
+        }
+
         let received_signature =
             self.get_webhook_source_verification_signature(&request, &secrets)?;
         let message = self.get_webhook_source_verification_message(&request, &secrets)?;
 
-        common_utils::crypto::Sha512
-            .verify_signature(&[], &received_signature, &message)
+        let expected_digest = common_utils::crypto::Sha512
+            .generate_digest(&message)
             .change_context(WebhookError::WebhookSourceVerificationFailed)
-            .attach_printable("Failed to verify the GlobalPay webhook signature")
+            .attach_printable("Failed to verify the GlobalPay webhook signature")?;
+        Ok(constant_time_equal(
+            hex::encode(expected_digest).as_bytes(),
+            &received_signature,
+        ))
     }
 
     fn sample_webhook_body(&self) -> &'static [u8] {
@@ -1082,3 +1093,57 @@ macros::macro_connector_flow_status_impls!(
         VoidPostRefund,
     ],
 );
+
+#[cfg(test)]
+mod webhook_tests {
+    use super::Globalpay;
+    use domain_types::{
+        connector_types::{ConnectorWebhookSecrets, HttpMethod, RequestDetails},
+        errors::WebhookError,
+        payment_method_data::DefaultPCIHolder,
+    };
+    use interfaces::webhooks::IncomingWebhook;
+
+    #[test]
+    fn webhook_verification_requires_configured_key() {
+        let connector = Globalpay::<DefaultPCIHolder>::new();
+        let request = RequestDetails {
+            method: HttpMethod::Post,
+            uri: None,
+            headers: [(
+                "x-gp-signature".to_string(),
+                concat!(
+                    "27f831c4fa80334ca5739be33fc7eb918895d81f343595a0008401aefdb12f4f69",
+                    "49a2525fcb0fc00e5265363c20828923986ee00a2c529a3d21fef3a133d219",
+                )
+                .to_string(),
+            )]
+            .into(),
+            body: br#"{ "id": "TRN_fixture", "status": "CAPTURED", "type": "SALE" }"#.to_vec(),
+            query_params: None,
+        };
+        let secrets = |value: &str| {
+            Some(ConnectorWebhookSecrets {
+                secret: value.as_bytes().to_vec(),
+                additional_secret: None,
+            })
+        };
+
+        assert!(matches!(
+            connector.verify_webhook_source(request.clone(), secrets("fixture-credential"), None),
+            Ok(true)
+        ));
+        assert!(matches!(
+            connector.verify_webhook_source(request.clone(), secrets("different-value"), None),
+            Ok(false)
+        ));
+        assert!(matches!(
+            connector.verify_webhook_source(request.clone(), secrets(""), None),
+            Err(error) if matches!(error.current_context(), WebhookError::WebhookVerificationSecretInvalid)
+        ));
+        assert!(matches!(
+            connector.verify_webhook_source(request, None, None),
+            Err(error) if matches!(error.current_context(), WebhookError::WebhookVerificationSecretNotFound)
+        ));
+    }
+}

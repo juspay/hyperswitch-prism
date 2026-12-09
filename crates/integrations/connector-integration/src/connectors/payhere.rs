@@ -3,7 +3,7 @@ pub mod transformers;
 use common_enums::CurrencyUnit;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
-    crypto::{GenerateDigest, VerifySignature},
+    crypto::{constant_time_equal, GenerateDigest},
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
@@ -175,6 +175,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let auth = PayhereAuthType::try_from(&connector_account_details)
             .change_context(errors::WebhookError::WebhookVerificationSecretInvalid)?;
         let merchant_secret = auth.merchant_secret.expose();
+        if merchant_secret.is_empty() {
+            return Err(errors::WebhookError::WebhookVerificationSecretInvalid.into());
+        }
         let payload: PayhereWebhookPayload =
             serde_urlencoded::from_bytes::<PayhereWebhookPayload>(&request.body).map_err(|_| {
                 error_stack::report!(errors::WebhookError::WebhookSourceVerificationFailed)
@@ -200,9 +203,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let signature = hex::decode(&payload.md5sig)
             .change_context(errors::WebhookError::WebhookSourceVerificationFailed)?;
 
-        common_utils::crypto::Md5
-            .verify_signature(&[], &signature, message.as_bytes())
-            .change_context(errors::WebhookError::WebhookSourceVerificationFailed)
+        let expected_digest = common_utils::crypto::Md5
+            .generate_digest(message.as_bytes())
+            .change_context(errors::WebhookError::WebhookSourceVerificationFailed)?;
+        Ok(constant_time_equal(&expected_digest, &signature))
     }
 
     fn get_event_type(
@@ -647,4 +651,57 @@ fn get_query_param(request: &RequestDetails, param_name: &str) -> Option<String>
                     .map(|(_, value)| value.into_owned())
             })
     })
+}
+
+#[cfg(test)]
+mod webhook_tests {
+    use super::Payhere;
+    use domain_types::{
+        connector_types::{HttpMethod, RequestDetails},
+        errors::WebhookError,
+        payment_method_data::DefaultPCIHolder,
+        router_data::ConnectorSpecificConfig,
+    };
+    use hyperswitch_masking::Secret;
+    use interfaces::webhooks::IncomingWebhook;
+
+    #[test]
+    fn webhook_verification_requires_configured_merchant_secret() {
+        let connector = Payhere::<DefaultPCIHolder>::new();
+        let request = RequestDetails {
+            method: HttpMethod::Post,
+            uri: None,
+            headers: Default::default(),
+            body: b"merchant_id=demo-merchant&order_id=demo-order&payhere_amount=10.00&payhere_currency=LKR&status_code=2&md5sig=F9FF7A8434E2E7FAFD5BE8AF198DC27B".to_vec(),
+            query_params: None,
+        };
+        let config = |value: &str| ConnectorSpecificConfig::Payhere {
+            app_id: Secret::new("fixture-app".to_string()),
+            merchant_id: Secret::new("demo-merchant".to_string()),
+            app_secret: Secret::new("fixture-app-value".to_string()),
+            merchant_secret: Secret::new(value.to_string()),
+            base_url: None,
+        };
+
+        assert!(matches!(
+            connector.verify_webhook_source(
+                request.clone(),
+                None,
+                Some(config("fixture-credential"))
+            ),
+            Ok(true)
+        ));
+        assert!(matches!(
+            connector.verify_webhook_source(request.clone(), None, Some(config("different-value"))),
+            Ok(false)
+        ));
+        assert!(matches!(
+            connector.verify_webhook_source(request.clone(), None, Some(config(""))),
+            Err(error) if matches!(error.current_context(), WebhookError::WebhookVerificationSecretInvalid)
+        ));
+        assert!(matches!(
+            connector.verify_webhook_source(request, None, None),
+            Err(error) if matches!(error.current_context(), WebhookError::WebhookVerificationSecretNotFound)
+        ));
+    }
 }
