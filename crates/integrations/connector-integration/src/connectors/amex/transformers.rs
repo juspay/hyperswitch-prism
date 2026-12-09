@@ -509,12 +509,50 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<AmexCardTransactionRe
         };
 
         let response = if approved {
+            // Stash the token PAN + original data elements so capture/void/refund
+            // can echo them (UCS does not thread card data into those flows).
+            let source = extract_payment_source(&item.router_data.request.payment_method_data)
+                .change_context(errors::ConnectorError::response_handling_failed(
+                    item.http_code,
+                ))?;
+            let auth = AmexAuthType::try_from(&item.router_data.connector_config).change_context(
+                errors::ConnectorError::response_handling_failed(item.http_code),
+            )?;
+            // Prefer the echoed-back STAN/TransTs from the 1110; fall back if omitted.
+            let stan = item
+                .response
+                .mer_sys_trace_aud_nbr
+                .clone()
+                .unwrap_or_else(|| {
+                    make_stan(
+                        &item
+                            .router_data
+                            .resource_common_data
+                            .connector_request_reference_id,
+                    )
+                });
+            let amount = item
+                .response
+                .trans_amt
+                .unwrap_or_else(|| item.router_data.request.money.amount().get_amount_as_i64());
+            let connector_metadata = serde_json::to_value(AmexMeta {
+                card_number: source.card_nbr,
+                card_expiry: source.card_expr_dt,
+                stan,
+                trans_ts: item.response.trans_ts.clone().unwrap_or_default(),
+                amount,
+                currency: item.router_data.request.currency.iso_4217().to_string(),
+                acq_inst_ctry_cd: auth.country,
+            })
+            .change_context(errors::ConnectorError::response_handling_failed(
+                item.http_code,
+            ))?;
+
             let fallback = item
                 .router_data
                 .resource_common_data
                 .connector_request_reference_id
                 .clone();
-            let connector_metadata = build_amex_meta(&item)?;
             Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(
                     item.response.connector_transaction_id(&fallback),
@@ -561,7 +599,32 @@ impl TryFrom<ResponseRouterData<AmexCardTransactionResponse, Self>>
         } else {
             AttemptStatus::Failure
         };
-        let response = build_payment_sync_response(&item, status, accepted);
+        let fallback = item
+            .router_data
+            .resource_common_data
+            .connector_request_reference_id
+            .clone();
+        let response = if accepted {
+            Ok(PaymentsResponseData::TransactionResponse {
+                resource_id: ResponseId::ConnectorTransactionId(
+                    item.response.connector_transaction_id(&fallback),
+                ),
+                redirection_data: None,
+                connector_metadata: None,
+                mandate_reference: None,
+                network_txn_id: None,
+                network_txn_link_id: None,
+                connector_response_reference_id: item.response.trans_id.clone(),
+                incremental_authorization_allowed: None,
+                splits: None,
+                status_code: item.http_code,
+                payment_account_reference: None,
+            })
+        } else {
+            Err(item
+                .response
+                .to_error(item.http_code, Some(FlowStatus::Payment(status))))
+        };
         Ok(Self {
             response,
             resource_common_data: PaymentFlowData {
@@ -587,7 +650,32 @@ impl TryFrom<ResponseRouterData<AmexCardTransactionResponse, Self>>
         } else {
             AttemptStatus::VoidFailed
         };
-        let response = build_payment_sync_response(&item, status, accepted);
+        let fallback = item
+            .router_data
+            .resource_common_data
+            .connector_request_reference_id
+            .clone();
+        let response = if accepted {
+            Ok(PaymentsResponseData::TransactionResponse {
+                resource_id: ResponseId::ConnectorTransactionId(
+                    item.response.connector_transaction_id(&fallback),
+                ),
+                redirection_data: None,
+                connector_metadata: None,
+                mandate_reference: None,
+                network_txn_id: None,
+                network_txn_link_id: None,
+                connector_response_reference_id: item.response.trans_id.clone(),
+                incremental_authorization_allowed: None,
+                splits: None,
+                status_code: item.http_code,
+                payment_account_reference: None,
+            })
+        } else {
+            Err(item
+                .response
+                .to_error(item.http_code, Some(FlowStatus::Payment(status))))
+        };
         Ok(Self {
             response,
             resource_common_data: PaymentFlowData {
@@ -823,90 +911,6 @@ fn read_meta(
             context: errors::IntegrationErrorContext::default(),
         },
     )
-}
-
-fn build_amex_meta<T: PaymentMethodDataTypes>(
-    item: &ResponseRouterData<
-        AmexCardTransactionResponse,
-        RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
-    >,
-) -> Result<serde_json::Value, error_stack::Report<errors::ConnectorError>> {
-    let source = extract_payment_source(&item.router_data.request.payment_method_data)
-        .change_context(errors::ConnectorError::response_handling_failed(
-            item.http_code,
-        ))?;
-    let auth = AmexAuthType::try_from(&item.router_data.connector_config).change_context(
-        errors::ConnectorError::response_handling_failed(item.http_code),
-    )?;
-
-    // Prefer the echoed-back values from the 1110; fall back if Amex omitted them.
-    let stan = item
-        .response
-        .mer_sys_trace_aud_nbr
-        .clone()
-        .unwrap_or_else(|| {
-            make_stan(
-                &item
-                    .router_data
-                    .resource_common_data
-                    .connector_request_reference_id,
-            )
-        });
-    let trans_ts = item.response.trans_ts.clone().unwrap_or_default();
-    let amount = item
-        .response
-        .trans_amt
-        .unwrap_or_else(|| item.router_data.request.money.amount().get_amount_as_i64());
-
-    let meta = AmexMeta {
-        card_number: source.card_nbr,
-        card_expiry: source.card_expr_dt,
-        stan,
-        trans_ts,
-        amount,
-        currency: item.router_data.request.currency.iso_4217().to_string(),
-        acq_inst_ctry_cd: auth.country,
-    };
-
-    serde_json::to_value(meta).change_context(errors::ConnectorError::response_handling_failed(
-        item.http_code,
-    ))
-}
-
-fn build_payment_sync_response<F, Req>(
-    item: &ResponseRouterData<
-        AmexCardTransactionResponse,
-        RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData>,
-    >,
-    status: AttemptStatus,
-    accepted: bool,
-) -> Result<PaymentsResponseData, ErrorResponse> {
-    let fallback = item
-        .router_data
-        .resource_common_data
-        .connector_request_reference_id
-        .clone();
-    if accepted {
-        Ok(PaymentsResponseData::TransactionResponse {
-            resource_id: ResponseId::ConnectorTransactionId(
-                item.response.connector_transaction_id(&fallback),
-            ),
-            redirection_data: None,
-            connector_metadata: None,
-            mandate_reference: None,
-            network_txn_id: None,
-            network_txn_link_id: None,
-            connector_response_reference_id: item.response.trans_id.clone(),
-            incremental_authorization_allowed: None,
-            splits: None,
-            status_code: item.http_code,
-            payment_account_reference: None,
-        })
-    } else {
-        Err(item
-            .response
-            .to_error(item.http_code, Some(FlowStatus::Payment(status))))
-    }
 }
 
 // `TransActCd` (ISO bit 39) approved sets: auth 000/001/002/900, adjust 900, reversal 400.
