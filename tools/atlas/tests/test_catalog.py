@@ -62,8 +62,10 @@ class CatalogTest(unittest.TestCase):
         t = {x["id"]: x for x in CAT}
         self.assertEqual([i for i, x in t.items() if x["guest"]], ["guest-auto", "guest-manual"])
         for g in ("guest-auto", "guest-manual"):  # R4: inferred, every regression scenario has a customer
-            self.assertEqual((t[g]["derived_from"], t[g]["patch"]), (None, {"customer": None}))
+            self.assertIsNone(t[g]["derived_from"])
             self.assertIn("customer", t[g]["note"])
+        for i in ("mit-nti", "mit-nt-nti", "external-3ds"):  # R28
+            self.assertIn("patch defined in Plan 2 (needs structured objects)", t[i]["note"])
         self.assertEqual(stations(t["onetime-manual"]),
                          ["PaymentService.Authorize", "PaymentService.Capture", "PaymentService.Get"])
         self.assertEqual(t["threeds"]["steps"], [
@@ -99,35 +101,72 @@ class CatalogTest(unittest.TestCase):
     def test_patch_manual_vs_auto(self):
         p = derive_patch(SUITES, "PaymentService/Authorize/no3ds_manual_capture_credit_card",
                          "PaymentService/Authorize/no3ds_auto_capture_credit_card")
-        # The real scenarios also differ in their free-text description.
-        self.assertEqual(p, {"capture_method": "MANUAL", "description": "No3DS manual capture card payment (credit)"})
+        self.assertEqual(p, {"capture_method": "MANUAL"})  # R27 drops the scenarios' differing description
 
     def test_patch_reference_scenario(self):  # R4
         self.assertEqual(derive_patch(SUITES, "PaymentService/Capture/capture_partial_amount",  # other suite: default
                                       "PaymentService/Authorize/no3ds_manual_capture_credit_card"),
                          {"amount_to_capture": {"minor_amount": 3000}})
         self.assertEqual(derive_patch(SUITES, "PaymentService/Authorize/no3ds_auto_capture_credit_card", None),
-                         {"capture_method": "AUTOMATIC", "description": "No3DS auto capture card payment (credit)"})
+                         {"capture_method": "AUTOMATIC"})
         self.assertEqual(derive_patch(SUITES, "PaymentService/SetupRecurring/setup_recurring", None), {})  # is default
 
     def test_patch_diff_rules(self):
         new = {"id": "pinned_9", "same": 1, "nested": {"a": 1, "b": 2, "gen": "auto_generate"},
-               "wallet": {"token": {"t": "x", "gen": "auto_generate"}}}
-        dflt = {"id": "auto_generate", "same": 1, "card": {"n": 1}, "gone": None, "nested": {"a": 1, "b": 1}}
+               "wallet": {"token": {"t": "x", "gen": "auto_generate"}, "description": "in a new subtree"},
+               "payment_method": {"wallet": {"w": 1}}, "addr": {"phone_country_code": "+1", "city": "c"}}
+        dflt = {"id": "auto_generate", "same": 1, "card": {"n": 1}, "gone": None, "nested": {"a": 1, "b": 1},
+                "description": "removed", "payment_method": {"card": {"n": 1}},
+                "addr": {"phone_country_code": "+91", "city": "c"}}
         suites = {"S/R": {"scenarios": {
             "dflt": {"is_default": True, "grpc_req": dflt},
             "other": {"is_default": False, "grpc_req": {"same": 1, "nested": {"a": 1, "b": 2}}},
             "new": {"is_default": False, "grpc_req": new}}},
             "S/NoDefault": {"scenarios": {"only": {"is_default": False, "grpc_req": {"a": 1}}}}}
-        # leaves only; a key only the reference has is null; auto_generate on either side is no change
+        # leaves only; a key only the reference has is null; auto_generate on either side is no change;
+        # payment_method, description and phone_country_code never count, at any depth (R27)
         self.assertEqual(derive_patch(suites, "S/R/new", None),
                          {"card": None, "nested": {"b": 2}, "wallet": {"token": {"t": "x"}}})
         self.assertEqual(derive_patch(suites, "S/R/new", "S/R/other"),
-                         {"id": "pinned_9", "wallet": {"token": {"t": "x"}}})
+                         {"id": "pinned_9", "wallet": {"token": {"t": "x"}}, "addr": {"city": "c"}})
         self.assertEqual(derive_patch(suites, "S/R/new", "S/NoDefault/only"), derive_patch(suites, "S/R/new", None))
         self.assertEqual(derive_patch(suites, "S/NoDefault/only", None), {})
         with self.assertRaisesRegex(ValueError, "S/R/nope"):
             derive_patch(suites, "S/R/nope", None)
+
+    def test_loaded_patches(self):  # R26-R28: every patch is relative to its suite's is_default scenario
+        t = {x["id"]: x for x in CAT}
+        self.assertEqual(t["guest-auto"]["patch"], {"customer": None, "capture_method": "AUTOMATIC"})
+        self.assertEqual(t["onetime-auto"]["patch"], {"capture_method": "AUTOMATIC"})
+        self.assertEqual({i: x["patch"] for i, x in t.items() if x["patch"]}, {
+            "guest-auto": {"customer": None, "capture_method": "AUTOMATIC"},
+            "guest-manual": {"customer": None},
+            "onetime-auto": {"capture_method": "AUTOMATIC"},
+            "cit-nonzero-manual": {"setup_future_usage": "OFF_SESSION"},
+            "cit-nonzero-auto": {"setup_future_usage": "OFF_SESSION", "capture_method": "AUTOMATIC"},
+            "repeat-cit": {"is_stored_credential": True, "capture_method": "AUTOMATIC"},
+            "incremental-auth": {"request_incremental_authorization": True},
+            "partial-capture": {"amount_to_capture": {"minor_amount": 3000}},
+            "overcapture": {"is_overcapture_enabled": True},
+            "threeds": {"auth_type": "THREE_DS", "enrolled_for_3ds": True},
+            "wallet-connector-decrypt": {"capture_method": "AUTOMATIC"},
+            "wallet-hs-decrypt": {"capture_method": "AUTOMATIC"}})  # every other type: {}
+
+        def keys(o):  # every dict key, at any depth
+            if isinstance(o, dict):
+                return set(o) | {k for v in o.values() for k in keys(v)}
+            return {k for v in o for k in keys(v)} if isinstance(o, list) else set()
+        for x in CAT:
+            self.assertEqual(keys(x["patch"]) & {"payment_method", "description", "phone_country_code"}, set(), x["id"])
+
+    def test_patch_station(self):  # R28
+        t = {x["id"]: x for x in CAT}
+        self.assertEqual(t["overcapture"]["patch_station"], "PaymentService.Capture")
+        self.assertEqual(t["guest-auto"]["patch_station"], "PaymentService.Authorize")
+        for x in CAT:
+            self.assertIn(x["patch_station"], stations(x), x["id"])
+            if x["derived_from"]:  # a derived patch applies to its own suite's RPC
+                self.assertEqual(".".join(x["derived_from"].split("/")[:2]), x["patch_station"], x["id"])
 
     def test_discovery_finds_unlisted(self):
         found = discover(shape_signals(PROTOS), CAT, SUITES, E2E)

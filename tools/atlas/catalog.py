@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 from scan_protos import load_protos
-from scan_tests import ARRAY_TOKEN, E2E
+from scan_tests import ARRAY_TOKEN, E2E, load_suites
 from util import line_of, rel, src
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,12 +14,24 @@ FAMILIES = {"one_time", "mandate_setup", "recurring", "capture", "authentication
 SIDE_STEPS = {"wallet_sheet", "challenge_3ds", "redirect", "external_3ds"}
 MISSING = ("same", "no")
 PLACEHOLDER = "auto_generate"  # the regression harness fills it in at runtime, so it is never a request difference
+# Keys derive_patch never reports, at any depth. The payment method is its own dimension (a type's pms); the
+# free-text description and the address phone country code are regression-fixture noise, not a payment type.
+IGNORED_KEYS = {"payment_method", "description", "phone_country_code"}
 BRANCH_E2E = ("payments/cancel/", "payments/retrieve/", "refunds/", "webhooks/")  # branches of every line, not types
 
 
 def load_catalog(repo: Path) -> list[dict]:
+    """The validated named types. Each gains "patch", relative to its suite's is_default scenario (one baseline for
+    every type): the explicit patch, else derived_from's diff, else {}. Each also gains "patch_station", the step the
+    patch applies to: signal.station, which validate() has checked is one of the type's steps."""
     types = json.loads((repo / "tools/atlas/catalog.json").read_text(encoding="utf-8"))["types"]
-    return validate(types, {r["id"] for r in load_protos(repo)["rpcs"]})
+    validate(types, {r["id"] for r in load_protos(repo)["rpcs"]})
+    suites = load_suites(repo)
+    for t in types:
+        if "patch" not in t:  # base_from None: the diff is against the suite's is_default scenario
+            t["patch"] = derive_patch(suites, t["derived_from"], None) if t["derived_from"] else {}
+        t["patch_station"] = t["signal"]["station"]
+    return types
 
 
 def validate(types: list[dict], stations: set) -> list[dict]:
@@ -59,8 +71,9 @@ def _scenario(suites: dict, path: str) -> dict:
 
 
 def derive_patch(suites: dict, derived_from: str, base_from: Optional[str]) -> dict:
-    """Merge patch (RFC 7386, leaves only) from a reference request to derived_from's grpc_req. The reference is
-    base_from's scenario when both are in one suite, else that suite's is_default scenario; with neither, {}."""
+    """Merge patch (RFC 7386, leaves only, IGNORED_KEYS left out) from a reference request to derived_from's
+    grpc_req. The reference is base_from's scenario when both are in one suite, else that suite's is_default
+    scenario; with neither, {}."""
     new, suite = _scenario(suites, derived_from), _suite(derived_from)
     if base_from and _suite(base_from) == suite:
         return _diff(new, _scenario(suites, base_from))
@@ -70,9 +83,11 @@ def derive_patch(suites: dict, derived_from: str, base_from: Optional[str]) -> d
 
 def _diff(new: dict, old: dict) -> dict:
     """Leaves new adds or changes, plus None for each key only old has (null and absent are the same). A leaf with
-    the placeholder on either side is filled in at runtime, so it is no change."""
-    out = {k: None for k, v in old.items() if new.get(k) is None and v is not None}
+    the placeholder on either side is filled in at runtime, so it is no change. IGNORED_KEYS never appear."""
+    out = {k: None for k, v in old.items() if k not in IGNORED_KEYS and new.get(k) is None and v is not None}
     for k, v in new.items():
+        if k in IGNORED_KEYS:
+            continue
         was = old.get(k)
         if isinstance(v, dict):
             sub = _diff(v, was if isinstance(was, dict) else {})

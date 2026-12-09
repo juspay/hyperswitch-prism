@@ -11,7 +11,7 @@
       "guest": true,
       "signal": {"identifiers": [], "station": "PaymentService.Authorize", "missing": "same"},
       "derived_from": null,
-      "patch": {"customer": null},
+      "patch": {"customer": null, "capture_method": "AUTOMATIC"},
       "verified_by": {
         "regression": [],
         "e2e": ["payments/create-confirm/card/one-time/no3ds/guest-automatic-capture-create-confirm"]
@@ -87,11 +87,12 @@
       "guest": false,
       "signal": {"identifiers": ["setup_future_usage", "off_session", "customer_acceptance"], "station": "PaymentService.Authorize", "missing": "same"},
       "derived_from": null,
+      "patch": {"setup_future_usage": "OFF_SESSION"},
       "verified_by": {
         "regression": [],
         "e2e": ["payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-manual-capture-setup-mandate-then-recurring"]
       },
-      "note": "Inferred: no regression scenario sets up a mandate through Authorize; e2e only."
+      "note": "Inferred: no regression scenario sets up a mandate through Authorize; e2e only, and the patch is hand-written."
     },
     {
       "id": "cit-nonzero-auto",
@@ -104,6 +105,7 @@
       "guest": false,
       "signal": {"identifiers": ["setup_future_usage", "off_session", "customer_acceptance"], "station": "PaymentService.Authorize", "missing": "same"},
       "derived_from": null,
+      "patch": {"setup_future_usage": "OFF_SESSION", "capture_method": "AUTOMATIC"},
       "verified_by": {
         "regression": [],
         "e2e": [
@@ -111,7 +113,7 @@
           "planned:payments/create-confirm/card/mandate-setup/no3ds/nonzero-amount-automatic-capture-create-confirm"
         ]
       },
-      "note": "Inferred: no regression scenario sets up a mandate through Authorize; e2e only."
+      "note": "Inferred: no regression scenario sets up a mandate through Authorize; e2e only, and the patch is hand-written."
     },
     {
       "id": "cit-zero-auto",
@@ -158,11 +160,12 @@
       "guest": false,
       "signal": {"identifiers": ["is_stored_credential"], "station": "PaymentService.Authorize", "missing": "same"},
       "derived_from": null,
+      "patch": {"is_stored_credential": true, "capture_method": "AUTOMATIC"},
       "verified_by": {
         "regression": [],
         "e2e": ["payments/create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm"]
       },
-      "note": "Inferred: no regression scenario sets is_stored_credential; e2e only."
+      "note": "Inferred: no regression scenario sets is_stored_credential; e2e only, and the patch is hand-written."
     },
     {
       "id": "mit-mandate-id",
@@ -200,7 +203,7 @@
         "regression": [],
         "e2e": ["payments/create-confirm/card/recurring/network-transaction-id/no3ds/setup-mandate-then-recurring"]
       },
-      "note": "Inferred: no regression scenario charges with a network transaction id; e2e only."
+      "note": "Inferred: no regression scenario charges with a network transaction id; e2e only; patch defined in Plan 2 (needs structured objects)."
     },
     {
       "id": "mit-nt-nti",
@@ -217,7 +220,7 @@
         "regression": [],
         "e2e": ["planned:payments/create-confirm/card/recurring/network-token-nti/no3ds/setup-mandate-then-recurring"]
       },
-      "note": "Inferred: no regression scenario charges with a network token + NTI, and the e2e scenario is only planned."
+      "note": "Inferred: no regression scenario charges with a network token + NTI, and the e2e scenario is only planned; patch defined in Plan 2 (needs structured objects)."
     },
     {
       "id": "incremental-auth",
@@ -264,11 +267,12 @@
       "guest": false,
       "signal": {"identifiers": ["is_overcapture_enabled"], "station": "PaymentService.Capture", "missing": "same"},
       "derived_from": null,
+      "patch": {"is_overcapture_enabled": true},
       "verified_by": {
         "regression": [],
         "e2e": ["payments/capture/overcapture-authorized-payment"]
       },
-      "note": "Inferred: no regression scenario sets is_overcapture_enabled; e2e only."
+      "note": "Inferred: no regression scenario sets is_overcapture_enabled; e2e only, and the patch (for the Capture step) is hand-written."
     },
     {
       "id": "threeds",
@@ -312,7 +316,7 @@
         "regression": [],
         "e2e": ["payments/create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm"]
       },
-      "note": "Inferred: no regression scenario sends authentication_data; e2e only."
+      "note": "Inferred: no regression scenario sends authentication_data; e2e only; patch defined in Plan 2 (needs structured objects)."
     },
     {
       "id": "wallet-connector-decrypt",
