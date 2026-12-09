@@ -444,6 +444,7 @@ pub struct Connectors {
     pub axisbank: ConnectorParams,
     pub maya: ConnectorParams,
     pub tsys_transit: ConnectorParams,
+    pub tsys_sierra: ConnectorParams,
     pub twoc_twop_paco: ConnectorParams,
     pub interpayments: ConnectorParams,
     pub deutschebank: ConnectorParamsWithCaBundle,
@@ -1005,6 +1006,9 @@ impl Connectors {
             }
             ConnectorEnum::TsysTransit => {
                 patched.tsys_transit.apply(params_patch);
+            }
+            ConnectorEnum::TsysSierra => {
+                patched.tsys_sierra.apply(params_patch);
             }
             ConnectorEnum::Volt => {
                 patched.volt.apply(params_patch);

@@ -151,6 +151,7 @@ pub enum ConnectorEnum {
     Axisbank,
     Maya,
     TsysTransit,
+    TsysSierra,
     TwocTwopPaco,
     Juspay,
     Glomopay,
@@ -6787,6 +6788,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Ipay(_) => Ok(Self::Payment(ConnectorEnum::Ipay)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),
             AuthType::TsysTransit(_) => Ok(Self::Payment(ConnectorEnum::TsysTransit)),
+            AuthType::TsysSierra(_) => Ok(Self::Payment(ConnectorEnum::TsysSierra)),
             AuthType::GlobalpaymentsRealex(_) => {
                 Ok(Self::Payment(ConnectorEnum::GlobalpaymentsRealex))
             }
