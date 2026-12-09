@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { loadAtlas } from './data'
 import { useSelection } from './state'
-import { colorFor, dashFor } from './theme'
+import { dashFor, typeColor } from './theme'
 import type { Atlas, Ev as Evidence, SupportState } from './types'
 import { EV_LABEL, Ev } from './ui/Ev'
 import { STATE_LABEL, StateGlyph } from './ui/StateGlyph'
@@ -68,11 +68,11 @@ function Key({ atlas }: { atlas: Atlas }) {
             <section key={f.id} aria-label={f.label}>
               <h3 className="font-condensed text-sm font-semibold text-ink-2">{f.label}</h3>
               <ul className="mt-1.5 space-y-1">
-                {lines.map((t, i) => (
+                {lines.map(t => (
                   <li key={t.id} className="flex items-center gap-2.5 text-sm">
                     <svg width="28" height="8" aria-hidden="true" className="shrink-0">
                       <line x1="2" y1="4" x2="26" y2="4" strokeWidth="4" strokeLinecap="round"
-                        style={{ stroke: colorFor({ family: f.id }, i) }} strokeDasharray={dashFor({ family: f.id })} />
+                        style={{ stroke: typeColor(atlas, t.id) }} strokeDasharray={dashFor({ family: f.id })} />
                     </svg>
                     {t.name}
                   </li>

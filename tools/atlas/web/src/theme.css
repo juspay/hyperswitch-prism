@@ -6,9 +6,11 @@
  * Payment-type lines (--line-<family>-<step>): one hue family per catalog family, steps 1 (lightest) to 4 (darkest).
  * theme.ts assigns a family's members to steps so neighbouring lines sit two or more steps apart.
  * Checked with the dataviz skill's validate_palette.js against these surfaces (output in the task-7 report):
+ * - every step reaches 3:1 against --surface in both modes (WCAG 1.4.11; theme.test.ts enforces it);
  * - every family ramp passes the ordinal checks;
  * - every family boundary in metro order passes the categorical checks (CVD dE >= 8, normal-vision dE >= 15).
- * A few end steps sit under 3:1 against the surface. Every line is drawn with its label, which the relief rule asks for.
+ * 3:1 on the dark surface puts the darkest steps near L 0.5, so dark step 1 sits above the categorical band
+ * (L 0.67). theme.ts never puts a step 1 at a family boundary.
  */
 :root {
   color-scheme: light;
@@ -31,29 +33,29 @@
   --state-unknown: #6b7789;
 
   --line-one_time-1: #3093f4;
-  --line-one_time-2: #227ce2;
-  --line-one_time-3: #1a66cc;
-  --line-one_time-4: #104cc0;
-  --line-mandate_setup-1: #4baa1a;
-  --line-mandate_setup-2: #349515;
-  --line-mandate_setup-3: #1a8011;
-  --line-mandate_setup-4: #0e6b19;
-  --line-recurring-1: #0ab0ba;
-  --line-recurring-2: #079aa1;
-  --line-recurring-3: #058870;
-  --line-recurring-4: #047452;
-  --line-capture-1: #c3901c;
-  --line-capture-2: #b07a17;
-  --line-capture-3: #9e6512;
-  --line-capture-4: #8b500d;
-  --line-authentication-1: #ea585c;
-  --line-authentication-2: #d54043;
-  --line-authentication-3: #b73633;
-  --line-authentication-4: #992b24;
-  --line-wallet-1: #a777d6;
-  --line-wallet-2: #965bcf;
-  --line-wallet-3: #804ab8;
-  --line-wallet-4: #6a3d9b;
+  --line-one_time-2: #227de3;
+  --line-one_time-3: #1767d2;
+  --line-one_time-4: #0b4dca;
+  --line-mandate_setup-1: #55a121;
+  --line-mandate_setup-2: #408e1c;
+  --line-mandate_setup-3: #0d7603;
+  --line-mandate_setup-4: #0d611c;
+  --line-recurring-1: #08a3a4;
+  --line-recurring-2: #068f88;
+  --line-recurring-3: #047d5e;
+  --line-recurring-4: #036a41;
+  --line-capture-1: #be8612;
+  --line-capture-2: #ac710e;
+  --line-capture-3: #985d0a;
+  --line-capture-4: #854905;
+  --line-authentication-1: #ed6264;
+  --line-authentication-2: #e33d42;
+  --line-authentication-3: #c73130;
+  --line-authentication-4: #ab2520;
+  --line-wallet-1: #aa7dd8;
+  --line-wallet-2: #9b62d4;
+  --line-wallet-3: #894ac7;
+  --line-wallet-4: #743dad;
   /* found in code, not yet named: grey, always dashed (theme.ts dashFor) */
   --line-discovered-1: #7f8791;
   --line-discovered-2: #6e757f;
@@ -81,30 +83,30 @@
     --state-no: #f2645f;
     --state-unknown: #9aa6b7;
 
-    --line-one_time-1: #2e99f7;
-    --line-one_time-2: #1f83e5;
-    --line-one_time-3: #196ed1;
-    --line-one_time-4: #1258bd;
-    --line-mandate_setup-1: #4eaf1b;
-    --line-mandate_setup-2: #369b17;
-    --line-mandate_setup-3: #1c8712;
-    --line-mandate_setup-4: #10721b;
-    --line-recurring-1: #09a9b2;
-    --line-recurring-2: #07949a;
-    --line-recurring-3: #058369;
-    --line-recurring-4: #04704c;
-    --line-capture-1: #ba8d1b;
-    --line-capture-2: #aa7716;
-    --line-capture-3: #996311;
-    --line-capture-4: #884f0d;
-    --line-authentication-1: #ed5f67;
-    --line-authentication-2: #df404a;
-    --line-authentication-3: #c23639;
-    --line-authentication-4: #a52d2b;
-    --line-wallet-1: #ad7bd8;
-    --line-wallet-2: #9e61d1;
-    --line-wallet-3: #8a4dbf;
-    --line-wallet-4: #7341a3;
+    --line-one_time-1: #47a0f5;
+    --line-one_time-2: #268aef;
+    --line-one_time-3: #1b74dc;
+    --line-one_time-4: #105ecb;
+    --line-mandate_setup-1: #54b02a;
+    --line-mandate_setup-2: #3e9c24;
+    --line-mandate_setup-3: #23891a;
+    --line-mandate_setup-4: #13751d;
+    --line-recurring-1: #0aadb1;
+    --line-recurring-2: #079899;
+    --line-recurring-3: #058769;
+    --line-recurring-4: #04734b;
+    --line-capture-1: #c8921c;
+    --line-capture-2: #b77c14;
+    --line-capture-3: #a5670d;
+    --line-capture-4: #935406;
+    --line-authentication-1: #ef787b;
+    --line-authentication-2: #ec5157;
+    --line-authentication-3: #d53c40;
+    --line-authentication-4: #b83331;
+    --line-wallet-1: #b88edd;
+    --line-wallet-2: #a875d6;
+    --line-wallet-3: #985bcf;
+    --line-wallet-4: #834ab9;
     --line-discovered-1: #949ca7;
     --line-discovered-2: #818993;
     --line-discovered-3: #6f7680;
