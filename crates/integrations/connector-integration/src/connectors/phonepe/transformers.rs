@@ -2127,26 +2127,6 @@ impl PhonepeWebhookPayload {
     }
 }
 
-/// Map the documented `data.state` value (COMPLETED / FAILED / PENDING) to a UCS EventType
-pub fn map_phonepe_webhook_state_to_event_type(state: &str) -> EventType {
-    match state {
-        "COMPLETED" => EventType::PaymentIntentSuccess,
-        "FAILED" => EventType::PaymentIntentFailure,
-        "PENDING" => EventType::PaymentIntentProcessing,
-        _ => EventType::PaymentIntentProcessing,
-    }
-}
-
-/// Map the documented `data.state` value (COMPLETED / FAILED / PENDING) to a UCS AttemptStatus
-pub fn map_phonepe_webhook_state_to_attempt_status(state: &str) -> common_enums::AttemptStatus {
-    match state {
-        "COMPLETED" => common_enums::AttemptStatus::Charged,
-        "FAILED" => common_enums::AttemptStatus::Failure,
-        "PENDING" => common_enums::AttemptStatus::Pending,
-        _ => common_enums::AttemptStatus::Pending,
-    }
-}
-
 /// Decode and parse the PhonePe webhook body (base64-encoded JSON payload)
 pub fn decode_phonepe_webhook_payload(
     raw_body: &[u8],
@@ -2506,10 +2486,7 @@ mod webhook_tests {
     use base64::Engine;
     use hyperswitch_masking::Secret;
 
-    use super::{
-        compute_phonepe_webhook_checksum, decode_phonepe_webhook_payload,
-        map_phonepe_webhook_state_to_attempt_status, map_phonepe_webhook_state_to_event_type,
-    };
+    use super::{compute_phonepe_webhook_checksum, decode_phonepe_webhook_payload};
 
     fn wrap(decoded: &str) -> (String, Vec<u8>) {
         let response = base64::engine::general_purpose::STANDARD.encode(decoded.as_bytes());
@@ -2530,7 +2507,7 @@ mod webhook_tests {
         assert!(payload.code.is_none());
         assert_eq!(payload.data.transaction_id, "T2111221437456190170379");
         assert_eq!(
-            map_phonepe_webhook_state_to_attempt_status(&payload.data.state),
+            payload.attempt_status(),
             common_enums::AttemptStatus::Charged
         );
     }
@@ -2545,15 +2522,19 @@ mod webhook_tests {
         );
         let payload = decode_phonepe_webhook_payload(&body).expect("failed callback decodes");
         assert_eq!(
-            map_phonepe_webhook_state_to_attempt_status(&payload.data.state),
+            payload.attempt_status(),
             common_enums::AttemptStatus::Failure
         );
         assert_eq!(
-            map_phonepe_webhook_state_to_attempt_status("PENDING"),
+            payload.event_type(),
+            domain_types::connector_types::EventType::PaymentIntentFailure
+        );
+        assert_eq!(
+            callback(true, None, "PENDING").attempt_status(),
             common_enums::AttemptStatus::Pending
         );
         assert_eq!(
-            map_phonepe_webhook_state_to_event_type("COMPLETED"),
+            callback(true, None, "COMPLETED").event_type(),
             domain_types::connector_types::EventType::PaymentIntentSuccess
         );
     }
@@ -2577,7 +2558,7 @@ mod webhook_tests {
         assert_eq!(actual, expected);
     }
 
-    fn payload(success: bool, code: Option<&str>, state: &str) -> super::PhonepeWebhookPayload {
+    fn callback(success: bool, code: Option<&str>, state: &str) -> super::PhonepeWebhookPayload {
         serde_json::from_value(serde_json::json!({
             "success": success,
             "code": code,
@@ -2596,25 +2577,25 @@ mod webhook_tests {
     fn unknown_state_falls_back_to_code() {
         use common_enums::AttemptStatus::{Charged, Failure, Pending};
         assert_eq!(
-            payload(false, Some("PAYMENT_CANCELLED"), "WEIRD").attempt_status(),
+            callback(false, Some("PAYMENT_CANCELLED"), "WEIRD").attempt_status(),
             Failure
         );
         assert_eq!(
-            payload(false, Some("PAYMENT_ERROR"), "WEIRD").attempt_status(),
+            callback(false, Some("PAYMENT_ERROR"), "WEIRD").attempt_status(),
             Failure
         );
         assert_eq!(
-            payload(true, Some("PAYMENT_SUCCESS"), "WEIRD").attempt_status(),
+            callback(true, Some("PAYMENT_SUCCESS"), "WEIRD").attempt_status(),
             Charged
         );
-        assert_eq!(payload(true, None, "WEIRD").attempt_status(), Pending);
+        assert_eq!(callback(true, None, "WEIRD").attempt_status(), Pending);
     }
 
     #[test]
     fn failed_success_flag_is_never_charged() {
         use common_enums::AttemptStatus::Pending;
         assert_eq!(
-            payload(false, Some("PAYMENT_SUCCESS"), "COMPLETED").attempt_status(),
+            callback(false, Some("PAYMENT_SUCCESS"), "COMPLETED").attempt_status(),
             Pending
         );
     }
