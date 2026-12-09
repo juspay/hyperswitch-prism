@@ -55,26 +55,26 @@ enum BatchSettlementStatus {
 // SETTLEMENT TOTALS
 // ============================================================================
 
-// Headline totals for a batch. Amounts are in the minor units of `currency`;
-// every amount field shares that one currency. Fields are optional because
-// connectors report different subsets (e.g. Worldpay RAFT has no net amount).
+// Headline totals for a batch. Each amount is a Money (minor units + currency),
+// matching how amounts are represented elsewhere in the API. A batch settles in
+// one currency, so every Money here carries that same currency. Fields are
+// optional because connectors report different subsets (e.g. Worldpay RAFT has
+// no net amount).
 message BatchTotalsSummary {
-  optional int64 gross_sales_amount = 1;     // Gross sales, minor units of `currency`
+  optional Money gross_sales_amount = 1;     // Gross sales
   optional int64 gross_sales_count = 2;      // Number of sale transactions
-  optional int64 gross_refund_amount = 3;    // Gross refunds, minor units of `currency`
+  optional Money gross_refund_amount = 3;    // Gross refunds
   optional int64 gross_refund_count = 4;     // Number of refund transactions
   // The connector's own net (sales minus refunds). When present it is
   // authoritative and must be used verbatim, NOT recomputed from the gross
   // fields; when absent the consumer may derive it from gross_sales_amount -
   // gross_refund_amount. Set only when the connector reports a net directly.
-  optional int64 net_amount = 5;
-  optional Currency currency = 6;            // Currency of the amounts above; absent only when unknown
+  optional Money net_amount = 5;
 }
 
 // One line of the connector-specific breakdown, e.g. category=CARD_TYPE_CREDIT,
 // card_network=VISA, entry_type=sales. card_network is absent for a category
 // aggregate. Aggregate and per-network lines overlap and must not be summed.
-// Amounts are in the minor units of the summary's `currency`.
 message SettlementTotalsEntry {
   // Card funding type this line aggregates, when the connector buckets by one.
   // Absent when the bucket is not a card type (e.g. gift / EBT / loyalty).
@@ -84,7 +84,7 @@ message SettlementTotalsEntry {
   // Transaction direction, e.g. "sales", "refunds". No shared enum exists for
   // this across the API, so it stays a string.
   string entry_type = 3;
-  optional int64 total_amount = 4;     // Minor units of the summary's currency
+  optional Money total_amount = 4;      // Amount for this line (minor units + currency)
   optional int64 transaction_count = 5; // Number of transactions
 }
 
