@@ -2154,6 +2154,11 @@ enum BankNames {
   NordeaDirect = 704;
   SantanderUk = 705;
   SwedbankSparbankerna = 706;
+  BankOfIrelandUkBusiness = 707;
+  AlliedIrishBankNi = 708;
+  AlliedIrishBankNiCorporate = 709;
+  FireBusiness = 710;
+  FirePersonal = 711;
 }
 
 // ============================================================================
@@ -2230,6 +2235,7 @@ message NetworkTokenData {
     optional string bank_code = 9;
     optional SecretString nick_name = 11;
     optional string eci = 12;
+    optional SecretString card_holder_name = 13; // Name of the cardholder the token belongs to
 }
 
 // Country Alpha-2 code enumeration.

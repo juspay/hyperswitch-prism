@@ -41,6 +41,35 @@ fn error_response_parses_string_code_variant() {
 }
 
 #[test]
+fn boost_payment_response_accepts_numeric_fields_as_numbers_or_strings() {
+    for (payment_id, key_index) in [
+        (serde_json::json!(11), serde_json::json!(1)),
+        (serde_json::json!("11"), serde_json::json!("1")),
+    ] {
+        let parsed: RevpayPaymentsResponse = serde_json::from_value(serde_json::json!({
+            "Payment_ID": payment_id,
+            "Key_Index": key_index,
+            "Response_Code": "4G"
+        }))
+        .expect("revPAY response numeric fields");
+
+        assert_eq!(parsed.payment_id, Some(11));
+        assert_eq!(parsed.key_index, Some(1));
+    }
+}
+
+#[test]
+fn payment_response_rejects_non_numeric_payment_id() {
+    let result = serde_json::from_value::<RevpayPaymentsResponse>(serde_json::json!({
+        "Payment_ID": "UNIONPAY",
+        "Key_Index": "1",
+        "Response_Code": "4G"
+    }));
+
+    assert!(result.is_err());
+}
+
+#[test]
 fn payment_request_signature_matches_doc_vector() {
     let signature = generate_revpay_signature(
         "1OoL87PmJQ",

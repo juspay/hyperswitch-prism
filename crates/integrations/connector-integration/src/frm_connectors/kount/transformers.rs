@@ -12,7 +12,7 @@ use domain_types::{
     },
     errors,
     frm::frm_types::{
-        FrmFlowData, FrmPaymentOutcomeRequest, FrmPaymentOutcomeResponse,
+        DeviceDataHandling, FrmFlowData, FrmPaymentOutcomeRequest, FrmPaymentOutcomeResponse,
         FrmRefundProcessedRequest, FrmRefundProcessedResponse, MerchantDetails,
         PreRiskCheckRequest, PreRiskCheckResponse,
     },
@@ -1916,17 +1916,32 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .as_deref()
             .and_then(normalize_kount_timestamp);
 
-        // Device / IP from browser info.
-        let browser = req.browser_info.as_ref();
-        let user_ip = browser.and_then(|info| info.ip_address.map(|ip| ip.to_string()));
-        let device = browser.and_then(|info| {
-            let ip_address = info.ip_address.map(|ip| ip.to_string());
-            let user_agent = info.user_agent.clone();
-            (ip_address.is_some() || user_agent.is_some()).then_some(KountDevice {
-                ip_address,
-                user_agent,
-            })
-        });
+        // Device-dependent fields: IP, device block and session id.
+        // `Exclude` (MOTO / call-center entry) omits all device signal from the
+        // body — the enforcement half of the `?excludeDevice=true` query param,
+        // which only declares that device collection is not expected. Such an
+        // order has no DDC session, so the session id uses the stable
+        // order-derived form instead of the merchant-provided one.
+        let (user_ip, device, session_id) = match req.device_data_handling.unwrap_or_default() {
+            DeviceDataHandling::Exclude => (None, None, resolve_session_id(None, &order_id)),
+            DeviceDataHandling::Include => {
+                let browser = req.browser_info.as_ref();
+                let ip_address = browser.and_then(|info| info.ip_address.map(|ip| ip.to_string()));
+                let user_agent = browser.and_then(|info| info.user_agent.clone());
+                let device = (ip_address.is_some() || user_agent.is_some()).then(|| KountDevice {
+                    ip_address: ip_address.clone(),
+                    user_agent,
+                });
+                // Merchant-provided `sessionId` (the DDC-collected
+                // reference) wins; otherwise hash the merchant transaction
+                // id — the same value the DDC script derives.
+                let session_id = resolve_session_id(
+                    session_id_from_metadata_str(req.metadata.as_ref()),
+                    &order_id,
+                );
+                (ip_address, device, session_id)
+            }
+        };
 
         // Account context from customer info.
         let account = req.customer_info.as_ref().map(|customer| KountAccount {
@@ -2125,13 +2140,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         Ok(Self {
             order_id: order_id.clone(),
-            // Merchant-provided `sessionId` from the request metadata (the
-            // DDC-collected reference) wins; otherwise hash the merchant
-            // transaction id — the same value the DDC script derives.
-            session_id: resolve_session_id(
-                session_id_from_metadata_str(req.metadata.as_ref()),
-                &order_id,
-            ),
+            session_id,
             channel: KountChannel::Web,
             creation_date_time,
             user_ip,

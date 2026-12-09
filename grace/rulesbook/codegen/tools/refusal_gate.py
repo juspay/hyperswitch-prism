@@ -63,6 +63,7 @@ MARKER_TO_PROBE = {
 MARKER_TO_SUITES = {
     "Authorize": ["PaymentService/Authorize"], "PSync": ["PaymentService/Get"],
     "Capture": ["PaymentService/Capture"], "Void": ["PaymentService/Void"],
+    "VoidPostRefund": ["RefundService/VoidPostRefund"],
     "Refund": ["PaymentService/Refund"], "RSync": ["RefundService/Get"],
     "SetupMandate": ["PaymentService/SetupRecurring"],
     "RepeatPayment": ["RecurringPaymentService/Charge"],

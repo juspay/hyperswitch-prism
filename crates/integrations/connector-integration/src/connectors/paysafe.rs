@@ -3,20 +3,28 @@ pub mod responses;
 pub mod transformers;
 
 use base64::Engine;
-use common_enums::{CurrencyUnit, PaymentMethod, PaymentMethodType};
-use common_utils::{errors::CustomResult, events, ext_traits::ByteSliceExt};
+use common_enums::{enums, CurrencyUnit, PaymentMethod, PaymentMethodType};
+use common_utils::{
+    crypto::{HmacSha256, VerifySignature},
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
+};
 use domain_types::{
     connector_flow::{
         Authenticate, Authorize, Capture, CreateConnectorCustomer, PSync, PaymentMethodToken,
         PreAuthenticate, RSync, Refund, RepeatPayment, Void,
     },
     connector_types::{
-        ConnectorCustomerData, ConnectorCustomerResponse, PaymentFlowData,
-        PaymentMethodTokenResponse, PaymentMethodTokenizationData, PaymentVoidData,
-        PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsCaptureData,
-        PaymentsPreAuthenticateData, PaymentsResponseData, PaymentsSyncData, RefundFlowData,
-        RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
+        ConnectorCustomerData, ConnectorCustomerResponse, ConnectorWebhookSecrets, EventType,
+        PaymentFlowData, PaymentMethodTokenResponse, PaymentMethodTokenizationData,
+        PaymentVoidData, PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsCaptureData,
+        PaymentsPreAuthenticateData, PaymentsResponseData, PaymentsSyncData,
+        PayoutWebhookDetailsResponse, PayoutWebhookReference, RefundFlowData, RefundSyncData,
+        RefundsData, RefundsResponseData, RepeatPaymentData, RequestDetails,
+        WebhookResourceReference,
     },
+    errors::WebhookError,
     payment_method_data::PaymentMethodDataTypes,
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
@@ -39,6 +47,7 @@ use transformers::{
     PaysafePreAuthenticateRequest, PaysafePreAuthenticateResponse, PaysafeRSyncResponse,
     PaysafeRefundRequest, PaysafeRefundResponse, PaysafeRepeatPaymentRequest,
     PaysafeRepeatPaymentResponse, PaysafeSyncResponse, PaysafeVoidRequest, PaysafeVoidResponse,
+    PaysafeWebhookBody,
 };
 
 use super::macros;
@@ -99,6 +108,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         _payment_method: PaymentMethod,
         _payment_method_type: Option<PaymentMethodType>,
         _is_wallet_decrypted_network_token: bool,
+        _payment_method_data: Option<
+            &domain_types::payment_method_data::PaymentMethodData<
+                domain_types::payment_method_data::DefaultPCIHolder,
+            >,
+        >,
     ) -> bool {
         true
     }
@@ -170,6 +184,144 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Paysafe<T>
 {
+    fn get_webhook_source_verification_signature(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secrets: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, error_stack::Report<WebhookError>> {
+        let signature = request
+            .headers
+            .iter()
+            .find_map(|(key, value)| key.eq_ignore_ascii_case("Signature").then_some(value))
+            .ok_or_else(|| error_stack::report!(WebhookError::WebhookSignatureNotFound))?;
+
+        BASE64_ENGINE
+            .decode(signature.trim().as_bytes())
+            .change_context(WebhookError::WebhookSourceVerificationFailed)
+    }
+
+    fn get_webhook_source_verification_message(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secrets: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, error_stack::Report<WebhookError>> {
+        Ok(request.body.clone())
+    }
+
+    fn verify_webhook_source(
+        &self,
+        request: RequestDetails,
+        connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<bool, error_stack::Report<WebhookError>> {
+        let connector_webhook_secrets = match connector_webhook_secret {
+            Some(secrets) if !secrets.secret.is_empty() => secrets,
+            _ => {
+                return Err(error_stack::report!(
+                    WebhookError::WebhookVerificationSecretNotFound
+                ))
+                .attach_printable("Paysafe webhook signature key is missing or empty");
+            }
+        };
+
+        let signature =
+            self.get_webhook_source_verification_signature(&request, &connector_webhook_secrets)?;
+        let message =
+            self.get_webhook_source_verification_message(&request, &connector_webhook_secrets)?;
+
+        HmacSha256
+            .verify_signature(&connector_webhook_secrets.secret, &signature, &message)
+            .change_context(WebhookError::WebhookSourceVerificationFailed)
+    }
+
+    fn sample_webhook_body(&self) -> &'static [u8] {
+        br#"{"payload":{"id":"sa_credit_probe_001","merchantRefNum":"payout_probe_001","amount":1234,"currency":"EUR"},"attemptNumber":"1","eventType":"STANDALONE_CREDIT","resourceId":"sa_credit_probe_001","links":[{"rel":"standalone_credit"}],"eventDate":"2026-01-01T00:00:00Z"}"#
+    }
+
+    fn get_event_type(
+        &self,
+        request: RequestDetails,
+    ) -> Result<EventType, error_stack::Report<WebhookError>> {
+        let webhook_body: PaysafeWebhookBody = request
+            .body
+            .parse_struct("PaysafeWebhookBody")
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+        Ok(paysafe::get_paysafe_webhook_event(&webhook_body.event_type))
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Option<WebhookResourceReference>, error_stack::Report<WebhookError>> {
+        let webhook_body: PaysafeWebhookBody = request
+            .body
+            .parse_struct("PaysafeWebhookBody")
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+
+        let connector_payout_id = webhook_body
+            .resource_id
+            .clone()
+            .or_else(|| webhook_body.payload.id.clone());
+
+        let merchant_payout_id = webhook_body.payload.merchant_ref_num.clone();
+
+        Ok(Some(WebhookResourceReference::Payout(
+            PayoutWebhookReference {
+                connector_payout_id,
+                merchant_payout_id,
+            },
+        )))
+    }
+
+    fn process_payout_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<PayoutWebhookDetailsResponse, error_stack::Report<WebhookError>> {
+        let webhook_body: PaysafeWebhookBody = request
+            .body
+            .parse_struct("PaysafeWebhookBody")
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+
+        let status = paysafe::get_paysafe_payout_webhook_status(&webhook_body.event_type);
+
+        let (error_code, error_message) = match status {
+            enums::PayoutStatus::Failure => (
+                webhook_body.payload.status_reason.clone(),
+                webhook_body.payload.status_reason,
+            ),
+            _ => (None, None),
+        };
+
+        let connector_payout_id = webhook_body
+            .resource_id
+            .clone()
+            .or_else(|| webhook_body.payload.id.clone());
+
+        let merchant_payout_id = webhook_body.payload.merchant_ref_num.clone();
+
+        Ok(PayoutWebhookDetailsResponse {
+            connector_payout_id,
+            merchant_payout_id,
+            status,
+            error_code,
+            error_message,
+            status_code: 200,
+        })
+    }
+
+    fn get_webhook_resource_object(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Box<dyn hyperswitch_masking::ErasedMaskSerialize>, error_stack::Report<WebhookError>>
+    {
+        let webhook_body: PaysafeWebhookBody = request
+            .body
+            .parse_struct("PaysafeWebhookBody")
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+        Ok(Box::new(webhook_body))
+    }
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::VerifyRedirectResponse for Paysafe<T>

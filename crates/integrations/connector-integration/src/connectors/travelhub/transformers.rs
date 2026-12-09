@@ -423,6 +423,12 @@ pub struct TravelhubPayment<T: PaymentMethodDataTypes> {
 }
 
 #[derive(Debug, Serialize)]
+pub struct TravelhubActionRedirect {
+    pub name: &'static str,
+    pub value: String,
+}
+
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TravelhubPaymentsRequest<T: PaymentMethodDataTypes> {
     pub merchant_id: String,
@@ -431,6 +437,8 @@ pub struct TravelhubPaymentsRequest<T: PaymentMethodDataTypes> {
     pub currency: Currency,
     pub capture: bool,
     pub payment: TravelhubPayment<T>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action_redirect: Option<Vec<TravelhubActionRedirect>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub travel: Option<TravelhubTravel>,
 }
@@ -656,7 +664,9 @@ impl<T: PaymentMethodDataTypes>
         let auth = TravelhubAuthType::try_from(&item.connector_config)?;
 
         let payment_method_data = &item.request.payment_method_data;
-        let is_auto_capture = !crate::utils::is_manual_capture(item.request.capture_method);
+        // Zero-value authorization validates the card without capturing funds.
+        let is_auto_capture = item.request.money.amount() != MinorUnit::zero()
+            && !crate::utils::is_manual_capture(item.request.capture_method);
         let billing_address = Some(build_travelhub_billing_address(item)?);
 
         let payment = match payment_method_data {
@@ -674,35 +684,12 @@ impl<T: PaymentMethodDataTypes>
 
                 let expiry_date = card_data.get_expiry_date_as_mmyy()?;
 
-                let authentication = match (
-                    item.resource_common_data.auth_type,
-                    item.request.authentication_data.is_some(),
-                ) {
-                    (_, true) => Some(false),
-                    (common_enums::AuthenticationType::NoThreeDs, false) => Some(false),
-                    (common_enums::AuthenticationType::ThreeDs, false) => {
-                        return Err(IntegrationError::MissingRequiredField {
-                            field_name: "authentication_data",
-                            context: IntegrationErrorContext {
-                                suggested_action: Some(
-                                    "Pass external 3DS authentication data for TravelHub THREE_DS \
-                                     authorizations, or send NO_THREE_DS for an authz-only payment."
-                                        .to_string(),
-                                ),
-                                doc_url: None,
-                                additional_context: Some(
-                                    "TravelHub is integrated as an external-authentication \
-                                     authorization connector here. Without authentication_data, \
-                                     the request would ask TravelHub to initiate connector-side \
-                                     3DS, so it is rejected before making the outgoing connector \
-                                     call."
-                                        .to_string(),
-                                ),
-                            },
-                        }
-                        .into());
-                    }
-                };
+                // External 3DS results must not trigger a second authentication.
+                let authentication = Some(
+                    item.resource_common_data.auth_type
+                        == common_enums::AuthenticationType::ThreeDs
+                        && item.request.authentication_data.is_none(),
+                );
 
                 let request3ds = item.request.authentication_data.as_ref().map(|auth_data| {
                     let cavv_algorithm = auth_data.get_cavv_algorithm().map(ToString::to_string);
@@ -848,6 +835,39 @@ impl<T: PaymentMethodDataTypes>
             }
         };
 
+        let action_redirect = if payment
+            .payment_card
+            .as_ref()
+            .is_some_and(|card| card.authentication == Some(true))
+        {
+            let return_url = item
+                .request
+                .router_return_url
+                .as_ref()
+                .filter(|url| !url.trim().is_empty())
+                .ok_or(IntegrationError::MissingRequiredField {
+                    field_name: "return_url",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "Travelhub-managed 3DS requires a non-empty return URL for every authentication outcome"
+                                .to_string(),
+                        ),
+                        ..Default::default()
+                    },
+                })?;
+            Some(
+                ["ACCEPTED", "DECLINED", "CANCELLED", "ERROR", "PENDING"]
+                    .into_iter()
+                    .map(|name| TravelhubActionRedirect {
+                        name,
+                        value: return_url.clone(),
+                    })
+                    .collect(),
+            )
+        } else {
+            None
+        };
+
         Ok(Self {
             merchant_id: auth.get_merchant_id(),
             order_id: validate_travelhub_order_id(
@@ -857,6 +877,7 @@ impl<T: PaymentMethodDataTypes>
             currency: item.request.currency,
             capture: is_auto_capture,
             travel: build_travel_data(item.request.domain_data.as_ref()),
+            action_redirect,
             payment,
         })
     }
@@ -906,6 +927,8 @@ pub enum TravelhubResult {
     Error,
     Invalid,
     Redirected,
+    Authenticated,
+    PendingCompletion,
     Cancelled,
     Refunded,
     Pending,
@@ -914,7 +937,23 @@ pub enum TravelhubResult {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub struct TravelhubMessages {
+    pub code: Option<String>,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub message: Option<Vec<TravelhubMessage>>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct TravelhubMessage {
+    pub code: Option<String>,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub struct TravelhubPaymentsResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages: Option<TravelhubMessages>,
     #[serde(rename = "merchantId", default)]
     pub merchant_id: Option<String>,
     #[serde(rename = "orderId", default)]
@@ -967,7 +1006,11 @@ fn map_travelhub_status(result: &TravelhubResult) -> AttemptStatus {
         }
         TravelhubResult::Redirected => AttemptStatus::AuthenticationPending,
         TravelhubResult::Cancelled => AttemptStatus::Voided,
-        TravelhubResult::Pending | TravelhubResult::Unknown => AttemptStatus::Pending,
+        // Two-step accounts require /complete; authentication alone has not moved funds.
+        TravelhubResult::Authenticated
+        | TravelhubResult::PendingCompletion
+        | TravelhubResult::Pending
+        | TravelhubResult::Unknown => AttemptStatus::Pending,
         TravelhubResult::Refunded => AttemptStatus::Charged,
     }
 }
@@ -985,26 +1028,36 @@ fn map_travelhub_refund_status(result: &TravelhubResult) -> RefundStatus {
     }
 }
 
-fn travelhub_raw_connector_status(result: &TravelhubResult) -> RawConnectorStatus {
-    let code = result.to_string();
+fn travelhub_raw_connector_status(
+    result: &TravelhubResult,
+    messages: Option<&TravelhubMessages>,
+) -> RawConnectorStatus {
+    let details: Vec<String> = messages
+        .and_then(|messages| messages.message.as_ref())
+        .into_iter()
+        .flatten()
+        .filter_map(|message| match (&message.code, &message.description) {
+            (Some(code), Some(description)) => Some(format!("{code}: {description}")),
+            (Some(value), None) | (None, Some(value)) => Some(value.clone()),
+            (None, None) => None,
+        })
+        .collect();
     RawConnectorStatus {
-        code: Some(code.clone()),
-        message: Some(code),
-        reason: None,
-    }
-}
-
-/// Wire-format code for a failure `result`. TravelHub reports business failures on HTTP 200
-/// through the `result` field alone — the payments envelope has no error code/message fields
-/// to deserialize — so the result literal itself is carried as the error code rather than
-/// inventing phantom response fields. (Real HTTP-error failures already surface with full
-/// detail via the Spring Boot envelope parsed in `build_error_response`.)
-fn travelhub_result_code(result: &TravelhubResult) -> String {
-    match result {
-        TravelhubResult::Declined | TravelhubResult::Error | TravelhubResult::Invalid => {
-            result.to_string()
-        }
-        _ => "UNKNOWN".to_string(),
+        code: Some(
+            messages
+                .and_then(|m| m.code.clone())
+                .unwrap_or_else(|| result.to_string()),
+        ),
+        message: Some(
+            messages
+                .and_then(|m| m.description.clone())
+                .unwrap_or_else(|| result.to_string()),
+        ),
+        reason: if details.is_empty() {
+            None
+        } else {
+            Some(details.join("; "))
+        },
     }
 }
 
@@ -1023,16 +1076,17 @@ fn travelhub_is_failure(result: &TravelhubResult) -> bool {
 /// unexplained failure status with empty code/message/reason.
 fn travelhub_error_response(
     result: &TravelhubResult,
+    messages: Option<&TravelhubMessages>,
     http_code: u16,
     transaction_id: Option<String>,
     attempt_status: Option<FlowStatus>,
 ) -> ErrorResponse {
-    let code = travelhub_result_code(result);
+    let raw = travelhub_raw_connector_status(result, messages);
     ErrorResponse {
         status_code: http_code,
-        code: code.clone(),
-        message: format!("TravelHub reported the transaction as {code}"),
-        reason: None,
+        code: raw.code.unwrap_or_else(|| result.to_string()),
+        message: raw.message.unwrap_or_else(|| result.to_string()),
+        reason: raw.reason,
         attempt_status,
         connector_transaction_id: transaction_id,
         network_decline_code: None,
@@ -1065,41 +1119,68 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TravelhubPaymentsResp
             return Ok(Self {
                 response: Err(travelhub_error_response(
                     result,
+                    item.response.messages.as_ref(),
                     item.http_code,
                     item.response.transaction_id.clone(),
                     Some(FlowStatus::Payment(map_travelhub_status(result))),
                 )),
                 resource_common_data: PaymentFlowData {
                     status: map_travelhub_status(result),
-                    raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                    raw_connector_status: Some(travelhub_raw_connector_status(
+                        result,
+                        item.response.messages.as_ref(),
+                    )),
                     ..item.router_data.resource_common_data
                 },
                 ..item.router_data
             });
         }
 
-        let redirection_data = item.response.response3ds.as_ref().and_then(|r3ds| {
-            r3ds.acs_url.as_ref().map(|acs_url| {
-                let mut form_fields = std::collections::HashMap::new();
-                if let Some(pa_req) = &r3ds.pa_req {
-                    form_fields.insert("PaReq".to_string(), pa_req.peek().to_owned());
-                }
-                if let Some(md) = &r3ds.md {
-                    form_fields.insert("MD".to_string(), md.peek().to_owned());
-                }
+        let redirection_data = item
+            .response
+            .redirect
+            .as_ref()
+            .and_then(|redirect| redirect.url.as_ref())
+            .filter(|url| !url.trim().is_empty())
+            .map(|url| {
                 Box::new(RedirectForm::Form {
-                    endpoint: acs_url.clone(),
-                    method: common_utils::Method::Post,
-                    form_fields,
+                    endpoint: url.clone(),
+                    method: common_utils::Method::Get,
+                    form_fields: std::collections::HashMap::new(),
                 })
             })
-        });
+            .or_else(|| {
+                item.response.response3ds.as_ref().and_then(|r3ds| {
+                    r3ds.acs_url.as_ref().map(|acs_url| {
+                        let mut form_fields = std::collections::HashMap::new();
+                        if let Some(pa_req) = &r3ds.pa_req {
+                            form_fields.insert("PaReq".to_string(), pa_req.peek().to_owned());
+                        }
+                        if let Some(md) = &r3ds.md {
+                            form_fields.insert("MD".to_string(), md.peek().to_owned());
+                        }
+                        Box::new(RedirectForm::Form {
+                            endpoint: acs_url.clone(),
+                            method: common_utils::Method::Post,
+                            form_fields,
+                        })
+                    })
+                })
+            });
+
+        if result == &TravelhubResult::Redirected && redirection_data.is_none() {
+            return Err(ConnectorError::response_handling_failed_with_context(
+                item.http_code,
+                Some("redirect.url missing in TravelHub REDIRECTED response".to_string()),
+            )
+            .into());
+        }
 
         let status = if redirection_data.is_some() {
             AttemptStatus::AuthenticationPending
         } else if result == &TravelhubResult::Approved {
-            let is_auto_capture =
-                !crate::utils::is_manual_capture(item.router_data.request.capture_method);
+            let is_auto_capture = item.router_data.request.money.amount() != MinorUnit::zero()
+                && !crate::utils::is_manual_capture(item.router_data.request.capture_method);
             if is_auto_capture {
                 AttemptStatus::Charged
             } else {
@@ -1132,7 +1213,10 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TravelhubPaymentsResp
             }),
             resource_common_data: PaymentFlowData {
                 status,
-                raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                raw_connector_status: Some(travelhub_raw_connector_status(
+                    result,
+                    item.response.messages.as_ref(),
+                )),
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
@@ -1195,13 +1279,17 @@ impl TryFrom<ResponseRouterData<TravelhubCaptureResponse, Self>>
             return Ok(Self {
                 response: Err(travelhub_error_response(
                     result,
+                    item.response.messages.as_ref(),
                     item.http_code,
                     item.response.transaction_id.clone(),
                     Some(FlowStatus::Payment(AttemptStatus::CaptureFailed)),
                 )),
                 resource_common_data: PaymentFlowData {
                     status: AttemptStatus::CaptureFailed,
-                    raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                    raw_connector_status: Some(travelhub_raw_connector_status(
+                        result,
+                        item.response.messages.as_ref(),
+                    )),
                     ..item.router_data.resource_common_data
                 },
                 ..item.router_data
@@ -1237,7 +1325,10 @@ impl TryFrom<ResponseRouterData<TravelhubCaptureResponse, Self>>
             }),
             resource_common_data: PaymentFlowData {
                 status,
-                raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                raw_connector_status: Some(travelhub_raw_connector_status(
+                    result,
+                    item.response.messages.as_ref(),
+                )),
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
@@ -1296,13 +1387,17 @@ impl TryFrom<ResponseRouterData<TravelhubVoidResponse, Self>>
             return Ok(Self {
                 response: Err(travelhub_error_response(
                     result,
+                    item.response.messages.as_ref(),
                     item.http_code,
                     item.response.transaction_id.clone(),
                     Some(FlowStatus::Payment(AttemptStatus::VoidFailed)),
                 )),
                 resource_common_data: PaymentFlowData {
                     status: AttemptStatus::VoidFailed,
-                    raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                    raw_connector_status: Some(travelhub_raw_connector_status(
+                        result,
+                        item.response.messages.as_ref(),
+                    )),
                     ..item.router_data.resource_common_data
                 },
                 ..item.router_data
@@ -1337,7 +1432,10 @@ impl TryFrom<ResponseRouterData<TravelhubVoidResponse, Self>>
             }),
             resource_common_data: PaymentFlowData {
                 status,
-                raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                raw_connector_status: Some(travelhub_raw_connector_status(
+                    result,
+                    item.response.messages.as_ref(),
+                )),
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
@@ -1393,13 +1491,17 @@ impl TryFrom<ResponseRouterData<TravelhubPSyncResponse, Self>>
             return Ok(Self {
                 response: Err(travelhub_error_response(
                     result,
+                    item.response.messages.as_ref(),
                     item.http_code,
                     item.response.transaction_id.clone(),
                     Some(FlowStatus::Payment(map_travelhub_status(result))),
                 )),
                 resource_common_data: PaymentFlowData {
                     status: map_travelhub_status(result),
-                    raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                    raw_connector_status: Some(travelhub_raw_connector_status(
+                        result,
+                        item.response.messages.as_ref(),
+                    )),
                     ..item.router_data.resource_common_data
                 },
                 ..item.router_data
@@ -1407,8 +1509,8 @@ impl TryFrom<ResponseRouterData<TravelhubPSyncResponse, Self>>
         }
 
         let status = if result == &TravelhubResult::Approved {
-            let is_auto_capture =
-                !crate::utils::is_manual_capture(item.router_data.request.capture_method);
+            let is_auto_capture = item.router_data.request.money.amount() != MinorUnit::zero()
+                && !crate::utils::is_manual_capture(item.router_data.request.capture_method);
             if is_auto_capture {
                 AttemptStatus::Charged
             } else {
@@ -1439,7 +1541,10 @@ impl TryFrom<ResponseRouterData<TravelhubPSyncResponse, Self>>
             }),
             resource_common_data: PaymentFlowData {
                 status,
-                raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                raw_connector_status: Some(travelhub_raw_connector_status(
+                    result,
+                    item.response.messages.as_ref(),
+                )),
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
@@ -1541,12 +1646,16 @@ impl TryFrom<ResponseRouterData<TravelhubRefundResponse, Self>>
             return Ok(Self {
                 response: Err(travelhub_error_response(
                     result,
+                    item.response.messages.as_ref(),
                     item.http_code,
                     item.response.transaction_id.clone(),
                     Some(FlowStatus::Refund(map_travelhub_refund_status(result))),
                 )),
                 resource_common_data: RefundFlowData {
-                    raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                    raw_connector_status: Some(travelhub_raw_connector_status(
+                        result,
+                        item.response.messages.as_ref(),
+                    )),
                     ..item.router_data.resource_common_data
                 },
                 ..item.router_data
@@ -1570,7 +1679,10 @@ impl TryFrom<ResponseRouterData<TravelhubRefundResponse, Self>>
                 acquirer_reference_number: None,
             }),
             resource_common_data: RefundFlowData {
-                raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                raw_connector_status: Some(travelhub_raw_connector_status(
+                    result,
+                    item.response.messages.as_ref(),
+                )),
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
@@ -1624,12 +1736,16 @@ impl TryFrom<ResponseRouterData<TravelhubRSyncResponse, Self>>
             return Ok(Self {
                 response: Err(travelhub_error_response(
                     result,
+                    item.response.messages.as_ref(),
                     item.http_code,
                     item.response.transaction_id.clone(),
                     Some(FlowStatus::Refund(map_travelhub_refund_status(result))),
                 )),
                 resource_common_data: RefundFlowData {
-                    raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                    raw_connector_status: Some(travelhub_raw_connector_status(
+                        result,
+                        item.response.messages.as_ref(),
+                    )),
                     ..item.router_data.resource_common_data
                 },
                 ..item.router_data
@@ -1653,7 +1769,10 @@ impl TryFrom<ResponseRouterData<TravelhubRSyncResponse, Self>>
                 acquirer_reference_number: None,
             }),
             resource_common_data: RefundFlowData {
-                raw_connector_status: Some(travelhub_raw_connector_status(result)),
+                raw_connector_status: Some(travelhub_raw_connector_status(
+                    result,
+                    item.response.messages.as_ref(),
+                )),
                 ..item.router_data.resource_common_data
             },
             ..item.router_data

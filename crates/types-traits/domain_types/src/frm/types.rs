@@ -1,7 +1,7 @@
 use super::frm_types::{
-    FrmChargebackReceivedRequest, FrmFlowData, FrmPaymentOutcomeRequest, FrmRefundProcessedRequest,
-    MerchantDetails, PostRiskCheckRequest, PostRiskCheckResponse, PreRiskCheckRequest,
-    PreRiskCheckResponse,
+    DeviceDataHandling, FrmChargebackReceivedRequest, FrmFlowData, FrmPaymentOutcomeRequest,
+    FrmRefundProcessedRequest, MerchantDetails, PostRiskCheckRequest, PostRiskCheckResponse,
+    PreRiskCheckRequest, PreRiskCheckResponse,
 };
 use crate::{
     connector_types::{
@@ -22,6 +22,25 @@ use hyperswitch_masking::{ExposeInterface, Secret};
 
 // ── MerchantDetails conversion ────────────────────────────────────────────────
 
+impl ForeignTryFrom<grpc_api_types::payments::MerchantDetails> for MerchantDetails {
+    type Error = IntegrationError;
+    fn foreign_try_from(
+        value: grpc_api_types::payments::MerchantDetails,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let merchant_country_code = value
+            .merchant_country_code
+            .map(|_| crate::types::convert_optional_country_alpha2(value.merchant_country_code()))
+            .transpose()?
+            .flatten();
+        Ok(Self {
+            merchant_id: value.merchant_id,
+            merchant_category_code: value.merchant_category_code,
+            merchant_name: value.merchant_name,
+            merchant_country_code,
+        })
+    }
+}
+
 impl ForeignFrom<grpc_api_types::payments::MerchantDetails> for MerchantDetails {
     fn foreign_from(value: grpc_api_types::payments::MerchantDetails) -> Self {
         let merchant_country_code = match value.merchant_country_code() {
@@ -31,7 +50,20 @@ impl ForeignFrom<grpc_api_types::payments::MerchantDetails> for MerchantDetails 
         Self {
             merchant_id: value.merchant_id,
             merchant_category_code: value.merchant_category_code,
+            merchant_name: value.merchant_name,
             merchant_country_code,
+        }
+    }
+}
+
+// ── DeviceDataHandling conversion ─────────────────────────────────────────────
+
+impl ForeignFrom<grpc_api_types::frm::DeviceDataHandling> for Option<DeviceDataHandling> {
+    fn foreign_from(value: grpc_api_types::frm::DeviceDataHandling) -> Self {
+        match value {
+            grpc_api_types::frm::DeviceDataHandling::Unspecified => None,
+            grpc_api_types::frm::DeviceDataHandling::Include => Some(DeviceDataHandling::Include),
+            grpc_api_types::frm::DeviceDataHandling::Exclude => Some(DeviceDataHandling::Exclude),
         }
     }
 }
@@ -335,7 +367,10 @@ impl ForeignTryFrom<grpc_api_types::frm::FrmServicePreRiskCheckRequest> for PreR
             connector_feature_data: value.connector_feature_data,
             test_mode: value.test_mode,
             mandate_details,
-            merchant_details: value.merchant_details.map(MerchantDetails::foreign_from),
+            merchant_details: value
+                .merchant_details
+                .map(MerchantDetails::foreign_try_from)
+                .transpose()?,
             payment_method_type,
             billing_document_data: value
                 .billing_document_data
@@ -358,6 +393,10 @@ impl ForeignTryFrom<grpc_api_types::frm::FrmServicePreRiskCheckRequest> for PreR
                         ..Default::default()
                     },
                 })?,
+            device_data_handling: value
+                .device_data_handling
+                .and_then(|raw| grpc_api_types::frm::DeviceDataHandling::try_from(raw).ok())
+                .and_then(Option::<DeviceDataHandling>::foreign_from),
         })
     }
 }
@@ -663,7 +702,10 @@ impl
             payment_status,
             merchant_transaction_id: payment_details.merchant_transaction_id,
             frm_decision,
-            merchant_details: value.merchant_details.map(MerchantDetails::foreign_from),
+            merchant_details: value
+                .merchant_details
+                .map(MerchantDetails::foreign_try_from)
+                .transpose()?,
             connector_feature_data,
         })
     }
@@ -738,7 +780,10 @@ impl
             merchant_refund_id: refund.merchant_refund_id,
             refund_reason: refund.refund_reason,
             frm_decision,
-            merchant_details: value.merchant_details.map(MerchantDetails::foreign_from),
+            merchant_details: value
+                .merchant_details
+                .map(MerchantDetails::foreign_try_from)
+                .transpose()?,
             connector_feature_data,
         })
     }
