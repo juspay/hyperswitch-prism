@@ -339,11 +339,11 @@ def _to_snake(name: str) -> str:
     return s.lower()
 
 
-def _build_descriptor_set(proto_dir: Path):
+def _build_descriptor_set(proto_dir: Path, protos: Optional[list] = None):
     """
-    Compile the documented proto files via grpc_tools.protoc, with source info
-    (comments and line spans). Returns a FileDescriptorSet.
-    Shared with tools/atlas/scan_protos.py.
+    Compile proto files (default: the documented ones) via grpc_tools.protoc, with
+    source info (comments and line spans). Returns a FileDescriptorSet.
+    Shared with tools/atlas/scan_protos.py, which passes every proto file.
     """
     import tempfile
     import os
@@ -351,9 +351,10 @@ def _build_descriptor_set(proto_dir: Path):
     from google.protobuf.descriptor_pb2 import FileDescriptorSet
 
     grpc_include = os.path.join(os.path.dirname(protoc.__file__), "_proto")
-    protos = ["services.proto", "dispute.proto", "payment.proto", "payment_methods.proto",
-              "sdk_config.proto", "payouts.proto", "composite_payment.proto",
-              "composite_services.proto"]
+    if protos is None:
+        protos = ["services.proto", "dispute.proto", "payment.proto", "payment_methods.proto",
+                  "sdk_config.proto", "payouts.proto", "composite_payment.proto",
+                  "composite_services.proto"]
 
     with tempfile.NamedTemporaryFile(suffix=".desc", delete=False) as f:
         desc_path = f.name

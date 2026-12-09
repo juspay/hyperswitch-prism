@@ -50,6 +50,10 @@ class ScanProtosTest(unittest.TestCase):
     def test_connector_configs(self):
         self.assertTrue({"api_key","merchant_account"} <= set(P["connector_configs"]["Adyen"]))
         self.assertIn("api_key", P["connector_configs"]["Stripe"])
+        self.assertEqual(P["connector_configs"]["Adyen"], ["api_key", "merchant_account", "review_key"])
+        self.assertIn("merchant_account_id", P["connector_configs"]["Braintree"])
+        self.assertIn("terminal_id", P["connector_configs"]["Fiserv"])
+        self.assertEqual([(c, f) for c, fs in P["connector_configs"].items() for f in fs if f.endswith("base_url")], [])
 
     def test_shape_signals(self):
         ids = {s["id"]: s for s in shape_signals(P)}
@@ -58,6 +62,15 @@ class ScanProtosTest(unittest.TestCase):
             self.assertIn(i, ids)
         self.assertEqual(ids["flag:is_overcapture_enabled"]["station"], "PaymentService.Capture")
         self.assertEqual(ids["enum:PaymentChannel.MAIL_ORDER"]["station"], "PaymentService.Authorize")
+        self.assertNotIn("flag:test_mode", set(ids))
+
+    def test_flow_key_fixes(self):
+        self.assertEqual(by_id(P["rpcs"], "PaymentMethodService.Refresh")["flow_key"], "refresh")
+
+    def test_every_rpc_request_has_message_src(self):
+        parse = P["message_src"][by_id(P["rpcs"], "EventService.ParseEvent")["request"]]
+        self.assertTrue(parse["file"].endswith("events.proto"))
+        self.assertEqual([r["id"] for r in P["rpcs"] if r["request"] not in P["message_src"]], [])
 
     def test_message_src(self):
         s = P["message_src"]["PaymentServiceAuthorizeRequest"]
