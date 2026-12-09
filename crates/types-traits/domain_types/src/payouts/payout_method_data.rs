@@ -273,6 +273,9 @@ pub enum Wallet {
     Paypal(Paypal),
     Venmo(Venmo),
     Mifinity(Mifinity),
+    Skrill(Skrill),
+    SkrillOneTap(SkrillOneTap),
+    Neteller(Neteller),
 }
 
 #[derive(Eq, PartialEq, Clone, Debug)]
@@ -331,6 +334,24 @@ pub struct Paypal {
 pub struct Venmo {
     /// mobile number linked to venmo account
     pub telephone_number: Option<Secret<String>>,
+}
+
+#[derive(Default, Eq, PartialEq, Clone, Debug)]
+pub struct Skrill {
+    /// Email address of the recipient's Skrill wallet.
+    pub email: Email,
+}
+
+#[derive(Default, Eq, PartialEq, Clone, Debug)]
+pub struct SkrillOneTap {
+    /// Exact identifier of the recipient's existing merchant subscription.
+    pub consumer_id: Secret<String>,
+}
+
+#[derive(Default, Eq, PartialEq, Clone, Debug)]
+pub struct Neteller {
+    /// Email address of the recipient's Neteller wallet.
+    pub email: Email,
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug)]

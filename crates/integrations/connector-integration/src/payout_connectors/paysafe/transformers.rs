@@ -7,14 +7,14 @@ use common_utils::{
     MinorUnit,
 };
 use domain_types::{
-    connector_flow::{PayoutCreateRecipient, PayoutTransfer},
+    connector_flow::{PayoutCreateRecipient, PayoutGet, PayoutTransfer},
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::PaymentMethodDataTypes,
     payouts::{
-        payout_method_data::{GiftCardPayout, PayoutMethodData},
+        payout_method_data::{GiftCardPayout, PayoutMethodData, Wallet},
         payouts_types::{
             PayoutCreateRecipientRequest, PayoutCreateRecipientResponse, PayoutFlowData,
-            PayoutTransferRequest, PayoutTransferResponse,
+            PayoutGetRequest, PayoutGetResponse, PayoutTransferRequest, PayoutTransferResponse,
         },
     },
     router_data::{ErrorResponse, FlowStatus, PaysafeAccountKind},
@@ -112,8 +112,10 @@ pub struct PaysafePaymentHandleRequest {
     payment_type: PaysafePaymentType,
     amount: MinorUnit,
     currency_code: common_enums::Currency,
-    paysafecard: PaysafePaysafecardPayout,
-    profile: PaysafeCustomerProfileDetails,
+    #[serde(flatten)]
+    payout_method: PaysafePayoutMethod,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    profile: Option<PaysafeCustomerProfileDetails>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -126,6 +128,40 @@ enum PaysafeTransactionType {
 #[serde(rename_all = "UPPERCASE")]
 enum PaysafePaymentType {
     Paysafecard,
+    Skrill,
+    #[serde(rename = "SKRILL1TAP")]
+    SkrillOneTap,
+    Neteller,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(untagged)]
+enum PaysafePayoutMethod {
+    Paysafecard {
+        paysafecard: PaysafePaysafecardPayout,
+    },
+    Skrill {
+        skrill: PaysafeWalletPayout,
+    },
+    SkrillOneTap {
+        #[serde(rename = "skrill1tap")]
+        skrill_one_tap: PaysafeSkrillOneTapPayout,
+    },
+    Neteller {
+        neteller: PaysafeWalletPayout,
+    },
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct PaysafeWalletPayout {
+    consumer_id: Email,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct PaysafeSkrillOneTapPayout {
+    consumer_id: Secret<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -185,16 +221,102 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .connector_request_reference_id
             .clone();
 
-        let account_id = PaysafeAuthType::try_from(&item.connector_config)?
-            .account_id
-            .and_then(|account_map| {
-                account_map
-                    .get_account_id(
-                        PaysafeAccountKind::PaysafeGiftCard,
-                        item.request.source_currency,
-                    )
-                    .ok()
+        let (account_kind, wallet_method) = match item.request.payout_method_data.as_ref() {
+            Some(PayoutMethodData::GiftCard(GiftCardPayout::PaySafeCard(_))) => {
+                (PaysafeAccountKind::PaysafeGiftCard, None)
+            }
+            Some(PayoutMethodData::Wallet(Wallet::Skrill(skrill))) => (
+                PaysafeAccountKind::Skrill,
+                Some((
+                    PaysafePaymentType::Skrill,
+                    PaysafePayoutMethod::Skrill {
+                        skrill: PaysafeWalletPayout {
+                            consumer_id: skrill.email.clone(),
+                        },
+                    },
+                )),
+            ),
+            Some(PayoutMethodData::Wallet(Wallet::SkrillOneTap(one_tap))) => (
+                PaysafeAccountKind::SkrillOneTap,
+                Some((
+                    PaysafePaymentType::SkrillOneTap,
+                    PaysafePayoutMethod::SkrillOneTap {
+                        skrill_one_tap: PaysafeSkrillOneTapPayout {
+                            consumer_id: one_tap.consumer_id.clone(),
+                        },
+                    },
+                )),
+            ),
+            Some(PayoutMethodData::Wallet(Wallet::Neteller(neteller))) => (
+                PaysafeAccountKind::Neteller,
+                Some((
+                    PaysafePaymentType::Neteller,
+                    PaysafePayoutMethod::Neteller {
+                        neteller: PaysafeWalletPayout {
+                            consumer_id: neteller.email.clone(),
+                        },
+                    },
+                )),
+            ),
+            Some(_) | None => {
+                return Err(unsupported_payout_method_error(
+                    "Payout Create Recipient",
+                    "paysafecard, Skrill, Skrill 1-Tap, or Neteller",
+                ));
+            }
+        };
+
+        let account_id = match PaysafeAuthType::try_from(&item.connector_config)?.account_id {
+            Some(account_map) if wallet_method.is_some() => {
+                // Proto maps serialize an omitted slot as {}, so empty maps are also absent.
+                let method_configured = match account_kind {
+                    PaysafeAccountKind::Skrill => account_map
+                        .skrill
+                        .as_ref()
+                        .is_some_and(|accounts| !accounts.is_empty()),
+                    PaysafeAccountKind::SkrillOneTap => account_map
+                        .skrill_one_tap
+                        .as_ref()
+                        .is_some_and(|accounts| !accounts.is_empty()),
+                    PaysafeAccountKind::Neteller => account_map
+                        .neteller
+                        .as_ref()
+                        .is_some_and(|accounts| !accounts.is_empty()),
+                    PaysafeAccountKind::CardNoThreeDs
+                    | PaysafeAccountKind::CardThreeDs
+                    | PaysafeAccountKind::Ach
+                    | PaysafeAccountKind::Interac
+                    | PaysafeAccountKind::ApplePay(_)
+                    | PaysafeAccountKind::PaysafeGiftCard => false,
+                };
+                if method_configured {
+                    // An explicitly configured wallet slot must resolve in the payout currency.
+                    // Never hide an invalid slot and let Paysafe select a different account.
+                    Some(account_map.get_account_id(account_kind, item.request.source_currency)?)
+                } else {
+                    None
+                }
+            }
+            Some(account_map) => account_map
+                .get_account_id(account_kind, item.request.source_currency)
+                .ok(), // Preserve the existing optional paysafecard account behavior.
+            None => None,
+        };
+
+        if let Some((payment_type, payout_method)) = wallet_method {
+            // Notification fields and browser return links are explicitly deferred.
+            // Skrill/1-Tap acceptance must be verified after their required fields are added.
+            return Ok(Self {
+                merchant_ref_num,
+                transaction_type: PaysafeTransactionType::StandaloneCredit,
+                account_id,
+                payment_type,
+                amount: item.request.amount,
+                currency_code: item.request.source_currency,
+                payout_method,
+                profile: None,
             });
+        }
 
         let customer_details = item.request.customer.as_ref();
 
@@ -285,8 +407,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             payment_type: PaysafePaymentType::Paysafecard,
             amount: item.request.amount,
             currency_code: item.request.source_currency,
-            paysafecard,
-            profile,
+            payout_method: PaysafePayoutMethod::Paysafecard { paysafecard },
+            profile: Some(profile),
         })
     }
 }
@@ -310,6 +432,8 @@ pub enum PaysafeHandleStatus {
     Failed,
     Expired,
     Completed,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
@@ -336,9 +460,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             PaysafeHandleStatus::Failed | PaysafeHandleStatus::Expired => {
                 common_enums::PayoutStatus::Failure
             }
-            PaysafeHandleStatus::Initiated | PaysafeHandleStatus::Processing => {
-                common_enums::PayoutStatus::Initiated
-            }
+            PaysafeHandleStatus::Initiated
+            | PaysafeHandleStatus::Processing
+            | PaysafeHandleStatus::Unknown => common_enums::PayoutStatus::Initiated,
             PaysafeHandleStatus::Payable | PaysafeHandleStatus::Completed => {
                 common_enums::PayoutStatus::RequiresFulfillment
             }
@@ -378,6 +502,14 @@ pub struct PaysafeStandaloneCreditRequest {
     amount: MinorUnit,
     currency_code: common_enums::Currency,
     description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    merchant_descriptor: Option<PaysafeMerchantDescriptor>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct PaysafeMerchantDescriptor {
+    dynamic_descriptor: String,
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -408,11 +540,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let item = &item.router_data;
         match item.request.payout_method_data.as_ref() {
-            Some(PayoutMethodData::GiftCard(_)) => {}
+            Some(PayoutMethodData::GiftCard(GiftCardPayout::PaySafeCard(_)))
+            | Some(PayoutMethodData::Wallet(Wallet::Skrill(_)))
+            | Some(PayoutMethodData::Wallet(Wallet::SkrillOneTap(_)))
+            | Some(PayoutMethodData::Wallet(Wallet::Neteller(_))) => {}
             _ => {
                 return Err(unsupported_payout_method_error(
                     "Payout Transfer",
-                    "gift card (paysafecard account)",
+                    "paysafecard, Skrill, Skrill 1-Tap, or Neteller",
                 ))
             }
         }
@@ -429,12 +564,37 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .connector_request_reference_id
             .clone();
 
+        let merchant_descriptor = item
+            .request
+            .billing_descriptor
+            .as_ref()
+            .and_then(|descriptor| descriptor.statement_descriptor.as_ref())
+            .map(|descriptor| {
+                if descriptor.chars().count() > 20 {
+                    return Err(IntegrationError::InvalidDataFormat {
+                        field_name: "billing_descriptor.statement_descriptor",
+                        context: IntegrationErrorContext {
+                            additional_context: Some(
+                                "Paysafe payout merchant descriptor must not exceed 20 characters"
+                                    .to_string(),
+                            ),
+                            ..Default::default()
+                        },
+                    });
+                }
+                Ok(PaysafeMerchantDescriptor {
+                    dynamic_descriptor: descriptor.clone(),
+                })
+            })
+            .transpose()?;
+
         Ok(Self {
             merchant_ref_num,
             amount: item.request.money.amount(),
             currency_code: item.request.destination_currency,
             payment_handle_token: handle_meta.payment_handle_token,
             description: item.resource_common_data.description.clone(),
+            merchant_descriptor,
         })
     }
 }
@@ -447,6 +607,9 @@ pub struct PaysafeStandaloneCreditResponse {
     pub gateway_reconciliation_id: Option<String>,
 }
 
+// Separate name keeps the macro-generated Get response template distinct from Transfer.
+pub type PaysafePayoutGetResponse = PaysafeStandaloneCreditResponse;
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum PaysafeTransactionRequestStatus {
@@ -457,6 +620,8 @@ pub enum PaysafeTransactionRequestStatus {
     Cancelled,
     Expired,
     Completed,
+    #[serde(other)]
+    Unknown,
 }
 
 impl From<PaysafeTransactionRequestStatus> for common_enums::PayoutStatus {
@@ -464,7 +629,9 @@ impl From<PaysafeTransactionRequestStatus> for common_enums::PayoutStatus {
         match item {
             PaysafeTransactionRequestStatus::Received
             | PaysafeTransactionRequestStatus::Initiated => Self::Initiated,
-            PaysafeTransactionRequestStatus::Pending => Self::Pending,
+            PaysafeTransactionRequestStatus::Pending | PaysafeTransactionRequestStatus::Unknown => {
+                Self::Pending
+            }
             PaysafeTransactionRequestStatus::Completed => Self::Success,
             PaysafeTransactionRequestStatus::Failed => Self::Failure,
             PaysafeTransactionRequestStatus::Cancelled => Self::Cancelled,
@@ -489,6 +656,26 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             response: Ok(PayoutTransferResponse {
+                merchant_payout_id: item.router_data.request.merchant_payout_id.clone(),
+                payout_status: common_enums::PayoutStatus::from(item.response.status),
+                connector_payout_id: Some(item.response.id),
+                status_code: item.http_code,
+            }),
+            ..item.router_data
+        })
+    }
+}
+
+impl TryFrom<ResponseRouterData<PaysafeStandaloneCreditResponse, Self>>
+    for RouterDataV2<PayoutGet, PayoutFlowData, PayoutGetRequest, PayoutGetResponse>
+{
+    type Error = Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<PaysafeStandaloneCreditResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        Ok(Self {
+            response: Ok(PayoutGetResponse {
                 merchant_payout_id: item.router_data.request.merchant_payout_id.clone(),
                 payout_status: common_enums::PayoutStatus::from(item.response.status),
                 connector_payout_id: Some(item.response.id),

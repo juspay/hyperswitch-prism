@@ -321,6 +321,20 @@ message Venmo {
   optional SecretString telephone_number = 1;
 }
 
+// Recipient wallet email. Notification fields are deferred pending sandbox verification.
+message Skrill {
+  SecretString email = 1;
+}
+
+// Existing Skrill 1-Tap subscription identifier; it is not necessarily an email.
+message SkrillOneTap {
+  SecretString consumer_id = 1;
+}
+
+message Neteller {
+  SecretString email = 1;
+}
+
 message Mifinity {
   // The recipient's MiFinity wallet identifier: either an email address or a
   // MiFinity account number that will receive the funds
@@ -414,6 +428,11 @@ message PayoutMethod {
 
     // GIFT CARDS
     GiftCardPayoutData gift_card = 22;
+
+    // WALLET PAYOUTS
+    Skrill skrill = 23;
+    Neteller neteller = 24;
+    SkrillOneTap skrill_one_tap = 25;
   }
 }
 
