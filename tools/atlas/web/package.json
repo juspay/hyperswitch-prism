@@ -25,5 +25,8 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
     "vitest": "^3.2.7"
+  },
+  "overrides": {
+    "tinypool": "^2.1.2"
   }
 }
