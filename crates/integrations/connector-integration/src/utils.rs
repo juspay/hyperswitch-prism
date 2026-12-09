@@ -33,6 +33,7 @@ pub use xml_utils::preprocess_xml_response_bytes;
 type Error = Report<IntegrationError>;
 use common_enums::enums;
 use serde::{Deserialize, Serialize};
+use strum::IntoEnumIterator;
 
 /// For example, 2.5 with a multiplier of 100.0 becomes "250".
 pub fn scaled_percentage_to_string(percentage: f64, multiplier: f64) -> String {
@@ -148,6 +149,12 @@ impl GetOptionalPaymentMethodType for PaymentsSyncData {
 }
 
 impl<T: PaymentMethodDataTypes> GetOptionalPaymentMethodType for RepeatPaymentData<T> {
+    fn get_optional_payment_method_type(&self) -> Option<common_enums::PaymentMethodType> {
+        self.payment_method_type
+    }
+}
+
+impl<T: PaymentMethodDataTypes> GetOptionalPaymentMethodType for SetupMandateRequestData<T> {
     fn get_optional_payment_method_type(&self) -> Option<common_enums::PaymentMethodType> {
         self.payment_method_type
     }
@@ -443,6 +450,27 @@ where
         Some(value) if value.get_amount_as_i64() == 0 => Ok(None),
         _ => Ok(amount),
     }
+}
+
+/// Deserializes a JSON string or number into `Option<String>`.
+/// Use with `#[serde(default, deserialize_with = "...")]` for fields a connector types inconsistently.
+pub fn deserialize_string_or_number<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::de::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StringOrNumber {
+        Text(String),
+        Number(serde_json::Number),
+    }
+
+    Ok(
+        Option::<StringOrNumber>::deserialize(deserializer)?.map(|value| match value {
+            StringOrNumber::Text(text) => text,
+            StringOrNumber::Number(number) => number.to_string(),
+        }),
+    )
 }
 
 pub fn convert_uppercase<'de, D, T>(v: D) -> Result<T, D::Error>
@@ -962,10 +990,17 @@ where
     serializer.serialize_str(currency.iso_4217())
 }
 
-/// Reverse of [`common_enums::Currency::iso_4217`]: parses an ISO 4217 numeric
-/// code (e.g. `"840"`) back into the [`common_enums::Currency`] variant.
-/// Emitted by connectors that echo a numeric currency code in their responses.
+/// ISO 4217 numeric code to currency, built once; `Unspecified` ("000") is left out.
+static CURRENCY_BY_ISO_4217_NUMERIC: std::sync::LazyLock<
+    HashMap<&'static str, common_enums::Currency>,
+> = std::sync::LazyLock::new(|| {
+    common_enums::Currency::iter()
+        .filter(|currency| *currency != common_enums::Currency::Unspecified)
+        .map(|currency| (currency.iso_4217(), currency))
+        .collect()
+});
+
+/// The currency for an ISO 4217 numeric code such as `946`; `None` when the code is unknown.
 pub fn currency_from_iso_4217_numeric(code: &str) -> Option<common_enums::Currency> {
-    use strum::IntoEnumIterator;
-    common_enums::Currency::iter().find(|currency| currency.iso_4217() == code)
+    CURRENCY_BY_ISO_4217_NUMERIC.get(code).copied()
 }

@@ -41,6 +41,7 @@ enabled = false
 [proxy]
 idle_pool_connection_timeout = 90
 connector_request_timeout = 30
+bypass_hosts = []
 bypass_urls = []
 
 [test]
@@ -59,13 +60,19 @@ psync = "GW_TXN_SYNC"
 
 # Connectors that require an external API call for webhook source verification
 [webhook_source_verification_call] # comma-separated list of connector names (case-insensitive)
-connectors_with_webhook_source_verification_call = "paypal, truelayer"
+connectors_with_webhook_source_verification_call = "paypal, truelayer, fire"
 
 [connectors]
+# fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host
+fire.base_url = "https://api-preprod.fire.com"
+fire.secondary_base_url = "https://preprod.securebankpay.com"
+ipay.base_url = "https://ecclients-sandbox.btrl.ro"
 revpay.base_url = "https://stg-mpg.revpay-sandbox.com.my"
 asiapay.base_url = "https://test.paydollar.com/b2cDemo"
 betterpayment.base_url = "https://testapi.betterpayment.de"
 ecommpay.base_url = "https://api.ecommpay.com/"
+kgp.base_url = "https://api.omise.co/"
+kgp.secondary_base_url = "https://vault.omise.co/"
 travelhub.base_url = "https://preprod.travel.worldline-solutions.com/travelhub"
 d24.base_url = "https://api-stg.directa24.com"
 elavon_pg.base_url = "https://api.sandbox.elavonpayments.com"
@@ -215,10 +222,7 @@ globalpayments_realex.base_url = "https://api.sandbox.realexpayments.com/"
 # auth scheme (`Authorization: securehash`) from the XML gateway above. See
 # the 3DS2 section of connectors/globalpayments_realex/transformers.rs.
 globalpayments_realex.secondary_base_url = "https://api.sandbox.globalpay-ecommerce.com/"
-# {{merchant_endpoint_prefix}} is a per-merchant Netcetera endpoint prefix, substituted
-# per-request in connectors/netcetera.rs (resolve_netcetera_base_url) from the merchant's
-# `endpoint_prefix` forwarded on connector_feature_data.
-netcetera.base_url = "https://{{merchant_endpoint_prefix}}.3ds-server.prev.netcetera-cloud-payment.ch"
+netcetera.base_url = "https://api.prev.euc1.acquiring.cloud.netcetera.com/3ds-server"
 flywire.base_url = "https://api-platform-sandbox.flywire.com"
 
 # Generic Events Configuration

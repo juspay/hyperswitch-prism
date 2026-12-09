@@ -6,7 +6,9 @@ use domain_types::{
         PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData, ResponseId,
     },
     errors::{ConnectorError, IntegrationError},
-    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, WalletData},
+    payment_method_data::{
+        BankRedirectData, PaymentMethodData, PaymentMethodDataTypes, WalletData,
+    },
     router_data::ConnectorSpecificConfig,
     router_data_v2::RouterDataV2,
     router_response_types::RedirectForm,
@@ -19,6 +21,12 @@ use time::Date;
 use crate::{types::ResponseRouterData, utils};
 
 use super::MifinityRouterData;
+
+mod common;
+mod psync;
+
+pub use common::*;
+pub use psync::*;
 pub mod auth_headers {
     pub const API_VERSION: &str = "api-version";
 }
@@ -44,6 +52,14 @@ pub struct MifinityPaymentsRequest {
     return_url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     language_preference: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payment_method: Option<MifinityPaymentMethod>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum MifinityPaymentMethod {
+    PayByBankApp,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -70,6 +86,31 @@ pub struct MifinityAddress {
     address_line1: Secret<String>,
     country_code: enums::CountryAlpha2,
     city: Secret<String>,
+}
+
+type MifinityPaymentMethodDetails = (Secret<Date>, Option<String>, Option<MifinityPaymentMethod>);
+
+fn get_payment_method_details<T: PaymentMethodDataTypes>(
+    payment_method_data: PaymentMethodData<T>,
+    customer_date_of_birth: Option<Secret<Date>>,
+) -> Result<MifinityPaymentMethodDetails, error_stack::Report<IntegrationError>> {
+    match payment_method_data {
+        PaymentMethodData::Wallet(WalletData::Mifinity(data)) => {
+            Ok((data.date_of_birth, data.language_preference, None))
+        }
+        PaymentMethodData::BankRedirect(BankRedirectData::OpenBanking { .. }) => {
+            let dob = customer_date_of_birth.ok_or(IntegrationError::MissingRequiredField {
+                field_name: "customer_date_of_birth",
+                context: Default::default(),
+            })?;
+            Ok((dob, None, Some(MifinityPaymentMethod::PayByBankApp)))
+        }
+        _ => Err(IntegrationError::NotImplemented(
+            utils::get_unimplemented_payment_method_error_message("Mifinity"),
+            Default::default(),
+        )
+        .into()),
+    }
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
@@ -112,195 +153,83 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 },
             )?,
         };
-        match item.router_data.request.payment_method_data.clone() {
-            PaymentMethodData::Wallet(wallet_data) => match wallet_data {
-                WalletData::Mifinity(data) => {
-                    let money = Money {
-                        amount: item
-                            .connector
-                            .amount_converter
-                            .convert(&item.router_data.request.money)
-                            .change_context(IntegrationError::RequestEncodingFailed {
-                                context: Default::default(),
-                            })?,
-                        currency: item.router_data.request.currency,
-                    };
-                    let phone_details =
-                        item.router_data.resource_common_data.get_billing_phone()?;
-                    let billing_country = item
-                        .router_data
-                        .resource_common_data
-                        .get_billing_country()?;
-                    let client = MifinityClient {
-                        first_name: item
-                            .router_data
-                            .resource_common_data
-                            .get_billing_first_name()?,
-                        last_name: item
-                            .router_data
-                            .resource_common_data
-                            .get_billing_last_name()?,
-                        phone: phone_details.get_number()?,
-                        dialing_code: phone_details.get_country_code()?,
-                        nationality: billing_country,
-                        email_address: item.router_data.resource_common_data.get_billing_email()?,
-                        dob: data.date_of_birth.clone(),
-                    };
-                    let address = MifinityAddress {
-                        address_line1: item.router_data.resource_common_data.get_billing_line1()?,
-                        country_code: billing_country,
-                        city: item.router_data.resource_common_data.get_billing_city()?,
-                    };
-                    let validation_key = format!(
-                        "payment_validation_key_{}_{}",
-                        item.router_data
-                            .resource_common_data
-                            .merchant_id
-                            .get_string_repr(),
-                        item.router_data
-                            .resource_common_data
-                            .connector_request_reference_id
-                            .clone()
-                    );
-                    let client_reference = item.router_data.request.customer_id.clone().ok_or(
-                        IntegrationError::MissingRequiredField {
-                            field_name: "client_reference",
-                            context: Default::default(),
-                        },
-                    )?;
-                    let destination_account_number = metadata.destination_account_number;
-                    let trace_id = item
-                        .router_data
-                        .resource_common_data
-                        .connector_request_reference_id
-                        .clone();
-                    let brand_id = metadata.brand_id;
-                    let language_preference = data.language_preference;
-                    Ok(Self {
-                        money,
-                        client,
-                        address,
-                        validation_key,
-                        client_reference,
-                        trace_id: trace_id.clone(),
-                        description: trace_id.clone(), //Connector recommend to use the traceId for a better experience in the BackOffice application later.
-                        destination_account_number,
-                        brand_id,
-                        return_url: item.router_data.request.get_router_return_url()?,
-                        language_preference,
-                    })
-                }
-                WalletData::AliPayQr(_)
-                | WalletData::BluecodeRedirect {}
-                | WalletData::AliPayRedirect(_)
-                | WalletData::AliPayHkRedirect(_)
-                | WalletData::AmazonPayRedirect(_)
-                | WalletData::MomoRedirect(_)
-                | WalletData::KakaoPayRedirect(_)
-                | WalletData::GoPayRedirect(_)
-                | WalletData::GcashRedirect(_)
-                | WalletData::ApplePay(_)
-                | WalletData::ApplePayRedirect(_)
-                | WalletData::ApplePayThirdPartySdk(_)
-                | WalletData::DanaRedirect {}
-                | WalletData::LinePayRedirect {}
-                | WalletData::GrabpayRedirect {}
-                | WalletData::GooglePay(_)
-                | WalletData::GooglePayRedirect(_)
-                | WalletData::GooglePayThirdPartySdk(_)
-                | WalletData::MbWayRedirect(_)
-                | WalletData::MobilePayRedirect(_)
-                | WalletData::PaypalRedirect(_)
-                | WalletData::PaypalSdk(_)
-                | WalletData::Paze(_)
-                | WalletData::SamsungPay(_)
-                | WalletData::TwintRedirect {}
-                | WalletData::VippsRedirect {}
-                | WalletData::TouchNGoRedirect(_)
-                | WalletData::WeChatPayRedirect(_)
-                | WalletData::WeChatPayQr(_)
-                | WalletData::CashappQr(_)
-                | WalletData::SwishQr(_)
-                | WalletData::RevolutPay(_)
-                | WalletData::MbWay(_)
-                | WalletData::Satispay(_)
-                | WalletData::SatispayIntent(_)
-                | WalletData::SatispayQr(_)
-                | WalletData::Wero(_)
-                | WalletData::LazyPayRedirect(_)
-                | WalletData::PhonePeRedirect(_)
-                | WalletData::BillDeskRedirect(_)
-                | WalletData::CashfreeRedirect(_)
-                | WalletData::PayURedirect(_)
-                | WalletData::EaseBuzzRedirect(_)
-                | WalletData::PaymayaRedirect(_)
-                | WalletData::AliPayPlusRedirect {}
-                | WalletData::BoostRedirect {}
-                | WalletData::PayhereRedirect {}
-                | WalletData::QwikcilverWalletDirect(_)
-                | WalletData::Skrill(_)
-                | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
-                    utils::get_unimplemented_payment_method_error_message("Mifinity"),
-                    Default::default(),
-                )
-                .into()),
-            },
-            PaymentMethodData::Card(_)
-            | PaymentMethodData::CardRedirect(_)
-            | PaymentMethodData::BankRedirect(_)
-            | PaymentMethodData::PayLater(_)
-            | PaymentMethodData::BankDebit(_)
-            | PaymentMethodData::BankTransfer(_)
-            | PaymentMethodData::Crypto(_)
-            | PaymentMethodData::MandatePayment
-            | PaymentMethodData::Reward
-            | PaymentMethodData::RealTimePayment(_)
-            | PaymentMethodData::CardWithNoCvc(_)
-            | PaymentMethodData::MobilePayment(_)
-            | PaymentMethodData::Upi(_)
-            | PaymentMethodData::Voucher(_)
-            | PaymentMethodData::GiftCard(_)
-            | PaymentMethodData::OpenBanking(_)
-            | PaymentMethodData::PaymentMethodToken(_)
-            | PaymentMethodData::NetworkToken(_)
-            | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
-            | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
-                Err(IntegrationError::NotImplemented(
-                    utils::get_unimplemented_payment_method_error_message("Mifinity"),
-                    Default::default(),
-                )
-                .into())
-            }
-        }
-    }
-}
-
-// Auth Struct
-pub struct MifinityAuthType {
-    pub(super) key: Secret<String>,
-    pub(super) brand_id: Option<Secret<String>>,
-    pub(super) destination_account_number: Option<Secret<String>>,
-}
-
-impl TryFrom<&ConnectorSpecificConfig> for MifinityAuthType {
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        match auth_type {
-            ConnectorSpecificConfig::Mifinity {
-                key,
-                brand_id,
-                destination_account_number,
-                ..
-            } => Ok(Self {
-                key: key.to_owned(),
-                brand_id: brand_id.clone(),
-                destination_account_number: destination_account_number.clone(),
-            }),
-            _ => Err(IntegrationError::FailedToObtainAuthType {
+        let (dob, language_preference, payment_method) = get_payment_method_details(
+            item.router_data.request.payment_method_data.clone(),
+            item.router_data.request.customer_date_of_birth.clone(),
+        )?;
+        let money = Money {
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&item.router_data.request.money)
+                .change_context(IntegrationError::RequestEncodingFailed {
+                    context: Default::default(),
+                })?,
+            currency: item.router_data.request.currency,
+        };
+        let phone_details = item.router_data.resource_common_data.get_billing_phone()?;
+        let billing_country = item
+            .router_data
+            .resource_common_data
+            .get_billing_country()?;
+        let client = MifinityClient {
+            first_name: item
+                .router_data
+                .resource_common_data
+                .get_billing_first_name()?,
+            last_name: item
+                .router_data
+                .resource_common_data
+                .get_billing_last_name()?,
+            phone: phone_details.get_number()?,
+            dialing_code: phone_details.get_country_code()?,
+            nationality: billing_country,
+            email_address: item.router_data.resource_common_data.get_billing_email()?,
+            dob,
+        };
+        let address = MifinityAddress {
+            address_line1: item.router_data.resource_common_data.get_billing_line1()?,
+            country_code: billing_country,
+            city: item.router_data.resource_common_data.get_billing_city()?,
+        };
+        let validation_key = format!(
+            "payment_validation_key_{}_{}",
+            item.router_data
+                .resource_common_data
+                .merchant_id
+                .get_string_repr(),
+            item.router_data
+                .resource_common_data
+                .connector_request_reference_id
+                .clone()
+        );
+        let client_reference = item.router_data.request.customer_id.clone().ok_or(
+            IntegrationError::MissingRequiredField {
+                field_name: "client_reference",
                 context: Default::default(),
-            }
-            .into()),
-        }
+            },
+        )?;
+        let destination_account_number = metadata.destination_account_number;
+        let trace_id = item
+            .router_data
+            .resource_common_data
+            .connector_request_reference_id
+            .clone();
+        let brand_id = metadata.brand_id;
+        Ok(Self {
+            money,
+            client,
+            address,
+            validation_key,
+            client_reference,
+            trace_id: trace_id.clone(),
+            description: trace_id.clone(), //Connector recommend to use the traceId for a better experience in the BackOffice application later.
+            destination_account_number,
+            brand_id,
+            return_url: item.router_data.request.get_router_return_url()?,
+            language_preference,
+            payment_method,
+        })
     }
 }
 
@@ -372,135 +301,6 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
                 },
                 ..item.router_data
             }),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MifinityPsyncResponse {
-    payload: Vec<MifinityPsyncPayload>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MifinityPsyncPayload {
-    status: MifinityPaymentStatus,
-    payment_response: Option<PaymentResponse>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PaymentResponse {
-    trace_id: Option<String>,
-    client_reference: Option<String>,
-    validation_key: Option<String>,
-    transaction_reference: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum MifinityPaymentStatus {
-    Successful,
-    Pending,
-    Failed,
-    NotCompleted,
-}
-
-impl<F> TryFrom<ResponseRouterData<MifinityPsyncResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<MifinityPsyncResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let payload = item.response.payload.first();
-
-        match payload {
-            Some(payload) => {
-                let status = payload.status.clone();
-                let payment_response = payload.payment_response.clone();
-
-                match payment_response {
-                    Some(payment_response) => {
-                        let transaction_reference = payment_response.transaction_reference.clone();
-
-                        Ok(Self {
-                            response: Ok(PaymentsResponseData::TransactionResponse {
-                                resource_id: ResponseId::ConnectorTransactionId(
-                                    transaction_reference,
-                                ),
-                                redirection_data: None,
-                                mandate_reference: None,
-                                connector_metadata: None,
-                                network_txn_id: None,
-                                network_txn_link_id: None,
-                                connector_response_reference_id: None,
-                                incremental_authorization_allowed: None,
-                                status_code: item.http_code,
-                                splits: None,
-                                payment_account_reference: None,
-                            }),
-                            resource_common_data: PaymentFlowData {
-                                status: enums::AttemptStatus::from(status),
-                                ..item.router_data.resource_common_data
-                            },
-                            ..item.router_data
-                        })
-                    }
-                    None => Ok(Self {
-                        response: Ok(PaymentsResponseData::TransactionResponse {
-                            resource_id: ResponseId::NoResponseId,
-                            redirection_data: None,
-                            mandate_reference: None,
-                            connector_metadata: None,
-                            network_txn_id: None,
-                            network_txn_link_id: None,
-                            connector_response_reference_id: None,
-                            incremental_authorization_allowed: None,
-                            status_code: item.http_code,
-                            splits: None,
-                            payment_account_reference: None,
-                        }),
-                        resource_common_data: PaymentFlowData {
-                            status: enums::AttemptStatus::from(status),
-                            ..item.router_data.resource_common_data
-                        },
-                        ..item.router_data
-                    }),
-                }
-            }
-            None => Ok(Self {
-                response: Ok(PaymentsResponseData::TransactionResponse {
-                    resource_id: ResponseId::NoResponseId,
-                    redirection_data: None,
-                    mandate_reference: None,
-                    connector_metadata: None,
-                    network_txn_id: None,
-                    network_txn_link_id: None,
-                    connector_response_reference_id: None,
-                    incremental_authorization_allowed: None,
-                    status_code: item.http_code,
-                    splits: None,
-                    payment_account_reference: None,
-                }),
-                resource_common_data: PaymentFlowData {
-                    status: enums::AttemptStatus::Unspecified,
-                    ..item.router_data.resource_common_data
-                },
-                ..item.router_data
-            }),
-        }
-    }
-}
-
-impl From<MifinityPaymentStatus> for enums::AttemptStatus {
-    fn from(item: MifinityPaymentStatus) -> Self {
-        match item {
-            MifinityPaymentStatus::Successful => Self::Charged,
-            MifinityPaymentStatus::Failed => Self::Failure,
-            MifinityPaymentStatus::NotCompleted => Self::AuthenticationPending,
-            MifinityPaymentStatus::Pending => Self::Pending,
         }
     }
 }

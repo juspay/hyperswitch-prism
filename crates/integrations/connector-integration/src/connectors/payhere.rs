@@ -3,7 +3,7 @@ pub mod transformers;
 use common_enums::CurrencyUnit;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
-    crypto::{GenerateDigest, VerifySignature},
+    crypto::{constant_time_equal, GenerateDigest},
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
@@ -175,6 +175,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let auth = PayhereAuthType::try_from(&connector_account_details)
             .change_context(errors::WebhookError::WebhookVerificationSecretInvalid)?;
         let merchant_secret = auth.merchant_secret.expose();
+        if merchant_secret.is_empty() {
+            return Err(errors::WebhookError::WebhookVerificationSecretInvalid.into());
+        }
         let payload: PayhereWebhookPayload =
             serde_urlencoded::from_bytes::<PayhereWebhookPayload>(&request.body).map_err(|_| {
                 error_stack::report!(errors::WebhookError::WebhookSourceVerificationFailed)
@@ -200,9 +203,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let signature = hex::decode(&payload.md5sig)
             .change_context(errors::WebhookError::WebhookSourceVerificationFailed)?;
 
-        common_utils::crypto::Md5
-            .verify_signature(&[], &signature, message.as_bytes())
-            .change_context(errors::WebhookError::WebhookSourceVerificationFailed)
+        let expected_digest = common_utils::crypto::Md5
+            .generate_digest(message.as_bytes())
+            .change_context(errors::WebhookError::WebhookSourceVerificationFailed)?;
+        Ok(constant_time_equal(&expected_digest, &signature))
     }
 
     fn get_event_type(

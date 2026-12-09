@@ -36,7 +36,7 @@ bytes = { workspace = true }
 ring = "0.17"
 aes = "0.8"
 cbc = "0.1"
-quick-xml = { version = "0.31.0", features = ["serialize"] }
+quick-xml = { version = "0.41.0", features = ["serialize"] }
 tracing = { workspace = true }
 encoding_rs = "0.8"
 hex = "0.4.3"

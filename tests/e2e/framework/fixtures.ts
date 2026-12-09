@@ -1,26 +1,42 @@
-import { test as base, type TestType } from "@playwright/test";
-import { HyperswitchClient } from "./hyperswitch-client.js";
-import { setupMerchant, type TestMerchant } from "./merchant-setup.js";
-import { PaymentOperations } from "./payment-operations.js";
-import { UcsAudit } from "./ucs-audit.js";
-import { Report } from "./report.js";
-import { ScenarioOverrideResolver } from "./scenario-overrides.js";
-import type {
-  ConnectorDefinition,
-  JsonObject,
-  Scenario,
-} from "./types.js";
+import { test as base, type Page, type TestType } from "@playwright/test";
+import { createCustomer } from "../test-data/index.js";
+import { HyperswitchClient } from "./api/client.js";
+import { CustomersApi } from "./api/customers.js";
+import { PaymentMethodsApi } from "./api/payment-methods.js";
+import { PaymentsApi } from "./api/payments.js";
+import { RefundsApi } from "./api/refunds.js";
+import { IncomingWebhooksApi } from "./api/webhooks.js";
+import type { ConnectorDefinition } from "./connector.js";
+import { ScenarioOverrideResolver } from "./connectors/overrides.js";
+import { DatabaseEvidence } from "./evidence/database.js";
+import { Report } from "./reporting/report.js";
+import { UcsAudit } from "./evidence/ucs-audit.js";
+import type { JsonObject, JsonValue } from "./json.js";
+import type { Scenario } from "./scenario.js";
+import { setupMerchant, type TestMerchant } from "./setup/merchant.js";
+import { WebhookReplay } from "./webhooks/replay.js";
 
 export type ScenarioFixtures = {
+  page: Page;
   connector: ConnectorDefinition;
   scenario: Scenario;
   merchant: Pick<
     TestMerchant,
     "merchantId" | "profileId" | "merchantConnectorId"
   >;
-  payments: PaymentOperations;
-  report: Pick<Report, "step" | "check">;
+  payments: PaymentsApi;
+  paymentMethods: PaymentMethodsApi;
+  customers: CustomersApi;
+  customer: CardCustomer;
+  webhooks: WebhookReplay;
+  refunds: RefundsApi;
+  databaseEvidence: DatabaseEvidence;
+  report: Pick<Report, "step" | "check" | "checkUcs">;
   expected: <T extends JsonObject>(checkId: string, base: T) => T;
+};
+
+export type ScenarioWorkerFixtures = {
+  connector: ConnectorDefinition;
 };
 
 type InternalFixtures = {
@@ -30,13 +46,28 @@ type InternalFixtures = {
   _audit: UcsAudit;
 };
 
+type ConnectorEnvironment = {
+  merchant: (hs: HyperswitchClient) => Promise<TestMerchant>;
+};
+
+type CardCustomer = Readonly<ReturnType<typeof createCustomer>>;
+
+type InternalWorkerFixtures = {
+  _connectorEnvironment: ConnectorEnvironment;
+};
+
+type ScenarioTestFixtures = Omit<ScenarioFixtures, "connector">;
+
 // Setup fixtures have no payment journey. Raw HTTP and API keys remain internal.
-const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
+const fixtures = base.extend<
+  ScenarioTestFixtures & InternalFixtures,
+  ScenarioWorkerFixtures & InternalWorkerFixtures
+>({
   connector: [
     async () => {
       throw new Error("Configure the connector with test.use({ connector })");
     },
-    { option: true },
+    { option: true, scope: "worker" },
   ],
   scenario: [
     async () => {
@@ -53,25 +84,51 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
         throw new Error("Scenario exclusions require a reason");
       }
       base.skip(!!exclusion, exclusion?.reason);
-      if (!connector.run.includes(scenario.id)) {
-        throw new Error(`Merchant variant has not selected scenario ${scenario.id}`);
-      }
+      base.skip(
+        !!scenario.requirements.frictionlessThreeDs &&
+          !connector.threeDsFrictionlessCard,
+        "This sandbox has no validated frictionless 3DS test card and authentication evidence",
+      );
+      base.skip(
+        !!scenario.requirements.signedPaymentWebhook &&
+          !connector.webhookReplay,
+        "This connector has no certified signing and event profile for payment webhook replay",
+      );
       info.annotations.push({
-        type: "Scenario",
+        type: "Target mode",
+        description: process.env.E2E_TARGET_MODE ?? "Target mode not reported",
+      });
+      info.annotations.push({
+        type: "HS revision",
+        description: process.env.E2E_HS_REVISION ?? "HS revision not reported",
+      });
+      info.annotations.push({
+        type: "UCS revision",
+        description:
+          process.env.E2E_UCS_REVISION ?? "UCS revision not reported",
+      });
+      info.annotations.push({
+        type: "What this test does",
         description: scenario.description,
       });
-      info.annotations.push({ type: "Verifies", description: scenario.verifies });
+      info.annotations.push({
+        type: "Pass criteria",
+        description: scenario.verifies,
+      });
       const overrides = connector.overrides?.[scenario.id] ?? {};
       if (
-        Object.keys(overrides.requests ?? {}).length
-        || Object.keys(overrides.expectations ?? {}).length
+        Object.keys(overrides.requests ?? {}).length ||
+        Object.keys(overrides.expectations ?? {}).length
       ) {
         info.annotations.push({
-          type: "Connector overrides",
+          type: "Connector-specific behavior",
           description: [
-            ...Object.keys(overrides.requests ?? {}).map((name) => `request:${name}`),
-            ...Object.keys(overrides.expectations ?? {}).map((name) =>
-              `expectation:${name}`),
+            ...Object.keys(overrides.requests ?? {}).map(
+              (name) => `request:${name}`,
+            ),
+            ...Object.keys(overrides.expectations ?? {}).map(
+              (name) => `expectation:${name}`,
+            ),
           ].join(", "),
         });
       }
@@ -97,15 +154,39 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
       await hs.dispose();
     }
   },
-  _merchant: async ({ _hs, connector, scenario }, use) => {
-    await use(
-      await setupMerchant(
-        _hs,
-        connector,
-        scenario.requirements.connectorAccount.paymentMethodsEnabled,
-      ),
-    );
-  },
+  _connectorEnvironment: [
+    async ({ connector }, use) => {
+      let merchant: Promise<TestMerchant> | undefined;
+      await use({
+        merchant: (hs) => {
+          merchant ??= setupMerchant(hs, connector);
+          return merchant;
+        },
+      });
+    },
+    { scope: "worker" },
+  ],
+  _merchant: [
+    async (
+      { _hs, _connectorEnvironment, _overrides, connector, scenario },
+      use,
+    ) => {
+      // The dependency ensures exclusions are resolved before provisioning.
+      void _overrides;
+      const merchant = await base.step(
+        "Prepare connector merchant variant",
+        () => _connectorEnvironment.merchant(_hs),
+      );
+      assertConnectorAccountSupportsScenario(connector, scenario);
+      base.skip(
+        !!scenario.requirements.signedPaymentWebhook &&
+          !merchant.webhookSigningSecret,
+        "Signed webhook replay on this HS target requires a sandbox webhook signing key",
+      );
+      await use(merchant);
+    },
+    { auto: true },
+  ],
   merchant: async ({ _merchant }, use) => {
     await use({
       merchantId: _merchant.merchantId,
@@ -117,7 +198,36 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
     await use(new Report(_audit, info));
   },
   payments: async ({ _hs, _merchant, _overrides }, use) => {
-    await use(new PaymentOperations(_hs, _merchant, _overrides));
+    await use(new PaymentsApi(_hs, _merchant, _overrides));
+  },
+  paymentMethods: async ({ _hs, _merchant }, use) => {
+    await use(new PaymentMethodsApi(_hs, _merchant));
+  },
+  customers: async ({ _hs, _merchant }, use) => {
+    await use(new CustomersApi(_hs, _merchant));
+  },
+  customer: async ({ customers }, use) => {
+    const customer = await base.step("Create a customer for this test", async () => {
+      const { id, ...contact } = createCustomer();
+      const created = await customers.createCustomer({ customer_id: id, ...contact });
+      return { id: created.customer_id, ...contact };
+    });
+    await use(customer);
+  },
+  webhooks: async ({ _hs, _merchant, connector }, use) => {
+    await use(
+      new WebhookReplay(
+        new IncomingWebhooksApi(_hs, _merchant),
+        _merchant.webhookSigningSecret,
+        connector.webhookReplay,
+      ),
+    );
+  },
+  refunds: async ({ _hs, _merchant, _overrides }, use) => {
+    await use(new RefundsApi(_hs, _merchant, _overrides));
+  },
+  databaseEvidence: async ({ _merchant }, use) => {
+    await use(new DatabaseEvidence(_merchant.merchantId));
   },
   expected: async ({ _overrides }, use) => {
     await use((checkId, base) => _overrides.expected(checkId, base));
@@ -125,4 +235,48 @@ const fixtures = base.extend<ScenarioFixtures & InternalFixtures>({
 });
 
 // Publish only the supported scenario API. This assignment is checked by TypeScript.
-export const test: TestType<ScenarioFixtures, {}> = fixtures;
+export const test: TestType<ScenarioFixtures, ScenarioWorkerFixtures> = fixtures;
+
+function assertConnectorAccountSupportsScenario(
+  connector: ConnectorDefinition,
+  scenario: Scenario,
+): void {
+  const configured = connector.baseConnectorAccount.paymentMethodsEnabled;
+  const missing = scenario.requirements.connectorAccount.paymentMethodsEnabled.filter(
+    (required) =>
+      !configured.some((available) => isJsonSubset(required, available)),
+  );
+  if (missing.length) {
+    throw new Error(
+      `Connector ${connector.id} base account does not enable every payment method required by ${scenario.id}`,
+    );
+  }
+}
+
+function isJsonSubset(required: JsonValue, configured: JsonValue): boolean {
+  if (Array.isArray(required)) {
+    return (
+      Array.isArray(configured) &&
+      required.every((requiredItem) =>
+        configured.some((configuredItem) =>
+          isJsonSubset(requiredItem, configuredItem),
+        ),
+      )
+    );
+  }
+  if (required !== null && typeof required === "object") {
+    if (
+      configured === null ||
+      typeof configured !== "object" ||
+      Array.isArray(configured)
+    ) {
+      return false;
+    }
+    return Object.entries(required).every(([field, value]) =>
+      field in configured
+        ? isJsonSubset(value, configured[field])
+        : false,
+    );
+  }
+  return required === configured;
+}

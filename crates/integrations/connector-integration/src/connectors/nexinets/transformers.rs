@@ -34,6 +34,16 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::{connectors::nexinets::NexinetsRouterData, types::ResponseRouterData};
+
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod void;
+
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
 pub const BASE64_ENGINE: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
 #[derive(Debug, Serialize)]
@@ -49,146 +59,6 @@ pub struct NexinetsPaymentsRequest<
     #[serde(rename = "async")]
     nexinets_async: NexinetsAsyncDetails,
     merchant_order_id: Option<String>,
-}
-
-#[derive(Debug, Serialize, Default)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum NexinetsChannel {
-    #[default]
-    Ecom,
-}
-
-#[derive(Default, Debug, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum NexinetsProduct {
-    #[default]
-    Creditcard,
-    Paypal,
-    Giropay,
-    Sofort,
-    Eps,
-    Ideal,
-    Applepay,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(untagged)]
-pub enum NexinetsPaymentDetails<
-    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
-> {
-    Card(Box<NexiCardDetails<T>>),
-    Wallet(Box<NexinetsWalletDetails>),
-    BankRedirects(Box<NexinetsBankRedirects>),
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexiCardDetails<
-    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
-> {
-    #[serde(flatten)]
-    card_data: CardDataDetails<T>,
-    cof_contract: Option<CofContract>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub enum CardDataDetails<
-    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
-> {
-    CardDetails(Box<CardDetails<T>>),
-    PaymentInstrument(Box<PaymentInstrument>),
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CardDetails<
-    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
-> {
-    card_number: RawCardNumber<T>,
-    expiry_month: Secret<String>,
-    expiry_year: Secret<String>,
-    verification: Secret<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PaymentInstrument {
-    payment_instrument_id: Option<Secret<String>>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct CofContract {
-    #[serde(rename = "type")]
-    recurring_type: RecurringType,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum RecurringType {
-    Unscheduled,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexinetsBankRedirects {
-    bic: Option<NexinetsBIC>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexinetsAsyncDetails {
-    pub success_url: Option<String>,
-    pub cancel_url: Option<String>,
-    pub failure_url: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub enum NexinetsBIC {
-    #[serde(rename = "ABNANL2A")]
-    AbnAmro,
-    #[serde(rename = "ASNBNL21")]
-    AsnBank,
-    #[serde(rename = "BUNQNL2A")]
-    Bunq,
-    #[serde(rename = "INGBNL2A")]
-    Ing,
-    #[serde(rename = "KNABNL2H")]
-    Knab,
-    #[serde(rename = "RABONL2U")]
-    Rabobank,
-    #[serde(rename = "RBRBNL21")]
-    Regiobank,
-    #[serde(rename = "SNSBNL2A")]
-    SnsBank,
-    #[serde(rename = "TRIONL2U")]
-    TriodosBank,
-    #[serde(rename = "FVLBNL22")]
-    VanLanschot,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum NexinetsWalletDetails {
-    ApplePayToken(Box<ApplePayDetails>),
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApplePayDetails {
-    payment_data: serde_json::Value,
-    payment_method: ApplepayPaymentMethod,
-    transaction_identifier: String,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApplepayPaymentMethod {
-    display_name: String,
-    network: String,
-    #[serde(rename = "type")]
-    token_type: String,
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
@@ -271,114 +141,6 @@ impl TryFrom<&ConnectorSpecificConfig> for NexinetsAuthType {
         }
     }
 }
-// PaymentsResponse
-#[derive(Debug, Deserialize, Clone, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum NexinetsPaymentStatus {
-    Success,
-    Pending,
-    Ok,
-    Failure,
-    Declined,
-    InProgress,
-    Expired,
-    Aborted,
-}
-
-fn get_status(status: NexinetsPaymentStatus, method: NexinetsTransactionType) -> AttemptStatus {
-    match status {
-        NexinetsPaymentStatus::Success => match method {
-            NexinetsTransactionType::Preauth => AttemptStatus::Authorized,
-            NexinetsTransactionType::Debit | NexinetsTransactionType::Capture => {
-                AttemptStatus::Charged
-            }
-            NexinetsTransactionType::Cancel => AttemptStatus::Voided,
-        },
-        NexinetsPaymentStatus::Declined
-        | NexinetsPaymentStatus::Failure
-        | NexinetsPaymentStatus::Expired
-        | NexinetsPaymentStatus::Aborted => match method {
-            NexinetsTransactionType::Preauth => AttemptStatus::AuthorizationFailed,
-            NexinetsTransactionType::Debit | NexinetsTransactionType::Capture => {
-                AttemptStatus::CaptureFailed
-            }
-            NexinetsTransactionType::Cancel => AttemptStatus::VoidFailed,
-        },
-        NexinetsPaymentStatus::Ok => match method {
-            NexinetsTransactionType::Preauth => AttemptStatus::Authorized,
-            _ => AttemptStatus::Pending,
-        },
-        NexinetsPaymentStatus::Pending => AttemptStatus::AuthenticationPending,
-        NexinetsPaymentStatus::InProgress => AttemptStatus::Pending,
-    }
-}
-
-fn is_nexinets_failure_status(status: &NexinetsPaymentStatus) -> bool {
-    matches!(
-        status,
-        NexinetsPaymentStatus::Declined
-            | NexinetsPaymentStatus::Failure
-            | NexinetsPaymentStatus::Expired
-            | NexinetsPaymentStatus::Aborted
-    )
-}
-
-impl TryFrom<&enums::BankNames> for NexinetsBIC {
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(bank: &enums::BankNames) -> Result<Self, Self::Error> {
-        match bank {
-            enums::BankNames::AbnAmro => Ok(Self::AbnAmro),
-            enums::BankNames::AsnBank => Ok(Self::AsnBank),
-            enums::BankNames::Bunq => Ok(Self::Bunq),
-            enums::BankNames::Ing => Ok(Self::Ing),
-            enums::BankNames::Knab => Ok(Self::Knab),
-            enums::BankNames::Rabobank => Ok(Self::Rabobank),
-            enums::BankNames::Regiobank => Ok(Self::Regiobank),
-            enums::BankNames::SnsBank => Ok(Self::SnsBank),
-            enums::BankNames::TriodosBank => Ok(Self::TriodosBank),
-            enums::BankNames::VanLanschot => Ok(Self::VanLanschot),
-            _ => Err(IntegrationError::FlowNotSupported {
-                flow: bank.to_string(),
-                connector: "Nexinets".to_string(),
-                context: Default::default(),
-            }
-            .into()),
-        }
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexinetsPreAuthOrDebitResponse {
-    order_id: String,
-    transaction_type: NexinetsTransactionType,
-    transactions: Vec<NexinetsTransaction>,
-    payment_instrument: PaymentInstrument,
-    redirect_url: Option<Url>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexinetsTransaction {
-    pub transaction_id: String,
-    #[serde(rename = "type")]
-    pub transaction_type: NexinetsTransactionType,
-    pub currency: enums::Currency,
-    pub status: NexinetsPaymentStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason_code: Option<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum NexinetsTransactionType {
-    Preauth,
-    Debit,
-    Capture,
-    Cancel,
-}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct NexinetsPaymentsMetadata {
@@ -459,19 +221,6 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
     }
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexinetsCaptureOrVoidRequest {
-    pub initial_amount: i64,
-    pub currency: enums::Currency,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexinetsOrder {
-    pub order_id: String,
-}
-
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
         NexinetsRouterData<
@@ -495,212 +244,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .amount()
                 .get_amount_as_i64(),
             currency: item.router_data.request.currency,
-        })
-    }
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        NexinetsRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for NexinetsCaptureOrVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(
-        item: NexinetsRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let amount =
-            item.router_data
-                .request
-                .money
-                .ok_or(IntegrationError::MissingRequiredField {
-                    field_name: "amount",
-                    context: Default::default(),
-                })?;
-        let currency =
-            item.router_data
-                .request
-                .currency
-                .ok_or(IntegrationError::MissingRequiredField {
-                    field_name: "currency",
-                    context: Default::default(),
-                })?;
-        Ok(Self {
-            initial_amount: amount.amount().get_amount_as_i64(),
-            currency,
-        })
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexinetsPaymentResponse {
-    pub transaction_id: String,
-    pub status: NexinetsPaymentStatus,
-    pub order: NexinetsOrder,
-    #[serde(rename = "type")]
-    pub transaction_type: NexinetsTransactionType,
-}
-
-impl<F, T> TryFrom<ResponseRouterData<NexinetsPaymentResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<NexinetsPaymentResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let transaction_id = Some(item.response.transaction_id.clone());
-
-        let connector_metadata = serde_json::to_value(NexinetsPaymentsMetadata {
-            transaction_id,
-            order_id: Some(item.response.order.order_id.clone()),
-            psync_flow: item.response.transaction_type.clone(),
-        })
-        .change_context(crate::utils::response_handling_fail_for_connector(
-            item.http_code,
-            "nexinets",
-        ))?;
-        let resource_id = match item.response.transaction_type.clone() {
-            NexinetsTransactionType::Preauth
-            | NexinetsTransactionType::Debit
-            | NexinetsTransactionType::Capture => {
-                ResponseId::ConnectorTransactionId(item.response.transaction_id)
-            }
-            _ => ResponseId::NoResponseId,
-        };
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status: get_status(item.response.status, item.response.transaction_type),
-                ..item.router_data.resource_common_data
-            },
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id,
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: Some(connector_metadata),
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(item.response.order.order_id),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-// REFUND :
-// Type definition for RefundRequest
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexinetsRefundRequest {
-    pub initial_amount: i64,
-    pub currency: enums::Currency,
-}
-
-impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        NexinetsRouterData<RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>, T>,
-    > for NexinetsRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(
-        item: NexinetsRouterData<
-            RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            initial_amount: item
-                .router_data
-                .request
-                .refund_money
-                .amount()
-                .get_amount_as_i64(),
-            currency: item.router_data.request.currency,
-        })
-    }
-}
-
-// Type definition for Refund Response
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexinetsRefundResponse {
-    pub transaction_id: String,
-    pub status: RefundStatus,
-    pub order: NexinetsOrder,
-    #[serde(rename = "type")]
-    pub transaction_type: RefundType,
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum RefundStatus {
-    Success,
-    Ok,
-    Failure,
-    Declined,
-    InProgress,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum RefundType {
-    Refund,
-}
-
-impl From<RefundStatus> for enums::RefundStatus {
-    fn from(item: RefundStatus) -> Self {
-        match item {
-            RefundStatus::Success => Self::Success,
-            RefundStatus::Failure | RefundStatus::Declined => Self::Failure,
-            RefundStatus::InProgress | RefundStatus::Ok => Self::Pending,
-        }
-    }
-}
-
-impl<F> TryFrom<ResponseRouterData<NexinetsRefundResponse, Self>>
-    for RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<NexinetsRefundResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.transaction_id,
-                refund_status: enums::RefundStatus::from(item.response.status),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-impl<F> TryFrom<ResponseRouterData<NexinetsRefundResponse, Self>>
-    for RouterDataV2<F, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<NexinetsRefundResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.transaction_id,
-                refund_status: enums::RefundStatus::from(item.response.status),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
         })
     }
 }
@@ -843,19 +386,6 @@ fn get_applepay_details(
     })
 }
 
-fn get_card_details<
-    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
->(
-    req_card: &Card<T>,
-) -> Result<CardDetails<T>, IntegrationError> {
-    Ok(CardDetails {
-        card_number: req_card.card_number.clone(),
-        expiry_month: req_card.card_exp_month.clone(),
-        expiry_year: req_card.get_card_expiry_year_2_digit()?,
-        verification: req_card.card_cvc.clone(),
-    })
-}
-
 fn get_wallet_details<
     T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
 >(
@@ -928,31 +458,6 @@ fn get_wallet_details<
             Default::default(),
         ))?,
     }
-}
-
-pub fn get_order_id(
-    meta: &NexinetsPaymentsMetadata,
-) -> Result<String, error_stack::Report<IntegrationError>> {
-    let order_id =
-        meta.order_id
-            .clone()
-            .ok_or(IntegrationError::MissingConnectorRelatedTransactionID {
-                id: "order_id".to_string(),
-                context: Default::default(),
-            })?;
-    Ok(order_id)
-}
-
-pub fn get_transaction_id(
-    meta: &NexinetsPaymentsMetadata,
-) -> Result<String, error_stack::Report<IntegrationError>> {
-    let transaction_id = meta.transaction_id.clone().ok_or(
-        IntegrationError::MissingConnectorRelatedTransactionID {
-            id: "transaction_id".to_string(),
-            context: Default::default(),
-        },
-    )?;
-    Ok(transaction_id)
 }
 
 fn is_mandate_payment<

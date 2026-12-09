@@ -19,9 +19,11 @@ expires_in_seconds = 3600
 
 # Per-connector access token overrides
 # Some OAuth connectors require special token formats (e.g., fiservcommercehub needs "key_id|||encoded_public_key")
-# The encoded_public_key must be valid Base64
+# CommerceHub encrypts probe payment data with this complete Base64-encoded
+# 2048-bit RSA public key (DER SubjectPublicKeyInfo). This is a test-only key;
+# its private key is not retained or needed by the probe.
 [access_token.overrides]
-fiservcommercehub = "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA"
+fiservcommercehub = "probe_key_id|||MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvY3/vZk8LkFmrS0E/pbo/6JzzonGKzH52XYkAaAWcMmxQ0W7UVlltKNvsqQBUPlXGITqtUeoREzdPJEB1IS0W4dXlT+rI63dCLwgY2o7dKaHkkAHR6NcXanR95toGDVpH8eKCcSCfGwJV5OogiXd419kBtMaOzppAoxkA7zoGlzX3HOfGNb9hc4kLeFiy4qiQYCJaaxmrUpelOQlcgVIRJwcBx6mVPa8DP7Sp+JkxDeqxCg6UgXk+3DWVmnSlhAQOcB+nqBTnKYKSEKpNfOoW9KQKd0Of9uVdmwLY6kuuN6itDEwQ0WUgcUWVef6/4tt0uO9CJjIERIAiE0ztpDLaQIDAQAB"
 
 # OAuth connectors that require a cached access_token from a prior CreateAccessToken flow.
 # These connectors will have the mock access_token populated in the request state.
@@ -108,6 +110,19 @@ default = '{}'
 
 # Per-connector request field overrides.
 # Format: [connector_overrides."flow1,flow2,...".connector]
+# CommerceHub authentication calls continue a prior server-side 3DS response.
+# 1 = AuthenticationStage::DeviceDataCollectionPending; the browser's DDC
+# session ID is distinct from the connector authentication transaction ID.
+[connector_overrides.authenticate.fiservcommercehub]
+"authentication_data.authentication_stage" = 1
+"authentication_data.connector_transaction_id" = "probe_authentication_txn_001"
+"redirection_response.payload" = { MessageType = "profile.completed", SessionId = "probe_ddc_session_001", Status = "true" }
+
+# 2 = AuthenticationStage::ChallengePending, returned by Authenticate.
+[connector_overrides.post_authenticate.fiservcommercehub]
+"authentication_data.authentication_stage" = 2
+"authentication_data.connector_transaction_id" = "probe_authentication_txn_001"
+
 # Rapyd requires an exact country-specific card method. Use Iceland and EUR
 # for fresh card and wallet objects instead of the generic US/USD probe input.
 # 103 = CountryAlpha2::IS; 45 = Currency::EUR.
@@ -138,25 +153,32 @@ default = '{}'
 [connector_overrides."capture,void,get,refund,reverse,refund_get".helcim]
 "connector_transaction_id" = "12345"
 
-# RAFT follow-up requests carry the credit/debit prefix and authorization traces.
+# RAFT follow-ups use the native ID; trace fields live in connector metadata.
 [connector_overrides."capture,void,refund".worldpayraft]
-"connector_transaction_id" = "C|123456|123456789012|000001"
+"connector_transaction_id" = "19260723171214000233"
+"connector_feature_data" = '{"transaction_type":"credit","reference_trace_numbers":{"authorization_number":"123456","retrieval_ref_number":"123456789012","system_trace_number":"000001"}}'
+
+# Worldpay RAFT PSync must know whether to replay credit or debit authorization.
+# The generic GET probe has no payment context, so use CREDIT to probe the supported path.
+[connector_overrides.get.worldpayraft]
+"payment_method_type" = 24 # PaymentMethodType::Credit
+"capture_method" = "MANUAL"
 
 # An incremental authorization continues an estimated Visa authorization. The
 # connector metadata matches the original response; 1100 is the new cumulative
 # amount and 100 is the additional amount to authorize.
 [connector_overrides.incremental_authorization.worldpayraft]
-"connector_transaction_id" = "C|123456|123456789012|000001"
+"connector_transaction_id" = "19260723171214000233"
 "additional_amount" = { minor_amount = 100, currency = "USD" }
 "payment_method" = { payment_method = { card_with_no_cvc = { card_number = "4111111111111111", card_exp_month = "03", card_exp_year = "2030", card_network = "VISA" } } }
 
 # Reverse probes a prior-auth completion reversal with the original payment context.
 [connector_overrides.reverse.worldpayraft]
-"connector_transaction_id" = "C|123456|123456789012|000001"
+"connector_transaction_id" = "19260723171214000233"
 "capture_method" = "MANUAL"
 "amount" = { minor_amount = 1000, currency = "USD" }
 "payment_method" = { payment_method = { card_with_no_cvc = { card_number = "4111111111111111", card_exp_month = "03", card_exp_year = "2030", card_network = "VISA" } } }
-"connector_feature_data" = '{"api_transaction_id":"0000000000000001","original_authorized_amount":{"amount":1000,"currency":"USD"},"terminal_data":{"EntryMode":"KEYED","POSConditionCode":"59","TerminalEntryCap":"0"},"ecommerce_data":{"E-commerceIndicator":"07"}}'
+"connector_feature_data" = '{"transaction_type":"credit","reference_trace_numbers":{"authorization_number":"123456","retrieval_ref_number":"123456789012","system_trace_number":"000001"},"original_authorized_amount":{"amount":1000,"currency":"USD"},"terminal_data":{"EntryMode":"KEYED","POSConditionCode":"59","TerminalEntryCap":"0"},"ecommerce_data":{"E-commerceIndicator":"07"}}'
 
 # Directa24 is the same case: its `deposit_id` is an integer, so PSync and Refund
 # parse `connector_transaction_id` with `parse::<i64>()` and reject the default

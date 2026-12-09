@@ -37,7 +37,10 @@
 //! [`apple_pay_not_supported`] and [`google_pay_not_supported`]).
 
 use common_enums::{AttemptStatus, AuthenticationType, Currency, FutureUsage, RefundStatus};
-use common_utils::{crypto::SignMessage, types::StringMajorUnit};
+use common_utils::{
+    crypto::SignMessage,
+    types::{FloatMajorUnit, StringMajorUnit},
+};
 use domain_types::{
     connector_flow::{
         Authorize, CreateOrder, PSync, RSync, Refund, RepeatPayment, SetupMandate, Void,
@@ -56,25 +59,26 @@ use domain_types::{
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
 };
+use error_stack::ResultExt;
 use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::connectors::paynearme::{PaynearmeAmountConvertor, PaynearmeRouterData};
+use crate::connectors::paynearme::PaynearmeRouterData;
 use crate::types::ResponseRouterData;
-/// Connector id, reused in every `NotSupported` error.
-pub(super) const PAYNEARME: &str = "paynearme";
 
-/// The API version this integration speaks. The value must match the version the
-/// API key pair was issued for; a `3.0` key signs with SHA-256 (older 1.8 / 2.0
-/// keys sign with MD5, which is deliberately not implemented).
-const PAYNEARME_API_VERSION: &str = "3.0";
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod utils;
+mod void;
 
-/// Parameters that must never enter the signature input, per the reference
-/// implementations on the Authentication page.
-const SIGNATURE_EXEMPT_FIELDS: [&str; 3] = ["format", "signature", "call"];
-
-/// Parameters that must always be present in the signature input.
-const SIGNATURE_REQUIRED_FIELDS: [&str; 3] = ["site_identifier", "timestamp", "version"];
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+pub use rsync::*;
+pub use utils::*;
+pub use void::*;
 
 /// `order_type` for a one-time payment of a known amount (`any` | `exact` | `up-to`).
 pub(super) const ORDER_TYPE_EXACT: &str = "exact";
@@ -87,19 +91,6 @@ pub(super) const ORDER_IS_STANDING_FALSE: &str = "false";
 /// "If the order can be repeatedly paid for, enter `true`" — required for an order
 /// a stored card will be charged against more than once.
 const ORDER_IS_STANDING_TRUE: &str = "true";
-/// Hyperswitch persists `connector_mandate_id` in a `VARCHAR(128)` column. A
-/// longer reference is refused rather than truncated: a truncated reference would
-/// be stored as valid and fail on the first merchant-initiated charge.
-pub(super) const CONNECTOR_MANDATE_ID_MAX_LEN: usize = 128;
-/// The only `payment_method_type` in scope. PayNearMe classifies credit vs debit
-/// from the BIN and reports it back in `payment_type`.
-const PAYMENT_METHOD_TYPE_CARD: &str = "card";
-/// The only `site_channel` in scope, on Authorize and RepeatPayment alike: a
-/// merchant-initiated charge stays on the same channel (and therefore the same
-/// site-configured pricing schedule) as the payment that stored the card. The
-/// `*_recurring` values are not used; whether a site has those schedules configured
-/// is not documented.
-pub(super) const SITE_CHANNEL_CONSUMER: &str = "consumer";
 /// Tokenise **and** charge in the same `/create_payment_method` call.
 const SEND_PAYMENT_TRUE: &str = "true";
 /// `/make_payment` `recurring`: "Pass `true` to make the payment recurring." Sent on
@@ -109,155 +100,6 @@ pub(super) const RECURRING_TRUE: &str = "true";
 const LAST_PMT_ONLY_TRUE: &str = "true";
 /// `/create_order` returns only the identifiers we need when this is set.
 const RETURN_MINIMAL_INFO_TRUE: &str = "true";
-
-/// `status` value of a successful response envelope.
-const ENVELOPE_STATUS_OK: &str = "ok";
-/// `response_code` value meaning "Success".
-const RESPONSE_CODE_SUCCESS: &str = "0";
-
-fn context() -> IntegrationErrorContext {
-    IntegrationErrorContext::default()
-}
-
-fn not_supported(message: impl Into<String>) -> error_stack::Report<IntegrationError> {
-    error_stack::report!(IntegrationError::NotSupported {
-        message: message.into(),
-        connector: PAYNEARME,
-        context: context(),
-    })
-}
-
-// =============================================================================
-// AUTH
-// =============================================================================
-
-/// PayNearMe issues one key pair per site: a *Site/Key Identifier* (public, sent
-/// as the `site_identifier` body field) and an *API Secret Key* (never
-/// transmitted, used only as the HMAC key). There is no third credential, hence
-/// `BodyKey` rather than `SignatureKey`.
-#[derive(Debug, Clone)]
-pub struct PaynearmeAuthType {
-    /// PayNearMe **API Secret Key** — the HMAC-SHA256 key. Never serialised.
-    pub api_secret_key: Secret<String>,
-    /// PayNearMe **Site Identifier**, e.g. `"S2411573363"`.
-    pub site_identifier: Secret<String>,
-}
-
-impl TryFrom<&ConnectorSpecificConfig> for PaynearmeAuthType {
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        match auth_type {
-            ConnectorSpecificConfig::Paynearme { api_key, key1, .. } => Ok(Self {
-                api_secret_key: api_key.to_owned(),
-                site_identifier: key1.to_owned(),
-            }),
-            _ => Err(error_stack::report!(
-                IntegrationError::FailedToObtainAuthType { context: context() }
-            )),
-        }
-    }
-}
-
-// =============================================================================
-// SIGNING
-// =============================================================================
-
-/// Current Unix epoch **seconds**, as the decimal string PayNearMe expects.
-fn current_timestamp() -> String {
-    common_utils::date_time::now_unix_timestamp().to_string()
-}
-
-/// Build the `string_to_sign` from an already-serialised request body.
-///
-/// 1. Drop the exempt parameters (`format`, `signature`, `call`).
-/// 2. Drop absent parameters — a field skipped by
-///    `skip_serializing_if = "Option::is_none"` is not on the wire either.
-/// 3. Sort what remains alphabetically by key (plain lexicographic sort).
-/// 4. Concatenate `key + value` with **no** separators.
-pub(super) fn paynearme_string_to_sign(
-    body: &serde_json::Value,
-) -> Result<String, error_stack::Report<IntegrationError>> {
-    let object = body
-        .as_object()
-        .ok_or_else(|| IntegrationError::RequestEncodingFailed { context: context() })?;
-
-    for required in SIGNATURE_REQUIRED_FIELDS {
-        if !object.contains_key(required) {
-            return Err(error_stack::report!(
-                IntegrationError::MissingRequiredField {
-                    field_name: match required {
-                        "site_identifier" => "site_identifier",
-                        "timestamp" => "timestamp",
-                        _ => "version",
-                    },
-                    context: context(),
-                }
-            ));
-        }
-    }
-
-    let mut pairs: Vec<(&str, String)> = Vec::with_capacity(object.len());
-    for (key, value) in object.iter() {
-        if SIGNATURE_EXEMPT_FIELDS.contains(&key.as_str()) {
-            continue;
-        }
-        let rendered = match value {
-            // Absent is absent: nothing to sign and nothing on the wire.
-            serde_json::Value::Null => continue,
-            serde_json::Value::String(text) => text.clone(),
-            serde_json::Value::Bool(flag) => flag.to_string(),
-            serde_json::Value::Number(number) => number.to_string(),
-            other => other.to_string(),
-        };
-        pairs.push((key.as_str(), rendered));
-    }
-    pairs.sort_by(|left, right| left.0.cmp(right.0));
-
-    Ok(pairs
-        .into_iter()
-        .map(|(key, value)| format!("{key}{value}"))
-        .collect())
-}
-
-/// `signature = hex_lowercase(HMAC_SHA256(API_SECRET_KEY, string_to_sign))`.
-///
-/// The signature is computed over **exactly** the map that will be serialised, so
-/// the request struct is built with an empty `signature` first, signed, and only
-/// then emitted. Every request field is therefore typed `String` (or a
-/// string-serialising newtype such as [`StringMajorUnit`]) so that serialisation
-/// and signing agree byte for byte.
-pub fn paynearme_signature<R: Serialize>(
-    api_secret_key: &Secret<String>,
-    request: &R,
-) -> Result<Secret<String>, error_stack::Report<IntegrationError>> {
-    let body = serde_json::to_value(request)
-        .map_err(|_| IntegrationError::RequestEncodingFailed { context: context() })?;
-    let string_to_sign = paynearme_string_to_sign(&body)?;
-
-    let digest = common_utils::crypto::HmacSha256
-        .sign_message(api_secret_key.peek().as_bytes(), string_to_sign.as_bytes())
-        .map_err(|_| IntegrationError::RequestEncodingFailed { context: context() })?;
-
-    Ok(Secret::new(hex::encode(digest)))
-}
-
-/// PayNearMe prices everything in USD; every `*_currency` field is documented as
-/// `USD` and no other currency is accepted.
-///
-/// Returns [`Currency`] rather than a `String` so the type survives all the way
-/// on to the wire. `Currency` carries `#[serde(rename_all = "UPPERCASE")]`
-/// (`common_enums/src/enums.rs:30`), so it serialises to exactly `"USD"` — the
-/// same bytes the previous `Currency::USD.to_string()` produced, which matters
-/// because the HMAC is computed over the serialised body (see
-/// [`paynearme_string_to_sign`]).
-fn require_usd(currency: Currency) -> Result<Currency, error_stack::Report<IntegrationError>> {
-    if currency == Currency::USD {
-        Ok(Currency::USD)
-    } else {
-        Err(not_supported(format!("Currency {currency}")))
-    }
-}
 
 // =============================================================================
 // STORED CREDENTIALS — shared by Authorize (off-session), SetupMandate, RepeatPayment
@@ -275,46 +117,6 @@ fn require_usd(currency: Currency) -> Result<Currency, error_stack::Report<Integ
 /// `customer.id` requirement, no stored-card lookup and no mandate reference.
 fn stores_card_for_later<T: PaymentMethodDataTypes>(request: &PaymentsAuthorizeData<T>) -> bool {
     request.is_customer_initiated_mandate_payment()
-}
-
-/// The caller's stable `customer.id`, required before any card is stored.
-///
-/// PayNearMe links a stored payment method to the customer of the order it is
-/// created on ("Payment Methods are linked to the Customer ID",
-/// <https://apidocs.paynearme.com/devdocs/reference/payment-methods>), and that
-/// order must have been created with this id as `site_customer_identifier`. The
-/// stored-card response is checked against it, so a request without one fails
-/// closed here instead of storing a card under an unknown customer. An empty
-/// `customer.id` cannot identify a customer and counts as absent, as it does on
-/// CreateOrder (see [`PaynearmeOrderSettings`]).
-fn stored_credential_customer_identifier(
-    common: &PaymentFlowData,
-) -> Result<&str, error_stack::Report<IntegrationError>> {
-    common
-        .customer_id
-        .as_ref()
-        .map(|customer_id| customer_id.get_string_repr())
-        .filter(|customer_id| !customer_id.is_empty())
-        .ok_or_else(|| {
-            error_stack::report!(IntegrationError::MissingRequiredField {
-                field_name: "customer.id",
-                context: IntegrationErrorContext {
-                    suggested_action: Some(
-                        "Send the stable customer id as customer.id; the PayNearMe order the \
-                         card is stored on must have been created with the same value as \
-                         site_customer_identifier"
-                            .to_string(),
-                    ),
-                    doc_url: Some(
-                        "https://apidocs.paynearme.com/devdocs/reference/payment-methods"
-                            .to_string(),
-                    ),
-                    additional_context: Some(
-                        "A stored PayNearMe card belongs to the order's customer".to_string(),
-                    ),
-                },
-            })
-        })
 }
 
 // =============================================================================
@@ -463,7 +265,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let common = &router_data.resource_common_data;
 
         let order_currency = require_usd(router_data.request.currency)?;
-        let order_amount = PaynearmeAmountConvertor::convert(&router_data.request.money)?;
+        let order_amount = item
+            .connector
+            .amount_converter
+            .convert(&router_data.request.money)
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "amount",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "PayNearMe CreateOrder amount conversion failed.".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })?;
 
         // CreateOrder carries its `customer.id` on the request data: `PaymentFlowData`
         // has none on this flow. It is the same value the off-session Authorize and
@@ -631,73 +445,6 @@ fn wallet_not_supported(message: &str, matrix_row: &str) -> error_stack::Report<
     })
 }
 
-/// `MM/YYYY`, built from the two-digit month and the four-digit year.
-fn card_expiry_mm_yyyy<T: PaymentMethodDataTypes>(
-    card: &Card<T>,
-) -> Result<Secret<String>, error_stack::Report<IntegrationError>> {
-    let month = card.get_card_expiry_month_2_digit()?;
-    let year = card.get_expiry_year_4_digit();
-    Ok(Secret::new(format!("{}/{}", month.peek(), year.peek())))
-}
-
-/// The card and billing fields of `/create_payment_method`, shared by Authorize
-/// (tokenise and charge) and SetupMandate (tokenise only). Both calls take the same
-/// fields from the same sources, so they are built in one place. Flattened into
-/// each request, they serialise, and therefore sign, exactly as separate fields
-/// would.
-///
-/// The credit-card and debit-card `oneOf` variants of the endpoint are
-/// field-identical (both `payment_method_type: "card"`); PayNearMe decides which it
-/// is from the BIN.
-#[derive(Debug, Serialize)]
-pub struct PaynearmeCardPaymentMethod {
-    pub payment_method_type: String,
-    /// PAN, plain digits, no separators.
-    pub payment_method_card_number_pii: Secret<String>,
-    /// `MM/YYYY` per the field's normative description. (The docs' own examples
-    /// show `MM/YY`; `accounts.expiration_date` in responses uses `MM/YYYY`.)
-    pub payment_method_card_expiry_pii: Secret<String>,
-    pub payment_method_cvv_pii: Secret<String>,
-    pub payment_method_billing_name: Secret<String>,
-    pub payment_method_billing_address: Secret<String>,
-    pub payment_method_billing_zipcode: Secret<String>,
-    pub payment_method_billing_phone: Secret<String>,
-}
-
-impl<T: PaymentMethodDataTypes> TryFrom<(&Card<T>, &PaymentFlowData)>
-    for PaynearmeCardPaymentMethod
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from((card, common): (&Card<T>, &PaymentFlowData)) -> Result<Self, Self::Error> {
-        Ok(Self {
-            payment_method_type: PAYMENT_METHOD_TYPE_CARD.to_string(),
-            payment_method_card_number_pii: Secret::new(card.card_number.peek().to_string()),
-            payment_method_card_expiry_pii: card_expiry_mm_yyyy(card)?,
-            payment_method_cvv_pii: card.card_cvc.clone(),
-            // `payment_method_billing_name` is a required field on
-            // `/create_payment_method`, so the billing full name is required here.
-            // It is read straight off the billing address — no cardholder-name
-            // fallback — so a caller that sends neither gets a precise
-            // missing-field error instead of a gateway 400.
-            payment_method_billing_name: common.get_billing_full_name()?,
-            payment_method_billing_address: common.get_billing_line1()?,
-            payment_method_billing_zipcode: common.get_billing_zip()?,
-            // Documented as required. It can be made optional per site, but
-            // surfacing the gap here beats a 400 from the gateway.
-            //
-            // The bare national number, **not** `get_billing_phone_number()`:
-            // that helper prefixes the country code including the `+`
-            // (`payment_address.rs:380`), producing `+14695555878`, while
-            // PayNearMe's own worked example for this field is
-            // `"469-555-5878"` (§8.2.1) — a US national number with no
-            // country code. `PhoneDetails::get_number()`
-            // (`payment_address.rs:375`) is the framework accessor for it.
-            payment_method_billing_phone: common.get_billing_phone()?.get_number()?,
-        })
-    }
-}
-
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<PaynearmeRouterData<AuthorizeRouterData<T>, T>> for PaynearmeAuthorizeRequest
 {
@@ -791,7 +538,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let auth = PaynearmeAuthType::try_from(&router_data.connector_config)?;
 
         let payment_currency = require_usd(request.currency)?;
-        let payment_amount = PaynearmeAmountConvertor::convert(&request.money)?;
+        let payment_amount = item
+            .connector
+            .amount_converter
+            .convert(&request.money)
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "amount",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "PayNearMe Authorize amount conversion failed.".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })?;
 
         // Written by the CreateOrder flow (or supplied by the caller as
         // `connector_order_id`); `/create_payment_method` cannot run without it.
@@ -947,170 +706,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 }
 
 // =============================================================================
-// PSYNC / RSYNC / VOID — payment-keyed requests
-// =============================================================================
-
-/// `/find_payment` (PSync and RSync) and `/cancel_payment` (Void) share the exact
-/// same body: the envelope plus `pnm_payment_identifier`.
-#[derive(Debug, Serialize)]
-pub struct PaynearmePaymentLookupRequest {
-    pub site_identifier: Secret<String>,
-    pub timestamp: String,
-    pub version: String,
-    pub signature: Secret<String>,
-    pub pnm_payment_identifier: String,
-}
-
-impl PaynearmePaymentLookupRequest {
-    fn build(
-        auth: &PaynearmeAuthType,
-        pnm_payment_identifier: String,
-    ) -> Result<Self, error_stack::Report<IntegrationError>> {
-        let mut request = Self {
-            site_identifier: auth.site_identifier.clone(),
-            timestamp: current_timestamp(),
-            version: PAYNEARME_API_VERSION.to_string(),
-            signature: Secret::new(String::new()),
-            pnm_payment_identifier,
-        };
-        request.signature = paynearme_signature(&auth.api_secret_key, &request)?;
-        Ok(request)
-    }
-}
-
-/// PSync request — `POST /find_payment`.
-#[derive(Debug, Serialize)]
-#[serde(transparent)]
-pub struct PaynearmeSyncRequest(pub PaynearmePaymentLookupRequest);
-
-type SyncRouterData = RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>;
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<PaynearmeRouterData<SyncRouterData, T>> for PaynearmeSyncRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(item: PaynearmeRouterData<SyncRouterData, T>) -> Result<Self, Self::Error> {
-        let router_data = &item.router_data;
-        let auth = PaynearmeAuthType::try_from(&router_data.connector_config)?;
-        let pnm_payment_identifier = router_data
-            .request
-            .connector_transaction_id
-            .get_connector_transaction_id()
-            .map_err(|_| IntegrationError::MissingConnectorTransactionID { context: context() })?;
-        Ok(Self(PaynearmePaymentLookupRequest::build(
-            &auth,
-            pnm_payment_identifier,
-        )?))
-    }
-}
-
-/// Void request — `POST /cancel_payment`. Only unprocessed payments can be
-/// cancelled; for cards the window closes five minutes before the card network's
-/// cutoff, after which a Refund is the correct operation.
-#[derive(Debug, Serialize)]
-#[serde(transparent)]
-pub struct PaynearmeVoidRequest(pub PaynearmePaymentLookupRequest);
-
-type VoidRouterData = RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>;
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<PaynearmeRouterData<VoidRouterData, T>> for PaynearmeVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(item: PaynearmeRouterData<VoidRouterData, T>) -> Result<Self, Self::Error> {
-        let router_data = &item.router_data;
-        let auth = PaynearmeAuthType::try_from(&router_data.connector_config)?;
-        Ok(Self(PaynearmePaymentLookupRequest::build(
-            &auth,
-            router_data.request.connector_transaction_id.clone(),
-        )?))
-    }
-}
-
-/// RSync request — the same `POST /find_payment` as PSync, keyed on the payment
-/// id, because PayNearMe mints no refund identifier of its own (§8.6.3) and the
-/// refund is surfaced as a nested object on the payment record.
-#[derive(Debug, Serialize)]
-#[serde(transparent)]
-pub struct PaynearmeRefundSyncRequest(pub PaynearmePaymentLookupRequest);
-
-type RefundSyncRouterData =
-    RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>;
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<PaynearmeRouterData<RefundSyncRouterData, T>> for PaynearmeRefundSyncRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(item: PaynearmeRouterData<RefundSyncRouterData, T>) -> Result<Self, Self::Error> {
-        let router_data = &item.router_data;
-        let auth = PaynearmeAuthType::try_from(&router_data.connector_config)?;
-        Ok(Self(PaynearmePaymentLookupRequest::build(
-            &auth,
-            router_data.request.connector_transaction_id.clone(),
-        )?))
-    }
-}
-
-// =============================================================================
-// REFUND — `POST /refund_payment`
-// =============================================================================
-
-/// Refund request. `refund_amount` / `refund_currency` "should only be included
-/// for partial-amount refunds", so a full refund omits both.
-#[derive(Debug, Serialize)]
-pub struct PaynearmeRefundRequest {
-    pub site_identifier: Secret<String>,
-    pub timestamp: String,
-    pub version: String,
-    pub signature: Secret<String>,
-    pub pnm_payment_identifier: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub refund_amount: Option<StringMajorUnit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub refund_currency: Option<Currency>,
-}
-
-type RefundRouterData = RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>;
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<PaynearmeRouterData<RefundRouterData, T>> for PaynearmeRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(item: PaynearmeRouterData<RefundRouterData, T>) -> Result<Self, Self::Error> {
-        let router_data = &item.router_data;
-        let request = &router_data.request;
-        let auth = PaynearmeAuthType::try_from(&router_data.connector_config)?;
-
-        let currency = require_usd(request.currency)?;
-        let (refund_amount, refund_currency) =
-            if request.refund_money.amount() == request.payment_money.amount() {
-                (None, None)
-            } else {
-                (
-                    Some(PaynearmeAmountConvertor::convert(&request.refund_money)?),
-                    Some(currency),
-                )
-            };
-
-        let mut built = Self {
-            site_identifier: auth.site_identifier,
-            timestamp: current_timestamp(),
-            version: PAYNEARME_API_VERSION.to_string(),
-            signature: Secret::new(String::new()),
-            pnm_payment_identifier: request.connector_transaction_id.clone(),
-            refund_amount,
-            refund_currency,
-        };
-        built.signature = paynearme_signature(&auth.api_secret_key, &built)?;
-        Ok(built)
-    }
-}
-
-// =============================================================================
 // RESPONSE PRIMITIVES
 // =============================================================================
 
@@ -1180,39 +775,6 @@ where
     })
 }
 
-/// `payment_type` — how the consumer actually paid, as classified by PayNearMe.
-///
-/// Output only: the request always sends `payment_method_type: "card"` and
-/// PayNearMe decides `credit` vs `debit` from the BIN (spec §10.5). The
-/// remaining variants belong to payment methods this integration does not offer
-/// but which can still appear on a payment record read back by `/find_payment`,
-/// so they are modelled rather than rejected.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PaynearmePaymentType {
-    Ach,
-    AchPush,
-    Cash,
-    CashApp,
-    /// In scope — a credit card, classified from the BIN.
-    Credit,
-    /// In scope — a debit card, classified from the BIN.
-    Debit,
-    Paypal,
-    #[serde(rename = "paypal-push")]
-    PaypalPush,
-    Pin4,
-    #[serde(rename = "push-debit")]
-    PushDebit,
-    Venmo,
-    #[serde(rename = "venmo-push")]
-    VenmoPush,
-    /// Anything PayNearMe adds later. Never fail a response over an
-    /// informational field.
-    #[serde(other)]
-    Unknown,
-}
-
 /// As [`PaynearmePaymentType`], but a non-string JSON value degrades to `None`
 /// instead of failing the body — the field it guards previously went through
 /// [`deserialize_string_or_number`] and that tolerance is deliberately kept.
@@ -1230,223 +792,6 @@ where
         ),
         _ => None,
     })
-}
-
-/// `payment_status`. The OpenAPI enum declares `canceled`; the `/cancel_payment`
-/// example returns `cancelled`. Both spellings must deserialise.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PaynearmePaymentStatus {
-    Approved,
-    Authorized,
-    #[serde(alias = "cancelled")]
-    Canceled,
-    Refunded,
-    Rejected,
-    #[serde(rename = "waiting for review")]
-    WaitingForReview,
-    #[serde(other)]
-    Unknown,
-}
-
-impl PaynearmePaymentStatus {
-    /// Never guess a terminal state: anything undocumented resolves to `Pending`
-    /// and is settled by PSync.
-    fn attempt_status(&self) -> AttemptStatus {
-        match self {
-            // Terminal success. PayNearMe card payments are sale / auto-capture.
-            Self::Approved => AttemptStatus::Charged,
-            // PayNearMe reports `authorized` on a payment it has not settled
-            // yet. It is **not** mapped to `AttemptStatus::Authorized`: that
-            // state expects a capture to move it on, and this connector has no
-            // capture (`supported_capture_methods` is `[Automatic]` and the
-            // Capture flow is `not_implemented` in `paynearme.rs` — the API has
-            // no capture endpoint at all, §8.7). An `Authorized` attempt would
-            // therefore be a dead end that nothing can ever advance or reap.
-            // `Pending` keeps PSync polling until PayNearMe moves the payment
-            // to `approved` (or `rejected`), which is the only way it resolves.
-            //
-            // This is a deliberate deviation from the spec's status table
-            // (§10.1, "emit as-is"), which is self-defeating on a connector
-            // with no capture: the spec's own note for the row says the payment
-            // "will settle on its own or be resolved by PSync", and `Pending`
-            // is the status that lets PSync do exactly that.
-            Self::Authorized => AttemptStatus::Pending,
-            Self::Canceled => AttemptStatus::Voided,
-            // The *payment* succeeded; the refund is tracked as a RefundStatus.
-            Self::Refunded => AttemptStatus::Charged,
-            Self::Rejected => AttemptStatus::Failure,
-            Self::WaitingForReview | Self::Unknown => AttemptStatus::Pending,
-        }
-    }
-}
-
-/// `refund.refund_status`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PaynearmeRefundStatus {
-    /// Accepted; funds take 5+ banking days to reach the consumer.
-    Started,
-    Completed,
-    #[serde(other)]
-    Unknown,
-}
-
-impl PaynearmeRefundStatus {
-    fn refund_status(&self) -> RefundStatus {
-        match self {
-            Self::Completed => RefundStatus::Success,
-            Self::Started | Self::Unknown => RefundStatus::Pending,
-        }
-    }
-}
-
-/// The nested refund object. PayNearMe returns no refund identifier, so this is
-/// the only refund state the API exposes and it hangs off the payment record.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaynearmeRefundObject {
-    pub refund_status: Option<PaynearmeRefundStatus>,
-    #[serde(default, deserialize_with = "deserialize_optional_string_major_unit")]
-    pub refund_amount: Option<StringMajorUnit>,
-    #[serde(default, deserialize_with = "deserialize_optional_currency")]
-    pub refund_currency: Option<Currency>,
-}
-
-/// The Payments object, returned by `/find_payment`, `/cancel_payment`,
-/// `/refund_payment`, and nested inside the order of `/create_payment_method`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaynearmePayment {
-    pub payment_status: Option<PaynearmePaymentStatus>,
-    /// The connector transaction id — the key for PSync, Void, Refund and RSync.
-    #[serde(default, deserialize_with = "deserialize_string_or_number")]
-    pub pnm_payment_identifier: Option<String>,
-    /// The PayNearMe token of the payment method this payment was made with. On a
-    /// customer-initiated mandate payment it names the account the call stored (see
-    /// `off_session_mandate_reference`). `/make_payment` charges this token, so it
-    /// is a stored-credential secret: masked here (and so in
-    /// `typed_connector_response`, which is serialised masked) and never copied into
-    /// `connector_metadata`. The caller receives it only inside
-    /// `connector_mandate_id`, on the flows that establish a mandate.
-    #[serde(default, deserialize_with = "deserialize_optional_secret_string")]
-    pub payment_method_identifier: Option<Secret<String>>,
-    /// Total charged, **including** PayNearMe's convenience fee.
-    #[serde(default, deserialize_with = "deserialize_optional_string_major_unit")]
-    pub payment_amount: Option<StringMajorUnit>,
-    /// Merchant settlement amount (payment minus fees) — not the captured amount.
-    #[serde(default, deserialize_with = "deserialize_optional_string_major_unit")]
-    pub net_payment_amount: Option<StringMajorUnit>,
-    #[serde(default, deserialize_with = "deserialize_optional_payment_type")]
-    pub payment_type: Option<PaynearmePaymentType>,
-    #[serde(default, deserialize_with = "deserialize_string_or_number")]
-    pub site_payment_identifier: Option<String>,
-    pub refund: Option<PaynearmeRefundObject>,
-}
-
-impl PaynearmePayment {
-    fn attempt_status(&self) -> AttemptStatus {
-        self.payment_status
-            .as_ref()
-            .map(PaynearmePaymentStatus::attempt_status)
-            .unwrap_or(AttemptStatus::Pending)
-    }
-
-    fn resource_id(&self) -> Option<ResponseId> {
-        self.pnm_payment_identifier
-            .clone()
-            .map(ResponseId::ConnectorTransactionId)
-    }
-}
-
-/// `connector_metadata` of a payment written by Authorize or RepeatPayment: the
-/// PayNearMe order it was made against. Nothing in this connector reads it back;
-/// it is informational. The card token is deliberately left out (see
-/// [`PaynearmePayment::payment_method_identifier`]): a merchant-initiated charge
-/// reads the token from `connector_mandate_id` only.
-fn order_connector_metadata(pnm_order_identifier: Option<&String>) -> Option<serde_json::Value> {
-    pnm_order_identifier.map(
-        |pnm_order_identifier| serde_json::json!({ "pnm_order_identifier": pnm_order_identifier }),
-    )
-}
-
-/// `electronic_payments` — where the ACH example puts `payments[]`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaynearmeElectronicPayments {
-    #[serde(default)]
-    pub payments: Option<Vec<PaynearmePayment>>,
-}
-
-/// The Orders object.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaynearmeOrder {
-    /// The connector order id.
-    #[serde(default, deserialize_with = "deserialize_string_or_number")]
-    pub pnm_order_identifier: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_string_or_number")]
-    pub order_status: Option<String>,
-    /// The card example nests the created payment here …
-    #[serde(default)]
-    pub payments: Option<Vec<PaynearmePayment>>,
-    /// … while the ACH example nests it one level deeper.
-    pub electronic_payments: Option<PaynearmeElectronicPayments>,
-}
-
-impl PaynearmeOrder {
-    /// The payment this order carries, as read back from a `/create_order` or
-    /// `/create_payment_method` response.
-    ///
-    /// **Which envelope it reads.** PayNearMe nests `payments[]` in two
-    /// different places depending on the example: the card flow puts it directly
-    /// on the order (`order.payments[]`), while the ACH flow puts it one level
-    /// deeper, under `order.electronic_payments.payments[]`. Neither location is
-    /// documented as canonical, so both are tried — `payments` first, then
-    /// `electronic_payments.payments` — and the first **non-empty** array wins.
-    /// The emptiness check matters: an order that serialises `"payments": []`
-    /// alongside a populated `electronic_payments` would otherwise resolve to
-    /// the empty array and report no payment at all.
-    ///
-    /// **Why `.last()`.** Authorize sends `last_pmt_only: "true"`
-    /// ([`LAST_PMT_ONLY_TRUE`]), so the array is expected to hold exactly the
-    /// one payment the call just created and `.last()` is simply "that one".
-    /// Should PayNearMe ignore the flag, or should the order already carry
-    /// earlier attempts, the array is in chronological order and the most recent
-    /// entry is the one this request produced — taking `.first()` there would
-    /// report the status of an older, unrelated attempt.
-    ///
-    /// **When it returns `None`.** No `payments` key and no
-    /// `electronic_payments.payments` key; or both present but empty. That is
-    /// the "tokenised but not charged" shape, and the Authorize response handler
-    /// maps it to `Pending` with the order id as the resource id (see
-    /// [`payment_outcome`]) rather than claiming `Charged`.
-    pub(super) fn last_payment(&self) -> Option<&PaynearmePayment> {
-        self.payments
-            .as_ref()
-            .filter(|payments| !payments.is_empty())
-            .or_else(|| {
-                self.electronic_payments
-                    .as_ref()
-                    .and_then(|electronic| electronic.payments.as_ref())
-                    .filter(|payments| !payments.is_empty())
-            })
-            .and_then(|payments| payments.last())
-    }
-}
-
-/// An `errors[]` entry is either a plain string or an object with a
-/// `description` field; both shapes are documented.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum PaynearmeErrorItem {
-    Message(String),
-    Detailed { description: String },
-}
-
-impl PaynearmeErrorItem {
-    fn render(&self) -> String {
-        match self {
-            Self::Message(message) => message.clone(),
-            Self::Detailed { description } => description.clone(),
-        }
-    }
 }
 
 /// The documented `400` body. Also parsed defensively on the undocumented
@@ -1490,72 +835,6 @@ impl PaynearmeErrorResponse {
             None,
         )
     }
-}
-
-/// Shared `ErrorResponse` construction: `code` is the numeric `response_code`
-/// when PayNearMe supplied a non-success one, `message` is the first rendered
-/// `errors[]` entry and `reason` joins them all.
-fn build_error_response(
-    status_code: u16,
-    flow_status: Option<FlowStatus>,
-    response_code: Option<&str>,
-    errors: &[PaynearmeErrorItem],
-    connector_transaction_id: Option<String>,
-) -> ErrorResponse {
-    let rendered: Vec<String> = errors.iter().map(PaynearmeErrorItem::render).collect();
-    let code = response_code
-        .filter(|code| *code != RESPONSE_CODE_SUCCESS)
-        .map(str::to_string)
-        .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string());
-    let message = rendered.first().cloned().unwrap_or_else(|| {
-        match response_code.filter(|code| *code != RESPONSE_CODE_SUCCESS) {
-            // A non-zero `response_code` *is* PayNearMe's verdict on the card
-            // (§11.3: every code but `0` is a decline reason), so naming it a
-            // decline is accurate even when `errors[]` was empty.
-            Some(code) => format!("Payment declined by Paynearme (response_code {code})"),
-            // Neither an `errors[]` entry nor a `response_code`: PayNearMe
-            // returned no verdict at all, which is what a signature rejection,
-            // a rate limit or a gateway error looks like (§14.5). Calling that
-            // a decline sends the merchant chasing the cardholder for what is
-            // an integration or availability problem, so report the transport
-            // condition instead.
-            None => format!("Paynearme request failed with HTTP status {status_code}"),
-        }
-    });
-    let reason = if rendered.is_empty() {
-        None
-    } else {
-        Some(rendered.join("; "))
-    };
-
-    ErrorResponse {
-        status_code,
-        code,
-        message,
-        reason,
-        attempt_status: flow_status,
-        connector_transaction_id,
-        network_decline_code: None,
-        network_advice_code: None,
-        network_error_message: None,
-        typed_connector_response: None,
-        raw_connector_response: None,
-        raw_connector_request: None,
-        typed_connector_request: None,
-    }
-}
-
-/// Success is a three-way test, because a decline can arrive as HTTP 400, as
-/// `status: "error"`, as `response_code != "0"`, or as
-/// `payment_status: "rejected"` on an otherwise fine `201`.
-fn envelope_is_ok(status: Option<&str>, response_code: Option<&str>) -> bool {
-    let status_ok = status
-        .map(|value| value == ENVELOPE_STATUS_OK)
-        .unwrap_or(true);
-    let code_ok = response_code
-        .map(|value| value == RESPONSE_CODE_SUCCESS)
-        .unwrap_or(true);
-    status_ok && code_ok
 }
 
 /// Status, resource id and connector metadata of a non-declined Authorize
@@ -1602,34 +881,6 @@ fn payment_outcome(
             ),
         },
         None => (AttemptStatus::Pending, order_resource_id(), None),
-    }
-}
-
-// =============================================================================
-// CREATE ORDER RESPONSE
-// =============================================================================
-
-/// `/create_order` answers with the top-level key `orders` (plural), while
-/// `/create_payment_method` answers with `order` (singular). Alias so one struct
-/// covers both.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaynearmeOrderEnvelope {
-    pub status: Option<String>,
-    pub response_code: Option<String>,
-    /// With `return_minimal_info="true"`, which CreateOrder sends, `/create_order`
-    /// answers `{status, pnm_order_identifier, pnm_customer_identifier}`: the
-    /// order id sits at the top level and there is no `orders` object at all.
-    #[serde(default, deserialize_with = "deserialize_string_or_number")]
-    pub pnm_order_identifier: Option<String>,
-    #[serde(alias = "order")]
-    pub orders: Option<PaynearmeOrder>,
-    #[serde(default)]
-    pub errors: Vec<PaynearmeErrorItem>,
-}
-
-impl PaynearmeOrderEnvelope {
-    pub(super) fn is_ok(&self) -> bool {
-        envelope_is_ok(self.status.as_deref(), self.response_code.as_deref())
     }
 }
 
@@ -1885,161 +1136,6 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeAuthorizeRes
     }
 }
 
-// =============================================================================
-// SETUP MANDATE RESPONSE
-// =============================================================================
-
-/// What `connector_mandate_id` carries for a card stored at PayNearMe.
-///
-/// A merchant-initiated charge (`/make_payment`, the RepeatPayment flow) needs two
-/// PayNearMe identifiers: the card token (`payment_method_identifier`) and an order
-/// to charge it against (`pnm_order_identifier`, the standing order the card was
-/// stored on). The RecurringCharge request carries no connector order id
-/// (`PaymentFlowData.connector_order_id` is `None` on that path), so both have to
-/// travel inside the mandate reference. They travel together in
-/// `connector_mandate_id` because:
-/// * it is the mandate field every caller persists and sends back, and what
-///   RepeatPayment reads through `get_connector_mandate_id()`;
-///   `connector_mandate_request_reference_id` means something else (a
-///   merchant-side request reference) and is not guaranteed to be round-tripped;
-/// * a token without its order cannot be charged, so splitting the two across
-///   fields only adds a way to receive one without the other.
-///
-/// The keys are three letters so the JSON stays well inside
-/// [`CONNECTOR_MANDATE_ID_MAX_LEN`]: with the documented id shapes (a 13-character
-/// token, an 11-digit order) it is 44 characters.
-///
-/// Nothing in it is card-specific: any payment method `/create_payment_method`
-/// tokenises (`card`, `ach`, `paypal` or `venmo`) yields a
-/// `payment_method_identifier` that `/make_payment` charges the same way, so
-/// another tokenised method could reuse this reference unchanged. Apple Pay and
-/// Google Pay cannot be tokenised there (see [`apple_pay_not_supported`] and
-/// [`google_pay_not_supported`]). It never carries a PAN, CVV, DPAN or cryptogram.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct PaynearmeMandateReference {
-    #[serde(rename = "pmi")]
-    pub payment_method_identifier: Secret<String>,
-    #[serde(rename = "oid")]
-    pub pnm_order_identifier: String,
-}
-
-impl PaynearmeMandateReference {
-    /// Serialises the reference, refusing (never truncating) one that would not fit
-    /// Hyperswitch's `connector_mandate_id` column.
-    pub(super) fn to_connector_mandate_id(&self) -> Result<String, String> {
-        let encoded = serde_json::to_string(self).map_err(|error| {
-            format!("the PayNearMe mandate reference could not be encoded: {error}")
-        })?;
-        if encoded.len() > CONNECTOR_MANDATE_ID_MAX_LEN {
-            return Err(format!(
-                "the PayNearMe mandate reference is {} characters, but \
-                 connector_mandate_id holds at most {CONNECTOR_MANDATE_ID_MAX_LEN}",
-                encoded.len()
-            ));
-        }
-        Ok(encoded)
-    }
-
-    /// Reads back a `connector_mandate_id` issued by [`Self::to_connector_mandate_id`].
-    ///
-    /// Refused, with a reason that never echoes the value (it holds the card
-    /// token): anything longer than [`CONNECTOR_MANDATE_ID_MAX_LEN`], which no
-    /// reference this connector issued can be; anything that is not JSON; JSON
-    /// without string `pmi` and `oid` fields; and an empty `pmi` or `oid`, which
-    /// `/make_payment` could only reject.
-    pub(super) fn from_connector_mandate_id(raw: &str) -> Result<Self, String> {
-        if raw.len() > CONNECTOR_MANDATE_ID_MAX_LEN {
-            return Err(format!(
-                "connector_mandate_id is {} characters, longer than any PayNearMe mandate \
-                 reference ({CONNECTOR_MANDATE_ID_MAX_LEN} at most)",
-                raw.len()
-            ));
-        }
-        let not_a_reference = || {
-            "connector_mandate_id is JSON but not a PayNearMe mandate reference: it must be an \
-             object with the string fields \"pmi\" and \"oid\""
-                .to_string()
-        };
-        let value: serde_json::Value = serde_json::from_str(raw).map_err(|_| {
-            "connector_mandate_id is not JSON; a PayNearMe mandate reference is \
-             {\"pmi\": \"<payment_method_identifier>\", \"oid\": \"<pnm_order_identifier>\"}"
-                .to_string()
-        })?;
-        // Only the object form this connector issues: a derived `Deserialize` would
-        // also accept a positional array such as `["<pmi>", "<oid>"]`.
-        if !value.is_object() {
-            return Err(not_a_reference());
-        }
-        let reference: Self = serde_json::from_value(value).map_err(|_| not_a_reference())?;
-        if reference.payment_method_identifier.peek().is_empty()
-            || reference.pnm_order_identifier.is_empty()
-        {
-            return Err(
-                "connector_mandate_id has an empty \"pmi\" or \"oid\"; both identifiers are \
-                 required to charge the stored payment method"
-                    .to_string(),
-            );
-        }
-        Ok(reference)
-    }
-}
-
-/// The stored credential a RepeatPayment charges, per `MandateReferenceId` variant:
-///
-/// | Variant               | Result |
-/// |-----------------------|--------|
-/// | `ConnectorMandateId`  | Supported: `connector_mandate_id` decoded as a [`PaynearmeMandateReference`] |
-/// | `NetworkMandateId`    | `NotSupported`: `/make_payment` takes no network transaction id, and PayNearMe returns none to store |
-/// | `NetworkTokenWithNTI` | `NotSupported`: same reason; PayNearMe also has no network-token field |
-impl TryFrom<&MandateReferenceId> for PaynearmeMandateReference {
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(mandate_reference: &MandateReferenceId) -> Result<Self, Self::Error> {
-        match mandate_reference {
-            MandateReferenceId::ConnectorMandateId(connector_mandate) => {
-                let raw = connector_mandate
-                    .get_connector_mandate_id()
-                    .ok_or_else(|| {
-                        error_stack::report!(IntegrationError::MissingRequiredField {
-                            field_name: "connector_mandate_id",
-                            context: IntegrationErrorContext {
-                                suggested_action: Some(
-                                    "Send the connector_mandate_id returned by the PayNearMe \
-                                 SetupRecurring or customer-initiated Authorize that stored the card"
-                                        .to_string(),
-                                ),
-                                doc_url: None,
-                                additional_context: None,
-                            },
-                        })
-                    })?;
-                Self::from_connector_mandate_id(&raw).map_err(|reason| {
-                    error_stack::report!(IntegrationError::InvalidDataFormat {
-                        field_name: "connector_mandate_id",
-                        context: IntegrationErrorContext {
-                            suggested_action: Some(
-                                "Send the connector_mandate_id exactly as the PayNearMe \
-                                 SetupRecurring or customer-initiated Authorize returned it"
-                                    .to_string(),
-                            ),
-                            doc_url: None,
-                            additional_context: Some(reason),
-                        },
-                    })
-                })
-            }
-            MandateReferenceId::NetworkMandateId(_) => Err(not_supported(
-                "Merchant-initiated payments by network transaction id (use the \
-                 connector_mandate_id PayNearMe issued)",
-            )),
-            MandateReferenceId::NetworkTokenWithNTI(_) => Err(not_supported(
-                "Merchant-initiated payments by network token with network transaction id \
-                 (use the connector_mandate_id PayNearMe issued)",
-            )),
-        }
-    }
-}
-
 /// [`deserialize_string_or_number`], masked: stored-account fields are card data.
 fn deserialize_optional_secret_string<'de, D>(
     deserializer: D,
@@ -2069,198 +1165,6 @@ where
     })
 }
 
-/// `accounts[].status` of a stored payment method.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PaynearmeAccountStatus {
-    Active,
-    /// Deactivated through `/update_payment_method`: permanently unusable.
-    Inactive,
-    #[serde(other)]
-    Unknown,
-}
-
-/// `electronic_payments.payment_methods[].type`, the bucket stored accounts are
-/// listed under.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PaynearmeStoredMethodType {
-    Ach,
-    AchPush,
-    ApplePayCredit,
-    ApplePayDebit,
-    CashApp,
-    Credit,
-    Debit,
-    Gpay,
-    Paypal,
-    PaypalPush,
-    PushDebit,
-    Venmo,
-    VenmoPush,
-    #[serde(other)]
-    Unknown,
-}
-
-impl PaynearmeStoredMethodType {
-    /// A card sent to `/create_payment_method` is listed under `credit` or `debit`,
-    /// as PayNearMe classifies it from the BIN.
-    fn holds_cards(&self) -> bool {
-        match self {
-            Self::Credit | Self::Debit => true,
-            Self::Ach
-            | Self::AchPush
-            | Self::ApplePayCredit
-            | Self::ApplePayDebit
-            | Self::CashApp
-            | Self::Gpay
-            | Self::Paypal
-            | Self::PaypalPush
-            | Self::PushDebit
-            | Self::Venmo
-            | Self::VenmoPush
-            | Self::Unknown => false,
-        }
-    }
-}
-
-/// One stored account, reduced to what identifies a card.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaynearmeStoredAccount {
-    /// The token `/make_payment` charges.
-    #[serde(default, deserialize_with = "deserialize_optional_secret_string")]
-    pub payment_method_identifier: Option<Secret<String>>,
-    pub status: Option<PaynearmeAccountStatus>,
-    /// The card's last four digits.
-    #[serde(default, deserialize_with = "deserialize_optional_secret_string")]
-    pub number: Option<Secret<String>>,
-    /// `MM/YYYY`.
-    #[serde(default, deserialize_with = "deserialize_optional_secret_string")]
-    pub expiration_date: Option<Secret<String>>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaynearmeStoredPaymentMethods {
-    #[serde(rename = "type")]
-    pub method_type: Option<PaynearmeStoredMethodType>,
-    #[serde(default)]
-    pub accounts: Option<Vec<PaynearmeStoredAccount>>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaynearmeStoredElectronicPayments {
-    #[serde(default)]
-    pub payment_methods: Option<Vec<PaynearmeStoredPaymentMethods>>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaynearmeOrderCustomer {
-    #[serde(default, deserialize_with = "deserialize_string_or_number")]
-    pub site_customer_identifier: Option<String>,
-}
-
-/// The `order` of a `/create_payment_method` response, reduced to what SetupMandate
-/// reads. Kept apart from [`PaynearmeOrder`] so stored-account parsing cannot put
-/// the Authorize and CreateOrder responses at risk.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaynearmeStoredCredentialOrder {
-    #[serde(default, deserialize_with = "deserialize_optional_bool")]
-    pub order_is_standing: Option<bool>,
-    pub customer: Option<PaynearmeOrderCustomer>,
-    pub electronic_payments: Option<PaynearmeStoredElectronicPayments>,
-}
-
-impl PaynearmeStoredCredentialOrder {
-    /// Picks the token `/create_payment_method` just created.
-    ///
-    /// The response lists every stored account visible on the order ("Payment
-    /// methods created for one order appear in other orders with the same Customer
-    /// ID"), not only the new one, and nothing in it marks which account this call
-    /// created. So the card is found by what identifies it: an `active` account
-    /// under `credit` or `debit` whose last four digits and `MM/YYYY` expiry equal
-    /// the card that was sent.
-    ///
-    /// Tokenise only (SetupMandate, `charged_token: None`): exactly one distinct
-    /// token must match. None means the card was not stored, or not as `active`.
-    /// More than one means the customer already holds a card with the same last
-    /// four and expiry, and guessing between them could point every future charge
-    /// at the wrong card. Both are errors.
-    ///
-    /// Tokenise and charge (customer-initiated Authorize): the payment the call created
-    /// names the token it charged (`payments[].payment_method_identifier`; in the
-    /// documented "Create a Payment Method and Make a Payment" example it equals the
-    /// new account's token), which tells apart two stored cards with the same last
-    /// four and expiry. That token must still be one of the matching active card
-    /// accounts: a token that is not the card that was sent is never trusted on its
-    /// own.
-    pub(super) fn identify_card_token(
-        &self,
-        last4: &str,
-        expiry_mm_yyyy: &str,
-        charged_token: Option<&Secret<String>>,
-    ) -> Result<Secret<String>, String> {
-        let matches = self.card_account_tokens(last4, expiry_mm_yyyy);
-        if let Some(charged_token) = charged_token {
-            return matches
-                .into_iter()
-                .find(|token| token.peek() == charged_token.peek())
-                .cloned()
-                .ok_or_else(|| {
-                    "the payment PayNearMe created was made with a payment method that is not \
-                     an active credit or debit account matching the card's last four digits \
-                     and expiry"
-                        .to_string()
-                });
-        }
-        match matches.as_slice() {
-            [token] => Ok((*token).clone()),
-            [] => Err(
-                "PayNearMe reported success but lists no active credit or debit account \
-                 matching the card's last four digits and expiry"
-                    .to_string(),
-            ),
-            several => Err(format!(
-                "PayNearMe lists {} active accounts matching the card's last four digits and \
-                 expiry, so the card just stored cannot be told apart",
-                several.len()
-            )),
-        }
-    }
-
-    /// Distinct tokens of the `active` `credit` / `debit` accounts whose last four
-    /// digits and `MM/YYYY` expiry equal the card that was sent.
-    fn card_account_tokens(&self, last4: &str, expiry_mm_yyyy: &str) -> Vec<&Secret<String>> {
-        let mut matches: Vec<&Secret<String>> = Vec::new();
-        let card_buckets = self
-            .electronic_payments
-            .iter()
-            .flat_map(|electronic| electronic.payment_methods.iter().flatten())
-            .filter(|bucket| {
-                bucket
-                    .method_type
-                    .as_ref()
-                    .is_some_and(PaynearmeStoredMethodType::holds_cards)
-            });
-        for account in card_buckets.flat_map(|bucket| bucket.accounts.iter().flatten()) {
-            let same_card = account.status == Some(PaynearmeAccountStatus::Active)
-                && account
-                    .number
-                    .as_ref()
-                    .is_some_and(|number| number.peek() == last4)
-                && account
-                    .expiration_date
-                    .as_ref()
-                    .is_some_and(|expiry| expiry.peek() == expiry_mm_yyyy);
-            if let (true, Some(token)) = (same_card, account.payment_method_identifier.as_ref()) {
-                if !matches.iter().any(|known| known.peek() == token.peek()) {
-                    matches.push(token);
-                }
-            }
-        }
-        matches
-    }
-}
-
 /// `/create_payment_method` response for a tokenise-only call.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaynearmeSetupMandateResponse {
@@ -2270,19 +1174,6 @@ pub struct PaynearmeSetupMandateResponse {
     pub order: Option<PaynearmeStoredCredentialOrder>,
     #[serde(default)]
     pub errors: Vec<PaynearmeErrorItem>,
-}
-
-/// Last four digits of the PAN that was sent, to find its account in `accounts[]`,
-/// which reports only the last four.
-fn card_last4<T: PaymentMethodDataTypes>(card: &Card<T>) -> Option<String> {
-    let digits: Vec<char> = card
-        .card_number
-        .peek()
-        .chars()
-        .filter(char::is_ascii_digit)
-        .collect();
-    let start = digits.len().checked_sub(4)?;
-    digits.get(start..).map(|last4| last4.iter().collect())
 }
 
 /// Everything a successful SetupMandate must establish, returned as
@@ -2344,66 +1235,6 @@ fn off_session_mandate_reference<T: PaymentMethodDataTypes>(
         &router_data.request.payment_method_data,
         charged_token.as_ref(),
     )
-}
-
-/// The `connector_mandate_id` for a card a `/create_payment_method` call has just
-/// stored. Shared by SetupMandate (tokenise only, `charged_token: None`) and an
-/// customer-initiated Authorize (tokenise and charge), which establish the same
-/// credential and must therefore check the same things:
-///
-/// 1. The order is standing. RepeatPayment charges it again for every
-///    merchant-initiated payment, and "Non-standing orders can only be paid once"
-///    (<https://apidocs.paynearme.com/devdocs/docs/learning-the-basics>).
-/// 2. The order belongs to `customer.id`. The card is linked to the order's
-///    customer; an order keyed on a per-order fallback, or on another customer,
-///    would orphan it.
-/// 3. Exactly one active card account is the card that was sent.
-fn stored_card_mandate_id<T: PaymentMethodDataTypes>(
-    order: &PaynearmeStoredCredentialOrder,
-    pnm_order_identifier: &str,
-    common: &PaymentFlowData,
-    payment_method_data: &PaymentMethodData<T>,
-    charged_token: Option<&Secret<String>>,
-) -> Result<String, String> {
-    if order.order_is_standing != Some(true) {
-        return Err(format!(
-            "PayNearMe order {pnm_order_identifier} is not a standing order, so the stored \
-             card could not be charged against it again; create the order with \
-             setup_future_usage OFF_SESSION and this customer.id"
-        ));
-    }
-
-    let expected_customer = stored_credential_customer_identifier(common)
-        .map_err(|_| "the request carried no customer.id".to_string())?;
-    let order_customer = order
-        .customer
-        .as_ref()
-        .and_then(|customer| customer.site_customer_identifier.as_deref());
-    if order_customer != Some(expected_customer) {
-        return Err(format!(
-            "PayNearMe order {pnm_order_identifier} does not belong to customer.id; its \
-             site_customer_identifier must equal the customer.id sent with this request"
-        ));
-    }
-
-    let card = match payment_method_data {
-        PaymentMethodData::Card(card) => card,
-        _ => return Err("the stored payment method is not a card".to_string()),
-    };
-    let last4 =
-        card_last4(card).ok_or_else(|| "the card number has fewer than four digits".to_string())?;
-    let expiry = card_expiry_mm_yyyy(card)
-        .map_err(|_| "the card expiry could not be formatted as MM/YYYY".to_string())?;
-
-    PaynearmeMandateReference {
-        payment_method_identifier: order.identify_card_token(
-            &last4,
-            expiry.peek(),
-            charged_token,
-        )?,
-        pnm_order_identifier: pnm_order_identifier.to_string(),
-    }
-    .to_connector_mandate_id()
 }
 
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeSetupMandateResponse, Self>>
@@ -2577,7 +1408,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let auth = PaynearmeAuthType::try_from(&router_data.connector_config)?;
         let payment_currency = require_usd(request.currency)?;
-        let payment_amount = PaynearmeAmountConvertor::convert(&request.money)?;
+        let payment_amount = item
+            .connector
+            .amount_converter
+            .convert(&request.money)
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "amount",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "PayNearMe RepeatPayment amount conversion failed.".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })?;
 
         let mut built = Self {
             site_identifier: auth.site_identifier,
@@ -2705,361 +1548,6 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeRepeatPaymen
             }),
             resource_common_data: PaymentFlowData {
                 status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-// =============================================================================
-// PAYMENT-ENVELOPE RESPONSES (PSync, Void, Refund, RSync)
-// =============================================================================
-
-/// The `{"status": "...", "payment": { … }}` envelope returned by
-/// `/find_payment`, `/cancel_payment` and `/refund_payment`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaynearmePaymentEnvelope {
-    pub status: Option<String>,
-    pub response_code: Option<String>,
-    pub payment: Option<PaynearmePayment>,
-    #[serde(default)]
-    pub errors: Vec<PaynearmeErrorItem>,
-}
-
-impl PaynearmePaymentEnvelope {
-    fn is_ok(&self) -> bool {
-        envelope_is_ok(self.status.as_deref(), self.response_code.as_deref())
-    }
-
-    fn transaction_id(&self) -> Option<String> {
-        self.payment
-            .as_ref()
-            .and_then(|payment| payment.pnm_payment_identifier.clone())
-    }
-}
-
-/// PSync response — `POST /find_payment`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct PaynearmeSyncResponse(pub PaynearmePaymentEnvelope);
-
-impl TryFrom<ResponseRouterData<PaynearmeSyncResponse, Self>> for SyncRouterData {
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PaynearmeSyncResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let response = item.response.0;
-
-        let payment = match (response.is_ok(), response.payment.as_ref()) {
-            (true, Some(payment)) => payment,
-            _ => {
-                return Ok(Self {
-                    response: Err(build_error_response(
-                        item.http_code,
-                        Some(FlowStatus::Payment(AttemptStatus::Pending)),
-                        response.response_code.as_deref(),
-                        &response.errors,
-                        response.transaction_id(),
-                    )),
-                    resource_common_data: PaymentFlowData {
-                        status: AttemptStatus::Pending,
-                        ..item.router_data.resource_common_data
-                    },
-                    ..item.router_data
-                })
-            }
-        };
-
-        let status = payment.attempt_status();
-        let resource_id = payment
-            .resource_id()
-            .unwrap_or_else(|| item.router_data.request.connector_transaction_id.clone());
-        // `pnm_order_identifier`, the same reference id Authorize reported
-        // (§7.3), taken from `connector_order_id` — which the sync request
-        // carries as `connector_order_reference_id`
-        // (`domain_types/src/types.rs:6004`). It is deliberately **not**
-        // `payment.site_payment_identifier`: that is merely the echo of our own
-        // attempt reference, and reporting it here made the same payment come
-        // back with a different `connector_response_reference_id` depending on
-        // whether Authorize or PSync was the last call. When the caller sent no
-        // order reference there is nothing new to report, and `None` says so
-        // rather than contradicting what Authorize already recorded.
-        let order_identifier = item
-            .router_data
-            .resource_common_data
-            .connector_order_id
-            .clone();
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id,
-                redirection_data: None,
-                mandate_reference: None,
-                // `/find_payment` carries no order id, and the card token is never
-                // copied into `connector_metadata` (see `order_connector_metadata`).
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: order_identifier,
-                incremental_authorization_allowed: None,
-                splits: None,
-                status_code: item.http_code,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-/// Void response — `POST /cancel_payment`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct PaynearmeVoidResponse(pub PaynearmePaymentEnvelope);
-
-impl TryFrom<ResponseRouterData<PaynearmeVoidResponse, Self>> for VoidRouterData {
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PaynearmeVoidResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let response = item.response.0;
-        let payment = response.payment.as_ref();
-
-        // A `status: "ok"` that still reports `approved` means the cancellation
-        // window had already closed and PayNearMe did not cancel anything —
-        // that is a VoidFailed, not a success.
-        let cancelled = response.is_ok()
-            && payment
-                .and_then(|payment| payment.payment_status.as_ref())
-                .map(|status| *status == PaynearmePaymentStatus::Canceled)
-                .unwrap_or(false);
-
-        if !cancelled {
-            return Ok(Self {
-                response: Err(build_error_response(
-                    item.http_code,
-                    Some(FlowStatus::Payment(AttemptStatus::VoidFailed)),
-                    response.response_code.as_deref(),
-                    &response.errors,
-                    response.transaction_id(),
-                )),
-                resource_common_data: PaymentFlowData {
-                    status: AttemptStatus::VoidFailed,
-                    ..item.router_data.resource_common_data
-                },
-                ..item.router_data
-            });
-        }
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(
-                    item.router_data.request.connector_transaction_id.clone(),
-                ),
-                redirection_data: None,
-                mandate_reference: None,
-                // As for PSync: no order id to report and no card token to copy.
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                // The same `pnm_order_identifier` reference id as Authorize and
-                // PSync (§7.3), never the echoed `site_payment_identifier`. The
-                // void request carries no order reference today
-                // (`domain_types/src/types.rs:6083` sets `connector_order_id:
-                // None`), so this is normally `None` — no new reference rather
-                // than a second, different one.
-                connector_response_reference_id: item
-                    .router_data
-                    .resource_common_data
-                    .connector_order_id
-                    .clone(),
-                incremental_authorization_allowed: None,
-                splits: None,
-                status_code: item.http_code,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status: AttemptStatus::Voided,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-/// Refund response — `POST /refund_payment`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct PaynearmeRefundResponse(pub PaynearmePaymentEnvelope);
-
-impl TryFrom<ResponseRouterData<PaynearmeRefundResponse, Self>> for RefundRouterData {
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PaynearmeRefundResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let response = item.response.0;
-
-        let payment = match (response.is_ok(), response.payment.as_ref()) {
-            (true, Some(payment)) => payment,
-            // PayNearMe declared an error on a 2xx body — `status: "error"` or a
-            // non-zero `response_code` (§11.2 / §11.3). Note that transport
-            // failures never reach here: a non-2xx response is routed to
-            // `get_error_response_v2` / `get_5xx_error_response` instead
-            // (`external-services/src/service.rs:484-494`), so this arm is
-            // exactly "PayNearMe read the request and refused it".
-            //
-            // That refusal means **no refund was created**, so nothing will ever
-            // appear under `payment.refund` for RSync to read — reporting
-            // `Pending` here (as this arm used to, lumped in with the ambiguous
-            // case below) left the refund polling a refund that does not exist,
-            // for ever. It is a terminal failure.
-            (false, _) => {
-                return Ok(Self {
-                    response: Err(build_error_response(
-                        item.http_code,
-                        Some(FlowStatus::Refund(RefundStatus::Failure)),
-                        response.response_code.as_deref(),
-                        &response.errors,
-                        response.transaction_id(),
-                    )),
-                    resource_common_data: RefundFlowData {
-                        status: RefundStatus::Failure,
-                        ..item.router_data.resource_common_data
-                    },
-                    ..item.router_data
-                })
-            }
-            // Genuinely ambiguous: PayNearMe accepted the call (`status: "ok"`)
-            // but returned no `payment` object. The refund may well have been
-            // created, so this must **not** be failed — a false failure invites
-            // the merchant to refund a second time. `Pending`, resolved by
-            // RSync, is the safe reading.
-            (true, None) => {
-                return Ok(Self {
-                    response: Err(build_error_response(
-                        item.http_code,
-                        Some(FlowStatus::Refund(RefundStatus::Pending)),
-                        response.response_code.as_deref(),
-                        &response.errors,
-                        response.transaction_id(),
-                    )),
-                    resource_common_data: RefundFlowData {
-                        status: RefundStatus::Pending,
-                        ..item.router_data.resource_common_data
-                    },
-                    ..item.router_data
-                })
-            }
-        };
-
-        // PayNearMe mints no refund identifier, so the payment id doubles as
-        // `connector_refund_id` — which is exactly what RSync needs to key on.
-        let connector_refund_id = payment
-            .pnm_payment_identifier
-            .clone()
-            .unwrap_or_else(|| item.router_data.request.connector_transaction_id.clone());
-
-        // `refund` absent on an ok response means the refund was accepted but is
-        // not visible yet; report Pending and let RSync resolve it.
-        let refund_status = payment
-            .refund
-            .as_ref()
-            .and_then(|refund| refund.refund_status.as_ref())
-            .map(PaynearmeRefundStatus::refund_status)
-            .unwrap_or(RefundStatus::Pending);
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id,
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            resource_common_data: RefundFlowData {
-                status: refund_status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-/// RSync response — the same `/find_payment` envelope, read for its nested
-/// `refund` object.
-///
-/// Limitation: `payment.refund` is a single object, so a payment carrying
-/// multiple partial refunds exposes only one refund state through this API and
-/// concurrent partial refunds cannot be disambiguated.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct PaynearmeRefundSyncResponse(pub PaynearmePaymentEnvelope);
-
-impl TryFrom<ResponseRouterData<PaynearmeRefundSyncResponse, Self>> for RefundSyncRouterData {
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PaynearmeRefundSyncResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let response = item.response.0;
-
-        let payment = match (response.is_ok(), response.payment.as_ref()) {
-            (true, Some(payment)) => payment,
-            // Deliberately NOT split the way the Refund handler above is.
-            // Refund is a write: a declared error there is PayNearMe refusing to
-            // create the refund, which is terminal. RSync is a *read*, and it
-            // looks up `connector_transaction_id` — the payment id (§8.6.3: the
-            // payment id doubles as `connector_refund_id`, so there is no refund
-            // identifier that could be unknown). A declared error here is
-            // therefore about reading the *payment* and says nothing about
-            // whether the refund exists; failing the refund on it would be a
-            // false failure, and a false failure invites a second refund.
-            // `Pending` matches what PSync does with this same condition.
-            _ => {
-                return Ok(Self {
-                    response: Err(build_error_response(
-                        item.http_code,
-                        Some(FlowStatus::Refund(RefundStatus::Pending)),
-                        response.response_code.as_deref(),
-                        &response.errors,
-                        response.transaction_id(),
-                    )),
-                    resource_common_data: RefundFlowData {
-                        status: RefundStatus::Pending,
-                        ..item.router_data.resource_common_data
-                    },
-                    ..item.router_data
-                })
-            }
-        };
-
-        let refund_status = payment
-            .refund
-            .as_ref()
-            .and_then(|refund| refund.refund_status.as_ref())
-            .map(PaynearmeRefundStatus::refund_status)
-            .unwrap_or(RefundStatus::Pending);
-
-        let connector_refund_id = payment
-            .pnm_payment_identifier
-            .clone()
-            .unwrap_or_else(|| item.router_data.request.connector_refund_id.clone());
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id,
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            resource_common_data: RefundFlowData {
-                status: refund_status,
                 ..item.router_data.resource_common_data
             },
             ..item.router_data

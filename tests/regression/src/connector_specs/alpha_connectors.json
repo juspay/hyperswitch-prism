@@ -35,6 +35,9 @@
       "reason": "Etisalat sandbox Authorize calls require a card-network roundtrip that exceeds the 30s connector_request_timeout from US-based CI runners; Capture and Void reach the gateway fine. Remove this entry once CI is run from a UAE-proximate host or the sandbox latency is resolved."
     },
     "finix": {},
+    "fire": {
+      "reason": "FIRE Bank Pay sandbox credentials (client_id, client_key, refresh_token, ican_to) are not configured in CI, and an open-banking payment only completes after the PSU approves it in the ASPSP browser/app redirect, which CI cannot drive. Remove this entry once CI credentials are added."
+    },
     "fiservcommercehub": {},
     "fiservemea": {},
     "flywire": {},
@@ -66,6 +69,9 @@
       "reason": "No JPMorgan Orbital sandbox credentials exist; validated against a local mock server only."
     },
     "juspay": {},
+    "kgp": {
+      "reason": "KGP (Omise) sandbox credentials are not configured in CI, so live connector certification cannot run. Remove this entry once the Omise secret and public test keys are added to the CI credentials file so the declared scenarios are certified."
+    },
     "kount": {},
     "loonio": {},
     "maya": {},
