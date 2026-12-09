@@ -72,7 +72,7 @@
             "phone_country_code": "+52"
           }
         },
-        "description": "D24 SPEI deposit, Mexico, no bank_code so the SE default applies",
+        "description": "Eron SPEI deposit, Mexico, no bank_code so the SE default applies",
         "locale": "es-MX",
         "browser_info": {
           "language": "es-MX",
@@ -169,7 +169,7 @@
             "phone_country_code": "+55"
           }
         },
-        "description": "D24 Itau deposit, Brazil, explicit bank_code I with a CNPJ payer and the full address Itau requires",
+        "description": "Eron Itau deposit, Brazil, explicit bank_code I with a CNPJ payer and the full address Itau requires",
         "locale": "pt-BR",
         "browser_info": {
           "language": "pt-BR",
@@ -266,7 +266,7 @@
             "phone_country_code": "+55"
           }
         },
-        "description": "D24 Pix deposit, Brazil, explicit bank_code IX with a CPF payer",
+        "description": "Eron Pix deposit, Brazil, explicit bank_code IX with a CPF payer",
         "locale": "pt-BR",
         "browser_info": {
           "language": "pt-BR",
@@ -363,7 +363,7 @@
             "phone_country_code": "+55"
           }
         },
-        "description": "D24 deposit with a bank_code outside the connector allow-list, rejected before any Directa24 call",
+        "description": "Eron deposit with a bank_code outside the connector allow-list, rejected before any Eron call",
         "locale": "pt-BR",
         "browser_info": {
           "language": "pt-BR",
@@ -445,7 +445,7 @@
             "phone_country_code": "+56"
           }
         },
-        "description": "D24 WebPay deposit, Chile, sent as the generic CARD_REDIRECT marker Hyperswitch uses",
+        "description": "Eron WebPay deposit, Chile, sent as the generic CARD_REDIRECT marker Hyperswitch uses",
         "locale": "es-CL",
         "browser_info": {
           "language": "es-CL",

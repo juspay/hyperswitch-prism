@@ -475,7 +475,7 @@ pub struct Connectors {
     pub saferpay: ConnectorParams,
     pub travelhub: ConnectorParams,
     pub paynearme: ConnectorParams,
-    pub d24: ConnectorParams,
+    pub eron: ConnectorParams,
     pub paydotcom: ConnectorParams,
     pub elavon_pg: ConnectorParams,
     pub globalpayments_realex: ConnectorParams,
@@ -882,8 +882,8 @@ impl Connectors {
             ConnectorEnum::Travelhub => {
                 patched.travelhub.apply(params_patch);
             }
-            ConnectorEnum::D24 => {
-                patched.d24.apply(params_patch);
+            ConnectorEnum::Eron => {
+                patched.eron.apply(params_patch);
             }
             ConnectorEnum::GlobalpaymentsRealex => {
                 patched.globalpayments_realex.apply(params_patch);

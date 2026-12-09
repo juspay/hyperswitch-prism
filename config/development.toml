@@ -72,7 +72,7 @@ ecommpay.base_url = "https://api.ecommpay.com/"
 kgp.base_url = "https://api.omise.co/"
 kgp.secondary_base_url = "https://vault.omise.co/"
 travelhub.base_url = "https://preprod.travel.worldline-solutions.com/travelhub"
-d24.base_url = "https://api-stg.eroninternational.com"
+eron.base_url = "https://api-stg.eroninternational.com"
 elavon_pg.base_url = "https://api.sandbox.elavonpayments.com"
 payhere.base_url = "https://sandbox.payhere.lk"
 # Redirect/Payment API family (authorize + payment enquiry)

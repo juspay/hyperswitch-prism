@@ -180,21 +180,21 @@ default = '{}'
 "payment_method" = { payment_method = { card_with_no_cvc = { card_number = "4111111111111111", card_exp_month = "03", card_exp_year = "2030", card_network = "VISA" } } }
 "connector_feature_data" = '{"transaction_type":"credit","reference_trace_numbers":{"authorization_number":"123456","retrieval_ref_number":"123456789012","system_trace_number":"000001"},"original_authorized_amount":{"amount":1000,"currency":"USD"},"terminal_data":{"EntryMode":"KEYED","POSConditionCode":"59","TerminalEntryCap":"0"},"ecommerce_data":{"E-commerceIndicator":"07"}}'
 
-# Directa24 is the same case: its `deposit_id` is an integer, so PSync and Refund
+# Eron is the same case: its `deposit_id` is an integer, so PSync and Refund
 # parse `connector_transaction_id` with `parse::<i64>()` and reject the default
 # "probe_connector_txn_001" as InvalidDataFormat. Only `get` and `refund` are
 # implemented for this connector.
-[connector_overrides."get,refund".d24]
+[connector_overrides."get,refund".eron]
 "connector_transaction_id" = "12345"
 
-# Directa24 sells a single hosted-redirect method, WebPay: it is Chile-only and
+# Eron sells a single hosted-redirect method, WebPay: it is Chile-only and
 # accepts only a Chilean RUT as the payer document. Both are rejected as
 # *unsupported values*, not reported as missing fields, so the patcher — which
 # only reacts to missing-field errors — can never reach them. They have to be
 # pre-set. 46 = CountryAlpha2::CL, 4 = DocumentKind::OTHER (the only spelling a
 # RUT has, as DocumentKind carries no Rut variant). "12345678-5" carries the
 # correct mod-11 check digit for body 12345678.
-[connector_overrides.authorize.d24]
+[connector_overrides.authorize.eron]
 "address.billing_address.country_alpha2_code" = 46
 "customer.customer_document_details.document_type" = 4
 "customer.customer_document_details.document_number" = "12345678-5"

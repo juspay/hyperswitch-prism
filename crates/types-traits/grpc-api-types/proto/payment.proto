@@ -872,7 +872,7 @@ enum Connector {
   JPMORGAN_ORBITAL = 141;
   TRAVELHUB = 142;
   PAYNEARME = 143;
-  D24 = 144;
+  ERON = 144;
   PAYDOTCOM = 145;
   NSURE = 146;
   GLOBALPAYMENTS_HEARTLAND = 147;
@@ -6236,13 +6236,13 @@ message TravelhubConfig {
   optional string base_url = 50;
 }
 
-message D24Config {
-  // Directa24 API Key -- sent verbatim in the X-Login header
+message EronConfig {
+  // Eron API Key -- sent verbatim in the X-Login header
   SecretString api_key = 1;
-  // Directa24 read-only API Key -- not used: every D24 call, deposit and refund
+  // Eron read-only API Key -- not used: every Eron call, deposit and refund
   // status included, sends api_key as X-Login. Kept for wire compatibility.
   SecretString key1 = 2;
-  // Directa24 API Signature -- HMAC key only, never transmitted
+  // Eron API Signature -- HMAC key only, never transmitted
   SecretString api_secret = 3;
   optional string base_url = 50;
 }
@@ -6719,8 +6719,8 @@ message ConnectorSpecificConfig {
     TravelhubConfig travelhub = 153;
     // PAYNEARME = 143
     PaynearmeConfig paynearme = 154;
-    // D24 = 144
-    D24Config d24 = 155;
+    // ERON = 144
+    EronConfig eron = 155;
     // PAYDOTCOM = 145
     PaydotcomConfig paydotcom = 156;
     // NSURE = 146

@@ -1,9 +1,9 @@
-# D24
+# Eron
 
 <!--
 This file is auto-generated. Do not edit by hand.
-Source: data/field_probe/d24.json
-Regenerate: python3 scripts/generators/docs/generate.py d24
+Source: data/field_probe/eron.json
+Regenerate: python3 scripts/generators/docs/generate.py eron
 -->
 
 ## SDK Configuration
@@ -23,7 +23,7 @@ from payments.generated import sdk_config_pb2, payment_pb2, events_pb2, payment_
 config = sdk_config_pb2.ConnectorConfig(
     options=sdk_config_pb2.SdkOptions(environment=sdk_config_pb2.Environment.SANDBOX),
     connector_config=payment_pb2.ConnectorSpecificConfig(
-        d24=payment_pb2.D24Config(
+        eron=payment_pb2.EronConfig(
             api_key=payment_methods_pb2.SecretString(value="YOUR_API_KEY"),
             key1=payment_methods_pb2.SecretString(value="YOUR_KEY1"),
             api_secret=payment_methods_pb2.SecretString(value="YOUR_API_SECRET"),
@@ -46,10 +46,10 @@ const { PaymentClient } = require('hyperswitch-prism');
 const { ConnectorConfig, Environment, Connector } = require('hyperswitch-prism').types;
 
 const config = ConnectorConfig.create({
-    connector: Connector.D24,
+    connector: Connector.Eron,
     environment: Environment.SANDBOX,
     auth: {
-        d24: {
+        eron: {
             apiKey: { value: 'YOUR_API_KEY' },
             key1: { value: 'YOUR_KEY1' },
             apiSecret: { value: 'YOUR_API_SECRET' },
@@ -71,7 +71,7 @@ val config = ConnectorConfig.newBuilder()
     .setOptions(SdkOptions.newBuilder().setEnvironment(Environment.SANDBOX).build())
     .setConnectorConfig(
         ConnectorSpecificConfig.newBuilder()
-            .setD24(D24Config.newBuilder()
+            .setEron(EronConfig.newBuilder()
                 .setApiKey(SecretString.newBuilder().setValue("YOUR_API_KEY").build())
                 .setKey1(SecretString.newBuilder().setValue("YOUR_KEY1").build())
                 .setApiSecret(SecretString.newBuilder().setValue("YOUR_API_SECRET").build())
@@ -95,7 +95,7 @@ use grpc_api_types::payments::connector_specific_config;
 
 let config = ConnectorConfig {
     connector_config: Some(ConnectorSpecificConfig {
-            config: Some(connector_specific_config::Config::D24(D24Config {
+            config: Some(connector_specific_config::Config::Eron(EronConfig {
                 api_key: Some(hyperswitch_masking::Secret::new("YOUR_API_KEY".to_string())),  // Authentication credential
                 key1: Some(hyperswitch_masking::Secret::new("YOUR_KEY1".to_string())),  // Authentication credential
                 api_secret: Some(hyperswitch_masking::Secret::new("YOUR_API_SECRET".to_string())),  // Authentication credential
@@ -131,19 +131,19 @@ Simple payment that authorizes and captures in one call. Use for immediate charg
 | `PENDING` | Payment processing — await webhook for final status before fulfilling |
 | `FAILED` | Payment declined — surface error to customer, do not retry without new details |
 
-**Examples:** [Python](../../examples/d24/d24.py#L91) · [JavaScript](../../examples/d24/d24.js) · [Kotlin](../../examples/d24/d24.kt#L73) · [Rust](../../examples/d24/d24.rs#L114)
+**Examples:** [Python](../../examples/eron/eron.py#L91) · [JavaScript](../../examples/eron/eron.js) · [Kotlin](../../examples/eron/eron.kt#L73) · [Rust](../../examples/eron/eron.rs#L114)
 
 ### Refund
 
 Return funds to the customer for a completed payment.
 
-**Examples:** [Python](../../examples/d24/d24.py#L110) · [JavaScript](../../examples/d24/d24.js) · [Kotlin](../../examples/d24/d24.kt#L117) · [Rust](../../examples/d24/d24.rs#L130)
+**Examples:** [Python](../../examples/eron/eron.py#L110) · [JavaScript](../../examples/eron/eron.js) · [Kotlin](../../examples/eron/eron.kt#L117) · [Rust](../../examples/eron/eron.rs#L130)
 
 ### Get Payment Status
 
 Retrieve current payment status from the connector.
 
-**Examples:** [Python](../../examples/d24/d24.py#L135) · [JavaScript](../../examples/d24/d24.js) · [Kotlin](../../examples/d24/d24.kt#L167) · [Rust](../../examples/d24/d24.rs#L153)
+**Examples:** [Python](../../examples/eron/eron.py#L135) · [JavaScript](../../examples/eron/eron.js) · [Kotlin](../../examples/eron/eron.kt#L167) · [Rust](../../examples/eron/eron.rs#L153)
 
 ## API Reference
 
@@ -271,7 +271,7 @@ Authorize a payment amount on a payment method. This reserves funds without capt
 | Seicomart | ⚠ |
 | Pay Easy | ⚠ |
 
-**Examples:** [Python](../../examples/d24/d24.py) · [TypeScript](../../examples/d24/d24.ts) · [Kotlin](../../examples/d24/d24.kt) · [Rust](../../examples/d24/d24.rs)
+**Examples:** [Python](../../examples/eron/eron.py) · [TypeScript](../../examples/eron/eron.ts) · [Kotlin](../../examples/eron/eron.kt) · [Rust](../../examples/eron/eron.rs)
 
 #### PaymentService.Get
 
@@ -282,7 +282,7 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/d24/d24.py) · [TypeScript](../../examples/d24/d24.ts#L163) · [Kotlin](../../examples/d24/d24.kt#L213) · [Rust](../../examples/d24/d24.rs)
+**Examples:** [Python](../../examples/eron/eron.py) · [TypeScript](../../examples/eron/eron.ts#L163) · [Kotlin](../../examples/eron/eron.kt#L213) · [Rust](../../examples/eron/eron.rs)
 
 #### PaymentService.Refund
 
@@ -293,7 +293,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/d24/d24.py) · [TypeScript](../../examples/d24/d24.ts#L172) · [Kotlin](../../examples/d24/d24.kt#L221) · [Rust](../../examples/d24/d24.rs)
+**Examples:** [Python](../../examples/eron/eron.py) · [TypeScript](../../examples/eron/eron.ts#L172) · [Kotlin](../../examples/eron/eron.kt#L221) · [Rust](../../examples/eron/eron.rs)
 
 ### Refunds
 
@@ -306,4 +306,4 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/d24/d24.py) · [TypeScript](../../examples/d24/d24.ts#L181) · [Kotlin](../../examples/d24/d24.kt#L231) · [Rust](../../examples/d24/d24.rs)
+**Examples:** [Python](../../examples/eron/eron.py) · [TypeScript](../../examples/eron/eron.ts#L181) · [Kotlin](../../examples/eron/eron.kt#L231) · [Rust](../../examples/eron/eron.rs)
