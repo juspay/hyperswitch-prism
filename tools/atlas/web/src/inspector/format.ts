@@ -1,4 +1,4 @@
-import type { Format, Src } from '../types'
+import type { Ev, Format, Src } from '../types'
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -19,6 +19,14 @@ const decode = (s: string) => {
   } catch {
     return s
   }
+}
+
+/**
+ * The shown URL's badge (M1). The probe ran with the development config, so its URL is verbatim in development
+ * ("ran"); re-based onto another environment's config it is "declared"; unmatched, it is the probe's own ("ran").
+ */
+export function urlEv(rebased: boolean, env: string): Ev {
+  return rebased && env !== 'development' ? 'declared' : 'ran'
 }
 
 /** An x-www-form-urlencoded body as decoded `key = value` lines. */

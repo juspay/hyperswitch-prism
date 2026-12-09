@@ -12,8 +12,10 @@ const type = (id: string, family: PaymentType['family'], steps: string[], side_s
   signal: { identifiers: [], station: 'PaymentService.Authorize', missing: 'same' }, derived_from: null, patch: {},
   patch_station: 'PaymentService.Authorize', verified_by: { regression: [], e2e: [] }, note: '', named: true, ev: 'declared',
 })
-const at = (status: ConnectorStation['status'], pms: ConnectorStation['pms'] = null): ConnectorStation => ({
-  status, reason: '', ev: 'ran', src: null, http_method: 'POST', format: 'json', probe: null, pms, probe_gaps: null,
+// A station as the model emits it: pm_states for a pm-aware one, else one state
+const at = (status: ConnectorStation['status'], pm_states: ConnectorStation['pm_states'] = null): ConnectorStation => ({
+  status, reason: '', ev: 'ran', src: null, http_method: 'POST', format: 'json', probe: null, pms: pm_states && {},
+  probe_gaps: null, pm_states, state: pm_states ? null : status === 'implemented' ? 'works' : 'no',
 })
 const connector = (id: string, c: Partial<Connector>): Connector => ({
   id, name: id, kind: 'payment', authenticator: false, src: SRC,
@@ -51,12 +53,12 @@ const atlas: Atlas = {
   pm_families: [],
   connectors: [
     connector('alpha', {
-      stations: { [AUTH]: at('implemented', { Card: 'supported' }), [CAPTURE]: at('stub') },
+      stations: { [AUTH]: at('implemented', { Card: 'works' }), [CAPTURE]: at('stub') },
       support: { auto: { Card: 'works' }, manual: { Card: 'no' }, threeds: { Card: 'same' } },
       reasons: {
-        auto: { Card: { text: '', station: null } },
-        manual: { Card: { text: 'Capture: stub', station: CAPTURE } },
-        threeds: { Card: { text: 'not read', station: AUTH } },
+        auto: { Card: { text: '', station: null, ev: 'ran', src: null } },
+        manual: { Card: { text: 'Capture: stub', station: CAPTURE, ev: 'ran', src: null } },
+        threeds: { Card: { text: 'not read', station: AUTH, ev: 'ran', src: null } },
       },
       type_steps: { auto: [AUTH], manual: [AUTH, CAPTURE], threeds: [AUTH, CAPTURE] },
     }),
@@ -64,9 +66,9 @@ const atlas: Atlas = {
       stations: { [AUTH]: at('stub') },
       support: { auto: { Card: 'no' }, manual: { Card: 'no' }, threeds: { Card: 'no' } },
       reasons: {
-        auto: { Card: { text: 'stub', station: AUTH } },
-        manual: { Card: { text: 'stub', station: AUTH } },
-        threeds: { Card: { text: 'stub', station: AUTH } },
+        auto: { Card: { text: 'stub', station: AUTH, ev: 'ran', src: null } },
+        manual: { Card: { text: 'stub', station: AUTH, ev: 'ran', src: null } },
+        threeds: { Card: { text: 'stub', station: AUTH, ev: 'ran', src: null } },
       },
       type_steps: { auto: [AUTH], manual: [AUTH, CAPTURE], threeds: [AUTH, CAPTURE] },
     }),
@@ -99,6 +101,15 @@ describe('layoutMetro', () => {
     const b = layoutMetro(atlas, { ...base, connector: 'beta' })
     expect(mark(b, 'manual', AUTH)?.state).toBe('no')
     expect(mark(b, 'manual', CAPTURE)?.state).toBeUndefined()
+  })
+
+  it('mutes only the steps after a ✕, never the ones before it (I6)', () => {
+    const l = layoutMetro(atlas, { ...base, connector: 'alpha' }) // alpha manual: Authorize ran, ✕ at Capture
+    expect(mark(l, 'manual', AUTH)).toMatchObject({ state: undefined, muted: false })
+    expect(mark(l, 'manual', CAPTURE)).toMatchObject({ state: 'no', muted: false })
+    const b = layoutMetro(atlas, { ...base, connector: 'beta' }) // beta manual: ✕ at Authorize, Capture never reached
+    expect(mark(b, 'manual', CAPTURE)?.muted).toBe(true)
+    expect(mark(l, 'auto', AUTH)?.muted).toBe(false)
   })
 
   it("marks the signal station 'same' when rolled up same", () => {

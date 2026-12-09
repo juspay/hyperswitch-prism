@@ -281,7 +281,7 @@ function RowLine({ layer, row, atlas, l, sideLabel, opacity, onHover, stationLab
     return (
       <g opacity={opacity} {...hover} style={{ transition: 'opacity 120ms' }}>
         {marks.map(m => (
-          <MarkGlyph key={m.station} m={m} color={color} muted={!!row.state && !m.state} selected={selected === m.station} open={() => open(m)}
+          <MarkGlyph key={m.station} m={m} color={color} muted={m.muted} selected={selected === m.station} open={() => open(m)}
             label={`${row.label} at ${stationLabel.get(m.station) ?? m.station}: ${
               m.state ? STATE_LABEL[m.state] : m.optional ? 'optional step' : 'stop'}${
               m.state && m.state !== 'works' && row.reason ? `. ${row.reason}` : ''}`} />
@@ -353,7 +353,7 @@ function MarkGlyph({ m, color, label, selected, muted, open }: {
   color: string
   label: string
   selected: boolean
-  muted?: boolean // a step after where the connector stops: nothing ran there
+  muted?: boolean // a step after where the connector stops (Mark.muted)
   open: () => void
 }) {
   return (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { codeLinks, formLines, prettyBody, sampleKey, swapBase } from './format'
+import { codeLinks, formLines, prettyBody, sampleKey, swapBase, urlEv } from './format'
 
 describe('sampleKey', () => {
   it('keeps the selected pm even when it has no sample, never falling back to another pm', () => {
@@ -49,5 +49,13 @@ describe('codeLinks', () => {
       github: 'https://github.com/juspay/hyperswitch-prism/blob/abc/a/b.rs#L7',
       vscode: 'vscode://file/repo/a/b.rs:7',
     })
+  })
+})
+
+describe('urlEv', () => {
+  it('badges the development URL ran: the probe sent it verbatim (M1)', () => {
+    expect(urlEv(true, 'development')).toBe('ran')
+    expect(urlEv(true, 'sandbox')).toBe('declared')
+    expect(urlEv(false, 'production')).toBe('ran')
   })
 })

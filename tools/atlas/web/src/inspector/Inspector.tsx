@@ -5,7 +5,7 @@ import { pmState, stationState } from '../support'
 import type { Atlas, Connector, ConnectorStation, Detail, Ev as Evidence, PaymentType, Src, Station } from '../types'
 import { Ev } from '../ui/Ev'
 import { STATE_LABEL, StateGlyph } from '../ui/StateGlyph'
-import { codeLinks, prettyBody, sampleKey, swapBase } from './format'
+import { codeLinks, prettyBody, sampleKey, swapBase, urlEv } from './format'
 
 declare const __REPO_DIR__: string
 
@@ -206,10 +206,11 @@ function CallTab({ atlas, st, con, type, pm }: { atlas: Atlas; st: Station; con?
       {type && (
         <Section title={type.name}>
           {support && (
-            <Fact k={con!.name} ev={type.ev}>
+            <Fact k={con!.name} ev={reason?.ev}>
               <span className="flex items-center gap-1.5"><StateGlyph state={support} />{STATE_LABEL[support]}{typePm !== pm && ` (judged as ${typePm})`}</span>
               {reason?.text && <span className="mt-1 block text-ink-2"><Clamp text={reason.text} />
                 {reason.station && <span className="text-muted"> At {stationName(reason.station)}.</span>}</span>}
+              {reason?.src && <span className="mt-1 block"><CodeRef src={reason.src} build={atlas.build} /></span>}
             </Fact>
           )}
           <Fact k="Signal" ev={type.ev}>
@@ -218,6 +219,15 @@ function CallTab({ atlas, st, con, type, pm }: { atlas: Atlas; st: Station; con?
                 If the connector reads none of them it is {STATE_LABEL[type.signal.missing]}.</>
               : 'No identifying fields: it is a base type.'}
           </Fact>
+          {con && type.signal.identifiers.map(i => {
+            const sig = con.signals[i]
+            return sig && (
+              <Fact key={i} k={i} ev={sig.ev}>
+                {sig.read ? 'read' : sig.refused ? 'refused' : 'not named in code'}
+                {sig.src && <span className="mt-0.5 block"><CodeRef src={sig.src} build={atlas.build} /></span>}
+              </Fact>
+            )
+          })}
           {type.patch_station === st.id && (
             <Fact k="Patch keys" ev={type.ev}><Mono>{Object.keys(type.patch).join(', ') || 'none'}</Mono></Fact>
           )}
@@ -293,7 +303,7 @@ function RequestTab({ atlas, st, con, pm }: { atlas: Atlas; st: Station; con?: C
       {pmSelect}
       <Section title={`Request, ${env}`}>
         <Fact k="Method" ev={cs?.http_method ? cs.ev : 'ran'}><Mono>{method}</Mono></Fact>
-        <Fact k="URL" ev={match ? 'declared' : 'ran'}>
+        <Fact k="URL" ev={urlEv(!!match, env)}>
           <Mono>{url}</Mono>
           {url.includes('{{') && <span className="mt-0.5 block text-[13px] text-muted">Templated per merchant: the {'{{…}}'} part comes from the merchant's account.</span>}
           {!match && <span className="mt-0.5 block text-[13px] text-muted">As the probe sent it: its base didn't match the {env} config.</span>}
@@ -367,7 +377,7 @@ function TestsTab({ st, con, type }: { st: Station; con?: Connector; type?: Paym
   return (
     <>
       <Section title="Regression suite">
-        <Fact k="Suite" ev="tested">{suite ? <Mono>{suite}</Mono> : 'none for this call'}</Fact>
+        <Fact k="Suite" ev={suite ? 'tested' : undefined}>{suite ? <Mono>{suite}</Mono> : 'none for this call'}</Fact>
         {suite && con && (
           <Fact k={con.name} ev="declared">
             {con.supported_suites.includes(suite) ? 'runs this suite' : 'does not list this suite in its spec'}

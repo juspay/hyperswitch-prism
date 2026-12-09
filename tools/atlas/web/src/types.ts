@@ -128,11 +128,16 @@ export interface ConnectorStation {
   probe: ProbeStatus | null // the probe's "default" entry; null for pm-aware flows (Authorize, Tokenize)
   pms: Record<string, ProbeStatus> | null // pm-aware flows only: the probe status per payment method
   probe_gaps: string[] | null // pm-aware flows only: refusals the probe can't judge. Show "?", never "✕".
+  // The model's state here (model.station_state, the same rule the roll-up reads). Views show these, never re-derive.
+  state: SupportState | null // non-pm stations; null for pm-aware ones
+  pm_states: Record<string, SupportState> | null // pm-aware stations: per probed pm
 }
 
 export interface Reason {
   text: string // "" for works
   station: string | null // failing station (no), signal station (same), first unconfirmed step (unknown)
+  ev: Ev // what decided this cell: ran (probe steps alone), declared (a signal reference), inferred (a convergence)
+  src: Src | null // the code line that decided it, when one did
 }
 
 export interface Connector {
@@ -155,7 +160,7 @@ export interface Connector {
   supported_suites: string[] // regression suites "Service/Rpc" its spec lists
   stations: Record<string, ConnectorStation>
   // does its code read each signal identifier; refused: every code reference only returns a not-supported error
-  signals: Record<string, { read: boolean; refused: boolean; ev: Ev }>
+  signals: Record<string, { read: boolean; refused: boolean; ev: Ev; src: Src | null }>
   support: Record<string, Record<string, SupportState>> // type id -> pm -> state
   reasons: Record<string, Record<string, Reason>> // type id -> pm -> why
   type_steps: Record<string, string[]> // type id -> its stations for this connector (pre-steps + steps)
@@ -171,6 +176,7 @@ export type WarningKind =
   | 'unmapped_marker'
   | 'unmapped_probe_flow'
   | 'unprobed_authenticator'
+  | 'unprobed_connector'
 
 export interface Warning {
   kind: WarningKind

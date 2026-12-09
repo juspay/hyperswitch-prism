@@ -54,6 +54,7 @@ export interface Mark {
   y: number
   state?: SupportState
   optional: boolean
+  muted?: boolean // a step after where the connector stops (a no / unknown row): nothing is known to run there
 }
 
 export interface MetroLayout {
@@ -117,17 +118,19 @@ export function layoutMetro(a: Atlas, o: MetroOptions): MetroLayout {
       : t.steps.map(s => ({ station: s.station, optional: !!s.optional }))
 
     let states: (SupportState | undefined)[] = steps.map(() => undefined)
+    let stopsAt = Infinity // index of the step a no / unknown row stops at; marks after it are muted
     const state = scored?.support[t.id]?.[pm]
     if (scored && state) {
       const reason = scored.reasons[t.id]?.[pm]
       row.state = state
       row.reason = reason?.text
       const at = reason?.station ? steps.findIndex(s => s.station === reason.station) : -1
+      if (state === 'no' || state === 'unknown') stopsAt = at
       states = steps.map((_, i) => {
         if (state === 'works') return 'works'
         if (state === 'same') return i === at ? 'same' : 'works'
-        // no / unknown: the station it stops at; after it nothing ran. Before a "no" a step may still be unconfirmed,
-        // so only an "unknown" (the first unconfirmed step) vouches for the steps before it.
+        // no / unknown: the station it stops at. Before a "no" a step may still be unconfirmed, so only an "unknown"
+        // (the first unconfirmed step) vouches for the steps before it; the others are plain stops, not muted (I6).
         if (i === at) return state
         return i < at && state === 'unknown' ? 'works' : undefined
       })
@@ -143,7 +146,8 @@ export function layoutMetro(a: Atlas, o: MetroOptions): MetroLayout {
 
     const own = steps.flatMap((s, i) => {
       const x = xOf.get(s.station)
-      return x === undefined ? [] : [{ typeId: t.id, station: s.station, x, y: rowY, state: states[i], optional: s.optional }]
+      return x === undefined ? [] : [{ typeId: t.id, station: s.station, x, y: rowY, state: states[i], optional: s.optional,
+        muted: i > stopsAt }]
     })
     marks.push(...own)
 

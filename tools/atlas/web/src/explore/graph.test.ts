@@ -12,8 +12,10 @@ const type = (id: string, steps: PaymentType['steps']): PaymentType => ({
   signal: { identifiers: [], station: 'PaymentService.Authorize', missing: 'same' }, derived_from: null, patch: {},
   patch_station: 'PaymentService.Authorize', verified_by: { regression: [], e2e: [] }, note: '', named: true, ev: 'declared',
 })
-const at = (status: ConnectorStation['status'], pms: ConnectorStation['pms'] = null, probe_gaps: string[] | null = null): ConnectorStation => ({
-  status, reason: '', ev: 'ran', src: null, http_method: 'POST', format: 'json', probe: null, pms, probe_gaps,
+// A station as the model emits it: pm_states for a pm-aware one, else one state
+const at = (status: ConnectorStation['status'], pm_states: ConnectorStation['pm_states'] = null): ConnectorStation => ({
+  status, reason: '', ev: 'ran', src: null, http_method: 'POST', format: 'json', probe: null, pms: pm_states && {},
+  probe_gaps: null, pm_states, state: pm_states ? null : status === 'implemented' ? 'works' : 'no',
 })
 const connector = (id: string, c: Partial<Connector>): Connector => ({
   id, name: id, kind: 'payment', authenticator: false, src: SRC,
@@ -49,7 +51,7 @@ const atlas = {
       formats: ['form', 'json'],
       stations: {
         // ApplePay is a probe gap: not "works", so no wallet edge; UpiCollect is refused
-        'PaymentService.Authorize': at('implemented', { Card: 'supported', ApplePay: 'supported', UpiCollect: 'not_supported' }, ['ApplePay']),
+        'PaymentService.Authorize': at('implemented', { Card: 'works', ApplePay: 'unknown', UpiCollect: 'no' }),
         'PaymentService.Capture': at('stub'),
         'DisputeService.Defend': at('unsupported'),
       },

@@ -8,8 +8,10 @@ const type = (id: string, pms: string[]): PaymentType => ({
   signal: { identifiers: [], station: 'PaymentService.Authorize', missing: 'same' }, derived_from: null, patch: {},
   patch_station: 'PaymentService.Authorize', verified_by: { regression: [], e2e: [] }, note: '', named: true, ev: 'declared',
 })
-const auth = (pms: ConnectorStation['pms'], probe_gaps: string[] | null = null): ConnectorStation => ({
-  status: 'implemented', reason: '', ev: 'ran', src: null, http_method: 'POST', format: 'json', probe: null, pms, probe_gaps,
+// Authorize as the model emits it: per-pm states, a probe gap already "unknown"
+const auth = (pm_states: ConnectorStation['pm_states']): ConnectorStation => ({
+  status: 'implemented', reason: '', ev: 'ran', src: null, http_method: 'POST', format: 'json', probe: null, pms: {},
+  probe_gaps: null, state: null, pm_states,
 })
 const connector = (id: string, support: Record<string, Record<string, SupportState>>, c: Partial<Connector> = {}): Connector => ({
   id, name: id.toUpperCase(), kind: 'payment', authenticator: false, src: SRC,
@@ -27,11 +29,11 @@ const atlas = {
   ],
   connectors: [
     connector('bravo', { auto: { Card: 'no' }, wallet: { ApplePay: 'works', GooglePay: 'no' } },
-      { stations: { 'PaymentService.Authorize': auth({ Card: 'not_implemented', ApplePay: 'supported' }) } }),
+      { stations: { 'PaymentService.Authorize': auth({ Card: 'no', ApplePay: 'works' }) } }),
     connector('alpha', { auto: { Card: 'works' }, wallet: { ApplePay: 'unknown', GooglePay: 'works' } },
-      { stations: { 'PaymentService.Authorize': auth({ Card: 'supported', ApplePay: 'not_supported' }, ['ApplePay']) } }),
+      { stations: { 'PaymentService.Authorize': auth({ Card: 'works', ApplePay: 'unknown' }) } }),
     connector('charlie', { auto: { Card: 'works' }, wallet: { ApplePay: 'works', GooglePay: 'works' } },
-      { stations: { 'PaymentService.Authorize': auth({ Card: 'supported', GooglePay: 'supported' }) } }),
+      { stations: { 'PaymentService.Authorize': auth({ Card: 'works', GooglePay: 'works' }) } }),
     connector('netcetera', {}, { authenticator: true, kind: 'authenticator' }),
   ],
 } as unknown as Atlas
