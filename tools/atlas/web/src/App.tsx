@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
 import { ConnectorCard } from './connector/ConnectorCard'
 import { Coverage } from './coverage/Coverage.tsx' // explicit: coverage.ts beside it differs only in case
 import { loadAtlas } from './data'
@@ -7,6 +7,8 @@ import { Inspector } from './inspector/Inspector'
 import { Metro } from './metro/Metro'
 import type { Atlas } from './types'
 import { TopBar } from './ui/TopBar'
+
+const Explore = lazy(() => import('./explore/Explore')) // cytoscape stays out of the main chunk
 
 export default function App() {
   const [atlas, setAtlas] = useState<Atlas>()
@@ -34,11 +36,15 @@ function Shell({ atlas }: { atlas: Atlas }) {
       <TopBar atlas={atlas} />
       <div className="flex min-h-0 flex-1">
         <main key={view} className="min-w-0 flex-1 overflow-auto">{/* key: a view switch starts at the top */}
-          <div role="tabpanel" id="view-panel" aria-labelledby={`tab-${view}`}>
+          <div role="tabpanel" id="view-panel" aria-labelledby={`tab-${view}`} className={view === 'explore' ? 'h-full' : undefined}>
             {view === 'metro' && con && <ConnectorCard atlas={atlas} connector={con} />}
             {view === 'metro' && <Metro atlas={atlas} />}
             {view === 'coverage' && <Coverage atlas={atlas} />}
-            {view === 'explore' && <Notice title="Explore">The knowledge graph of calls, types and connectors lands here.</Notice>}
+            {view === 'explore' && (
+              <Suspense fallback={<Notice title="Loading the graph…" />}>
+                <Explore atlas={atlas} />
+              </Suspense>
+            )}
           </div>
         </main>
         {station && <Inspector atlas={atlas} station={station} />}
