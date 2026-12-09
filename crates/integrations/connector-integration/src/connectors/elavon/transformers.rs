@@ -5,7 +5,7 @@ use common_enums::{
     AttemptStatus, AuthorizationStatus, CaptureMethod, Currency, FutureUsage, TransactionStatus,
 };
 use common_utils::{
-    consts::NO_ERROR_CODE,
+    consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     types::{SemanticVersion, StringMajorUnit},
 };
 use domain_types::{
@@ -3067,27 +3067,21 @@ impl TryFrom<ResponseRouterData<ElavonEfsTokenResponse, Self>>
         let token = response
             .ssl_3ds2_token
             .filter(|token| !token.peek().trim().is_empty());
-        if token.is_none() {
-            if response.ssl_3ds2_error.is_none() {
-                return Ok(Self {
-                    response: Err(ErrorResponse {
-                        status_code: item.http_code,
-                        code: response
-                            .error_code
-                            .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
-                        message: response
-                            .error_message
-                            .unwrap_or_else(|| "Elavon EFSTOKEN returned no token".to_string()),
-                        reason: response.error_name,
-                        ..Default::default()
-                    }),
-                    ..item.router_data
-                });
-            }
-            tracing::info!(
-                ssl_3ds2_error = ?response.ssl_3ds2_error,
-                "Elavon EFSTOKEN returned no token; 3DS2 is not available on this terminal"
-            );
+        if token.is_none() && response.ssl_3ds2_error.is_none() {
+            return Ok(Self {
+                response: Err(ErrorResponse {
+                    status_code: item.http_code,
+                    code: response
+                        .error_code
+                        .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+                    message: response
+                        .error_message
+                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+                    reason: response.error_name,
+                    ..Default::default()
+                }),
+                ..item.router_data
+            });
         }
         let expires_in = response
             .ssl_3ds2_exp
@@ -3417,7 +3411,7 @@ impl ElavonThreeDsError {
             code: self.error_code.unwrap_or_else(|| NO_ERROR_CODE.to_string()),
             message: self
                 .error_description
-                .unwrap_or_else(|| "Elavon 3DS error".to_string()),
+                .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
             reason: self.error_detail,
             // An EMV error message is an integration problem, not an issuer decision.
             attempt_status: None,
