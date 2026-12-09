@@ -47,6 +47,10 @@ use domain_types::{
     },
     router_request_types::VerifyWebhookSourceRequestData,
     router_response_types::VerifyWebhookSourceResponseData,
+    settlement::settlement_types::{
+        GetBatchRequest, GetBatchResponse, SettleBatchRequest, SettleBatchResponse,
+        SettlementFlowData,
+    },
     surcharge::surcharge_types::{
         SurchargeCalculateRequest, SurchargeCalculateResponse, SurchargeFlowData,
         SurchargePaymentSucceededRequest, SurchargePaymentSucceededResponse,
@@ -151,6 +155,11 @@ pub trait SurchargeServiceTrait:
 {
 }
 
+pub trait SettlementServiceTrait:
+    ConnectorCommon + ValidationTrait + SettleBatchV2 + GetBatchV2
+{
+}
+
 pub trait FrmServiceTrait:
     ConnectorCommon
     + ValidationTrait
@@ -223,6 +232,8 @@ pub trait AuthenticatorServiceTrait<T: PaymentMethodDataTypes>:
 pub type BoxedConnector<T> = Box<&'static (dyn ConnectorServiceTrait<T> + Sync)>;
 
 pub type BoxedSurchargeConnector = Box<&'static (dyn SurchargeServiceTrait + Sync)>;
+
+pub type BoxedSettlementConnector = Box<&'static (dyn SettlementServiceTrait + Sync)>;
 
 pub type BoxedFrmConnector = Box<&'static (dyn FrmServiceTrait + Sync)>;
 
@@ -974,6 +985,26 @@ pub trait SurchargeRefundSucceededV2:
     SurchargeFlowData,
     SurchargeRefundSucceededRequest,
     SurchargeRefundSucceededResponse,
+>
+{
+}
+
+pub trait SettleBatchV2:
+    ConnectorIntegrationV2<
+    connector_flow::SettleBatch,
+    SettlementFlowData,
+    SettleBatchRequest,
+    SettleBatchResponse,
+>
+{
+}
+
+pub trait GetBatchV2:
+    ConnectorIntegrationV2<
+    connector_flow::GetBatch,
+    SettlementFlowData,
+    GetBatchRequest,
+    GetBatchResponse,
 >
 {
 }

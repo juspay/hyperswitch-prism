@@ -11,8 +11,8 @@ use common_utils::{
 };
 use domain_types::{
     connector_flow::{
-        Authorize, Capture, IncrementalAuthorization, PSync, Refund, RepeatPayment, SetupMandate,
-        Void, VoidPC, VoidPostRefund,
+        Authorize, Capture, GetBatch, IncrementalAuthorization, PSync, Refund, RepeatPayment,
+        SettleBatch, SetupMandate, Void, VoidPC, VoidPostRefund,
     },
     connector_types::{
         AdditionalConnectorDetails, MandateReference, MandateReferenceId, PaymentFlowData,
@@ -30,6 +30,11 @@ use domain_types::{
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_request_types::{AuthenticationData, RefundSyncIntegrityObject},
+    settlement::settlement_types::{
+        BatchSettlementStatus, BatchTotalsSummary, GetBatchRequest, GetBatchResponse,
+        SettleBatchRequest, SettleBatchResponse, SettlementFlowData, SettlementTotals,
+        SettlementTotalsEntry,
+    },
     utils::{get_card_issuer, CardIssuer},
 };
 use error_stack::ResultExt;
@@ -5158,6 +5163,513 @@ impl TryFrom<ResponseRouterData<WorldpayraftIncrementalAuthorizationResponse, Se
         // A failed increase leaves the original authorization in place.
         Ok(Self {
             response: result,
+            ..item.router_data
+        })
+    }
+}
+
+// =============================================================================
+// SETTLEMENT (Store Close / Store Totals)
+// =============================================================================
+//
+// RAFT exposes batch settlement through two endpoints that share one request
+// shape and one response shape:
+//   - POST /store/close  ({"storeclose": {...}})  -> SettleBatch
+//   - POST /store/totals ({"storetotals": {...}}) -> GetBatch
+//
+// Only WorldPayMerchantID, APITransactionID and LocalDateTime are required.
+// TerminalData.TerminalNumber is optional and defaults to the MID; it is sent
+// only when the caller supplies a terminal_id.
+//
+// Status mapping (verified against cert on 2026-12-07):
+//   Store Close  0000/000            -> Closed
+//   Store Close  0004/000F/011       -> NoOpenBatch  ("UNABLE TO LOCATE ANY LANES TO SETTLE")
+//   Store Close  other failure       -> Failed       (5xx -> Unknown, applied at the domain layer)
+//   Store Totals 0000/000 + totals   -> Open
+//   Store Totals 0000/000 no totals  -> NoOpenBatch  (empty batch)
+//
+// RAFT Store Close returns no BatchNumber, so connector_batch_id stays None and
+// RAFTTransactionID is surfaced as connector_settlement_id.
+
+/// "UNABLE TO LOCATE ANY LANES TO SETTLE": no open batch to close.
+const SETTLEMENT_NO_OPEN_BATCH_REASON_CODE: &str = "000F";
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WorldpayraftTerminalNumber {
+    #[serde(rename = "TerminalNumber")]
+    pub terminal_number: String,
+}
+
+/// Shared inner body for Store Close and Store Totals.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WorldpayraftSettlementInner {
+    #[serde(rename = "WorldPayMerchantID")]
+    pub world_pay_merchant_id: Secret<String>,
+    #[serde(rename = "APITransactionID")]
+    pub api_transaction_id: String,
+    pub local_date_time: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_data: Option<WorldpayraftTerminalNumber>,
+}
+
+impl WorldpayraftSettlementInner {
+    fn new(merchant_id: Secret<String>, reference_id: &str, terminal_id: Option<&str>) -> Self {
+        Self {
+            world_pay_merchant_id: merchant_id,
+            api_transaction_id: truncate_api_transaction_id(reference_id),
+            local_date_time: get_local_datetime(),
+            terminal_data: terminal_id
+                .map(str::trim)
+                .filter(|terminal| !terminal.is_empty())
+                .map(|terminal| WorldpayraftTerminalNumber {
+                    terminal_number: terminal.to_string(),
+                }),
+        }
+    }
+}
+
+/// `{ "storeclose": { ... } }` -> POST /store/close
+#[derive(Debug, Serialize)]
+pub struct WorldpayraftStoreCloseRequest {
+    pub storeclose: WorldpayraftSettlementInner,
+}
+
+/// `{ "storetotals": { ... } }` -> POST /store/totals
+#[derive(Debug, Serialize)]
+pub struct WorldpayraftStoreTotalsRequest {
+    pub storetotals: WorldpayraftSettlementInner,
+}
+
+/// SettlementData block; carries the business settlement date.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WorldpayraftSettlementData {
+    pub settlement_date: Option<String>,
+    pub settlement_network: Option<String>,
+}
+
+/// Inner fields shared by storecloseresponse and storetotalsresponse.
+///
+/// StoreTotalsData is a flat map of `AMT-<Product>` / `CTR-<Product>` string
+/// pairs. It is absent when the batch is empty.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WorldpayraftSettlementResponseInner {
+    pub return_code: String,
+    pub reason_code: Option<String>,
+    pub return_text: Option<String>,
+    pub response_code: String,
+    pub error_information: Option<WorldpayraftErrorInformation>,
+    pub reference_trace_numbers: Option<WorldpayraftResponseTraceNumbers>,
+    pub settlement_data: Option<WorldpayraftSettlementData>,
+    #[serde(rename = "StoreTotalsData")]
+    pub store_totals_data: Option<std::collections::HashMap<String, String>>,
+    #[serde(rename = "APITransactionID")]
+    pub api_transaction_id: Option<String>,
+}
+
+impl From<&WorldpayraftSettlementResponseInner> for WorldpayraftErrorResponse {
+    fn from(response: &WorldpayraftSettlementResponseInner) -> Self {
+        Self {
+            return_code: Some(response.return_code.clone()),
+            reason_code: response.reason_code.clone(),
+            return_text: response.return_text.clone(),
+            response_code: Some(response.response_code.clone()),
+            error_information: response.error_information.clone(),
+        }
+    }
+}
+
+impl WorldpayraftSettlementResponseInner {
+    fn is_success(&self) -> bool {
+        self.return_code == RETURN_CODE_SUCCESS && self.response_code == RESPONSE_CODE_SUCCESS
+    }
+
+    /// `0004` return + `000F` reason: RAFT found no open batch to settle.
+    fn is_no_open_batch(&self) -> bool {
+        self.reason_code.as_deref() == Some(SETTLEMENT_NO_OPEN_BATCH_REASON_CODE)
+    }
+
+    fn raft_transaction_id(&self) -> Option<String> {
+        self.reference_trace_numbers
+            .as_ref()
+            .and_then(WorldpayraftResponseTraceNumbers::connector_transaction_id)
+    }
+
+    fn settlement_date(&self) -> Option<String> {
+        self.settlement_data
+            .as_ref()
+            .and_then(|data| data.settlement_date.clone())
+            .map(|date| normalize_settlement_date(&date))
+    }
+
+    fn totals(&self) -> Option<SettlementTotals> {
+        let totals = self
+            .store_totals_data
+            .as_ref()
+            .map(parse_store_totals)
+            .unwrap_or_default();
+        (totals.summary.is_some() || !totals.breakdown.is_empty()).then_some(totals)
+    }
+}
+
+/// `YYYYMMDD` -> `YYYY-MM-DD`; pass anything else through unchanged.
+fn normalize_settlement_date(date: &str) -> String {
+    if date.len() == 8 && date.chars().all(|c| c.is_ascii_digit()) {
+        format!("{}-{}-{}", &date[0..4], &date[4..6], &date[6..8])
+    } else {
+        date.to_string()
+    }
+}
+
+/// Extract the card network from a product token, or None for an aggregate.
+fn split_product_network(product: &str) -> Option<CardNetwork> {
+    let network = match product {
+        p if p.starts_with("Visa") => CardNetwork::Visa,
+        p if p.starts_with("Mcrd") || p.starts_with("MasterCard") => CardNetwork::Mastercard,
+        p if p.starts_with("Amex") => CardNetwork::AmericanExpress,
+        p if p.starts_with("Discover") => CardNetwork::Discover,
+        p if p.starts_with("Jcbc") || p.starts_with("Jcb") => CardNetwork::JCB,
+        p if p.starts_with("Diners") => CardNetwork::DinersClub,
+        _ => return None,
+    };
+    Some(network)
+}
+
+/// Strip the leading network prefix to find the metric (Sales / Refunds).
+fn product_metric(product: &str) -> String {
+    for prefix in [
+        "VisaRefunds",
+        "VisaSales",
+        "McrdRefunds",
+        "McrdSales",
+        "AmexRefunds",
+        "AmexSales",
+        "DiscoverRefunds",
+        "DiscoverSales",
+        "JcbcRefunds",
+        "JcbcSales",
+        "CcRefunds",
+        "CcSales",
+        "DebitRefunds",
+        "DebitSales",
+    ] {
+        if product == prefix {
+            return if prefix.ends_with("Refunds") {
+                "refunds".to_string()
+            } else {
+                "sales".to_string()
+            };
+        }
+    }
+    if product.ends_with("Refunds") {
+        "refunds".to_string()
+    } else if product.ends_with("Sales") {
+        "sales".to_string()
+    } else {
+        product.to_string()
+    }
+}
+
+/// Parse the flat `AMT-<Product>` / `CTR-<Product>` map into summary + breakdown.
+///
+/// The RAFT store-totals response carries no currency anywhere (verified against
+/// the cert on 2026-12-08: the response has no `Currency` field and no ISO code
+/// such as `840`/`USD`), so the connector must supply one. Native RAFT is
+/// Worldpay's US acquiring product (served from the legacy `ws-cert.vantiv.com`
+/// platform) and its documented default currency is USD with amounts in cents,
+/// so USD is the correct default here. RAFT is not strictly USD-only (the sale
+/// API exposes `AcquirerCurrencyCode`); if multi-currency settlement is ever
+/// needed, derive this from the batch instead of hardcoding it. USD's two
+/// decimal places drive the major -> minor conversion below.
+const RAFT_SETTLEMENT_CURRENCY: common_enums::Currency = common_enums::Currency::USD;
+
+/// Convert a RAFT major-unit amount string (e.g. "1992.25", "-2.00") into USD
+/// minor units (199225, -200). Returns `None` if the string is not a decimal.
+/// Values beyond two decimal places are truncated; RAFT always reports two.
+fn major_string_to_minor_usd(amount: &str) -> Option<MinorUnit> {
+    let amount = amount.trim();
+    let (negative, digits) = match amount.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, amount.trim_start_matches('+')),
+    };
+    let (int_part, frac_part) = match digits.split_once('.') {
+        Some((int_part, frac_part)) => (int_part, frac_part),
+        None => (digits, ""),
+    };
+    if int_part.is_empty() && frac_part.is_empty() {
+        return None;
+    }
+    if !int_part.chars().all(|c| c.is_ascii_digit())
+        || !frac_part.chars().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    // USD: two decimal places. Pad or truncate the fraction to exactly two.
+    let mut frac = frac_part.to_string();
+    frac.truncate(2);
+    while frac.len() < 2 {
+        frac.push('0');
+    }
+    let combined = format!("{int_part}{frac}");
+    let magnitude = combined.parse::<i64>().ok()?;
+    Some(MinorUnit::new(if negative {
+        -magnitude
+    } else {
+        magnitude
+    }))
+}
+
+/// The `Cc*` aggregate lines (all credit cards combined) become the headline
+/// summary: `CcSales` -> gross sales, `CcRefunds` -> gross refunds. RAFT reports
+/// no net amount; the connector stamps USD as the settlement currency. The
+/// per-network lines (Visa, Mcrd, Amex, Discover, ...) become the breakdown.
+/// Aggregate and per-network lines overlap, so the aggregate is NOT repeated in
+/// the breakdown. Amounts are converted from RAFT's major-unit strings to USD
+/// minor units; counts are passed through as RAFT reports them.
+fn parse_store_totals(data: &std::collections::HashMap<String, String>) -> SettlementTotals {
+    use std::collections::BTreeMap;
+
+    // product token -> (raw major-unit amount string, count)
+    let mut products: BTreeMap<String, (Option<String>, Option<i64>)> = BTreeMap::new();
+
+    for (key, value) in data {
+        if let Some(product) = key.strip_prefix("AMT-") {
+            products.entry(product.to_string()).or_default().0 = Some(value.clone());
+        } else if let Some(product) = key.strip_prefix("CTR-") {
+            let count = value.trim().parse::<i64>().ok();
+            products.entry(product.to_string()).or_default().1 = count;
+        }
+    }
+
+    let to_minor = |amount: &Option<String>| amount.as_deref().and_then(major_string_to_minor_usd);
+
+    let (sales_amount, sales_count) = products
+        .get("CcSales")
+        .map(|(amount, count)| (to_minor(amount), *count))
+        .unwrap_or((None, None));
+    let (refund_amount, refund_count) = products
+        .get("CcRefunds")
+        .map(|(amount, count)| (to_minor(amount), *count))
+        .unwrap_or((None, None));
+
+    let summary = if sales_amount.is_some()
+        || sales_count.is_some()
+        || refund_amount.is_some()
+        || refund_count.is_some()
+    {
+        Some(BatchTotalsSummary {
+            gross_sales_amount: sales_amount,
+            gross_sales_count: sales_count,
+            gross_refund_amount: refund_amount,
+            gross_refund_count: refund_count,
+            // RAFT reports no net amount. Worldpay RAFT settles in USD.
+            net_amount: None,
+            currency: Some(RAFT_SETTLEMENT_CURRENCY),
+        })
+    } else {
+        None
+    };
+
+    // Per-network lines only; the Cc aggregate is already in the summary.
+    let breakdown = products
+        .into_iter()
+        .filter_map(|(product, (amount, count))| {
+            let card_network = split_product_network(&product)?;
+            Some(SettlementTotalsEntry {
+                // RAFT's breakdown is credit-card networks only.
+                category: Some(CardType::Credit),
+                card_network: Some(card_network),
+                entry_type: product_metric(&product),
+                total_amount: to_minor(&amount),
+                transaction_count: count,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    SettlementTotals { summary, breakdown }
+}
+
+// =============================================================================
+// Store Close response wrapper + SettleBatch conversions
+// =============================================================================
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WorldpayraftStoreCloseResponse {
+    pub storecloseresponse: WorldpayraftSettlementResponseInner,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WorldpayraftStoreTotalsResponse {
+    pub storetotalsresponse: WorldpayraftSettlementResponseInner,
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        WorldpayraftRouterData<
+            RouterDataV2<SettleBatch, SettlementFlowData, SettleBatchRequest, SettleBatchResponse>,
+            T,
+        >,
+    > for WorldpayraftStoreCloseRequest
+{
+    type Error = error_stack::Report<errors::IntegrationError>;
+
+    fn try_from(
+        item: WorldpayraftRouterData<
+            RouterDataV2<SettleBatch, SettlementFlowData, SettleBatchRequest, SettleBatchResponse>,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let router_data = &item.router_data;
+        let auth = WorldpayraftAuthType::try_from(&router_data.connector_config)?;
+        Ok(Self {
+            storeclose: WorldpayraftSettlementInner::new(
+                auth.merchant_id,
+                &router_data
+                    .resource_common_data
+                    .connector_request_reference_id,
+                router_data.request.terminal_id.as_deref(),
+            ),
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        WorldpayraftRouterData<
+            RouterDataV2<GetBatch, SettlementFlowData, GetBatchRequest, GetBatchResponse>,
+            T,
+        >,
+    > for WorldpayraftStoreTotalsRequest
+{
+    type Error = error_stack::Report<errors::IntegrationError>;
+
+    fn try_from(
+        item: WorldpayraftRouterData<
+            RouterDataV2<GetBatch, SettlementFlowData, GetBatchRequest, GetBatchResponse>,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let router_data = &item.router_data;
+        let auth = WorldpayraftAuthType::try_from(&router_data.connector_config)?;
+        Ok(Self {
+            storetotals: WorldpayraftSettlementInner::new(
+                auth.merchant_id,
+                &router_data
+                    .resource_common_data
+                    .connector_request_reference_id,
+                router_data.request.terminal_id.as_deref(),
+            ),
+        })
+    }
+}
+
+impl TryFrom<ResponseRouterData<WorldpayraftStoreCloseResponse, Self>>
+    for RouterDataV2<SettleBatch, SettlementFlowData, SettleBatchRequest, SettleBatchResponse>
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<WorldpayraftStoreCloseResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let inner = &item.response.storecloseresponse;
+
+        let status = if inner.is_success() {
+            BatchSettlementStatus::Closed
+        } else if inner.is_no_open_batch() {
+            BatchSettlementStatus::NoOpenBatch
+        } else {
+            BatchSettlementStatus::Failed
+        };
+
+        // Closed and NoOpenBatch are expected, non-error settlement outcomes.
+        // Only a true failure (status Failed) surfaces an ErrorResponse so the
+        // domain layer can attach it; the 5xx -> Unknown rule is applied there.
+        let response = if matches!(status, BatchSettlementStatus::Failed) {
+            match WorldpayraftErrorResponse::from(inner).error_response_if_failed(
+                item.http_code,
+                None,
+                inner.raft_transaction_id(),
+            ) {
+                Some(error) => Err(error),
+                None => Ok(settle_batch_response(status, inner)),
+            }
+        } else {
+            Ok(settle_batch_response(status, inner))
+        };
+
+        Ok(Self {
+            response,
+            ..item.router_data
+        })
+    }
+}
+
+fn settle_batch_response(
+    status: BatchSettlementStatus,
+    inner: &WorldpayraftSettlementResponseInner,
+) -> SettleBatchResponse {
+    SettleBatchResponse {
+        status,
+        connector_settlement_id: inner.raft_transaction_id(),
+        // RAFT Store Close returns no BatchNumber.
+        connector_batch_id: None,
+        settlement_date: inner.settlement_date(),
+        totals: inner.totals(),
+    }
+}
+
+impl TryFrom<ResponseRouterData<WorldpayraftStoreTotalsResponse, Self>>
+    for RouterDataV2<GetBatch, SettlementFlowData, GetBatchRequest, GetBatchResponse>
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<WorldpayraftStoreTotalsResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let inner = &item.response.storetotalsresponse;
+        let totals = inner.totals();
+
+        let response = if inner.is_success() {
+            // Totals present -> an open batch; absent -> nothing open to read.
+            let status = if totals.is_some() {
+                BatchSettlementStatus::Open
+            } else {
+                BatchSettlementStatus::NoOpenBatch
+            };
+            Ok(GetBatchResponse {
+                status,
+                connector_batch_id: None,
+                settlement_date: inner.settlement_date(),
+                totals,
+            })
+        } else if inner.is_no_open_batch() {
+            Ok(GetBatchResponse {
+                status: BatchSettlementStatus::NoOpenBatch,
+                connector_batch_id: None,
+                settlement_date: inner.settlement_date(),
+                totals: None,
+            })
+        } else {
+            match WorldpayraftErrorResponse::from(inner).error_response_if_failed(
+                item.http_code,
+                None,
+                inner.raft_transaction_id(),
+            ) {
+                Some(error) => Err(error),
+                None => Ok(GetBatchResponse {
+                    status: BatchSettlementStatus::Failed,
+                    connector_batch_id: None,
+                    settlement_date: inner.settlement_date(),
+                    totals: None,
+                }),
+            }
+        };
+
+        Ok(Self {
+            response,
             ..item.router_data
         })
     }
