@@ -242,6 +242,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
                         three_ds: Some(Secret::new("probe_skrill_acct".to_string())),
                     },
                 )])),
+                skrill_one_tap: None,
                 neteller: None,
                 pay_safe_card: Some(HashMap::from([(
                     common_enums::enums::Currency::EUR,
