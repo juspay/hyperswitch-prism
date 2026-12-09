@@ -27,7 +27,9 @@ use domain_types::{
         DefaultPCIHolder, GpayTokenizationData, NetworkTokenData, PaymentMethodData, RawCardNumber,
         TokenSource, WalletData,
     },
-    router_data::{ConnectorSpecificConfig, FlowStatus},
+    router_data::{
+        ConnectorSpecificConfig, ErrorResponse, FlowStatus, RecurringMandatePaymentData,
+    },
     router_data_v2::RouterDataV2,
     types::Connectors,
 };
@@ -512,7 +514,7 @@ fn lifecycle_declines_preserve_processor_and_network_codes() {
 
 #[test]
 fn uncertain_and_partial_outcomes_are_not_reported_as_full_success() {
-    for code in ["E1001", "E1002", "E1006", "E9999", "FUTURE_CODE"] {
+    for code in ["A0001", "E1001", "E1002", "E1006", "E9999", "FUTURE_CODE"] {
         let capture = capture_response(
             json!({"data":{"captureAuthorization":{"captureAuthorizationResponse":transaction(code)}}}),
         );
@@ -529,14 +531,6 @@ fn uncertain_and_partial_outcomes_are_not_reported_as_full_success() {
             AttemptStatus::VoidInitiated
         );
     }
-    let capture = capture_response(
-        json!({"data":{"captureAuthorization":{"captureAuthorizationResponse":transaction("A0001")}}}),
-    );
-    assert_eq!(
-        capture.resource_common_data.status,
-        AttemptStatus::PartialCharged
-    );
-    assert_transaction(capture.response.expect("partial capture"));
     for code in ["A0001", "A0002"] {
         let void = void_response(
             json!({"data":{"reverseTransaction":{"reverseTransactionResponse":transaction(code)}}}),
@@ -1037,6 +1031,139 @@ fn recurring_metadata_fills_missing_fields_without_overwriting_stored_values() {
 }
 
 #[test]
+fn network_mit_stops_reading_metadata_when_the_original_date_is_known() {
+    for stored_date in [false, true] {
+        let mut data = repeat_data();
+        data.mandate_reference = MandateReferenceId::NetworkMandateId(NetworkMandateIdRef {
+            network_transaction_id: "external-nti".to_string(),
+            transaction_link_id: None,
+        });
+        data.payment_method_data = authorize_data(CaptureMethod::Manual).payment_method_data;
+        let date = json!({"activityDate":"2026-01-15"});
+        if stored_date {
+            data.recurring_mandate_payment_data = Some(RecurringMandatePaymentData {
+                payment_method_type: None,
+                original_payment_authorized_money: None,
+                mandate_metadata: Some(date.into()),
+            });
+            data.connector_feature_data = Some(json!({"activityDate":42}).into());
+        } else {
+            data.connector_feature_data = Some(date.into());
+        }
+        data.metadata =
+            Some(json!({"originalPurchaseDate":42,"walletType":{},"expirationMonth":[]}).into());
+        let request = recurring_request(data).expect("known date bypasses merchant metadata");
+        assert_eq!(
+            request.pointer("/variables/authorizeRecurringInput/originalPurchaseDate"),
+            Some(&json!("2026-01-15"))
+        );
+    }
+}
+
+#[test]
+fn merchant_date_fallback_ignores_credential_fields() {
+    let mut data = repeat_data();
+    data.mandate_reference = MandateReferenceId::NetworkMandateId(NetworkMandateIdRef {
+        network_transaction_id: "external-nti".to_string(),
+        transaction_link_id: None,
+    });
+    data.payment_method_data = authorize_data(CaptureMethod::Manual).payment_method_data;
+    data.connector_feature_data = Some(json!({"paymentId":"cit","expirationMonth":[]}).into());
+    data.metadata = Some(json!({"originalPurchaseDate":"2026-01-15","walletType":{},"expirationMonth":[],"expirationYear":42}).into());
+    let request = recurring_request(data).expect("only the date is parsed from merchant metadata");
+    assert_eq!(
+        request.pointer("/variables/authorizeRecurringInput/originalPurchaseDate"),
+        Some(&json!("2026-01-15"))
+    );
+    assert_eq!(request.pointer("/variables/authorizeRecurringInput/paymentMethodDetails/cardWithPanDetails/expirationYear"), Some(&json!("2030")));
+
+    for stored_expiry in [false, true] {
+        let mut data = repeat_data();
+        data.mandate_reference =
+            MandateReferenceId::ConnectorMandateId(ConnectorMandateReferenceId::new(
+                Some("token".to_string()),
+                None,
+                None,
+                Some(
+                    if stored_expiry {
+                        json!({"expirationMonth":"07","expirationYear":"2030"})
+                    } else {
+                        json!({})
+                    }
+                    .into(),
+                ),
+                Some("cit".to_string()),
+                None,
+                None,
+            ));
+        data.metadata = Some(json!({"originalPurchaseDate":"2026-01-15","expirationMonth":"12","expirationYear":"2040","walletType":"APPLE_PAY"}).into());
+        let result = recurring_request(data);
+        if stored_expiry {
+            let request = result.expect("stored expiry and fallback date");
+            let token = request
+                .pointer(
+                    "/variables/authorizeRecurringInput/paymentMethodDetails/acquirerTokenDetails",
+                )
+                .expect("token details");
+            assert_eq!(token.get("expirationMonth"), Some(&json!("07")));
+            assert_eq!(token.get("expirationYear"), Some(&json!("2030")));
+            assert!(token.get("walletType").is_none_or(Value::is_null));
+        } else {
+            let error = result.expect_err("merchant metadata cannot supply token expiry");
+            assert!(matches!(
+                error.current_context(),
+                IntegrationError::MissingRequiredField {
+                    field_name: "expiration_month",
+                    ..
+                }
+            ));
+        }
+    }
+}
+
+#[test]
+fn partial_authorization_opt_in_is_rejected() {
+    for enabled in [None, Some(false), Some(true)] {
+        let mut authorize = authorize_data(CaptureMethod::Manual);
+        authorize.enable_partial_authorization = enabled;
+        let authorize = TesouroAuthorizeRequest::try_from(TesouroRouterData {
+            connector: Tesouro::<DefaultPCIHolder>::new().clone(),
+            router_data: router_data::<Authorize, _>(authorize),
+        });
+        let mut repeat = repeat_data();
+        repeat.enable_partial_authorization = enabled;
+        let repeat = recurring_request(repeat);
+        let mut setup = setup_data();
+        setup.enable_partial_authorization = enabled;
+        let setup = TesouroSetupMandateRequest::try_from(TesouroRouterData {
+            connector: Tesouro::<DefaultPCIHolder>::new().clone(),
+            router_data: router_data::<SetupMandate, _>(setup),
+        });
+        if enabled == Some(true) {
+            for error in [
+                authorize.expect_err("partial authorization"),
+                repeat.expect_err("partial recurring authorization"),
+                setup.expect_err("partial verification"),
+            ] {
+                assert!(matches!(
+                    error.current_context(),
+                    IntegrationError::NotSupported { .. }
+                ));
+                assert!(error
+                    .current_context()
+                    .integration_context()
+                    .suggested_action
+                    .is_some());
+            }
+        } else {
+            assert!(authorize.is_ok());
+            assert!(repeat.is_ok());
+            assert!(setup.is_ok());
+        }
+    }
+}
+
+#[test]
 fn documented_validation_errors_fail_but_unknown_errors_remain_pending() {
     for code in [
         "E1003", "E1004", "E1005", "E1007", "E1008", "E1009", "E1010", "E1011", "E9999",
@@ -1061,28 +1188,36 @@ fn documented_validation_errors_fail_but_unknown_errors_remain_pending() {
     }
 }
 
+fn assert_approval_response(response: Result<PaymentsResponseData, ErrorResponse>, code: &str) {
+    if code == "A0001" {
+        let error = response.expect_err("partial approval requires reconciliation");
+        assert_eq!(error.code, "A0001");
+        assert_eq!(
+            error.connector_transaction_id.as_deref(),
+            Some("operation-id")
+        );
+    } else {
+        assert_transaction(response.expect("approved purchase"));
+    }
+}
+
 #[test]
-fn partial_and_purchase_approvals_are_preserved_by_authorize_repeat_and_sync() {
-    for (capture_method, partial_status, approved_status) in [
-        (
-            CaptureMethod::Manual,
-            AttemptStatus::PartiallyAuthorized,
-            AttemptStatus::Authorized,
-        ),
-        (
-            CaptureMethod::Automatic,
-            AttemptStatus::PartialCharged,
-            AttemptStatus::Charged,
-        ),
+fn partial_approvals_require_reconciliation_and_purchase_approvals_succeed() {
+    for (capture_method, approved_status) in [
+        (CaptureMethod::Manual, AttemptStatus::Authorized),
+        (CaptureMethod::Automatic, AttemptStatus::Charged),
     ] {
-        for (code, expected) in [("A0001", partial_status), ("A0002", approved_status)] {
+        for (code, expected) in [
+            ("A0001", AttemptStatus::Pending),
+            ("A0002", approved_status),
+        ] {
             let result = RouterDataV2::try_from(ResponseRouterData {
                 response: serde_json::from_value::<TesouroAuthorizeResponse>(json!({"data":{"authorizeCustomerInitiatedTransaction":{"authorizationResponse":transaction(code)}}})).expect("authorization response"),
                 router_data: router_data::<Authorize, _>(authorize_data(capture_method)),
                 http_code:200,
             }).expect("map authorization approval");
             assert_eq!(result.resource_common_data.status, expected);
-            assert_transaction(result.response.expect("approved payment"));
+            assert_approval_response(result.response, code);
             let mut repeat = repeat_data();
             repeat.capture_method = Some(capture_method);
             let result = RouterDataV2::try_from(ResponseRouterData {
@@ -1090,15 +1225,45 @@ fn partial_and_purchase_approvals_are_preserved_by_authorize_repeat_and_sync() {
                 router_data: router_data::<RepeatPayment, _>(repeat), http_code:200,
             }).expect("map recurring approval");
             assert_eq!(result.resource_common_data.status, expected);
-            assert_transaction(result.response.expect("approved recurring payment"));
+            assert_approval_response(result.response, code);
             for transaction_type in [Some("AUTHORIZATION"), None] {
                 let result = RouterDataV2::try_from(ResponseRouterData {
                     response: serde_json::from_value::<TesouroSyncResponse>(json!({"data":{"paymentTransaction":{"id":"operation-id","paymentId":"payment-id","transactionType":transaction_type,"__typename":"ApprovedAuthorization","processorResponseCode":code}}})).expect("sync approval"),
                     router_data: router_data::<PSync, _>(PaymentsSyncData {capture_method:Some(capture_method), ..PaymentsSyncData::default()}), http_code:200,
                 }).expect("map sync approval");
-                assert_eq!(result.resource_common_data.status, expected);
-                assert_transaction(result.response.expect("synced approval"));
+                assert_eq!(
+                    result.resource_common_data.status,
+                    if code == "A0001" {
+                        AttemptStatus::Authorizing
+                    } else {
+                        expected
+                    }
+                );
+                assert_approval_response(result.response, code);
             }
+        }
+    }
+}
+
+#[test]
+fn partial_capture_and_sale_sync_never_report_success() {
+    for (kind, typename, expected) in [
+        (
+            "CAPTURE",
+            "ApprovedCapture",
+            AttemptStatus::CaptureInitiated,
+        ),
+        ("SALE", "AcceptedSale", AttemptStatus::Pending),
+    ] {
+        for transaction_type in [Some(kind), None] {
+            let mut data = router_data::<PSync, _>(PaymentsSyncData::default());
+            data.resource_common_data.status = AttemptStatus::Charged;
+            let result = RouterDataV2::try_from(ResponseRouterData {
+                response: serde_json::from_value::<TesouroSyncResponse>(json!({"data":{"paymentTransaction":{"id":"operation-id","paymentId":"payment-id","transactionType":transaction_type,"__typename":typename,"processorResponseCode":"A0001"}}})).expect("partial sync response"),
+                router_data:data, http_code:200,
+            }).expect("partial sync conversion");
+            assert_eq!(result.resource_common_data.status, expected);
+            assert_approval_response(result.response, "A0001");
         }
     }
 }

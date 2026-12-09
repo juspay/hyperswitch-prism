@@ -531,6 +531,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         validate_external_authentication(router_data.request.authentication_data.is_some())?;
+        validate_partial_authorization(router_data.request.enable_partial_authorization)?;
         let auth = TesouroAuthType::try_from(&router_data.connector_config)?;
         let transaction_reference = get_valid_transaction_id(
             router_data
@@ -638,6 +639,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 .clone(),
         )?;
         validate_external_authentication(router_data.request.authentication_data.is_some())?;
+        validate_partial_authorization(router_data.request.enable_partial_authorization)?;
         if router_data.request.enable_overcapture == Some(true) {
             return Err(IntegrationError::NotSupported {
                 message: "Direct overcapture".to_string(),
@@ -793,6 +795,13 @@ pub struct TesouroMandateMetadata {
     pub wallet_type: Option<TesouroWalletType>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TesouroOriginalPurchaseDate {
+    #[serde(alias = "originalPurchaseDate")]
+    activity_date: Option<String>,
+}
+
 fn recurring_mandate_metadata<T: PaymentMethodDataTypes>(
     request: &RepeatPaymentData<T>,
 ) -> Result<TesouroMandateMetadata, Error> {
@@ -803,33 +812,36 @@ fn recurring_mandate_metadata<T: PaymentMethodDataTypes>(
             .as_ref()
             .and_then(|data| data.mandate_metadata.clone()),
     };
-    let mut metadata = TesouroMandateMetadata::default();
+    let mut metadata = stored_metadata
+        .map(|source| to_connector_meta_from_secret::<TesouroMandateMetadata>(Some(source)))
+        .transpose()
+        .change_context(IntegrationError::InvalidConnectorConfig {
+            config: "mandate_metadata",
+            context: integration_ctx(
+                "Tesouro mandate metadata could not be read",
+                "Use the metadata returned by the original CIT or verification for the stored credential",
+            ),
+        })?
+        .unwrap_or_default();
     for source in [
-        stored_metadata,
-        request.connector_feature_data.clone(),
-        request.metadata.clone(),
+        request.connector_feature_data.as_ref(),
+        request.metadata.as_ref(),
     ]
     .into_iter()
     .flatten()
     {
-        let fallback: TesouroMandateMetadata = to_connector_meta_from_secret(Some(source))
-            .change_context(IntegrationError::InvalidConnectorConfig {
-                config: "mandate_metadata",
-                context: integration_ctx(
-                    "Tesouro recurring charges require original CIT metadata",
-                    "Supply activityDate (or originalPurchaseDate) in mandate metadata, connector_feature_data or request metadata; connector tokens also require their stored expiry",
-                ),
-            })?;
-        metadata.activity_date = metadata.activity_date.or(fallback.activity_date);
-        metadata.expiration_month = metadata.expiration_month.or(fallback.expiration_month);
-        metadata.expiration_year = metadata.expiration_year.or(fallback.expiration_year);
-        metadata.wallet_type = metadata.wallet_type.or(fallback.wallet_type);
-        if metadata.activity_date.is_some()
-            && metadata.expiration_month.is_some()
-            && metadata.expiration_year.is_some()
-        {
+        if metadata.activity_date.is_some() {
             break;
         }
+        let fallback: TesouroOriginalPurchaseDate = to_connector_meta_from_secret(Some(source.clone()))
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "original_purchase_date",
+                context: integration_ctx(
+                    "Tesouro recurring charges require the original CIT date",
+                    "Supply activityDate or originalPurchaseDate as a YYYY-MM-DD string in connector_feature_data or request metadata",
+                ),
+            })?;
+        metadata.activity_date = fallback.activity_date;
     }
     Ok(metadata)
 }
@@ -861,6 +873,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         validate_external_authentication(router_data.request.authentication_data.is_some())?;
+        validate_partial_authorization(router_data.request.enable_partial_authorization)?;
         let auth = TesouroAuthType::try_from(&router_data.connector_config)?;
         let transaction_reference = get_valid_transaction_id(
             router_data
@@ -1694,7 +1707,9 @@ impl TryFrom<ResponseRouterData<TesouroSyncResponse, Self>>
             )
         } else if let Some(transaction) = transaction {
             let status = transaction.payment_status(auto_capture, previous_status);
-            let response = if domain_types::utils::is_payment_failure(status) {
+            let response = if domain_types::utils::is_payment_failure(status)
+                || transaction.processor_response_code.as_deref() == Some("A0001")
+            {
                 in_band_error(
                     &[TesouroTransactionErrorData {
                         message: transaction
@@ -1940,16 +1955,6 @@ enum TesouroLifecycleFlow {
 }
 
 impl TesouroLifecycleFlow {
-    fn partial_status(self) -> AttemptStatus {
-        match self {
-            Self::Authorize {
-                auto_capture: false,
-            } => AttemptStatus::PartiallyAuthorized,
-            Self::Authorize { auto_capture: true } | Self::Capture => AttemptStatus::PartialCharged,
-            Self::Verification | Self::Void => self.pending_status(),
-        }
-    }
-
     fn success_status(self) -> AttemptStatus {
         match self {
             Self::Authorize { auto_capture: true } | Self::Verification | Self::Capture => {
@@ -2250,7 +2255,6 @@ pub type TesouroIncrementResponse = TesouroApiResponse<TesouroIncrementResponseD
 #[derive(Clone, Copy, PartialEq)]
 enum TesouroProcessingStatus {
     Approved,
-    PartiallyApproved,
     Failed,
     Pending,
 }
@@ -2260,7 +2264,8 @@ impl From<Option<&str>> for TesouroProcessingStatus {
         match code {
             // A0002 approves the purchase but not cashback; Tesouro requests here carry no cashback.
             Some("A0000" | "A0002") => Self::Approved,
-            Some("A0001") => Self::PartiallyApproved,
+            // The approved amount is unavailable; reconcile before treating a partial approval as success.
+            Some("A0001") => Self::Pending,
             Some("E1001" | "E1002" | "E1006") | None => Self::Pending,
             // https://docs.tesouro.com/acquiring/reference/graphql/types/processor-response-code
             Some("E1003" | "E1004" | "E1005" | "E1007" | "E1008" | "E1009" | "E1010" | "E1011") => {
@@ -2312,10 +2317,7 @@ fn resolve_transaction(
                         .first()
                         .and_then(|error| error.processor_response_code.as_deref()),
                 ) {
-                    TesouroProcessingStatus::Approved
-                    | TesouroProcessingStatus::PartiallyApproved => {
-                        TesouroProcessingStatus::Pending
-                    }
+                    TesouroProcessingStatus::Approved => TesouroProcessingStatus::Pending,
                     status => status,
                 }
             };
@@ -2336,10 +2338,7 @@ fn resolve_transaction(
                 ) => TesouroProcessingStatus::Pending,
                 (_, code) => TesouroProcessingStatus::from(Some(code)),
             };
-            if matches!(
-                status,
-                TesouroProcessingStatus::Approved | TesouroProcessingStatus::PartiallyApproved
-            ) {
+            if status == TesouroProcessingStatus::Approved {
                 (status, Ok(transaction))
             } else {
                 let error = TesouroTransactionErrorData {
@@ -2372,9 +2371,7 @@ impl From<TesouroProcessingStatus> for RefundStatus {
         match status {
             TesouroProcessingStatus::Approved => Self::Success,
             TesouroProcessingStatus::Failed => Self::Failure,
-            TesouroProcessingStatus::Pending | TesouroProcessingStatus::PartiallyApproved => {
-                Self::Pending
-            }
+            TesouroProcessingStatus::Pending => Self::Pending,
         }
     }
 }
@@ -2384,9 +2381,7 @@ impl From<TesouroProcessingStatus> for AuthorizationStatus {
         match status {
             TesouroProcessingStatus::Approved => Self::Success,
             TesouroProcessingStatus::Failed => Self::Failure,
-            TesouroProcessingStatus::Pending | TesouroProcessingStatus::PartiallyApproved => {
-                Self::Unresolved
-            }
+            TesouroProcessingStatus::Pending => Self::Unresolved,
         }
     }
 }
@@ -2509,15 +2504,27 @@ impl TryFrom<ResponseRouterData<TesouroIncrementResponse, Self>>
 
 impl TesouroPaymentTransactionResponse {
     fn payment_status(&self, auto_capture: bool, previous_status: AttemptStatus) -> AttemptStatus {
+        if self.processor_response_code.as_deref() == Some("A0001") {
+            return match (self.transaction_type.as_deref(), &self.typename) {
+                (Some("AUTHORIZATION"), _)
+                | (
+                    None,
+                    TesouroSyncStatus::Authorization | TesouroSyncStatus::ApprovedAuthorization,
+                ) => AttemptStatus::Authorizing,
+                (Some("CAPTURE"), _)
+                | (None, TesouroSyncStatus::Capture | TesouroSyncStatus::ApprovedCapture) => {
+                    AttemptStatus::CaptureInitiated
+                }
+                (Some("REVERSAL"), _)
+                | (None, TesouroSyncStatus::Reversal | TesouroSyncStatus::ApprovedReversal) => {
+                    AttemptStatus::VoidInitiated
+                }
+                _ => AttemptStatus::Pending,
+            };
+        }
         let processing_status =
             TesouroProcessingStatus::from(self.processor_response_code.as_deref());
         match (self.transaction_type.as_deref(), processing_status) {
-            (Some("AUTHORIZATION"), TesouroProcessingStatus::PartiallyApproved) => {
-                TesouroLifecycleFlow::Authorize { auto_capture }.partial_status()
-            }
-            (Some("CAPTURE" | "SALE"), TesouroProcessingStatus::PartiallyApproved) => {
-                AttemptStatus::PartialCharged
-            }
             (Some("AUTHORIZATION"), TesouroProcessingStatus::Approved) => {
                 if auto_capture {
                     AttemptStatus::Charged
@@ -2542,16 +2549,6 @@ impl TesouroPaymentTransactionResponse {
             (Some("REVERSAL"), TesouroProcessingStatus::Failed) => AttemptStatus::VoidFailed,
             (Some("REVERSAL"), _) => AttemptStatus::VoidInitiated,
             (Some(_), _) => previous_status,
-            (None, TesouroProcessingStatus::PartiallyApproved) => match self.typename {
-                TesouroSyncStatus::Authorization | TesouroSyncStatus::ApprovedAuthorization => {
-                    TesouroLifecycleFlow::Authorize { auto_capture }.partial_status()
-                }
-                TesouroSyncStatus::Capture
-                | TesouroSyncStatus::ApprovedCapture
-                | TesouroSyncStatus::Sale
-                | TesouroSyncStatus::AcceptedSale => AttemptStatus::PartialCharged,
-                _ => previous_status,
-            },
             (None, _) => map_sync_status(&self.typename, auto_capture, previous_status),
         }
     }
@@ -2791,7 +2788,6 @@ impl TesouroTransactionResult {
     ) -> PaymentOutcome {
         let status = match self.status {
             TesouroProcessingStatus::Approved => flow.success_status(),
-            TesouroProcessingStatus::PartiallyApproved => flow.partial_status(),
             TesouroProcessingStatus::Failed => flow.failure_status(),
             TesouroProcessingStatus::Pending => flow.pending_status(),
         };
@@ -2858,6 +2854,20 @@ fn authorize_credential_expiry<T: PaymentMethodDataTypes>(
         }),
         year.or_else(|| metadata.and_then(|metadata| metadata.expiration_year)),
     )
+}
+
+fn validate_partial_authorization(enabled: Option<bool>) -> Result<(), Error> {
+    if enabled == Some(true) {
+        return Err(IntegrationError::NotSupported {
+            message: "Partial authorization".to_string(),
+            connector: "Tesouro",
+            context: integration_ctx(
+                "Tesouro partial authorization cannot be requested or mapped with an approved amount by this integration",
+                "Omit enable_partial_authorization or set it to false",
+            ),
+        }.into());
+    }
+    Ok(())
 }
 
 fn validate_external_authentication(has_authentication_data: bool) -> Result<(), Error> {
