@@ -25,7 +25,7 @@ FLOW_KEY_FIXES = {
     "PaymentMethodService.Refresh": "refresh",  # field-probe keys it from FFI refresh_req_transformer
 }
 # Connector config fields that override URLs / endpoints; connector_configs keeps every other field.
-URL_OVERRIDES = re.compile(r"(^|_)url$|base_url|endpoint_prefix")
+URL_OVERRIDES = re.compile(r"base_url|endpoint_prefix")
 # Optional bools that are test plumbing, not a way to pay: never a shape signal.
 NON_SHAPING_FLAGS = {"test_mode"}
 

@@ -1,3 +1,4 @@
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -53,7 +54,9 @@ class ScanProtosTest(unittest.TestCase):
         self.assertEqual(P["connector_configs"]["Adyen"], ["api_key", "merchant_account", "review_key"])
         self.assertIn("merchant_account_id", P["connector_configs"]["Braintree"])
         self.assertIn("terminal_id", P["connector_configs"]["Fiserv"])
-        self.assertEqual([(c, f) for c, fs in P["connector_configs"].items() for f in fs if f.endswith("base_url")], [])
+        self.assertIn("merchant_url", P["connector_configs"]["TsysTransit"])
+        overrides = re.compile(r"base_url|endpoint_prefix")
+        self.assertEqual([(c, f) for c, fs in P["connector_configs"].items() for f in fs if overrides.search(f)], [])
 
     def test_shape_signals(self):
         ids = {s["id"]: s for s in shape_signals(P)}
