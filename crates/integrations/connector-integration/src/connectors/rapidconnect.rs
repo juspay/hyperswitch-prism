@@ -8,8 +8,11 @@ use std::fmt::Debug;
 use common_enums::{AttemptStatus, CurrencyUnit};
 use common_utils::{errors::CustomResult, events};
 use domain_types::{
-    connector_flow::Authorize,
-    connector_types::{PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData},
+    connector_flow::{Authorize, Capture, Void, VoidPC},
+    connector_types::{
+        PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
+        PaymentsCaptureData, PaymentsResponseData,
+    },
     errors,
     payment_method_data::PaymentMethodDataTypes,
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
@@ -26,6 +29,8 @@ use interfaces::{
 use serde::Serialize;
 use transformers::{
     self as rapidconnect, RapidconnectAuthorizeRequest, RapidconnectAuthorizeResponse,
+    RapidconnectCaptureRequest, RapidconnectCaptureResponse, RapidconnectVoidPostCaptureRequest,
+    RapidconnectVoidPostCaptureResponse, RapidconnectVoidRequest, RapidconnectVoidResponse,
 };
 
 use super::macros::{self, GetSoapXml};
@@ -53,6 +58,27 @@ macros::create_all_prerequisites!(
             response_body: RapidconnectAuthorizeResponse,
             response_format: xml,
             router_data: RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ),
+        (
+            flow: Capture,
+            request_body: RapidconnectCaptureRequest,
+            response_body: RapidconnectCaptureResponse,
+            response_format: xml,
+            router_data: RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ),
+        (
+            flow: Void,
+            request_body: RapidconnectVoidRequest,
+            response_body: RapidconnectVoidResponse,
+            response_format: xml,
+            router_data: RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ),
+        (
+            flow: VoidPC,
+            request_body: RapidconnectVoidPostCaptureRequest,
+            response_body: RapidconnectVoidPostCaptureResponse,
+            response_format: xml,
+            router_data: RouterDataV2<VoidPC, PaymentFlowData, PaymentsCancelPostCaptureData, PaymentsResponseData>,
         )
     ],
     amount_converters: [],
@@ -69,6 +95,65 @@ macros::create_all_prerequisites!(
 impl GetSoapXml for RapidconnectAuthorizeRequest {
     fn to_soap_xml(&self) -> String {
         self.xml()
+    }
+}
+
+impl GetSoapXml for RapidconnectCaptureRequest {
+    fn to_soap_xml(&self) -> String {
+        self.xml()
+    }
+}
+
+impl GetSoapXml for RapidconnectVoidRequest {
+    fn to_soap_xml(&self) -> String {
+        self.0.xml()
+    }
+}
+
+impl GetSoapXml for RapidconnectVoidPostCaptureRequest {
+    fn to_soap_xml(&self) -> String {
+        self.0.xml()
+    }
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Rapidconnect<T> {
+    /// HTTP 4xx from Datawire (D15a): the request was refused; `status` is the flow's failed status.
+    fn http_error_response(
+        &self,
+        res: Response,
+        event_builder: Option<&mut events::Event>,
+        status: AttemptStatus,
+    ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+        // The body is not read: Rapid Connect data only arrives on a 2xx.
+        let response = rapidconnect::RapidconnectHttpError {
+            http_status: res.status_code,
+        };
+        with_error_response_body!(event_builder, response);
+        Ok(ErrorResponse {
+            status_code: res.status_code,
+            code: res.status_code.to_string(),
+            message: format!("Datawire returned HTTP {}", res.status_code),
+            reason: None,
+            attempt_status: Some(FlowStatus::Payment(status)),
+            typed_connector_response: macros::serialize_typed_connector_payload(
+                &response,
+                "typed_connector_response",
+            ),
+            ..Default::default()
+        })
+    }
+
+    fn xml_headers(&self) -> Vec<(String, Maskable<String>)> {
+        vec![
+            (
+                headers::CONTENT_TYPE.to_string(),
+                CONTENT_TYPE_XML.to_string().into(),
+            ),
+            (
+                headers::USER_AGENT.to_string(),
+                USER_AGENT.to_string().into(),
+            ),
+        ]
     }
 }
 
@@ -114,23 +199,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         event_builder: Option<&mut events::Event>,
         _connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-        // The body is not read: Rapid Connect data only arrives on a 2xx.
-        let response = rapidconnect::RapidconnectHttpError {
-            http_status: res.status_code,
-        };
-        with_error_response_body!(event_builder, response);
-        Ok(ErrorResponse {
-            status_code: res.status_code,
-            code: res.status_code.to_string(),
-            message: format!("Datawire returned HTTP {}", res.status_code),
-            reason: None,
-            attempt_status: Some(FlowStatus::Payment(AttemptStatus::Failure)),
-            typed_connector_response: macros::serialize_typed_connector_payload(
-                &response,
-                "typed_connector_response",
-            ),
-            ..Default::default()
-        })
+        self.http_error_response(res, event_builder, AttemptStatus::Failure)
     }
 }
 
@@ -159,10 +228,7 @@ macros::macro_connector_implementation!(
             &self,
             _req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
-            Ok(vec![
-                (headers::CONTENT_TYPE.to_string(), CONTENT_TYPE_XML.to_string().into()),
-                (headers::USER_AGENT.to_string(), USER_AGENT.to_string().into()),
-            ])
+            Ok(self.xml_headers())
         }
 
         fn get_url(
@@ -171,6 +237,147 @@ macros::macro_connector_implementation!(
         ) -> CustomResult<String, errors::IntegrationError> {
             // Datawire has one endpoint; the payload says what to do.
             Ok(self.connector_base_url_payments(req).to_string())
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentCapture for Rapidconnect<T>
+{
+}
+
+// =============================================================================
+// CAPTURE FLOW: Completion of an Authorization
+// =============================================================================
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Rapidconnect,
+    curl_request: SoapXml(RapidconnectCaptureRequest),
+    curl_response: RapidconnectCaptureResponse,
+    flow_name: Capture,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsCaptureData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            _req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            Ok(self.xml_headers())
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(self.connector_base_url_payments(req).to_string())
+        }
+
+        // D35: HTTP 4xx means the capture failed.
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            self.http_error_response(res, event_builder, AttemptStatus::CaptureFailed)
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentVoidV2 for Rapidconnect<T>
+{
+}
+
+// =============================================================================
+// VOID FLOW: Void/Full Reversal of an Authorization
+// =============================================================================
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Rapidconnect,
+    curl_request: SoapXml(RapidconnectVoidRequest),
+    curl_response: RapidconnectVoidResponse,
+    flow_name: Void,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentVoidData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            _req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            Ok(self.xml_headers())
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(self.connector_base_url_payments(req).to_string())
+        }
+
+        // D41: HTTP 4xx means the void failed.
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            self.http_error_response(res, event_builder, AttemptStatus::VoidFailed)
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentVoidPostCaptureV2 for Rapidconnect<T>
+{
+}
+
+// =============================================================================
+// VOID POST CAPTURE FLOW: Void/Full Reversal of a Sale or a Completion
+// =============================================================================
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Rapidconnect,
+    curl_request: SoapXml(RapidconnectVoidPostCaptureRequest),
+    curl_response: RapidconnectVoidPostCaptureResponse,
+    flow_name: VoidPC,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsCancelPostCaptureData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            _req: &RouterDataV2<VoidPC, PaymentFlowData, PaymentsCancelPostCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            Ok(self.xml_headers())
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<VoidPC, PaymentFlowData, PaymentsCancelPostCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(self.connector_base_url_payments(req).to_string())
+        }
+
+        // D41: HTTP 4xx means the void failed; Prism reports it as post_capture_void_status Failed.
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            self.http_error_response(res, event_builder, AttemptStatus::VoidFailed)
         }
     }
 );
@@ -272,15 +479,12 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         GetConnectorCustomer,
         MandateRevoke,
         Authenticate,
-        Capture,
         IncrementalAuthorization,
         CreateOrder,
         PostAuthenticate,
         PreAuthenticate,
         PSync,
         PaymentMethodToken,
-        VoidPC,
-        Void,
         RSync,
         Refund,
         VoidPostRefund,

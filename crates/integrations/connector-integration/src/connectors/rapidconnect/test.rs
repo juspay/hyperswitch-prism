@@ -2,8 +2,10 @@
 #[allow(clippy::expect_used)]
 #[allow(clippy::panic)]
 mod tests {
-    use common_enums::Currency;
+    use common_enums::{CardNetwork, Currency};
     use common_utils::ext_traits::XmlExt;
+    use domain_types::payment_method_data::AdditionalCardInfo;
+    use hyperswitch_masking::PeekInterface;
 
     use crate::connectors::rapidconnect::{
         responses::{
@@ -11,8 +13,8 @@ mod tests {
             ResponseCode, VisaFundingSource,
         },
         transformers::{
-            currency_from_numeric, ReferenceNumber, Stan, BILLING_LINE1, BILLING_ZIP,
-            WEBSITE_URL_VISA_DISCOVER,
+            currency_from_numeric, saved_card_network, saved_expiry_date, ReferenceNumber, Stan,
+            BILLING_LINE1, BILLING_ZIP, WEBSITE_URL_VISA_DISCOVER,
         },
     };
 
@@ -127,5 +129,72 @@ mod tests {
                 message: GmfMessage::Reject(RejectResponse { response: None })
             }))
         ));
+    }
+
+    fn saved_card(fields: serde_json::Value) -> AdditionalCardInfo {
+        serde_json::from_value(fields).expect("saved card info")
+    }
+
+    #[test]
+    fn saved_expiry_is_yyyymm() {
+        let expiry = |month: &str, year: &str| {
+            saved_expiry_date(Some(&saved_card(serde_json::json!({
+                "card_exp_month": month,
+                "card_exp_year": year,
+            }))))
+        };
+        let as_text = |expiry: Option<hyperswitch_masking::Secret<String>>| {
+            expiry.map(|expiry| expiry.peek().clone())
+        };
+        assert_eq!(
+            as_text(expiry("3", "27").expect("valid")).as_deref(),
+            Some("202703")
+        );
+        assert_eq!(
+            as_text(expiry("12", "2049").expect("valid")).as_deref(),
+            Some("204912")
+        );
+        assert!(expiry("13", "2049").is_err());
+        assert!(expiry("01", "202").is_err());
+        assert!(saved_expiry_date(Some(&saved_card(serde_json::json!({}))))
+            .expect("absent")
+            .is_none());
+    }
+
+    #[test]
+    fn saved_card_network_is_required_and_parsed() {
+        let network = |name: &str| {
+            saved_card_network(Some(&saved_card(
+                serde_json::json!({ "card_network": name }),
+            )))
+        };
+        assert_eq!(
+            network("AmericanExpress").expect("known"),
+            CardNetwork::AmericanExpress
+        );
+        assert_eq!(network("Visa").expect("known"), CardNetwork::Visa);
+        assert!(network("NotANetwork").is_err());
+        assert!(saved_card_network(Some(&saved_card(serde_json::json!({})))).is_err());
+        assert!(saved_card_network(None).is_err());
+    }
+
+    #[test]
+    fn reversal_response_parses_without_the_card_number() {
+        let xml = envelope(&format!(
+            "<ReversalResponse><CommonGrp><PymtType>Credit</PymtType><TxnType>Authorization</TxnType><STAN>683184</STAN><RefNum>107919896778</RefNum><TxnAmt>11314</TxnAmt><TxnCrncy>840</TxnCrncy></CommonGrp><CardGrp><AcctNum>{TEST_PAN}</AcctNum></CardGrp><RespGrp><RespCode>000</RespCode><AuthID>OK479C</AuthID><AddtlRespData>APPROVAL</AddtlRespData></RespGrp><OrigAuthGrp><OrigAuthID>OK479C</OrigAuthID></OrigAuthGrp></ReversalResponse>"
+        ));
+        let response: DatawireResponse = xml.as_str().parse_xml().expect("reversal parses");
+        assert!(!format!("{response:?}").contains(TEST_PAN));
+        let message = response
+            .transaction
+            .and_then(|transaction| transaction.payload);
+        let Some(GmfPayload(GmfResponse {
+            message: GmfMessage::Reversal(reversal),
+        })) = message
+        else {
+            panic!("expected a ReversalResponse");
+        };
+        let response_group = reversal.response.expect("RespGrp");
+        assert_eq!(response_group.response_code, Some(ResponseCode::Approved));
     }
 }

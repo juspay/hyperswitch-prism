@@ -154,6 +154,9 @@ pub struct GmfResponse {
 pub enum GmfMessage {
     #[serde(rename = "CreditResponse")]
     Credit(Box<CreditResponse>),
+    /// Answer to a Void/Full Reversal; same groups as a CreditResponse.
+    #[serde(rename = "ReversalResponse")]
+    Reversal(Box<CreditResponse>),
     /// Fiserv rejected the request before processing it.
     #[serde(rename = "RejectResponse")]
     Reject(RejectResponse),

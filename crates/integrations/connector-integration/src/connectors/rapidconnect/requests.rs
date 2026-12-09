@@ -87,6 +87,8 @@ pub struct CreditRequest {
     pub merchant_override: Option<MerchantOverrideGroup>,
     #[serde(rename = "CardGrp")]
     pub card: CardGroup,
+    #[serde(rename = "AddtlAmtGrp", skip_serializing_if = "Vec::is_empty")]
+    pub additional_amounts: Vec<AdditionalAmountGroup>,
     #[serde(rename = "TknGrp")]
     pub token: Option<TokenGroup>,
     #[serde(rename = "EcommGrp")]
@@ -99,6 +101,58 @@ pub struct CreditRequest {
     pub customer_info: Option<CustomerInfoGroup>,
     #[serde(rename = "OrigAuthGrp")]
     pub original_authorization: Option<OriginalAuthorizationGroup>,
+}
+
+// ===== GMF reversal request =====
+
+#[derive(Debug, Serialize)]
+#[serde(rename = "GMF")]
+pub struct GmfReversalRequest {
+    #[serde(rename = "@xmlns")]
+    pub xmlns: &'static str,
+    #[serde(rename = "ReversalRequest")]
+    pub reversal_request: ReversalRequest,
+}
+
+/// Void/Full Reversal; groups in VoidTOReversalRequestDetails order.
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct ReversalRequest {
+    #[serde(rename = "CommonGrp")]
+    pub common: CommonGroup,
+    #[serde(rename = "AltMerchNameAndAddrGrp")]
+    pub merchant_override: Option<MerchantOverrideGroup>,
+    #[serde(rename = "CardGrp")]
+    pub card: CardGroup,
+    #[serde(rename = "AddtlAmtGrp")]
+    pub additional_amounts: Vec<AdditionalAmountGroup>,
+    #[serde(rename = "EcommGrp")]
+    pub ecommerce: EcommerceGroup,
+    #[serde(rename = "SecrTxnGrp")]
+    pub secure_transaction: Option<SecureTransactionGroup>,
+    #[serde(rename = "$value")]
+    pub brand: Option<BrandGroup>,
+    #[serde(rename = "OrigAuthGrp")]
+    pub original_authorization: OriginalAuthorizationGroup,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdditionalAmountGroup {
+    #[serde(rename = "AddAmt")]
+    pub amount: String,
+    #[serde(
+        rename = "AddAmtCrncy",
+        serialize_with = "crate::utils::serialize_currency_as_iso4217_numeric"
+    )]
+    pub currency: Currency,
+    #[serde(rename = "AddAmtType")]
+    pub amount_type: AdditionalAmountType,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum AdditionalAmountType {
+    FirstAuthAmt,
+    TotalAuthAmt,
 }
 
 /// A value we chose, or one Fiserv returned that follow-ups must repeat as is.
@@ -114,6 +168,8 @@ pub enum WireValue<T> {
 pub struct CommonGroup {
     #[serde(rename = "PymtType")]
     pub payment_type: PaymentType,
+    #[serde(rename = "ReversalInd")]
+    pub reversal_indicator: Option<ReversalIndicator>,
     #[serde(rename = "TxnType")]
     pub transaction_type: TransactionType,
     #[serde(rename = "LocalDateTime")]
@@ -202,7 +258,6 @@ pub struct CardGroup {
     #[serde(rename = "CCVResultCode")]
     pub cvv_result: Option<CvvResult>,
 }
-
 
 #[derive(Debug, Serialize)]
 pub struct TokenGroup {
@@ -400,7 +455,7 @@ pub struct OriginalAuthorizationGroup {
     #[serde(rename = "OrigSTAN")]
     pub stan: String,
     #[serde(rename = "OrigRespCode")]
-    pub response_code: Option<String>,
+    pub response_code: String,
 }
 
 // ===== Wire values =====
@@ -416,6 +471,14 @@ pub enum TransactionType {
     Authorization,
     /// Authorization and capture in one message.
     Sale,
+    /// Captures an approved Authorization.
+    Completion,
+}
+
+/// UMF 3.1.2: why a message is reversed.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum ReversalIndicator {
+    Void,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -493,16 +556,17 @@ pub enum CvvIndicator {
     Provided,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
 pub enum EcommerceIndicator {
     /// Fully authenticated, or an in-app wallet payment with ECI 05.
     #[serde(rename = "01")]
     Secure,
     #[serde(rename = "03")]
     ChannelEncrypted,
-    /// Amex wallet carrying Token Block A.
+    /// UMF 19.1.1: digital wallet carrying Token Block A, which every Amex wallet sends.
     #[serde(rename = "05")]
     AmexDigitalWallet,
+    /// UMF 19.1.1: Mastercard Digital Enablement Service; Apple Pay and Google Pay Mastercard tokens are MDES tokens.
     #[serde(rename = "07")]
     MastercardDigitalEnablement,
 }
