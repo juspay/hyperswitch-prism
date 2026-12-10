@@ -858,11 +858,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let options =
             RevolutOrderOptions::parse(item.router_data.request.connector_feature_data.as_ref())
                 .change_context(ConnectorError::response_handling_failed_http_status_unknown())?;
-        let mut metadata: serde_json::Map<String, serde_json::Value> = order_metadata(&response)
-            .map(serde_json::from_value)
-            .transpose()
-            .change_context(ConnectorError::response_handling_failed_http_status_unknown())?
-            .unwrap_or_default();
+        let mut metadata = match order_metadata(&response) {
+            Some(serde_json::Value::Object(map)) => map,
+            _ => serde_json::Map::new(),
+        };
         metadata.insert("order_id".into(), serde_json::json!(response.id));
         metadata.insert(
             "order_token".into(),
@@ -1107,7 +1106,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let router_data = item.router_data;
         Ok(Self {
             amount: router_data.request.refund_money.amount(),
-            currency: router_data.request.currency,
+            currency: router_data.request.refund_money.currency(),
             merchant_order_data: Some(RevolutMerchantOrderData {
                 reference: Some(format!(
                     "{}{}",
@@ -1388,7 +1387,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let customer = router_data.request.customer.as_ref();
         Ok(Self {
             amount: router_data.request.money.amount(),
-            currency: router_data.request.currency,
+            currency: router_data.request.money.currency(),
             customer: build_customer(
                 router_data.request.connector_customer_id.clone(),
                 customer.and_then(|c| c.customer_email.clone()),
