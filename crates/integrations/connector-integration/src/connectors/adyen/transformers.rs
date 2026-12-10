@@ -2671,9 +2671,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 .and_then(|net| net.cartes_bancaires.as_ref());
 
                             (
-                                cartes_params.as_ref().map(|cb| cb.cavv_algorithm.clone()),
-                                cartes_params.as_ref().map(|cb| cb.cb_exemption.clone()),
-                                cartes_params.as_ref().map(|cb| cb.cb_score.to_string()),
+                                cartes_params.and_then(|cb| cb.cavv_algorithm.clone()),
+                                cartes_params.map(|cb| cb.cb_exemption.clone()),
+                                cartes_params
+                                    .and_then(|cb| cb.cb_score)
+                                    .map(|score| score.to_string()),
                             )
                         }
                         _ => (None, None, None),

@@ -131,11 +131,13 @@ pub struct NetworkParams {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CartesBancairesParams {
     /// The algorithm used to generate the CAVV value.
-    pub cavv_algorithm: common_enums::CavvAlgorithm,
+    pub cavv_algorithm: Option<common_enums::CavvAlgorithm>,
     /// Exemption indicator specific to Cartes Bancaires network (e.g., "low_value", "trusted_merchant")
     pub cb_exemption: String,
     /// Cartes Bancaires risk score assigned during 3DS authentication.
-    pub cb_score: i32,
+    pub cb_score: Option<i32>,
+    /// Reason for the transaction status, if available.
+    pub transaction_status_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -179,12 +181,20 @@ impl AuthenticationData {
 
     /// Single-digit CAVV algorithm code (`"0".."4"`, `"A"`) from the Cartes Bancaires
     /// network params, as expected by connectors like Travelhub. Returns `None` when
-    /// no CAVV algorithm is present.
+    /// no Cartes Bancaires parameters are present.
     pub fn get_cavv_algorithm(&self) -> Option<&'static str> {
         self.network_params
             .as_ref()
             .and_then(|params| params.cartes_bancaires.as_ref())
-            .map(|cb| match cb.cavv_algorithm {
+            .map(|cb| cb.cavv_algorithm_code().unwrap_or("0"))
+    }
+}
+
+impl CartesBancairesParams {
+    pub fn cavv_algorithm_code(&self) -> Option<&'static str> {
+        self.cavv_algorithm
+            .as_ref()
+            .map(|algorithm| match algorithm {
                 common_enums::CavvAlgorithm::Zero => "0",
                 common_enums::CavvAlgorithm::One => "1",
                 common_enums::CavvAlgorithm::Two => "2",
@@ -283,7 +293,9 @@ impl TryFrom<payments::AuthenticationData> for AuthenticationData {
                     )),
                     ..Default::default()
                 },
-            })}).transpose()?.map(common_enums::TransactionStatus::foreign_from);
+            })}).transpose()?
+        .filter(|status| *status != payments::TransactionStatus::Unspecified)
+        .map(common_enums::TransactionStatus::foreign_from);
 
         Ok(Self {
             ucaf_collection_indicator,
@@ -334,7 +346,6 @@ impl TryFrom<payments::CartesBancairesParams> for CartesBancairesParams {
     fn try_from(value: payments::CartesBancairesParams) -> Result<Self, Self::Error> {
         let cavv_algorithm = payments::CavvAlgorithm::try_from(value.cavv_algorithm)
             .ok()
-            .map(common_enums::CavvAlgorithm::foreign_from)
             .ok_or_else(|| errors::IntegrationError::InvalidDataFormat {
                 field_name: "cavv_algorithm",
                 context: errors::IntegrationErrorContext {
@@ -346,9 +357,11 @@ impl TryFrom<payments::CartesBancairesParams> for CartesBancairesParams {
                 },
             })?;
         Ok(Self {
-            cavv_algorithm,
+            cavv_algorithm: (cavv_algorithm != payments::CavvAlgorithm::Unspecified)
+                .then(|| common_enums::CavvAlgorithm::foreign_from(cavv_algorithm)),
             cb_exemption: value.cb_exemption,
             cb_score: value.cb_score,
+            transaction_status_reason: value.transaction_status_reason,
         })
     }
 }
@@ -413,9 +426,14 @@ impl ForeignFrom<NetworkParams> for payments::NetworkParams {
 impl ForeignFrom<CartesBancairesParams> for payments::CartesBancairesParams {
     fn foreign_from(value: CartesBancairesParams) -> Self {
         Self {
-            cavv_algorithm: payments::CavvAlgorithm::foreign_from(value.cavv_algorithm).into(),
+            cavv_algorithm: value
+                .cavv_algorithm
+                .map(payments::CavvAlgorithm::foreign_from)
+                .unwrap_or(payments::CavvAlgorithm::Unspecified)
+                .into(),
             cb_exemption: value.cb_exemption,
             cb_score: value.cb_score,
+            transaction_status_reason: value.transaction_status_reason,
         }
     }
 }
