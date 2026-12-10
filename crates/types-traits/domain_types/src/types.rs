@@ -11836,6 +11836,7 @@ struct OriginalPaymentFields {
     customer_acceptance: Option<grpc_payment_types::CustomerAcceptance>,
     setup_mandate_details: Option<grpc_payment_types::SetupMandateDetails>,
     mit_category: grpc_payment_types::MitCategory,
+    merchant_initiated: Option<bool>,
 }
 
 impl ForeignTryFrom<OriginalPaymentFields> for connector_types::OriginalPaymentDetails {
@@ -11863,6 +11864,7 @@ impl ForeignTryFrom<OriginalPaymentFields> for connector_types::OriginalPaymentD
                 grpc_payment_types::MitCategory::Unspecified => None,
                 category => Some(common_enums::MitCategory::foreign_from(category)),
             },
+            merchant_initiated: value.merchant_initiated.unwrap_or(false),
         })
     }
 }
@@ -11896,6 +11898,7 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
                 additional_payment_data: value.additional_payment_data,
                 customer_acceptance: value.customer_acceptance,
                 setup_mandate_details: value.setup_mandate_details,
+                merchant_initiated: value.merchant_initiated,
             })?;
         Ok(Self {
             original_payment,
@@ -11948,6 +11951,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceReverseRequest>
                 additional_payment_data: value.additional_payment_data,
                 customer_acceptance: value.customer_acceptance,
                 setup_mandate_details: value.setup_mandate_details,
+                merchant_initiated: value.merchant_initiated,
             })?;
         Ok(Self {
             original_payment,
@@ -13742,6 +13746,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
                 additional_payment_data: value.additional_payment_data,
                 customer_acceptance: value.customer_acceptance,
                 setup_mandate_details: value.setup_mandate_details,
+                merchant_initiated: value.merchant_initiated,
             })?;
 
         Ok(Self {

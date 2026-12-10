@@ -2,20 +2,22 @@
 #[allow(clippy::expect_used)]
 #[allow(clippy::panic)]
 mod tests {
-    use common_enums::{CardNetwork, Currency};
+    use common_enums::{CardNetwork, Currency, MitCategory};
     use common_utils::ext_traits::XmlExt;
-    use common_utils::types::{MinorUnit, Money};
+    use common_utils::types::Money;
     use domain_types::payment_method_data::AdditionalCardInfo;
     use hyperswitch_masking::PeekInterface;
 
     use crate::connectors::rapidconnect::{
+        requests::{BillPaymentIndicator, CardType},
         responses::{
             CvvResult, DatawireResponse, GmfMessage, GmfPayload, GmfResponse, RejectResponse,
             ResponseCode, VisaFundingSource,
         },
         transformers::{
             currency_from_numeric, saved_card_network, saved_expiry_date, wire_amount,
-            ReferenceNumber, Stan, BILLING_LINE1, BILLING_ZIP, WEBSITE_URL_VISA_DISCOVER,
+            MerchantInitiatedPlan, ReferenceNumber, Stan, BILLING_LINE1, BILLING_ZIP,
+            WEBSITE_URL_VISA_DISCOVER,
         },
     };
 
@@ -44,13 +46,62 @@ mod tests {
     #[test]
     fn amounts_keep_one_major_digit() {
         let amount = |minor, currency| {
-            wire_amount(&Money::from_minor_unit(MinorUnit::new(minor), currency)).expect("amount")
+            // Money::from_minor_unit is disallowed in connector code; deserialize instead.
+            let money: Money = serde_json::from_value(
+                serde_json::json!({ "amount": minor, "currency": currency }),
+            )
+            .expect("money");
+            wire_amount(&money).expect("amount")
         };
         assert_eq!(amount(0, Currency::USD), "000");
         assert_eq!(amount(5, Currency::USD), "005");
         assert_eq!(amount(12034, Currency::USD), "12034");
         assert_eq!(amount(0, Currency::JPY), "0");
         assert_eq!(amount(120342, Currency::OMR), "120342");
+    }
+
+    #[test]
+    fn mit_category_maps_to_a_plan() {
+        let plan = |category| MerchantInitiatedPlan::try_from(category).ok();
+        assert_eq!(plan(None), Some(MerchantInitiatedPlan::Unscheduled));
+        assert_eq!(
+            plan(Some(MitCategory::Subscription)),
+            Some(MerchantInitiatedPlan::Subscription)
+        );
+        assert_eq!(plan(Some(MitCategory::Resubmission)), None);
+    }
+
+    /// D58: one bill payment standard for every network; only Visa has an Unscheduled value.
+    #[test]
+    fn every_network_gets_the_same_bill_payment_indicator() {
+        let networks = [
+            CardType::Visa,
+            CardType::MasterCard,
+            CardType::Amex,
+            CardType::Discover,
+        ];
+        for card_type in networks {
+            assert_eq!(
+                MerchantInitiatedPlan::Recurring.bill_payment(card_type),
+                Some(BillPaymentIndicator::Recurring)
+            );
+            assert_eq!(
+                MerchantInitiatedPlan::Subscription.bill_payment(card_type),
+                Some(BillPaymentIndicator::Recurring)
+            );
+            assert_eq!(
+                MerchantInitiatedPlan::Installment.bill_payment(card_type),
+                Some(BillPaymentIndicator::Installment)
+            );
+        }
+        assert_eq!(
+            MerchantInitiatedPlan::Unscheduled.bill_payment(CardType::Visa),
+            Some(BillPaymentIndicator::Single)
+        );
+        assert_eq!(
+            MerchantInitiatedPlan::Unscheduled.bill_payment(CardType::MasterCard),
+            None
+        );
     }
 
     #[test]

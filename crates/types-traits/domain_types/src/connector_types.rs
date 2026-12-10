@@ -1576,6 +1576,8 @@ pub struct OriginalPaymentDetails {
     pub customer_acceptance: Option<CustomerAcceptance>,
     pub setup_mandate_details: Option<MandateData>,
     pub mit_category: Option<common_enums::MitCategory>,
+    /// Whether the original payment was merchant-initiated with a stored credential.
+    pub merchant_initiated: bool,
 }
 
 impl OriginalPaymentDetails {

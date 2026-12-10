@@ -3160,6 +3160,8 @@ message PaymentServiceVoidRequest {
 
   // MIT category the original payment declared, for card-on-file schedule indicators.
   optional MitCategory mit_category = 21;
+  // Whether the original payment was merchant-initiated (charged a stored credential without the customer).
+  optional bool merchant_initiated = 22;
 }
 
 // Response message for a payment void operation
@@ -3267,6 +3269,8 @@ message PaymentServiceReverseRequest {
 
   // MIT category the original payment declared, for card-on-file schedule indicators.
   optional MitCategory mit_category = 20;
+  // Whether the original payment was merchant-initiated (charged a stored credential without the customer).
+  optional bool merchant_initiated = 21;
 }
 
 // Response message for reversing a captured payment if not yet settled (similar
@@ -3527,6 +3531,8 @@ message PaymentServiceCaptureRequest {
 
   // MIT category the original payment declared, for card-on-file schedule indicators.
   optional MitCategory mit_category = 28;
+  // Whether the original payment was merchant-initiated (charged a stored credential without the customer).
+  optional bool merchant_initiated = 29;
 }
 
 // Response message for a payment capture operation

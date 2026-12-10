@@ -8,11 +8,11 @@ use std::fmt::Debug;
 use common_enums::{AttemptStatus, CurrencyUnit, RefundStatus};
 use common_utils::{errors::CustomResult, events};
 use domain_types::{
-    connector_flow::{Authorize, Capture, Refund, SetupMandate, Void, VoidPC},
+    connector_flow::{Authorize, Capture, Refund, RepeatPayment, SetupMandate, Void, VoidPC},
     connector_types::{
         PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
         PaymentsCaptureData, PaymentsResponseData, RefundFlowData, RefundsData,
-        RefundsResponseData, SetupMandateRequestData,
+        RefundsResponseData, RepeatPaymentData, SetupMandateRequestData,
     },
     errors,
     payment_method_data::PaymentMethodDataTypes,
@@ -31,9 +31,10 @@ use serde::Serialize;
 use transformers::{
     self as rapidconnect, RapidconnectAuthorizeRequest, RapidconnectAuthorizeResponse,
     RapidconnectCaptureRequest, RapidconnectCaptureResponse, RapidconnectRefundRequest,
-    RapidconnectRefundResponse, RapidconnectSetupMandateRequest, RapidconnectSetupMandateResponse,
-    RapidconnectVoidPostCaptureRequest, RapidconnectVoidPostCaptureResponse,
-    RapidconnectVoidRequest, RapidconnectVoidResponse,
+    RapidconnectRefundResponse, RapidconnectRepeatPaymentRequest,
+    RapidconnectRepeatPaymentResponse, RapidconnectSetupMandateRequest,
+    RapidconnectSetupMandateResponse, RapidconnectVoidPostCaptureRequest,
+    RapidconnectVoidPostCaptureResponse, RapidconnectVoidRequest, RapidconnectVoidResponse,
 };
 
 use super::macros::{self, GetSoapXml};
@@ -96,6 +97,13 @@ macros::create_all_prerequisites!(
             response_body: RapidconnectRefundResponse,
             response_format: xml,
             router_data: RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
+        ),
+        (
+            flow: RepeatPayment,
+            request_body: RapidconnectRepeatPaymentRequest,
+            response_body: RapidconnectRepeatPaymentResponse,
+            response_format: xml,
+            router_data: RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
         )
     ],
     amount_converters: [],
@@ -129,6 +137,12 @@ impl GetSoapXml for RapidconnectCaptureRequest {
 }
 
 impl GetSoapXml for RapidconnectSetupMandateRequest {
+    fn to_soap_xml(&self) -> String {
+        self.xml()
+    }
+}
+
+impl GetSoapXml for RapidconnectRepeatPaymentRequest {
     fn to_soap_xml(&self) -> String {
         self.xml()
     }
@@ -515,6 +529,52 @@ macros::macro_connector_implementation!(
     }
 );
 
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::RepeatPaymentV2<T> for Rapidconnect<T>
+{
+}
+
+// =============================================================================
+// REPEAT PAYMENT FLOW: merchant-initiated Sale or Authorization on the NTID (D50-D58)
+// =============================================================================
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Rapidconnect,
+    curl_request: SoapXml(RapidconnectRepeatPaymentRequest),
+    curl_response: RapidconnectRepeatPaymentResponse,
+    flow_name: RepeatPayment,
+    resource_common_data: PaymentFlowData,
+    flow_request: RepeatPaymentData<T>,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            _req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            Ok(self.xml_headers())
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(self.connector_base_url_payments(req).to_string())
+        }
+
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            self.http_error_response(res, event_builder, FlowStatus::Payment(AttemptStatus::Failure))
+        }
+    }
+);
+
 // =============================================================================
 // BODY DECODING IMPLEMENTATION
 // =============================================================================
@@ -620,7 +680,6 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         PaymentMethodToken,
         RSync,
         VoidPostRefund,
-        RepeatPayment,
         ServerAuthenticationToken,
         ServerSessionAuthenticationToken,
         SubmitEvidence

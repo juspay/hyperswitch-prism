@@ -662,6 +662,7 @@ impl
             customer_acceptance: item.customer_acceptance.clone(),
             setup_mandate_details: item.setup_mandate_details.clone(),
             mit_category: item.mit_category,
+            merchant_initiated: item.merchant_initiated,
         }
     }
 }
@@ -907,6 +908,7 @@ impl
             customer_acceptance: item.customer_acceptance.clone(),
             setup_mandate_details: item.setup_mandate_details.clone(),
             mit_category: item.mit_category,
+            merchant_initiated: item.merchant_initiated,
         }
     }
 }

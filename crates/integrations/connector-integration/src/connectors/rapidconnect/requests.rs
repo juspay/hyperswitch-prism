@@ -83,6 +83,8 @@ pub struct GmfCreditRequest {
 pub struct CreditRequest {
     #[serde(rename = "CommonGrp")]
     pub common: CommonGroup,
+    #[serde(rename = "BillPayGrp")]
+    pub bill_payment: Option<BillPaymentGroup>,
     #[serde(rename = "AltMerchNameAndAddrGrp")]
     pub merchant_override: Option<MerchantOverrideGroup>,
     #[serde(rename = "CardGrp")]
@@ -120,6 +122,8 @@ pub struct GmfReversalRequest {
 pub struct ReversalRequest {
     #[serde(rename = "CommonGrp")]
     pub common: CommonGroup,
+    #[serde(rename = "BillPayGrp")]
+    pub bill_payment: Option<BillPaymentGroup>,
     #[serde(rename = "AltMerchNameAndAddrGrp")]
     pub merchant_override: Option<MerchantOverrideGroup>,
     #[serde(rename = "CardGrp")]
@@ -223,6 +227,13 @@ pub struct CommonGroup {
     pub transaction_link_id: Option<String>,
 }
 
+/// UMF 11.1.1: bill payment or merchant-initiated payment type.
+#[derive(Debug, Serialize)]
+pub struct BillPaymentGroup {
+    #[serde(rename = "BillPymtTxnInd")]
+    pub indicator: BillPaymentIndicator,
+}
+
 /// Soft descriptor: per-transaction override of Fiserv's merchant record.
 #[skip_serializing_none]
 #[derive(Debug, Serialize)]
@@ -271,8 +282,9 @@ pub struct TokenGroup {
 #[skip_serializing_none]
 #[derive(Debug, Serialize)]
 pub struct EcommerceGroup {
+    /// UMF 19.1.1: not permitted on a Visa Recurring or Installment bill payment.
     #[serde(rename = "EcommTxnInd")]
-    pub transaction_indicator: WireValue<EcommerceIndicator>,
+    pub transaction_indicator: Option<WireValue<EcommerceIndicator>>,
     #[serde(rename = "CustSvcPhoneNumber")]
     pub customer_service_phone_number: Option<Secret<String>>,
     #[serde(rename = "EcommURL")]
@@ -313,6 +325,8 @@ pub enum BrandGroup {
 pub struct VisaGroup {
     #[serde(rename = "ACI")]
     pub aci: Option<WireValue<VisaAci>>,
+    #[serde(rename = "MrktSpecificDataInd")]
+    pub market_data: Option<MarketSpecificData>,
     #[serde(rename = "CardLevelResult")]
     pub card_level_result: Option<String>,
     #[serde(rename = "TransID")]
@@ -330,6 +344,8 @@ pub struct VisaGroup {
 pub struct MastercardGroup {
     #[serde(rename = "BanknetData")]
     pub banknet_data: Option<String>,
+    #[serde(rename = "MCMSDI")]
+    pub market_data: Option<MarketSpecificData>,
     #[serde(rename = "MCPOSData")]
     pub pos_data: Option<String>,
     #[serde(rename = "FinAuthInd")]
@@ -397,6 +413,7 @@ impl BrandGroup {
                 group,
                 VisaGroup {
                     aci: None,
+                    market_data: None,
                     card_level_result: None,
                     transaction_id: None,
                     auth_indicator: None,
@@ -408,6 +425,7 @@ impl BrandGroup {
                 group,
                 MastercardGroup {
                     banknet_data: None,
+                    market_data: None,
                     pos_data: None,
                     final_auth_indicator: None,
                     auth_indicator: None,
@@ -512,12 +530,18 @@ pub enum PosEntryMode {
     AmexDigitalWallet,
     #[serde(rename = "820")]
     DiscoverInApp,
+    /// Stored credential used by the merchant.
+    #[serde(rename = "100")]
+    CredentialOnFile,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum PosConditionCode {
     #[serde(rename = "59")]
     Ecommerce,
+    /// UMF 3.1.15: cardholder not present, merchant-initiated (D50).
+    #[serde(rename = "04")]
+    CardholderNotPresent,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -582,21 +606,27 @@ pub enum EcommerceIndicator {
     MastercardDigitalEnablement,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
 pub enum UcafCollection {
     #[serde(rename = "2")]
     FullyAuthenticated,
+    /// UMF 19.2.7: required on a payment token merchant-initiated payment.
+    #[serde(rename = "8")]
+    MerchantInitiated,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum TransactionInitiation {
     Customer,
+    Merchant,
 }
 
-/// First use of a stored credential.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum StoredCredential {
+    /// The credential is stored now.
     Initial,
+    /// A credential stored earlier is used.
+    Subsequent,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -611,6 +641,29 @@ pub enum CitMitFramework {
     /// Customer-initiated, credential stored for future use.
     #[serde(rename = "C101")]
     CredentialOnFileSetup,
+    #[serde(rename = "M101")]
+    UnscheduledCredentialOnFile,
+    #[serde(rename = "M102")]
+    StandingOrder,
+    #[serde(rename = "M103")]
+    Subscription,
+    #[serde(rename = "M104")]
+    Installment,
+}
+
+/// UMF 11.1.1 value set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum BillPaymentIndicator {
+    /// Visa only.
+    Single,
+    Recurring,
+    Installment,
+}
+
+/// Visa MrktSpecificDataInd and Mastercard MCMSDI.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum MarketSpecificData {
+    BillPayment,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]

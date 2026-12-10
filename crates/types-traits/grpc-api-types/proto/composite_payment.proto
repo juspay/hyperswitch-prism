@@ -526,6 +526,8 @@ message CompositeVoidRequest {
   optional SetupMandateDetails setup_mandate_details = 21;
   // MIT category the original payment declared, for card-on-file schedule indicators.
   optional MitCategory mit_category = 22;
+  // Whether the original payment was merchant-initiated (charged a stored credential without the customer).
+  optional bool merchant_initiated = 23;
 }
 
 // Response message for composite void flow.
@@ -616,6 +618,8 @@ message CompositeCaptureRequest {
   optional SetupMandateDetails setup_mandate_details = 28;
   // MIT category the original payment declared, for card-on-file schedule indicators.
   optional MitCategory mit_category = 29;
+  // Whether the original payment was merchant-initiated (charged a stored credential without the customer).
+  optional bool merchant_initiated = 30;
 }
 
 // Response message for composite capture flow.
