@@ -311,39 +311,6 @@ docker run --rm -p 8000:8000 \
 The endpoint must be an OTLP gRPC receiver (default port `4317`). Enabling this does
 not affect the Prometheus endpoint above.
 
-### Dependency health
-
-Dependency checks are available on demand on the service listener. Use them for
-operator diagnostics and keep the regular service health check for Kubernetes probes.
-
-- In gRPC mode, call `ucs.health.v1.DependencyHealthService/Check` with an empty
-  request. Inspect the response status field for the health result. A completed
-  check returns gRPC OK even when a dependency is unhealthy.
-- In HTTP mode, call `GET /health/dependencies`. It returns the same statuses, with
-  HTTP 503 when the Kafka or proxy check fails and HTTP 200 otherwise.
-
-`kafka_events` checks that the running event publisher can fetch metadata and
-find leaders for its configured event topics. This is a metadata check. It
-sends no events.
-`proxy_egress` makes an HTTPS GET to Stripe's `/healthcheck`, matching the
-Hyperswitch probe target. It uses the shared connector HTTP client with the
-configured primary proxy and CA settings. If no HTTPS proxy is configured, it
-reports `not_configured`. Any HTTPS response from the
-destination establishes reachability. The response includes the destination's
-HTTP status separately, including when Stripe returns an error. A timeout or
-failed request leaves reachability unconfirmed.
-
-`otel_metrics` reports the latest real OTLP metrics export result from this
-instance and the time since its last successful export. The diagnostic reads
-local exporter state and does not affect the overall dependency status.
-
-The Kafka and proxy checks run in parallel with a two-second timeout each.
-The overall status is `not_configured` when neither check is configured.
-An unhealthy Kafka or proxy check includes a failure reason.
-Each instance reuses completed results for five seconds. While a result is
-being refreshed, a concurrent request receives gRPC `RESOURCE_EXHAUSTED` or
-HTTP 429.
-
 ---
 
 ## 🛠️ Development

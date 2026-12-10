@@ -169,6 +169,7 @@ async fn check_proxy(proxy: &ProxyConfig) -> ProbeResult<u16> {
         return ProbeResult::NotConfigured;
     }
 
+    // Use the connector client's shared pool for the primary proxy.
     let Ok(client) = external_services::service::create_client(
         proxy,
         false,

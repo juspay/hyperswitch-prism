@@ -14,19 +14,57 @@ use opentelemetry::{
     KeyValue,
 };
 
-/// Latency histogram buckets (seconds) — kept in sync with the Prometheus layer.
-const LATENCY_BUCKETS: &[f64] = &[
+/// Previous OTLP boundaries, retained so mixed releases can be aggregated at these thresholds.
+const LEGACY_LATENCY_BUCKETS: &[f64] = &[
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
 ];
 
-/// Buckets (seconds) for UCS-internal processing latency. Observed values are ~0.5-2ms
-/// (all under 5ms), so `LATENCY_BUCKETS` would put every sample in its first bucket and
-/// pin p50/p90/p99 to 2.5/4.5/4.95ms. Fine steps cover 0.25-10ms; the coarse tail up to 1s
-/// keeps a CPU-starvation spike visible instead of collapsing into the last bucket.
-const INTERNAL_LATENCY_BUCKETS: &[f64] = &[
+const LEGACY_INTERNAL_LATENCY_BUCKETS: &[f64] = &[
     0.00025, 0.0005, 0.001, 0.0015, 0.002, 0.003, 0.004, 0.005, 0.0075, 0.01, 0.025, 0.05, 0.1,
     0.25, 1.0,
 ];
+
+// Zero gets its own bucket. Other boundaries are in seconds, with 8 steps per doubling
+// across the full range and 16 in the ranges where operational thresholds are concentrated.
+// Internal: approximately 4 µs–33 s, tighter from 125 µs to 64 ms.
+// Connector and gRPC: approximately 63 µs–131 s, tighter from 128 ms to 8.2 s.
+static INTERNAL_LATENCY_BUCKETS: LazyLock<Vec<f64>> =
+    LazyLock::new(|| latency_buckets(-128..=240, -48..=96, LEGACY_INTERNAL_LATENCY_BUCKETS));
+static LATENCY_BUCKETS: LazyLock<Vec<f64>> =
+    LazyLock::new(|| latency_buckets(-64..=272, 112..=208, LEGACY_LATENCY_BUCKETS));
+
+fn latency_buckets(
+    full_range: std::ops::RangeInclusive<i32>,
+    fine_range: std::ops::RangeInclusive<i32>,
+    legacy_bounds: &[f64],
+) -> Vec<f64> {
+    let boundary = |index| 0.001 * 2_f64.powf(f64::from(index) / 16.0);
+    let upper_limit = boundary(*full_range.end());
+    let mut buckets = vec![0.0];
+    buckets.extend_from_slice(legacy_bounds);
+    buckets.extend(
+        [0.000_1, 0.001, 0.010, 0.050, 0.100, 2.0, 30.0, 60.0]
+            .into_iter()
+            .filter(|threshold| *threshold <= upper_limit),
+    );
+    buckets.extend(
+        full_range
+            .filter(|index| index % 2 == 0 || fine_range.contains(index))
+            .map(boundary),
+    );
+    buckets.sort_unstable_by(f64::total_cmp);
+    buckets.dedup();
+    buckets
+}
+
+// Keep the bucket layout and each pod's cumulative counts identifiable after OTLP ingestion.
+const LATENCY_BUCKET_SCHEMA: &str = "fine_v1";
+static LATENCY_POD: LazyLock<KeyValue> = LazyLock::new(|| {
+    KeyValue::new(
+        "pod",
+        std::env::var("POD_NAME").unwrap_or_else(|_| "unknown".to_owned()),
+    )
+});
 
 /// Prefix applied to every UCS metric name so the whole set can be filtered in
 /// VictoriaMetrics/Prometheus via `{__name__=~"ucs_.*"}`, regardless of how the
@@ -156,6 +194,8 @@ pub fn record_internal_latency(
             KeyValue::new("service", service.to_string()),
             KeyValue::new("connector", connector.to_string()),
             KeyValue::new("mode", mode.to_string()),
+            KeyValue::new("bucket_schema", LATENCY_BUCKET_SCHEMA),
+            LATENCY_POD.clone(),
         ],
     );
 }
@@ -175,6 +215,8 @@ pub fn record_external_latency(
             KeyValue::new("service", service.to_string()),
             KeyValue::new("connector", connector.to_string()),
             KeyValue::new("mode", mode.to_string()),
+            KeyValue::new("bucket_schema", LATENCY_BUCKET_SCHEMA),
+            LATENCY_POD.clone(),
         ],
     );
 }
@@ -287,6 +329,8 @@ pub fn record_grpc_request(
             KeyValue::new("connector", connector.to_string()),
             KeyValue::new("mode", mode.to_string()),
             KeyValue::new("status_class", status_class),
+            KeyValue::new("bucket_schema", LATENCY_BUCKET_SCHEMA),
+            LATENCY_POD.clone(),
         ],
     );
 }
