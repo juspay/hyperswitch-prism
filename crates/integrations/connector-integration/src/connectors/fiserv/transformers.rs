@@ -182,6 +182,9 @@ pub struct DecryptedWalletDetails {
     card: DecryptedWalletCardData,
     /// The wallet's online payment cryptogram.
     cavv: Secret<String>,
+    /// The wallet's transaction identifier (Apple Pay), which Fiserv uses for fraud screening.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    xid: Option<Secret<String>>,
     wallet_type: FiservDecryptedWalletType,
     account_type: FiservWalletAccountType,
 }
@@ -221,6 +224,10 @@ impl From<&WalletProxyData> for DecryptedWalletDetails {
                 expiration_year: network_token.expiry_year.clone(),
             },
             cavv: network_token.cryptogram.clone(),
+            xid: network_token
+                .transaction_identifier
+                .clone()
+                .map(Secret::new),
             wallet_type: match wallet_proxy {
                 WalletProxyData::ApplePay(_) => FiservDecryptedWalletType::ApplePay,
                 WalletProxyData::GooglePay(_) => FiservDecryptedWalletType::GooglePay,
@@ -785,8 +792,12 @@ mod wallet_proxy_tests {
     /// `/v2/proxy`.
     #[test]
     fn vault_apple_pay_is_a_plain_decrypted_wallet_source() {
-        let wallet_proxy =
-            WalletProxyData::ApplePay(WalletProxyNetworkToken::new(false, None, None));
+        let wallet_proxy = WalletProxyData::ApplePay(WalletProxyNetworkToken::new(
+            false,
+            None,
+            None,
+            Some("38eabb9325370e4e".to_string()),
+        ));
         let expected = serde_json::json!({
             "sourceType": "DecryptedWallet",
             "card": {
@@ -795,6 +806,7 @@ mod wallet_proxy_tests {
                 "expirationYear": "{{$expiry_year}}"
             },
             "cavv": "{{$cryptogram}}",
+            "xid": "38eabb9325370e4e",
             "walletType": "APPLE_PAY",
             "accountType": "DPAN"
         });
@@ -804,7 +816,7 @@ mod wallet_proxy_tests {
     #[test]
     fn vault_google_pay_sets_google_pay_wallet_type() {
         let wallet_proxy =
-            WalletProxyData::GooglePay(WalletProxyNetworkToken::new(true, None, None));
+            WalletProxyData::GooglePay(WalletProxyNetworkToken::new(true, None, None, None));
         let expected = serde_json::json!({
             "sourceType": "DecryptedWallet",
             "card": {

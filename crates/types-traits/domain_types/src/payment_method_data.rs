@@ -1848,6 +1848,8 @@ pub struct WalletProxyNetworkToken {
     pub eci: Option<Secret<String>>,
     pub card_network: Option<CardNetwork>,
     pub last4: Option<String>,
+    /// The wallet's transaction identifier (Apple Pay); a plain value, not a vault placeholder.
+    pub transaction_identifier: Option<String>,
 }
 
 impl WalletProxyNetworkToken {
@@ -1857,7 +1859,12 @@ impl WalletProxyNetworkToken {
     pub const CRYPTOGRAM_PLACEHOLDER: &'static str = "{{$cryptogram}}";
     pub const ECI_PLACEHOLDER: &'static str = "{{$eci}}";
 
-    pub fn new(has_eci: bool, card_network: Option<CardNetwork>, last4: Option<String>) -> Self {
+    pub fn new(
+        has_eci: bool,
+        card_network: Option<CardNetwork>,
+        last4: Option<String>,
+        transaction_identifier: Option<String>,
+    ) -> Self {
         Self {
             application_primary_account_number: Secret::new(Self::DPAN_PLACEHOLDER.to_string()),
             expiry_month: Secret::new(Self::EXPIRY_MONTH_PLACEHOLDER.to_string()),
@@ -1866,6 +1873,7 @@ impl WalletProxyNetworkToken {
             eci: has_eci.then(|| Secret::new(Self::ECI_PLACEHOLDER.to_string())),
             card_network,
             last4,
+            transaction_identifier,
         }
     }
 }

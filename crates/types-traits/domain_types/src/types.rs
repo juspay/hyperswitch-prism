@@ -4920,6 +4920,9 @@ impl ForeignTryFrom<grpc_api_types::payments::WalletProxyDetails>
                     has_eci,
                     card_network,
                     details.last4,
+                    details
+                        .transaction_identifier
+                        .filter(|transaction_identifier| !transaction_identifier.is_empty()),
                 ))
             };
         match details.wallet {

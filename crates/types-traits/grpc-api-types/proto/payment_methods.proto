@@ -360,6 +360,7 @@ message WalletProxyNetworkTokenDetails {
   optional SecretString eci = 5;                         // Vault token for the ECI; absent when the wallet has none
   optional CardNetwork card_network = 6;
   optional string last4 = 7;
+  optional string transaction_identifier = 8;           // Apple Pay transaction identifier (plain, not a vault token); absent for Google Pay
 }
 
 message CardNumberType {
