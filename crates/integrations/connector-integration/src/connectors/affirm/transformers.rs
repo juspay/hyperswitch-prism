@@ -22,40 +22,17 @@ use url::Url;
 
 use crate::{connectors::affirm::AffirmRouterData, types::ResponseRouterData};
 
-// ===== AUTH =====
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod void;
 
-#[derive(Debug, Clone)]
-pub struct AffirmAuthType {
-    pub public_key: Secret<String>,
-    pub private_key: Secret<String>,
-}
-
-impl TryFrom<&ConnectorSpecificConfig> for AffirmAuthType {
-    type Error = error_stack::Report<errors::IntegrationError>;
-
-    fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        match auth_type {
-            ConnectorSpecificConfig::Affirm {
-                public_key,
-                private_key,
-                ..
-            } => Ok(Self {
-                public_key: public_key.to_owned(),
-                private_key: private_key.to_owned(),
-            }),
-            _ => Err(error_stack::report!(
-                errors::IntegrationError::FailedToObtainAuthType {
-                    context: errors::IntegrationErrorContext {
-                        additional_context: Some(
-                            "Expected Affirm public_key and private_key".to_string()
-                        ),
-                        ..Default::default()
-                    }
-                }
-            )),
-        }
-    }
-}
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+pub use rsync::*;
+pub use void::*;
 
 // ===== ERROR =====
 
@@ -66,49 +43,6 @@ pub struct AffirmErrorResponse {
     #[serde(rename = "type")]
     pub error_type: Option<String>,
     pub field: Option<String>,
-}
-
-// ===== STATUS =====
-
-#[derive(Debug, Deserialize, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum AffirmTransactionStatus {
-    Authorized,
-    Captured,
-    PartiallyCaptured,
-    Voided,
-    Refunded,
-    PartiallyRefunded,
-    Disputed,
-    DisputeRefunded,
-    Declined,
-    #[serde(other)]
-    Unknown,
-}
-
-impl From<AffirmTransactionStatus> for AttemptStatus {
-    fn from(status: AffirmTransactionStatus) -> Self {
-        match status {
-            AffirmTransactionStatus::Authorized => Self::Authorized,
-            AffirmTransactionStatus::Captured => Self::Charged,
-            AffirmTransactionStatus::PartiallyCaptured => Self::PartialCharged,
-            AffirmTransactionStatus::Voided => Self::Voided,
-            // Full/partial refunds and disputes need manual reconciliation — surface as
-            // Unresolved (mirrors hyperswitch's upstream Affirm mapping, which groups
-            // Refunded | PartiallyRefunded | Disputed | DisputeRefunded => Unresolved).
-            // There is no AttemptStatus::Refunded; the refund itself is tracked separately
-            // via the Refund/RSync flow (RefundStatus).
-            AffirmTransactionStatus::Refunded
-            | AffirmTransactionStatus::Disputed
-            | AffirmTransactionStatus::DisputeRefunded
-            | AffirmTransactionStatus::PartiallyRefunded => Self::Unresolved,
-            AffirmTransactionStatus::Declined => Self::Failure,
-            // An unrecognised/unmapped Affirm status is surfaced as `Unknown` (not `Pending`)
-            // so a genuinely unknown state is never silently treated as still-processing
-            // (mirrors the hyperswitch connector's `Unknown => AttemptStatus::Unknown`).
-            AffirmTransactionStatus::Unknown => Self::Unknown,
-        }
-    }
 }
 
 // ===== AUTHORIZE (two-step hosted-checkout flow) =====
@@ -412,16 +346,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-pub struct AffirmEvent {
-    pub id: String,
-    #[serde(rename = "type")]
-    pub event_type: String,
-    pub amount: Option<MinorUnit>,
-    pub currency: Option<String>,
-    pub created: Option<String>,
-}
-
 /// INITIATE response — the created checkout plus the URL to send the shopper to.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct AffirmCheckoutResponse {
@@ -528,49 +452,6 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<AffirmPaymentsRespons
     }
 }
 
-// ===== PSYNC =====
-// GET /api/v1/transactions/{id}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct AffirmSyncResponse {
-    pub id: String,
-    pub status: AffirmTransactionStatus,
-    pub order_id: Option<String>,
-    pub amount_refunded: Option<MinorUnit>,
-    pub events: Option<Vec<AffirmEvent>>,
-}
-
-impl TryFrom<ResponseRouterData<AffirmSyncResponse, Self>>
-    for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<AffirmSyncResponse, Self>) -> Result<Self, Self::Error> {
-        let status = AttemptStatus::from(item.response.status);
-
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data.clone()
-            },
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: item.response.order_id.clone(),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            ..item.router_data.clone()
-        })
-    }
-}
-
 // ===== CAPTURE =====
 // POST /api/v1/transactions/{id}/capture  -> returns capture event { id, type, amount }
 // Affirm is full-capture-only: the capture amount must equal the authorization hold,
@@ -671,193 +552,6 @@ impl TryFrom<ResponseRouterData<AffirmCaptureResponse, Self>>
                 status_code: item.http_code,
                 splits: None,
                 payment_account_reference: None,
-            }),
-            ..item.router_data.clone()
-        })
-    }
-}
-
-// ===== VOID =====
-// POST /api/v1/transactions/{id}/void -> returns void event { id, type, amount }
-
-#[derive(Debug, Serialize)]
-pub struct AffirmVoidRequest {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reference_id: Option<String>,
-}
-
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        AffirmRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for AffirmVoidRequest
-{
-    type Error = error_stack::Report<errors::IntegrationError>;
-
-    fn try_from(
-        item: AffirmRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            reference_id: item.router_data.resource_common_data.reference_id.clone(),
-        })
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct AffirmVoidResponse {
-    pub id: String,
-    #[serde(rename = "type")]
-    pub event_type: String,
-    pub amount: Option<MinorUnit>,
-}
-
-impl TryFrom<ResponseRouterData<AffirmVoidResponse, Self>>
-    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<AffirmVoidResponse, Self>) -> Result<Self, Self::Error> {
-        let connector_transaction_id = item.router_data.request.connector_transaction_id.clone();
-
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status: AttemptStatus::Voided,
-                ..item.router_data.resource_common_data.clone()
-            },
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(connector_transaction_id),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(item.response.id.clone()),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            ..item.router_data.clone()
-        })
-    }
-}
-
-// ===== REFUND =====
-// POST /api/v1/transactions/{id}/refund -> returns refund event { id, type, amount }
-
-#[derive(Debug, Serialize)]
-pub struct AffirmRefundRequest {
-    pub amount: MinorUnit,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reference_id: Option<String>,
-}
-
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        AffirmRouterData<RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>, T>,
-    > for AffirmRefundRequest
-{
-    type Error = error_stack::Report<errors::IntegrationError>;
-
-    fn try_from(
-        item: AffirmRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount: item.router_data.request.refund_money.amount(),
-            reference_id: Some(item.router_data.request.refund_id.clone()),
-        })
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct AffirmRefundResponse {
-    pub id: String,
-    #[serde(rename = "type")]
-    pub event_type: String,
-    pub amount: Option<MinorUnit>,
-}
-
-impl TryFrom<ResponseRouterData<AffirmRefundResponse, Self>>
-    for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<AffirmRefundResponse, Self>) -> Result<Self, Self::Error> {
-        // Affirm processes refunds synchronously and returns the created event on 2xx.
-        // Confirm it is actually a `refund` event before reporting success; anything
-        // else is left Pending for RSync to resolve rather than assuming any 2xx means
-        // the money moved.
-        let refund_status = match item.response.event_type.as_str() {
-            "refund" => RefundStatus::Success,
-            _ => RefundStatus::Pending,
-        };
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.id.clone(),
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data.clone()
-        })
-    }
-}
-
-// ===== RSYNC =====
-// GET /api/v1/transactions/{id}?expand=events
-// Match THIS refund by its own event id (Affirm allows multiple partial refunds, each
-// its own `refund` event) and resolve terminal states so a refund never polls forever.
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct AffirmRSyncResponse {
-    pub id: String,
-    pub status: AffirmTransactionStatus,
-    pub amount_refunded: Option<MinorUnit>,
-    pub events: Option<Vec<AffirmEvent>>,
-}
-
-impl TryFrom<ResponseRouterData<AffirmRSyncResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<errors::ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<AffirmRSyncResponse, Self>) -> Result<Self, Self::Error> {
-        let connector_refund_id = item.router_data.request.connector_refund_id.clone();
-
-        // Match THIS refund by its own event id — not just "any refund event" — so a
-        // second partial refund isn't reported complete off the first refund's event.
-        let this_refund_settled = item.response.events.as_ref().is_some_and(|events| {
-            events
-                .iter()
-                .any(|event| event.event_type == "refund" && event.id == connector_refund_id)
-        });
-
-        let refund_status = match (this_refund_settled, &item.response.status) {
-            // This refund's own event is present, or the whole transaction is refunded.
-            (true, _) | (_, AffirmTransactionStatus::Refunded) => RefundStatus::Success,
-            // Terminal states in which this refund can never settle (a voided loan was
-            // never captured; a declined transaction never funded) — resolve as Failure
-            // instead of polling Pending indefinitely.
-            (_, AffirmTransactionStatus::Declined | AffirmTransactionStatus::Voided) => {
-                RefundStatus::Failure
-            }
-            _ => RefundStatus::Pending,
-        };
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id,
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
             }),
             ..item.router_data.clone()
         })

@@ -23,11 +23,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::types::ResponseRouterData;
 
-type HsInterfacesConnectorRequestError = IntegrationError;
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod void;
+
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+pub use rsync::*;
+pub use void::*;
 
 const CAPTURE: &str = "capture";
-const VOID: &str = "void";
-const REVERSE: &str = "reverse";
 
 impl TryFrom<&Option<serde_json::Value>> for ForteMeta {
     type Error = error_stack::Report<IntegrationError>;
@@ -60,11 +68,6 @@ pub struct FortePaymentsRequest<
     billing_address: BillingAddress,
     #[serde(flatten)]
     payment_method: FortePaymentMethod<T>,
-}
-#[derive(Debug, Serialize, Deserialize)]
-pub struct BillingAddress {
-    first_name: Secret<String>,
-    last_name: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -353,72 +356,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
-// Auth Struct
-pub struct ForteAuthType {
-    pub(super) api_access_id: Secret<String>,
-    pub(super) organization_id: Secret<String>,
-    pub(super) location_id: Secret<String>,
-    pub(super) api_secret_key: Secret<String>,
-}
-
-impl TryFrom<&ConnectorSpecificConfig> for ForteAuthType {
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        match auth_type {
-            ConnectorSpecificConfig::Forte {
-                api_access_id,
-                organization_id,
-                location_id,
-                api_secret_key,
-                ..
-            } => {
-                let organization_id_str = organization_id.peek();
-                let location_id_str = location_id.peek();
-                Ok(Self {
-                    api_access_id: api_access_id.to_owned(),
-                    organization_id: if organization_id_str.starts_with("org_") {
-                        organization_id.to_owned()
-                    } else {
-                        Secret::new(format!("org_{organization_id_str}"))
-                    },
-                    location_id: if location_id_str.starts_with("loc_") {
-                        location_id.to_owned()
-                    } else {
-                        Secret::new(format!("loc_{location_id_str}"))
-                    },
-                    api_secret_key: api_secret_key.to_owned(),
-                })
-            }
-            _ => Err(IntegrationError::FailedToObtainAuthType {
-                context: Default::default(),
-            })?,
-        }
-    }
-}
-// PaymentsResponse
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum FortePaymentStatus {
-    Complete,
-    Failed,
-    Authorized,
-    Ready,
-    Voided,
-    Settled,
-}
-
-impl From<FortePaymentStatus> for enums::AttemptStatus {
-    fn from(item: FortePaymentStatus) -> Self {
-        match item {
-            FortePaymentStatus::Complete | FortePaymentStatus::Settled => Self::Charged,
-            FortePaymentStatus::Failed => Self::Failure,
-            FortePaymentStatus::Ready => Self::Pending,
-            FortePaymentStatus::Authorized => Self::Authorized,
-            FortePaymentStatus::Voided => Self::Voided,
-        }
-    }
-}
-
 fn get_status(response_code: ForteResponseCode, action: ForteAction) -> enums::AttemptStatus {
     match response_code {
         ForteResponseCode::A01 => match action {
@@ -429,72 +366,6 @@ fn get_status(response_code: ForteResponseCode, action: ForteAction) -> enums::A
         ForteResponseCode::A05 | ForteResponseCode::A06 => enums::AttemptStatus::Pending,
         _ => enums::AttemptStatus::Failure,
     }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct CardResponse {
-    pub name_on_card: Option<Secret<String>>,
-    pub last_4_account_number: String,
-    pub masked_account_number: String,
-    pub card_type: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct EcheckResponse {
-    pub account_holder: Option<Secret<String>>,
-    pub masked_account_number: Secret<String>,
-    pub last_4_account_number: Secret<String>,
-    pub routing_number: String,
-    pub account_type: String,
-    pub sec_code: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub enum ForteResponseCode {
-    A01,
-    A05,
-    A06,
-    U13,
-    U14,
-    U18,
-    U20,
-    #[serde(other)]
-    Unknown,
-}
-
-impl From<ForteResponseCode> for enums::AttemptStatus {
-    fn from(item: ForteResponseCode) -> Self {
-        match item {
-            ForteResponseCode::A01 | ForteResponseCode::A05 | ForteResponseCode::A06 => {
-                Self::Pending
-            }
-            ForteResponseCode::U13
-            | ForteResponseCode::U14
-            | ForteResponseCode::U18
-            | ForteResponseCode::U20 => Self::Failure,
-            ForteResponseCode::Unknown => Self::Failure,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct ResponseStatus {
-    pub environment: String,
-    pub response_type: String,
-    pub response_code: ForteResponseCode,
-    pub response_desc: String,
-    pub authorization_code: String,
-    pub avs_result: Option<String>,
-    pub cvv_result: Option<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ForteAction {
-    Sale,
-    Authorize,
-    Verify,
-    Capture,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -530,70 +401,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status: get_status(response_code, action),
-                ..item.router_data.resource_common_data
-            },
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(transaction_id.to_string()),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: Some(serde_json::json!(ForteMeta {
-                    auth_id: item.response.authorization_code
-                })),
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(transaction_id.to_string()),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-//PsyncResponse
-#[derive(Debug, Deserialize, Serialize)]
-pub struct FortePaymentsSyncResponse {
-    pub transaction_id: String,
-    pub organization_id: Secret<String>,
-    pub location_id: Secret<String>,
-    pub original_transaction_id: Option<String>,
-    pub status: FortePaymentStatus,
-    pub action: ForteAction,
-    pub authorization_code: String,
-    pub authorization_amount: Option<FloatMajorUnit>,
-    pub billing_address: Option<BillingAddress>,
-    pub entered_by: String,
-    pub received_date: String,
-    pub origination_date: Option<String>,
-    pub card: Option<CardResponse>,
-    pub echeck: Option<EcheckResponse>,
-    pub attempt_number: i64,
-    pub response: ResponseStatus,
-    pub links: ForteLink,
-    pub biller_name: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct ForteLink {
-    pub disputes: String,
-    pub settlements: String,
-    #[serde(rename = "self")]
-    pub self_url: String,
-}
-
-impl<F> TryFrom<ResponseRouterData<FortePaymentsSyncResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<FortePaymentsSyncResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let transaction_id = &item.response.transaction_id;
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status: enums::AttemptStatus::from(item.response.status),
                 ..item.router_data.resource_common_data
             },
             response: Ok(PaymentsResponseData::TransactionResponse {
@@ -730,240 +537,6 @@ impl<F, T> TryFrom<ResponseRouterData<ForteCaptureResponse, Self>>
                 status_code: item.http_code,
                 splits: None,
                 payment_account_reference: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-//Cancel
-
-#[derive(Debug, Serialize)]
-pub struct ForteCancelRequest {
-    action: String,
-    authorization_code: String,
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        ForteRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for ForteCancelRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(
-        item: ForteRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let action = VOID.to_string();
-        let metadata: ForteMeta = ForteMeta::try_from(
-            &item
-                .router_data
-                .resource_common_data
-                .connector_feature_data
-                .as_ref()
-                .map(|s| s.peek().clone()),
-        )?;
-        let authorization_code = metadata.auth_id;
-        Ok(Self {
-            action,
-            authorization_code,
-        })
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct CancelResponseStatus {
-    pub response_type: String,
-    pub response_code: ForteResponseCode,
-    pub response_desc: String,
-    pub authorization_code: String,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct ForteCancelResponse {
-    pub transaction_id: String,
-    pub location_id: Secret<String>,
-    pub action: String,
-    pub authorization_code: String,
-    pub entered_by: String,
-    pub response: CancelResponseStatus,
-}
-
-impl<F, T> TryFrom<ResponseRouterData<ForteCancelResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(item: ResponseRouterData<ForteCancelResponse, Self>) -> Result<Self, Self::Error> {
-        let transaction_id = &item.response.transaction_id;
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status: enums::AttemptStatus::from(item.response.response.response_code),
-                ..item.router_data.resource_common_data
-            },
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(transaction_id.to_string()),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: Some(serde_json::json!(ForteMeta {
-                    auth_id: item.response.authorization_code
-                })),
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(transaction_id.to_string()),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-// REFUND :
-#[derive(Default, Debug, Serialize)]
-pub struct ForteRefundRequest {
-    action: String,
-    authorization_amount: FloatMajorUnit,
-    original_transaction_id: String,
-    authorization_code: String,
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        ForteRouterData<RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>, T>,
-    > for ForteRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(
-        item: ForteRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let trn_id = match item
-            .router_data
-            .request
-            .connector_feature_data
-            .clone()
-            .expose_option()
-        {
-            Some(metadata) => metadata.as_str().map(|id| id.to_string()),
-            None => None,
-        }
-        .ok_or(HsInterfacesConnectorRequestError::NoConnectorMetaData {
-            context: Default::default(),
-        })?;
-        let connector_auth_id: ForteMeta = ForteMeta::try_from(
-            &item
-                .router_data
-                .request
-                .connector_feature_data
-                .as_ref()
-                .map(|s| s.peek().clone()),
-        )?;
-        let auth_code = connector_auth_id.auth_id;
-        let authorization_amount = item
-            .connector
-            .amount_converter
-            .convert(&item.router_data.request.refund_money)
-            .change_context(IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
-            })?;
-        Ok(Self {
-            action: REVERSE.to_string(),
-            authorization_amount,
-            original_transaction_id: trn_id,
-            authorization_code: auth_code,
-        })
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RefundStatus {
-    Complete,
-    Ready,
-    Failed,
-}
-
-impl From<RefundStatus> for enums::RefundStatus {
-    fn from(item: RefundStatus) -> Self {
-        match item {
-            RefundStatus::Complete => Self::Success,
-            RefundStatus::Ready => Self::Pending,
-            RefundStatus::Failed => Self::Failure,
-        }
-    }
-}
-impl From<ForteResponseCode> for enums::RefundStatus {
-    fn from(item: ForteResponseCode) -> Self {
-        match item {
-            ForteResponseCode::A01 | ForteResponseCode::A05 | ForteResponseCode::A06 => {
-                Self::Pending
-            }
-            _ => Self::Failure,
-        }
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct RefundResponse {
-    pub transaction_id: String,
-    pub original_transaction_id: String,
-    pub action: String,
-    pub authorization_amount: Option<FloatMajorUnit>,
-    pub authorization_code: String,
-    pub response: ResponseStatus,
-}
-
-impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>
-    for RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(item: ResponseRouterData<RefundResponse, Self>) -> Result<Self, Self::Error> {
-        Ok(Self {
-            resource_common_data: RefundFlowData {
-                status: enums::RefundStatus::from(item.response.response.response_code.clone()),
-                ..item.router_data.resource_common_data
-            },
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.transaction_id,
-                refund_status: enums::RefundStatus::from(item.response.response.response_code),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct RefundSyncResponse {
-    status: RefundStatus,
-    transaction_id: String,
-}
-
-impl<F> TryFrom<ResponseRouterData<RefundSyncResponse, Self>>
-    for RouterDataV2<F, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(item: ResponseRouterData<RefundSyncResponse, Self>) -> Result<Self, Self::Error> {
-        Ok(Self {
-            resource_common_data: RefundFlowData {
-                status: enums::RefundStatus::from(item.response.status.clone()),
-                ..item.router_data.resource_common_data
-            },
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.transaction_id,
-                refund_status: enums::RefundStatus::from(item.response.status),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
             }),
             ..item.router_data
         })
