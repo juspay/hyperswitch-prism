@@ -63,6 +63,9 @@ name = "fiservcommercehub"
 [[oauth_connectors]]
 name = "moneris"
 
+[[oauth_connectors]]
+name = "tesouro"
+
 # Payment methods to probe for authorize flow
 # Each entry maps a PM name to whether it's enabled
 [payment_methods]
@@ -110,6 +113,17 @@ default = '{}'
 
 # Per-connector request field overrides.
 # Format: [connector_overrides."flow1,flow2,...".connector]
+# Tesouro lifecycle calls use the original payment ID, not the operation's transaction ID.
+[connector_overrides."capture,refund,incremental_authorization".tesouro]
+"connector_feature_data" = '{"paymentId":"probe_payment_001"}'
+
+# Recurring charges replay the original CIT's reference, date and saved credential expiry.
+[connector_overrides.recurring_charge.tesouro]
+"merchant_charge_id" = "probe_recurring_charge_001"
+"payment_method_type" = 24 # CREDIT
+"connector_recurring_payment_id.mandate_id_type.ConnectorMandateId.connector_mandate_request_reference_id" = "probe_payment_001"
+"connector_recurring_payment_id.mandate_id_type.ConnectorMandateId.mandate_metadata" = '{"activityDate":"2024-01-01","expirationMonth":"03","expirationYear":"2030"}'
+
 # CommerceHub authentication calls continue a prior server-side 3DS response.
 # 1 = AuthenticationStage::DeviceDataCollectionPending; the browser's DDC
 # session ID is distinct from the connector authentication transaction ID.

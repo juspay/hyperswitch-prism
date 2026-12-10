@@ -372,7 +372,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L552) · [Kotlin](../../examples/payload/payload.kt#L454) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L552) · [Kotlin](../../examples/payload/payload.kt#L452) · [Rust](../../examples/payload/payload.rs)
 
 #### PaymentService.SetupRecurring
 
@@ -383,7 +383,7 @@ Configure a payment method for recurring billing. Sets up the mandate and paymen
 | **Request** | `PaymentServiceSetupRecurringRequest` |
 | **Response** | `PaymentServiceSetupRecurringResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L570) · [Kotlin](../../examples/payload/payload.kt#L483) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L570) · [Kotlin](../../examples/payload/payload.kt#L481) · [Rust](../../examples/payload/payload.rs)
 
 #### PaymentService.TokenAuthorize
 
@@ -394,7 +394,7 @@ Authorize using a connector-issued payment method token.
 | **Request** | `PaymentServiceTokenAuthorizeRequest` |
 | **Response** | `PaymentServiceAuthorizeResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L579) · [Kotlin](../../examples/payload/payload.kt#L534) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L579) · [Kotlin](../../examples/payload/payload.kt#L532) · [Rust](../../examples/payload/payload.rs)
 
 #### PaymentService.Void
 
@@ -405,7 +405,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts) · [Kotlin](../../examples/payload/payload.kt#L562) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts) · [Kotlin](../../examples/payload/payload.kt#L560) · [Rust](../../examples/payload/payload.rs)
 
 ### Refunds
 
@@ -418,7 +418,7 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L561) · [Kotlin](../../examples/payload/payload.kt#L464) · [Rust](../../examples/payload/payload.rs)
+**Examples:** [Python](../../examples/payload/payload.py) · [TypeScript](../../examples/payload/payload.ts#L561) · [Kotlin](../../examples/payload/payload.kt#L462) · [Rust](../../examples/payload/payload.rs)
 
 ### Mandates
 
