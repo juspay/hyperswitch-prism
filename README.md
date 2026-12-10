@@ -325,11 +325,13 @@ operator diagnostics and keep the regular service health check for Kubernetes pr
 `kafka_events` checks that the running event publisher can fetch metadata and
 find leaders for its configured event topics. This is a metadata check. It
 sends no events.
-`proxy_egress` makes an HTTPS GET through the configured primary proxy. Set
-`CS__PROXY_PROBE_URL` to an operator-controlled endpoint that returns
-2xx without credentials. The check opens a fresh connection and uses the same
-proxy and CA settings as connector traffic. The result measures the full
-HTTPS path to the target.
+`proxy_egress` makes an HTTPS GET to Stripe's `/healthcheck`, matching the
+Hyperswitch probe target. It opens a fresh connection through the configured
+primary proxy and uses the connector client's CA settings. If no HTTPS proxy
+is configured, it reports `not_configured`. Any HTTPS response from the
+destination establishes reachability. The response includes the destination's
+HTTP status separately, including when Stripe returns an error. A timeout or
+failed request leaves reachability unconfirmed.
 
 The checks run in parallel with a two-second timeout each. Unconfigured checks
 report `not_configured`. The overall status is also `not_configured` when

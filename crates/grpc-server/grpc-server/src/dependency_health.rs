@@ -16,7 +16,6 @@ use grpc_api_types::dependency_health::{
     dependency_health_service_server::DependencyHealthService, DependencyFailureReason,
     DependencyHealthCheckRequest, DependencyHealthCheckResponse, DependencyStatus,
 };
-use reqwest::Url;
 use serde::Serialize;
 use tokio::sync::Mutex;
 use ucs_env::configs::Config;
@@ -24,11 +23,12 @@ use ucs_env::configs::Config;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const REPORT_TTL: Duration = Duration::from_secs(5);
 const PRIMARY_PROXY: &str = "primary";
+// Match the Hyperswitch outbound health check target.
+const PROXY_PROBE_URL: &str = "https://api.stripe.com/healthcheck";
 
 struct Checks {
     events: EventConfig,
     proxy: ProxyConfig,
-    proxy_probe_url: Option<String>,
     latest_report: Arc<Mutex<Option<(Instant, HealthReport)>>>,
 }
 
@@ -40,7 +40,6 @@ impl DependencyHealth {
         Self(Arc::new(Checks {
             events: config.events.clone(),
             proxy: config.proxy.clone(),
-            proxy_probe_url: config.proxy_probe_url.clone(),
             latest_report: Arc::new(Mutex::new(None)),
         }))
     }
@@ -63,10 +62,8 @@ impl DependencyHealth {
         let checks = Arc::clone(&self.0);
         // Complete the refresh even if the caller disconnects.
         tokio::spawn(async move {
-            let (kafka_events, proxy_egress) = tokio::join!(
-                check_kafka(&checks.events),
-                check_proxy(&checks.proxy, checks.proxy_probe_url.as_deref()),
-            );
+            let (kafka_events, proxy_egress) =
+                tokio::join!(check_kafka(&checks.events), check_proxy(&checks.proxy),);
             let report = HealthReport::from_probes(kafka_events, proxy_egress);
             *latest_report = Some((Instant::now(), report));
             report
@@ -120,6 +117,8 @@ struct HealthReport {
         serialize_with = "serialize_failure"
     )]
     proxy_egress_failure: Option<DependencyFailureReason>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    proxy_egress_http_status: Option<u16>,
 }
 
 fn serialize_failure<S>(
@@ -135,9 +134,16 @@ where
 }
 
 impl HealthReport {
-    fn from_probes(kafka_events: ProbeResult, proxy_egress: ProbeResult) -> Self {
+    fn from_probes(
+        kafka_events: ProbeResult,
+        proxy_egress: Result<Option<u16>, DependencyFailureReason>,
+    ) -> Self {
         let (kafka_events, kafka_events_failure) = kafka_events.status_and_failure();
-        let (proxy_egress, proxy_egress_failure) = proxy_egress.status_and_failure();
+        let (proxy_egress, proxy_egress_failure, proxy_egress_http_status) = match proxy_egress {
+            Ok(Some(status_code)) => (ProbeStatus::Healthy, None, Some(status_code)),
+            Ok(None) => (ProbeStatus::NotConfigured, None, None),
+            Err(reason) => (ProbeStatus::Unhealthy, Some(reason), None),
+        };
         let probes = [kafka_events, proxy_egress];
         let status = if probes.contains(&ProbeStatus::Unhealthy) {
             ProbeStatus::Unhealthy
@@ -153,6 +159,7 @@ impl HealthReport {
             proxy_egress,
             kafka_events_failure,
             proxy_egress_failure,
+            proxy_egress_http_status,
         }
     }
 }
@@ -186,6 +193,7 @@ impl DependencyHealthService for DependencyHealth {
             proxy_egress: DependencyStatus::from(report.proxy_egress).into(),
             kafka_events_failure: report.kafka_events_failure.unwrap_or_default().into(),
             proxy_egress_failure: report.proxy_egress_failure.unwrap_or_default().into(),
+            proxy_egress_http_status: report.proxy_egress_http_status.map(u32::from),
         }))
     }
 }
@@ -237,22 +245,13 @@ async fn check_kafka(events: &EventConfig) -> ProbeResult {
     ProbeResult::Unhealthy(DependencyFailureReason::PublisherUnavailable)
 }
 
-async fn check_proxy(proxy: &ProxyConfig, probe_url: Option<&str>) -> ProbeResult {
-    let Some(probe_url) = probe_url else {
-        return ProbeResult::NotConfigured;
-    };
-    let Ok(url) = Url::parse(probe_url) else {
-        return ProbeResult::Unhealthy(DependencyFailureReason::InvalidProbeUrl);
-    };
-    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
-        return ProbeResult::Unhealthy(DependencyFailureReason::InvalidProbeUrl);
-    }
+async fn check_proxy(proxy: &ProxyConfig) -> Result<Option<u16>, DependencyFailureReason> {
     if proxy.effective_https_url(PRIMARY_PROXY).is_none() {
-        return ProbeResult::Unhealthy(DependencyFailureReason::ProxyNotConfigured);
+        return Ok(None);
     }
 
-    // Use the connector client's proxy and CA settings. A fresh connection exercises the full path.
-    let Ok(client) = external_services::service::create_fresh_client(
+    // Reuse the connector client's proxy and CA settings and open a fresh connection.
+    let client = external_services::service::create_fresh_client(
         proxy,
         false,
         PRIMARY_PROXY,
@@ -260,16 +259,21 @@ async fn check_proxy(proxy: &ProxyConfig, probe_url: Option<&str>) -> ProbeResul
         None,
         None,
         false,
-    ) else {
-        return ProbeResult::Unhealthy(DependencyFailureReason::ProxyClientUnavailable);
-    };
+    )
+    .map_err(|_| DependencyFailureReason::ProxyClientUnavailable)?;
 
-    match client.get(url).timeout(PROBE_TIMEOUT).send().await {
-        Ok(response) if response.status().is_success() => ProbeResult::Healthy,
-        Ok(_) => ProbeResult::Unhealthy(DependencyFailureReason::UnexpectedHttpStatus),
-        Err(error) if error.is_timeout() => {
-            ProbeResult::Unhealthy(DependencyFailureReason::TimedOut)
-        }
-        Err(_) => ProbeResult::Unhealthy(DependencyFailureReason::ProxyRequestFailed),
-    }
+    // A response from the HTTPS destination establishes reachability even if the destination is unhealthy.
+    client
+        .get(PROXY_PROBE_URL)
+        .timeout(PROBE_TIMEOUT)
+        .send()
+        .await
+        .map(|response| Some(response.status().as_u16()))
+        .map_err(|error| {
+            if error.is_timeout() {
+                DependencyFailureReason::TimedOut
+            } else {
+                DependencyFailureReason::ProxyRequestFailed
+            }
+        })
 }

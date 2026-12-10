@@ -33,10 +33,6 @@ pub struct Config {
     /// Logging configuration, including request-level log field overrides.
     pub log: Log,
     pub proxy: ProxyConfig,
-    /// An operator-controlled HTTPS target for the dependency health proxy probe.
-    #[serde(default)]
-    #[patch(ignore)]
-    pub proxy_probe_url: Option<String>,
     pub connectors: Connectors,
     /// Requests must not change audit payloads or publication settings.
     #[serde(default)]
