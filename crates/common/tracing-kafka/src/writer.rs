@@ -22,6 +22,8 @@ use super::metrics::{
     KAFKA_DROPS_QUEUE_FULL, KAFKA_DROPS_TIMEOUT, KAFKA_LOGS_DROPPED, KAFKA_LOGS_SENT,
     KAFKA_QUEUE_SIZE,
 };
+#[cfg(feature = "otel")]
+use super::otel_metrics::{record_audit_event, AuditEventOutcome};
 
 /// A `ProducerContext` that handles delivery callbacks to increment metrics.
 #[derive(Clone)]
@@ -35,6 +37,15 @@ impl ProducerContext for MetricsProducerContext {
     fn delivery(&self, delivery_result: &DeliveryResult<'_>, opaque: Self::DeliveryOpaque) {
         let message_type = *opaque;
         let is_success = delivery_result.is_ok();
+
+        #[cfg(feature = "otel")]
+        if matches!(message_type, KafkaMessageType::Event) {
+            record_audit_event(if is_success {
+                AuditEventOutcome::Delivered
+            } else {
+                AuditEventOutcome::DeliveryFailed
+            });
+        }
 
         #[cfg(feature = "kafka-metrics")]
         {
@@ -220,6 +231,9 @@ impl KafkaWriter {
         match self.producer.send(record) {
             Ok(_) => Ok(()),
             Err((kafka_error, _)) => {
+                #[cfg(feature = "otel")]
+                record_audit_event(AuditEventOutcome::EnqueueFailed);
+
                 #[cfg(feature = "kafka-metrics")]
                 {
                     KAFKA_AUDIT_EVENTS_DROPPED.inc();

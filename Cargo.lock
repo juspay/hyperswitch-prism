@@ -8540,6 +8540,7 @@ name = "tracing-kafka"
 version = "0.1.0"
 dependencies = [
  "log_utils",
+ "opentelemetry 0.32.0",
  "prometheus",
  "rdkafka",
  "serde_json",
