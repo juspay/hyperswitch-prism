@@ -3156,13 +3156,11 @@ message PaymentServiceVoidRequest {
   optional FutureUsage setup_future_usage = 18;
   // Customer acceptance given on the original payment.
   optional CustomerAcceptance customer_acceptance = 19;
-  // Mandate details sent on the original payment.
-  optional SetupMandateDetails setup_mandate_details = 20;
 
   // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 21;
-  // Whether the original payment was merchant-initiated (charged a stored credential without the customer).
-  optional bool merchant_initiated = 22;
+  optional MitCategory mit_category = 20;
+  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
+  optional bool original_payment_off_session = 21;
 }
 
 // Response message for a payment void operation
@@ -3265,13 +3263,11 @@ message PaymentServiceReverseRequest {
   optional FutureUsage setup_future_usage = 17;
   // Customer acceptance given on the original payment.
   optional CustomerAcceptance customer_acceptance = 18;
-  // Mandate details sent on the original payment.
-  optional SetupMandateDetails setup_mandate_details = 19;
 
   // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 20;
-  // Whether the original payment was merchant-initiated (charged a stored credential without the customer).
-  optional bool merchant_initiated = 21;
+  optional MitCategory mit_category = 19;
+  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
+  optional bool original_payment_off_session = 20;
 }
 
 // Response message for reversing a captured payment if not yet settled (similar
@@ -3527,13 +3523,11 @@ message PaymentServiceCaptureRequest {
   optional FutureUsage setup_future_usage = 25;
   // Customer acceptance given on the original payment.
   optional CustomerAcceptance customer_acceptance = 26;
-  // Mandate details sent on the original payment.
-  optional SetupMandateDetails setup_mandate_details = 27;
 
   // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 28;
-  // Whether the original payment was merchant-initiated (charged a stored credential without the customer).
-  optional bool merchant_initiated = 29;
+  optional MitCategory mit_category = 27;
+  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
+  optional bool original_payment_off_session = 28;
 }
 
 // Response message for a payment capture operation

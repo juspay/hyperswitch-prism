@@ -522,12 +522,10 @@ message CompositeVoidRequest {
   optional FutureUsage setup_future_usage = 19;
   // Customer acceptance given on the original payment.
   optional CustomerAcceptance customer_acceptance = 20;
-  // Mandate details the original payment set up.
-  optional SetupMandateDetails setup_mandate_details = 21;
   // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 22;
-  // Whether the original payment was merchant-initiated (charged a stored credential without the customer).
-  optional bool merchant_initiated = 23;
+  optional MitCategory mit_category = 21;
+  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
+  optional bool original_payment_off_session = 22;
 }
 
 // Response message for composite void flow.
@@ -614,12 +612,10 @@ message CompositeCaptureRequest {
   optional FutureUsage setup_future_usage = 26;
   // Customer acceptance given on the original payment.
   optional CustomerAcceptance customer_acceptance = 27;
-  // Mandate details the original payment set up.
-  optional SetupMandateDetails setup_mandate_details = 28;
   // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 29;
-  // Whether the original payment was merchant-initiated (charged a stored credential without the customer).
-  optional bool merchant_initiated = 30;
+  optional MitCategory mit_category = 28;
+  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
+  optional bool original_payment_off_session = 29;
 }
 
 // Response message for composite capture flow.

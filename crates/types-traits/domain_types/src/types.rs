@@ -11872,12 +11872,8 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
                 .customer_acceptance
                 .map(mandates::CustomerAcceptance::foreign_try_from)
                 .transpose()?,
-            setup_mandate_details: value
-                .setup_mandate_details
-                .map(MandateData::foreign_try_from)
-                .transpose()?,
             mit_category,
-            merchant_initiated: value.merchant_initiated,
+            original_payment_off_session: value.original_payment_off_session,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
@@ -11931,12 +11927,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceReverseRequest>
                 .customer_acceptance
                 .map(mandates::CustomerAcceptance::foreign_try_from)
                 .transpose()?,
-            setup_mandate_details: value
-                .setup_mandate_details
-                .map(MandateData::foreign_try_from)
-                .transpose()?,
             mit_category,
-            merchant_initiated: value.merchant_initiated,
+            original_payment_off_session: value.original_payment_off_session,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
@@ -13730,12 +13722,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
                 .customer_acceptance
                 .map(mandates::CustomerAcceptance::foreign_try_from)
                 .transpose()?,
-            setup_mandate_details: value
-                .setup_mandate_details
-                .map(MandateData::foreign_try_from)
-                .transpose()?,
             mit_category,
-            merchant_initiated: value.merchant_initiated,
+            original_payment_off_session: value.original_payment_off_session,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)

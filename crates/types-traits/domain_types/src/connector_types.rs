@@ -1588,10 +1588,9 @@ pub struct PaymentVoidData {
     pub additional_payment_data: Option<AdditionalPaymentData>,
     pub setup_future_usage: Option<common_enums::FutureUsage>,
     pub customer_acceptance: Option<CustomerAcceptance>,
-    pub setup_mandate_details: Option<MandateData>,
     pub mit_category: Option<common_enums::MitCategory>,
-    /// Whether the original payment was merchant-initiated with a stored credential.
-    pub merchant_initiated: Option<bool>,
+    /// The off_session the original payment was sent with (a merchant-initiated charge on a stored credential).
+    pub original_payment_off_session: Option<bool>,
 }
 
 impl PaymentVoidData {
@@ -1712,10 +1711,9 @@ pub struct PaymentsCancelPostCaptureData {
     pub additional_payment_data: Option<AdditionalPaymentData>,
     pub setup_future_usage: Option<common_enums::FutureUsage>,
     pub customer_acceptance: Option<CustomerAcceptance>,
-    pub setup_mandate_details: Option<MandateData>,
     pub mit_category: Option<common_enums::MitCategory>,
-    /// Whether the original payment was merchant-initiated with a stored credential.
-    pub merchant_initiated: Option<bool>,
+    /// The off_session the original payment was sent with (a merchant-initiated charge on a stored credential).
+    pub original_payment_off_session: Option<bool>,
 }
 
 impl PaymentsCancelPostCaptureData {
@@ -4002,10 +4000,9 @@ pub struct PaymentsCaptureData {
     pub additional_payment_data: Option<AdditionalPaymentData>,
     pub setup_future_usage: Option<common_enums::FutureUsage>,
     pub customer_acceptance: Option<CustomerAcceptance>,
-    pub setup_mandate_details: Option<MandateData>,
     pub mit_category: Option<common_enums::MitCategory>,
-    /// Whether the original payment was merchant-initiated with a stored credential.
-    pub merchant_initiated: Option<bool>,
+    /// The off_session the original payment was sent with (a merchant-initiated charge on a stored credential).
+    pub original_payment_off_session: Option<bool>,
 }
 
 impl Default for PaymentsCaptureData {
@@ -4023,9 +4020,8 @@ impl Default for PaymentsCaptureData {
             additional_payment_data: Default::default(),
             setup_future_usage: Default::default(),
             customer_acceptance: Default::default(),
-            setup_mandate_details: Default::default(),
             mit_category: Default::default(),
-            merchant_initiated: Default::default(),
+            original_payment_off_session: Default::default(),
             currency: Default::default(),
             connector_transaction_id: Default::default(),
             multiple_capture_data: Default::default(),

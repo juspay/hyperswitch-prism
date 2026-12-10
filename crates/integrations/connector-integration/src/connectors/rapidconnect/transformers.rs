@@ -1,7 +1,7 @@
 use std::{fmt::Debug, ops::RangeInclusive};
 
 use common_enums::{
-    AttemptStatus, CaptureMethod, CardNetwork, Currency, MitCategory, PaymentChannel,
+    AttemptStatus, CaptureMethod, CardNetwork, Currency, FutureUsage, MitCategory, PaymentChannel,
     PostCaptureVoidStatus, RefundStatus,
 };
 use common_utils::pii::SecretSerdeValue;
@@ -13,12 +13,13 @@ use common_utils::{
 use domain_types::{
     connector_flow::{Authorize, Capture, Refund, RepeatPayment, SetupMandate, Void, VoidPC},
     connector_types::{
-        is_customer_initiated_mandate, MandateReferenceId, NetworkMandateIdRef, PaymentFlowData,
-        PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
+        MandateReferenceId, NetworkMandateIdRef, PaymentFlowData, PaymentVoidData,
+        PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
         PaymentsResponseData, RefundFlowData, RefundsData, RefundsResponseData, RepeatPaymentData,
         ResponseId, SetupMandateRequestData,
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
+    mandates::CustomerAcceptance,
     payment_method_data::{
         AdditionalCardInfo, AdditionalPaymentData, ApplePayPaymentData,
         DecryptedWalletTokenDetailsForNetworkTransactionId, DefaultPCIHolder, GpayTokenizationData,
@@ -1063,12 +1064,20 @@ impl StoredCredentialUse {
     }
 }
 
+/// The customer saves the card for later charges; customer acceptance is always given (setup_mandate_details is deprecated).
+fn is_customer_initiated_setup(
+    customer_acceptance: Option<&CustomerAcceptance>,
+    setup_future_usage: Option<FutureUsage>,
+) -> bool {
+    customer_acceptance.is_some() && setup_future_usage == Some(FutureUsage::OffSession)
+}
+
 /// The original payment a follow-up settles or reverses, as the request carries it.
 struct OriginalPayment<'a> {
     network_transaction_id: Option<&'a String>,
     network_transaction_link_id: Option<&'a String>,
     additional_payment_data: Option<&'a AdditionalPaymentData>,
-    merchant_initiated: bool,
+    off_session: bool,
     customer_initiated_mandate: bool,
     mit_category: Option<MitCategory>,
 }
@@ -1081,10 +1090,9 @@ macro_rules! original_payment_from {
                     network_transaction_id: request.network_transaction_id.as_ref(),
                     network_transaction_link_id: request.network_transaction_link_id.as_ref(),
                     additional_payment_data: request.additional_payment_data.as_ref(),
-                    merchant_initiated: request.merchant_initiated.unwrap_or(false),
-                    customer_initiated_mandate: is_customer_initiated_mandate(
+                    off_session: request.original_payment_off_session.unwrap_or(false),
+                    customer_initiated_mandate: is_customer_initiated_setup(
                         request.customer_acceptance.as_ref(),
-                        request.setup_mandate_details.as_ref(),
                         request.setup_future_usage,
                     ),
                     mit_category: request.mit_category.clone(),
@@ -1105,7 +1113,7 @@ impl OriginalPayment<'_> {
     fn stored_credential_use(
         &self,
     ) -> Result<Option<StoredCredentialUse>, Report<IntegrationError>> {
-        match (self.merchant_initiated, self.customer_initiated_mandate) {
+        match (self.off_session, self.customer_initiated_mandate) {
             (true, _) => MerchantInitiatedPlan::try_from(self.mit_category.clone())
                 .map(|plan| Some(StoredCredentialUse::MerchantInitiated(plan))),
             (false, true) => Ok(Some(StoredCredentialUse::CustomerInitiatedSetup(
@@ -1487,7 +1495,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let timestamps = TransactionTimestamps::now()?;
         let source = PaymentSource::try_from(&request.payment_method_data)?;
         let authorization_kind = AuthorizationKind::try_from(request.capture_method)?;
-        let stored_credential = request.is_customer_initiated_mandate_payment().then(|| {
+        let stored_credential = is_customer_initiated_setup(
+            request.customer_acceptance.as_ref(),
+            request.setup_future_usage,
+        )
+        .then(|| {
             StoredCredentialUse::CustomerInitiatedSetup(CardOnFileSchedule::from(
                 request.mit_category.clone(),
             ))

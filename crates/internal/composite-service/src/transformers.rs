@@ -662,9 +662,8 @@ impl
             additional_payment_data: item.additional_payment_data.clone(),
             setup_future_usage: item.setup_future_usage,
             customer_acceptance: item.customer_acceptance.clone(),
-            setup_mandate_details: item.setup_mandate_details.clone(),
             mit_category: item.mit_category,
-            merchant_initiated: item.merchant_initiated,
+            original_payment_off_session: item.original_payment_off_session,
         }
     }
 }
@@ -908,9 +907,8 @@ impl
             additional_payment_data: item.additional_payment_data.clone(),
             setup_future_usage: item.setup_future_usage,
             customer_acceptance: item.customer_acceptance.clone(),
-            setup_mandate_details: item.setup_mandate_details.clone(),
             mit_category: item.mit_category,
-            merchant_initiated: item.merchant_initiated,
+            original_payment_off_session: item.original_payment_off_session,
         }
     }
 }

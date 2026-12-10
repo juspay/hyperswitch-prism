@@ -106,9 +106,8 @@ mod void_pc {
                 additional_payment_data: None,
                 setup_future_usage: None,
                 customer_acceptance: None,
-                setup_mandate_details: None,
                 mit_category: None,
-                merchant_initiated: None,
+                original_payment_off_session: None,
             },
             response: Err(ErrorResponse::default()),
         }
