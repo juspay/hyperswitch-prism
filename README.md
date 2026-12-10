@@ -326,9 +326,9 @@ operator diagnostics and keep the regular service health check for Kubernetes pr
 find leaders for its configured event topics. This is a metadata check. It
 sends no events.
 `proxy_egress` makes an HTTPS GET to Stripe's `/healthcheck`, matching the
-Hyperswitch probe target. It opens a fresh connection through the configured
-primary proxy and uses the connector client's CA settings. If no HTTPS proxy
-is configured, it reports `not_configured`. Any HTTPS response from the
+Hyperswitch probe target. It uses the shared connector HTTP client with the
+configured primary proxy and CA settings. If no HTTPS proxy is configured, it
+reports `not_configured`. Any HTTPS response from the
 destination establishes reachability. The response includes the destination's
 HTTP status separately, including when Stripe returns an error. A timeout or
 failed request leaves reachability unconfirmed.

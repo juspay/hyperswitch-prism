@@ -169,8 +169,7 @@ async fn check_proxy(proxy: &ProxyConfig) -> ProbeResult<u16> {
         return ProbeResult::NotConfigured;
     }
 
-    // Reuse the connector client's proxy and CA settings and open a fresh connection.
-    let Ok(client) = external_services::service::create_fresh_client(
+    let Ok(client) = external_services::service::create_client(
         proxy,
         false,
         PRIMARY_PROXY,
