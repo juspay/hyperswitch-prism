@@ -313,7 +313,10 @@ impl Service {
             .layer(propagate_request_id_layer)
             .layer(config_override_layer);
 
-        let router = router.merge(DependencyHealth::from_config(&base_config).http_router());
+        // Use startup configuration for dependency probes outside the payment middleware.
+        let router = router.merge(crate::http::router::dependency_health_router(
+            DependencyHealth::from_config(&base_config),
+        ));
 
         let listener = tokio::net::TcpListener::bind(socket).await?;
 

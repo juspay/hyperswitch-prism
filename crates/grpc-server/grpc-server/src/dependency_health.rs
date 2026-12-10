@@ -3,20 +3,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::{
-    extract::State,
-    http::{header, StatusCode},
-    response::IntoResponse,
-    routing::get,
-    Json, Router,
-};
 use common_utils::events::EventConfig;
 use domain_types::types::ProxyConfig;
-use grpc_api_types::dependency_health::{
-    dependency_health_service_server::DependencyHealthService, DependencyFailureReason,
-    DependencyHealthCheckRequest, DependencyHealthCheckResponse, DependencyStatus,
-};
-use serde::Serialize;
+use grpc_api_types::dependency_health::DependencyFailureReason;
 use tokio::sync::Mutex;
 use ucs_env::configs::Config;
 
@@ -29,7 +18,7 @@ const PROXY_PROBE_URL: &str = "https://api.stripe.com/healthcheck";
 struct Checks {
     events: EventConfig,
     proxy: ProxyConfig,
-    latest_report: Arc<Mutex<Option<(Instant, HealthReport)>>>,
+    latest_report: Arc<Mutex<Option<CachedReport>>>,
 }
 
 #[derive(Clone)]
@@ -44,177 +33,106 @@ impl DependencyHealth {
         }))
     }
 
-    pub(crate) fn http_router(self) -> Router {
-        Router::new()
-            .route("/health/dependencies", get(check_dependencies_http))
-            .with_state(self)
-    }
-
-    async fn run(&self) -> Result<HealthReport, CheckError> {
+    pub(crate) async fn report(&self) -> Result<HealthReport, CheckError> {
         let mut latest_report = Arc::clone(&self.0.latest_report)
             .try_lock_owned()
             .map_err(|_| CheckError::Busy)?;
-        if let Some((checked_at, report)) = *latest_report {
-            if checked_at.elapsed() < REPORT_TTL {
-                return Ok(report);
+        if let Some(cached) = *latest_report {
+            if cached.completed_at.elapsed() < REPORT_TTL {
+                return Ok(cached.report);
             }
         }
+
         let checks = Arc::clone(&self.0);
-        // Complete the refresh even if the caller disconnects.
+        // Keep the refresh and its lock alive if the caller disconnects.
         tokio::spawn(async move {
             let (kafka_events, proxy_egress) =
-                tokio::join!(check_kafka(&checks.events), check_proxy(&checks.proxy),);
-            let report = HealthReport::from_probes(kafka_events, proxy_egress);
-            *latest_report = Some((Instant::now(), report));
+                tokio::join!(check_kafka(&checks), check_proxy(&checks.proxy));
+            let report = HealthReport {
+                kafka_events,
+                proxy_egress,
+            };
+            *latest_report = Some(CachedReport {
+                completed_at: Instant::now(),
+                report,
+            });
             report
         })
         .await
-        .map_err(|_| CheckError::Failed)
+        .map_err(|_| CheckError::TaskFailed)
     }
 }
 
-enum CheckError {
-    Busy,
-    Failed,
+#[derive(Clone, Copy)]
+struct CachedReport {
+    completed_at: Instant,
+    report: HealthReport,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum ProbeStatus {
+pub(crate) enum CheckError {
+    Busy,
+    TaskFailed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProbeStatus {
     Healthy,
     Unhealthy,
     NotConfigured,
 }
 
-enum ProbeResult {
-    Healthy,
-    NotConfigured,
+#[derive(Clone, Copy)]
+pub(crate) enum ProbeResult<T> {
+    Healthy(T),
     Unhealthy(DependencyFailureReason),
+    NotConfigured,
 }
 
-impl ProbeResult {
-    fn status_and_failure(self) -> (ProbeStatus, Option<DependencyFailureReason>) {
+impl<T> ProbeResult<T> {
+    pub(crate) fn status(&self) -> ProbeStatus {
         match self {
-            Self::Healthy => (ProbeStatus::Healthy, None),
-            Self::NotConfigured => (ProbeStatus::NotConfigured, None),
-            Self::Unhealthy(reason) => (ProbeStatus::Unhealthy, Some(reason)),
+            Self::Healthy(_) => ProbeStatus::Healthy,
+            Self::Unhealthy(_) => ProbeStatus::Unhealthy,
+            Self::NotConfigured => ProbeStatus::NotConfigured,
+        }
+    }
+
+    pub(crate) fn failure(&self) -> Option<DependencyFailureReason> {
+        match self {
+            Self::Unhealthy(reason) => Some(*reason),
+            Self::Healthy(_) | Self::NotConfigured => None,
         }
     }
 }
 
-#[derive(Clone, Copy, Serialize)]
-struct HealthReport {
-    status: ProbeStatus,
-    kafka_events: ProbeStatus,
-    proxy_egress: ProbeStatus,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_failure"
-    )]
-    kafka_events_failure: Option<DependencyFailureReason>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_failure"
-    )]
-    proxy_egress_failure: Option<DependencyFailureReason>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    proxy_egress_http_status: Option<u16>,
-}
-
-fn serialize_failure<S>(
-    reason: &Option<DependencyFailureReason>,
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    reason
-        .map(|reason| reason.as_str_name())
-        .serialize(serializer)
+#[derive(Clone, Copy)]
+pub(crate) struct HealthReport {
+    pub(crate) kafka_events: ProbeResult<()>,
+    pub(crate) proxy_egress: ProbeResult<u16>,
 }
 
 impl HealthReport {
-    fn from_probes(
-        kafka_events: ProbeResult,
-        proxy_egress: Result<Option<u16>, DependencyFailureReason>,
-    ) -> Self {
-        let (kafka_events, kafka_events_failure) = kafka_events.status_and_failure();
-        let (proxy_egress, proxy_egress_failure, proxy_egress_http_status) = match proxy_egress {
-            Ok(Some(status_code)) => (ProbeStatus::Healthy, None, Some(status_code)),
-            Ok(None) => (ProbeStatus::NotConfigured, None, None),
-            Err(reason) => (ProbeStatus::Unhealthy, Some(reason), None),
-        };
-        let probes = [kafka_events, proxy_egress];
-        let status = if probes.contains(&ProbeStatus::Unhealthy) {
+    pub(crate) fn status(&self) -> ProbeStatus {
+        let statuses = [self.kafka_events.status(), self.proxy_egress.status()];
+        if statuses.contains(&ProbeStatus::Unhealthy) {
             ProbeStatus::Unhealthy
-        } else if probes.contains(&ProbeStatus::Healthy) {
+        } else if statuses.contains(&ProbeStatus::Healthy) {
             ProbeStatus::Healthy
         } else {
             ProbeStatus::NotConfigured
-        };
+        }
+    }
 
-        Self {
-            status,
-            kafka_events,
-            proxy_egress,
-            kafka_events_failure,
-            proxy_egress_failure,
-            proxy_egress_http_status,
+    pub(crate) fn proxy_http_status(&self) -> Option<u16> {
+        match self.proxy_egress {
+            ProbeResult::Healthy(status) => Some(status),
+            ProbeResult::Unhealthy(_) | ProbeResult::NotConfigured => None,
         }
     }
 }
 
-impl From<ProbeStatus> for DependencyStatus {
-    fn from(status: ProbeStatus) -> Self {
-        match status {
-            ProbeStatus::Healthy => Self::Healthy,
-            ProbeStatus::Unhealthy => Self::Unhealthy,
-            ProbeStatus::NotConfigured => Self::NotConfigured,
-        }
-    }
-}
-
-#[tonic::async_trait]
-impl DependencyHealthService for DependencyHealth {
-    async fn check(
-        &self,
-        _request: tonic::Request<DependencyHealthCheckRequest>,
-    ) -> Result<tonic::Response<DependencyHealthCheckResponse>, tonic::Status> {
-        let report = self.run().await.map_err(|error| match error {
-            CheckError::Busy => {
-                tonic::Status::resource_exhausted("dependency check already running")
-            }
-            CheckError::Failed => tonic::Status::internal("dependency check failed"),
-        })?;
-
-        Ok(tonic::Response::new(DependencyHealthCheckResponse {
-            status: DependencyStatus::from(report.status).into(),
-            kafka_events: DependencyStatus::from(report.kafka_events).into(),
-            proxy_egress: DependencyStatus::from(report.proxy_egress).into(),
-            kafka_events_failure: report.kafka_events_failure.unwrap_or_default().into(),
-            proxy_egress_failure: report.proxy_egress_failure.unwrap_or_default().into(),
-            proxy_egress_http_status: report.proxy_egress_http_status.map(u32::from),
-        }))
-    }
-}
-
-async fn check_dependencies_http(
-    State(health): State<DependencyHealth>,
-) -> Result<impl IntoResponse, StatusCode> {
-    let report = health.run().await.map_err(|error| match error {
-        CheckError::Busy => StatusCode::TOO_MANY_REQUESTS,
-        CheckError::Failed => StatusCode::INTERNAL_SERVER_ERROR,
-    })?;
-    let code = if report.status == ProbeStatus::Unhealthy {
-        StatusCode::SERVICE_UNAVAILABLE
-    } else {
-        StatusCode::OK
-    };
-    Ok((code, [(header::CACHE_CONTROL, "no-store")], Json(report)))
-}
-
-async fn check_kafka(events: &EventConfig) -> ProbeResult {
-    if !events.enabled {
+async fn check_kafka(checks: &Arc<Checks>) -> ProbeResult<()> {
+    if !checks.events.enabled {
         return ProbeResult::NotConfigured;
     }
 
@@ -222,13 +140,14 @@ async fn check_kafka(events: &EventConfig) -> ProbeResult {
     {
         use common_utils::event_publisher::{check_event_topic_metadata, EventTopicMetadataError};
 
-        let events = events.clone();
-        let probe =
-            tokio::task::spawn_blocking(move || check_event_topic_metadata(&events, PROBE_TIMEOUT))
-                .await;
+        let checks = Arc::clone(checks);
+        let probe = tokio::task::spawn_blocking(move || {
+            check_event_topic_metadata(&checks.events, PROBE_TIMEOUT)
+        })
+        .await;
 
         match probe {
-            Ok(Ok(())) => ProbeResult::Healthy,
+            Ok(Ok(())) => ProbeResult::Healthy(()),
             Ok(Err(EventTopicMetadataError::PublisherUnavailable)) => {
                 ProbeResult::Unhealthy(DependencyFailureReason::PublisherUnavailable)
             }
@@ -245,13 +164,13 @@ async fn check_kafka(events: &EventConfig) -> ProbeResult {
     ProbeResult::Unhealthy(DependencyFailureReason::PublisherUnavailable)
 }
 
-async fn check_proxy(proxy: &ProxyConfig) -> Result<Option<u16>, DependencyFailureReason> {
+async fn check_proxy(proxy: &ProxyConfig) -> ProbeResult<u16> {
     if proxy.effective_https_url(PRIMARY_PROXY).is_none() {
-        return Ok(None);
+        return ProbeResult::NotConfigured;
     }
 
     // Reuse the connector client's proxy and CA settings and open a fresh connection.
-    let client = external_services::service::create_fresh_client(
+    let Ok(client) = external_services::service::create_fresh_client(
         proxy,
         false,
         PRIMARY_PROXY,
@@ -259,21 +178,21 @@ async fn check_proxy(proxy: &ProxyConfig) -> Result<Option<u16>, DependencyFailu
         None,
         None,
         false,
-    )
-    .map_err(|_| DependencyFailureReason::ProxyClientUnavailable)?;
+    ) else {
+        return ProbeResult::Unhealthy(DependencyFailureReason::ProxyClientUnavailable);
+    };
 
-    // A response from the HTTPS destination establishes reachability even if the destination is unhealthy.
-    client
+    // An HTTPS response establishes reachability even when the destination reports an error.
+    match client
         .get(PROXY_PROBE_URL)
         .timeout(PROBE_TIMEOUT)
         .send()
         .await
-        .map(|response| Some(response.status().as_u16()))
-        .map_err(|error| {
-            if error.is_timeout() {
-                DependencyFailureReason::TimedOut
-            } else {
-                DependencyFailureReason::ProxyRequestFailed
-            }
-        })
+    {
+        Ok(response) => ProbeResult::Healthy(response.status().as_u16()),
+        Err(error) if error.is_timeout() => {
+            ProbeResult::Unhealthy(DependencyFailureReason::TimedOut)
+        }
+        Err(_) => ProbeResult::Unhealthy(DependencyFailureReason::ProxyRequestFailed),
+    }
 }
