@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package ucs.health.v1;
+
+option go_package = "github.com/juspay/connector-service/crates/types-traits/grpc-api-types/proto;proto";
+
+service DependencyHealthService {
+  // Runs the configured dependency probes and returns their results.
+  rpc Check(DependencyHealthCheckRequest) returns (DependencyHealthCheckResponse);
+}
+
+message DependencyHealthCheckRequest {}
+
+message DependencyHealthCheckResponse {
+  DependencyStatus status = 1;
+  DependencyStatus kafka_events = 2;
+  DependencyStatus proxy_egress = 3;
+}
+
+enum DependencyStatus {
+  DEPENDENCY_STATUS_UNSPECIFIED = 0;
+  DEPENDENCY_STATUS_HEALTHY = 1;
+  DEPENDENCY_STATUS_UNHEALTHY = 2;
+  DEPENDENCY_STATUS_NOT_CONFIGURED = 3;
+}

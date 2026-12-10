@@ -30,6 +30,10 @@ pub struct Config {
     pub common: Common,
     pub server: Server,
     pub metrics: MetricsServer,
+    /// On-demand dependency checks for the configured server mode.
+    #[serde(default)]
+    #[patch(ignore)]
+    pub deep_health: DeepHealthConfig,
     /// Logging configuration, including request-level log field overrides.
     pub log: Log,
     pub proxy: ProxyConfig,
@@ -269,10 +273,6 @@ pub struct MetricsServer {
     /// Prometheus scrape endpoint at `/metrics` is unaffected.
     #[serde(default)]
     pub otel: OtelMetricsConfig,
-    /// Internal, on-demand dependency checks on the metrics listener.
-    #[serde(default)]
-    #[patch(ignore)]
-    pub deep_health: DeepHealthConfig,
 }
 
 #[derive(Clone, Deserialize, Debug, Serialize, PartialEq, Default)]

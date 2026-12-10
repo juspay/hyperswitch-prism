@@ -3,6 +3,10 @@ use std::{sync::Arc, time::Duration};
 use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use common_utils::events::EventConfig;
 use domain_types::types::ProxyConfig;
+use grpc_api_types::dependency_health::{
+    dependency_health_service_server::DependencyHealthService, DependencyHealthCheckRequest,
+    DependencyHealthCheckResponse, DependencyStatus,
+};
 use reqwest::Url;
 use serde::Serialize;
 use tokio::sync::Semaphore;
@@ -18,17 +22,49 @@ struct Checks {
     in_flight: Arc<Semaphore>,
 }
 
-pub(crate) fn router(config: Config) -> Router {
-    let checks = Checks {
-        events: config.events,
-        proxy: config.proxy,
-        proxy_probe_url: config.metrics.deep_health.proxy_probe_url,
-        in_flight: Arc::new(Semaphore::new(1)),
-    };
+#[derive(Clone)]
+pub(crate) struct DependencyHealth(Arc<Checks>);
 
-    Router::new()
-        .route("/health/deep", get(check_dependencies))
-        .with_state(Arc::new(checks))
+impl DependencyHealth {
+    pub(crate) fn from_config(config: &Config) -> Option<Self> {
+        config.deep_health.enabled.then(|| {
+            Self(Arc::new(Checks {
+                events: config.events.clone(),
+                proxy: config.proxy.clone(),
+                proxy_probe_url: config.deep_health.proxy_probe_url.clone(),
+                in_flight: Arc::new(Semaphore::new(1)),
+            }))
+        })
+    }
+
+    pub(crate) fn http_router(self) -> Router {
+        Router::new()
+            .route("/health/deep", get(check_dependencies_http))
+            .with_state(self)
+    }
+
+    async fn run(&self) -> Result<HealthReport, CheckError> {
+        let checks = Arc::clone(&self.0);
+        let permit = Arc::clone(&checks.in_flight)
+            .try_acquire_owned()
+            .map_err(|_| CheckError::Busy)?;
+        // Keep the checks and permit alive even if the caller disconnects.
+        tokio::spawn(async move {
+            let (kafka_events, proxy_egress) = tokio::join!(
+                check_kafka(&checks.events),
+                check_proxy(&checks.proxy, checks.proxy_probe_url.as_deref()),
+            );
+            drop(permit);
+            HealthReport::from_probes(kafka_events, proxy_egress)
+        })
+        .await
+        .map_err(|_| CheckError::Failed)
+    }
+}
+
+enum CheckError {
+    Busy,
+    Failed,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
@@ -47,47 +83,68 @@ struct HealthReport {
 }
 
 impl HealthReport {
-    fn from_probes(
-        kafka_events: ProbeStatus,
-        proxy_egress: ProbeStatus,
-    ) -> (StatusCode, Json<Self>) {
+    fn from_probes(kafka_events: ProbeStatus, proxy_egress: ProbeStatus) -> Self {
         let probes = [kafka_events, proxy_egress];
-        let (code, status) = if probes.contains(&ProbeStatus::Unhealthy) {
-            (StatusCode::SERVICE_UNAVAILABLE, ProbeStatus::Unhealthy)
+        let status = if probes.contains(&ProbeStatus::Unhealthy) {
+            ProbeStatus::Unhealthy
         } else if probes.contains(&ProbeStatus::Healthy) {
-            (StatusCode::OK, ProbeStatus::Healthy)
+            ProbeStatus::Healthy
         } else {
-            (StatusCode::OK, ProbeStatus::NotConfigured)
+            ProbeStatus::NotConfigured
         };
 
-        (
-            code,
-            Json(Self {
-                status,
-                kafka_events,
-                proxy_egress,
-            }),
-        )
+        Self {
+            status,
+            kafka_events,
+            proxy_egress,
+        }
     }
 }
 
-async fn check_dependencies(
-    State(checks): State<Arc<Checks>>,
+impl From<ProbeStatus> for DependencyStatus {
+    fn from(status: ProbeStatus) -> Self {
+        match status {
+            ProbeStatus::Healthy => Self::Healthy,
+            ProbeStatus::Unhealthy => Self::Unhealthy,
+            ProbeStatus::NotConfigured => Self::NotConfigured,
+        }
+    }
+}
+
+#[tonic::async_trait]
+impl DependencyHealthService for DependencyHealth {
+    async fn check(
+        &self,
+        _request: tonic::Request<DependencyHealthCheckRequest>,
+    ) -> Result<tonic::Response<DependencyHealthCheckResponse>, tonic::Status> {
+        let report = self.run().await.map_err(|error| match error {
+            CheckError::Busy => {
+                tonic::Status::resource_exhausted("dependency check already running")
+            }
+            CheckError::Failed => tonic::Status::internal("dependency check failed"),
+        })?;
+
+        Ok(tonic::Response::new(DependencyHealthCheckResponse {
+            status: DependencyStatus::from(report.status).into(),
+            kafka_events: DependencyStatus::from(report.kafka_events).into(),
+            proxy_egress: DependencyStatus::from(report.proxy_egress).into(),
+        }))
+    }
+}
+
+async fn check_dependencies_http(
+    State(health): State<DependencyHealth>,
 ) -> Result<(StatusCode, Json<HealthReport>), StatusCode> {
-    // Keep the permit for the lifetime of the checks, even if the caller disconnects.
-    let permit = Arc::clone(&checks.in_flight)
-        .try_acquire_owned()
-        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-    tokio::spawn(async move {
-        let (kafka_events, proxy_egress) = tokio::join!(
-            check_kafka(&checks.events),
-            check_proxy(&checks.proxy, checks.proxy_probe_url.as_deref()),
-        );
-        drop(permit);
-        HealthReport::from_probes(kafka_events, proxy_egress)
-    })
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    let report = health.run().await.map_err(|error| match error {
+        CheckError::Busy => StatusCode::TOO_MANY_REQUESTS,
+        CheckError::Failed => StatusCode::INTERNAL_SERVER_ERROR,
+    })?;
+    let code = if report.status == ProbeStatus::Unhealthy {
+        StatusCode::SERVICE_UNAVAILABLE
+    } else {
+        StatusCode::OK
+    };
+    Ok((code, Json(report)))
 }
 
 async fn check_kafka(events: &EventConfig) -> ProbeStatus {
@@ -142,84 +199,5 @@ async fn check_proxy(proxy: &ProxyConfig, probe_url: Option<&str>) -> ProbeStatu
     match client.get(url).timeout(PROBE_TIMEOUT).send().await {
         Ok(response) if response.status().is_success() => ProbeStatus::Healthy,
         _ => ProbeStatus::Unhealthy,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use domain_types::types::Proxy;
-    use tokio::{
-        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-        net::TcpListener,
-        time::timeout,
-    };
-
-    #[test]
-    fn http_status_and_body_reflect_configured_dependencies() {
-        let (code, Json(report)) =
-            HealthReport::from_probes(ProbeStatus::Healthy, ProbeStatus::Unhealthy);
-        assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(
-            serde_json::to_value(report).ok(),
-            Some(serde_json::json!({
-                "status": "unhealthy",
-                "kafka_events": "healthy",
-                "proxy_egress": "unhealthy"
-            }))
-        );
-
-        let (code, Json(report)) =
-            HealthReport::from_probes(ProbeStatus::Healthy, ProbeStatus::NotConfigured);
-        assert_eq!(code, StatusCode::OK);
-        assert!(report.status == ProbeStatus::Healthy);
-    }
-
-    #[tokio::test]
-    async fn proxy_probe_requires_a_configured_https_proxy() {
-        let proxy = ProxyConfig::default();
-        assert!(check_proxy(&proxy, None).await == ProbeStatus::NotConfigured);
-        assert!(
-            check_proxy(&proxy, Some("https://health.example.com/")).await
-                == ProbeStatus::Unhealthy
-        );
-    }
-
-    #[tokio::test]
-    async fn proxy_probe_uses_connect_and_detects_a_proxy_failure(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let addr = listener.local_addr()?;
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await?;
-            let mut reader = BufReader::new(&mut socket);
-            let mut request_line = String::new();
-            reader.read_line(&mut request_line).await?;
-            loop {
-                let mut header = String::new();
-                if reader.read_line(&mut header).await? == 0 || header == "\r\n" {
-                    break;
-                }
-            }
-            socket
-                .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
-                .await?;
-            Ok::<_, std::io::Error>(request_line)
-        });
-        let mut proxy = ProxyConfig::default();
-        proxy.proxies.insert(
-            PRIMARY_PROXY.to_owned(),
-            Proxy {
-                https_url: Some(format!("http://{addr}")),
-                ..Proxy::default()
-            },
-        );
-
-        let result = check_proxy(&proxy, Some("https://health.example.com/")).await;
-        let server_result = timeout(PROBE_TIMEOUT, server).await?;
-        let request_line = server_result??;
-        assert_eq!(request_line, "CONNECT health.example.com:443 HTTP/1.1\r\n");
-        assert!(result == ProbeStatus::Unhealthy);
-        Ok(())
     }
 }

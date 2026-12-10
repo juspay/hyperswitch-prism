@@ -2,6 +2,7 @@ use axum::{extract::Request, http};
 use common_utils::consts;
 use external_services::shared_metrics as metrics;
 use grpc_api_types::{
+    dependency_health::dependency_health_service_server::DependencyHealthServiceServer,
     frm::fraud_and_risk_management_service_server,
     health_check::health_server,
     payments::{
@@ -25,8 +26,8 @@ use tower_http::{request_id::MakeRequestUuid, trace as tower_trace};
 use ucs_env::{configs, error::ConfigurationError, logger};
 
 use crate::{
-    config_overrides::RequestExtensionsLayer, http::config_middleware::HttpRequestExtensionsLayer,
-    utils,
+    config_overrides::RequestExtensionsLayer, dependency_health::DependencyHealth,
+    http::config_middleware::HttpRequestExtensionsLayer, utils,
 };
 
 type SanityLayer<S> = crate::sanity_layer::SanityLayer<S>;
@@ -312,6 +313,11 @@ impl Service {
             .layer(propagate_request_id_layer)
             .layer(config_override_layer);
 
+        let router = match DependencyHealth::from_config(&base_config) {
+            Some(health) => router.merge(health.http_router()),
+            None => router,
+        };
+
         let listener = tokio::net::TcpListener::bind(socket).await?;
 
         axum::serve(listener, router.into_make_service())
@@ -389,11 +395,14 @@ impl Service {
         #[cfg(feature = "deja")]
         let server_builder =
             server_builder.layer(crate::deja::layer::DejaIngressLayer::new(deja_sampler));
+        let dependency_health =
+            DependencyHealth::from_config(&base_config).map(DependencyHealthServiceServer::new);
         server_builder
             .layer(config_override_layer)
             .layer(metrics_layer)
             .add_service(reflection_service)
             .add_service(health_server::HealthServer::new(self.health_check_service))
+            .add_optional_service(dependency_health)
             .add_service(payment_service_server::PaymentServiceServer::new(
                 self.payments_service.clone(),
             ))
@@ -490,12 +499,6 @@ pub async fn metrics_server_builder(config: configs::Config) -> Result<(), Confi
             }
         }),
     );
-
-    let router = if config.metrics.deep_health.enabled {
-        router.merge(crate::dependency_health::router(config))
-    } else {
-        router
-    };
 
     axum::serve(listener, router.into_make_service())
         .with_graceful_shutdown(async {

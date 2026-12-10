@@ -313,22 +313,26 @@ not affect the Prometheus endpoint above.
 
 ### Dependency health
 
-Enable `GET /health/deep` on the internal metrics listener with
-`CS__METRICS__DEEP_HEALTH__ENABLED=true`. The endpoint is intended for operator
-diagnostics. Keep the regular service health check for Kubernetes probes.
+Set `CS__DEEP_HEALTH__ENABLED=true` to enable on-demand dependency checks on
+the service listener. Use these checks for operator diagnostics and keep the
+regular service health check for Kubernetes probes.
 
-- `kafka_events` checks that the running event publisher can fetch metadata
-  and find leaders for its configured event topics. It sends no events.
-- `proxy_egress` makes an HTTPS GET through the configured primary proxy.
-  Set `CS__METRICS__DEEP_HEALTH__PROXY_PROBE_URL` to an operator-controlled
-  endpoint that returns 2xx without credentials. The check opens a fresh
-  connection and uses the same proxy and CA settings as connector traffic.
+- In gRPC mode, call `ucs.health.v1.DependencyHealthService/Check` with an empty
+  request. Read the overall and per-dependency statuses from the response.
+- In HTTP mode, call `GET /health/deep`. It returns the same statuses, with
+  HTTP 503 when any configured check fails and HTTP 200 otherwise.
 
-The checks run in parallel with a two-second timeout each. The response is
-HTTP 200 when the configured checks pass and HTTP 503 if any check fails.
-Disabled or unconfigured checks report `not_configured`. When neither check
-is configured, the overall status is also `not_configured`. The endpoint
-returns HTTP 429 if a check is already running on the same instance.
+`kafka_events` checks that the running event publisher can fetch metadata and
+find leaders for its configured event topics. It sends no events.
+`proxy_egress` makes an HTTPS GET through the configured primary proxy. Set
+`CS__DEEP_HEALTH__PROXY_PROBE_URL` to an operator-controlled endpoint that returns
+2xx without credentials. The check opens a fresh connection and uses the same
+proxy and CA settings as connector traffic.
+
+The checks run in parallel with a two-second timeout each. Unconfigured checks
+report `not_configured`. The overall status is also `not_configured` when
+neither check is configured. A concurrent request receives gRPC
+`RESOURCE_EXHAUSTED` or HTTP 429.
 
 ---
 

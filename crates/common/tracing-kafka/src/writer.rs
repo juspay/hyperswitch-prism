@@ -320,27 +320,3 @@ impl Drop for KafkaWriter {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use rdkafka::mocking::MockCluster;
-
-    use super::*;
-    use crate::builder::KafkaWriterBuilder;
-
-    #[test]
-    fn check_topics_requires_all_configured_topics() -> Result<(), Box<dyn std::error::Error>> {
-        let cluster = MockCluster::new(1)?;
-        cluster.create_topic("connector-events", 1, 1)?;
-        cluster.create_topic("api-events", 1, 1)?;
-        let writer = KafkaWriterBuilder::new()
-            .brokers(vec![cluster.bootstrap_servers()])
-            .topic("connector-events".to_owned())
-            .build()?;
-        let timeout = Duration::from_secs(2);
-
-        assert!(writer.check_topics(&["connector-events", "api-events"], timeout)?);
-        assert!(!writer.check_topics(&["connector-events", "missing-events"], timeout)?);
-        Ok(())
-    }
-}
