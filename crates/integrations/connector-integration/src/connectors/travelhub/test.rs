@@ -153,6 +153,18 @@ fn authorize_data() -> AuthorizeData {
     };
     data.resource_common_data.auth_type = AuthenticationType::ThreeDs;
     data.resource_common_data.connector_request_reference_id = "order-1".into();
+    data.resource_common_data.address = domain_types::payment_address::PaymentAddress::new(
+        None,
+        Some(domain_types::payment_address::Address {
+            address: Some(domain_types::payment_address::AddressDetails {
+                country: Some(common_enums::CountryAlpha2::US),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        None,
+        None,
+    );
     data.request.currency = Currency::BRL;
     data.request.money = serde_json::from_value(json!({
         "amount": 100,
@@ -542,4 +554,11 @@ fn business_failure_preserves_gateway_messages_and_falls_back_to_result() {
             Some("FU7CBZH3LGGA79T")
         );
     }
+}
+
+#[test]
+fn card_authorization_requires_billing_country() {
+    let mut data = authorize_data();
+    data.resource_common_data.address = Default::default();
+    assert!(request(data).is_err());
 }

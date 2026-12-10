@@ -373,8 +373,8 @@ pub struct TravelhubGooglePay {
 pub struct TravelhubGooglePayCard {
     pub auth_method: TravelhubGooglePayAuthMethod,
     pub pan: Secret<String>,
-    pub expiration_month: u8,
-    pub expiration_year: u16,
+    pub expiration_month: Secret<u8>,
+    pub expiration_year: Secret<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cryptogram: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -389,9 +389,7 @@ pub enum TravelhubGooglePayAuthMethod {
     Cryptogram3ds,
 }
 
-/// TravelHub `payment.billingAddress`. Live preprod evidence (direct curl against
-/// Worldline preprod): authorizing without at least `billingAddress.country` is
-/// rejected as INVALID with error code BILLING_ADDRESS_COUNTRY_CODE_IS_REQUIRED.
+/// TravelHub requires a billing address with country for every payment method.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TravelhubBillingAddress {
@@ -550,7 +548,10 @@ fn build_travelhub_google_pay(
         GpayTokenizationData::Encrypted(_) => {
             return Err(IntegrationError::NotImplemented(
                 crate::utils::get_unimplemented_payment_method_error_message("Travelhub"),
-                Default::default(),
+                IntegrationErrorContext {
+                    additional_context: Some("TravelHub Google Pay requires a decrypted token; encrypted Google Pay tokens are not supported".to_string()),
+                    ..Default::default()
+                },
             )
             .into());
         }
@@ -572,7 +573,13 @@ fn build_travelhub_google_pay(
         .parse::<u8>()
         .change_context(IntegrationError::InvalidDataFormat {
             field_name: "google_pay.card.expirationMonth",
-            context: Default::default(),
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "TravelHub Google Pay expirationMonth must fit in an unsigned 8-bit integer"
+                        .to_string(),
+                ),
+                ..Default::default()
+            },
         })?;
     let expiration_year = decrypted_data
         .get_four_digit_expiry_year()
@@ -589,7 +596,13 @@ fn build_travelhub_google_pay(
         .parse::<u16>()
         .change_context(IntegrationError::InvalidDataFormat {
             field_name: "google_pay.card.expirationYear",
-            context: Default::default(),
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "TravelHub Google Pay expirationYear must fit in an unsigned 16-bit integer"
+                        .to_string(),
+                ),
+                ..Default::default()
+            },
         })?;
 
     let cryptogram = decrypted_data
@@ -613,8 +626,8 @@ fn build_travelhub_google_pay(
                     .application_primary_account_number
                     .get_card_no(),
             ),
-            expiration_month,
-            expiration_year,
+            expiration_month: Secret::new(expiration_month),
+            expiration_year: Secret::new(expiration_year),
             cryptogram,
             eci_indicator,
         },
@@ -624,9 +637,13 @@ fn build_travelhub_google_pay(
 fn require_travelhub_billing_country(
     country: Option<common_enums::CountryAlpha2>,
 ) -> Result<common_enums::CountryAlpha2, error_stack::Report<IntegrationError>> {
-    country.ok_or_else(domain_types::utils::missing_field_err(
-        "billing_address.country",
-    ))
+    country.ok_or_else(|| IntegrationError::MissingRequiredField {
+        field_name: "billing_address.country",
+        context: IntegrationErrorContext {
+            additional_context: Some("TravelHub requires billing country for every payment method; supply billing_address.country as an ISO 3166-1 alpha-2 code".to_string()),
+            ..Default::default()
+        },
+    }.into())
 }
 
 fn build_travelhub_billing_address<T: PaymentMethodDataTypes>(
@@ -1909,5 +1926,51 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         Self::try_from(&wrapper.router_data)
+    }
+}
+
+#[cfg(test)]
+mod google_pay_review_tests {
+    use super::*;
+
+    #[test]
+    fn google_pay_expiry_is_masked_in_debug_and_numeric_on_wire() {
+        let card = TravelhubGooglePayCard {
+            auth_method: TravelhubGooglePayAuthMethod::PanOnly,
+            pan: Secret::new("test-pan".to_string()),
+            expiration_month: Secret::new(12),
+            expiration_year: Secret::new(2099),
+            cryptogram: None,
+            eci_indicator: None,
+        };
+        let debug = format!("{card:?}");
+        assert!(!debug.contains("2099"));
+        assert!(!debug.contains("12"));
+        let payload = serde_json::to_value(card).expect("serialize Google Pay card");
+        assert_eq!(payload.get("expirationMonth"), Some(&serde_json::json!(12)));
+        assert_eq!(
+            payload.get("expirationYear"),
+            Some(&serde_json::json!(2099))
+        );
+    }
+
+    #[test]
+    fn missing_google_pay_country_has_context() {
+        let error = require_travelhub_billing_country(None).expect_err("country is required");
+        match error.current_context() {
+            IntegrationError::MissingRequiredField {
+                field_name,
+                context,
+            } => {
+                assert_eq!(*field_name, "billing_address.country");
+                assert!(context
+                    .additional_context
+                    .as_deref()
+                    .is_some_and(|message| message
+                        .contains("TravelHub requires billing country for every payment method")));
+            }
+            _ => panic!("expected missing billing country error"),
+        }
+        assert!(require_travelhub_billing_country(Some(common_enums::CountryAlpha2::US)).is_ok());
     }
 }
