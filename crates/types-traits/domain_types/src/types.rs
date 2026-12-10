@@ -106,6 +106,15 @@ fn optional_future_usage(
     }
 }
 
+fn optional_mit_category(
+    value: grpc_payment_types::MitCategory,
+) -> Option<common_enums::MitCategory> {
+    match value {
+        grpc_payment_types::MitCategory::Unspecified => None,
+        set => Some(common_enums::MitCategory::foreign_from(set)),
+    }
+}
+
 fn optional_payment_channel(
     value: grpc_payment_types::PaymentChannel,
 ) -> Result<Option<common_enums::PaymentChannel>, error_stack::Report<IntegrationError>> {
@@ -11827,54 +11836,14 @@ impl ForeignTryFrom<PaymentMethodServiceEligibilityRequest> for PaymentMethodEli
     }
 }
 
-/// The original-payment fields that Capture, Void and Reverse requests all carry.
-struct OriginalPaymentFields {
-    network_transaction_id: Option<String>,
-    network_transaction_link_id: Option<String>,
-    additional_payment_data: Option<grpc_payment_types::AdditionalPaymentData>,
-    setup_future_usage: grpc_payment_types::FutureUsage,
-    customer_acceptance: Option<grpc_payment_types::CustomerAcceptance>,
-    setup_mandate_details: Option<grpc_payment_types::SetupMandateDetails>,
-    mit_category: grpc_payment_types::MitCategory,
-    merchant_initiated: Option<bool>,
-}
-
-impl ForeignTryFrom<OriginalPaymentFields> for connector_types::OriginalPaymentDetails {
-    type Error = IntegrationError;
-
-    fn foreign_try_from(
-        value: OriginalPaymentFields,
-    ) -> Result<Self, error_stack::Report<Self::Error>> {
-        Ok(Self {
-            network_transaction_id: value.network_transaction_id,
-            network_transaction_link_id: value.network_transaction_link_id,
-            additional_payment_data: value
-                .additional_payment_data
-                .and_then(Option::<AdditionalPaymentData>::foreign_from),
-            setup_future_usage: optional_future_usage(value.setup_future_usage)?,
-            customer_acceptance: value
-                .customer_acceptance
-                .map(mandates::CustomerAcceptance::foreign_try_from)
-                .transpose()?,
-            setup_mandate_details: value
-                .setup_mandate_details
-                .map(MandateData::foreign_try_from)
-                .transpose()?,
-            mit_category: match value.mit_category {
-                grpc_payment_types::MitCategory::Unspecified => None,
-                category => Some(common_enums::MitCategory::foreign_from(category)),
-            },
-            merchant_initiated: value.merchant_initiated.unwrap_or(false),
-        })
-    }
-}
-
 impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
     type Error = IntegrationError;
 
     fn foreign_try_from(
         value: PaymentServiceVoidRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
+        let mit_category = optional_mit_category(value.mit_category());
         let amount = value
             .amount
             .map(|a| {
@@ -11889,19 +11858,23 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
             .transpose()?
             .flatten();
         let currency = amount.as_ref().map(|amount| amount.currency());
-        let original_payment =
-            connector_types::OriginalPaymentDetails::foreign_try_from(OriginalPaymentFields {
-                mit_category: value.mit_category(),
-                setup_future_usage: value.setup_future_usage(),
-                network_transaction_id: value.network_transaction_id,
-                network_transaction_link_id: value.network_transaction_link_id,
-                additional_payment_data: value.additional_payment_data,
-                customer_acceptance: value.customer_acceptance,
-                setup_mandate_details: value.setup_mandate_details,
-                merchant_initiated: value.merchant_initiated,
-            })?;
         Ok(Self {
-            original_payment,
+            network_transaction_id: value.network_transaction_id,
+            network_transaction_link_id: value.network_transaction_link_id,
+            additional_payment_data: value
+                .additional_payment_data
+                .and_then(Option::<AdditionalPaymentData>::foreign_from),
+            setup_future_usage,
+            customer_acceptance: value
+                .customer_acceptance
+                .map(mandates::CustomerAcceptance::foreign_try_from)
+                .transpose()?,
+            setup_mandate_details: value
+                .setup_mandate_details
+                .map(MandateData::foreign_try_from)
+                .transpose()?,
+            mit_category,
+            merchant_initiated: value.merchant_initiated,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
@@ -11941,20 +11914,26 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceReverseRequest>
     fn foreign_try_from(
         value: grpc_api_types::payments::PaymentServiceReverseRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
+        let mit_category = optional_mit_category(value.mit_category());
         let capture_method = Some(CaptureMethod::foreign_try_from(value.capture_method())?);
-        let original_payment =
-            connector_types::OriginalPaymentDetails::foreign_try_from(OriginalPaymentFields {
-                mit_category: value.mit_category(),
-                setup_future_usage: value.setup_future_usage(),
-                network_transaction_id: value.network_transaction_id,
-                network_transaction_link_id: value.network_transaction_link_id,
-                additional_payment_data: value.additional_payment_data,
-                customer_acceptance: value.customer_acceptance,
-                setup_mandate_details: value.setup_mandate_details,
-                merchant_initiated: value.merchant_initiated,
-            })?;
         Ok(Self {
-            original_payment,
+            network_transaction_id: value.network_transaction_id,
+            network_transaction_link_id: value.network_transaction_link_id,
+            additional_payment_data: value
+                .additional_payment_data
+                .and_then(Option::<AdditionalPaymentData>::foreign_from),
+            setup_future_usage,
+            customer_acceptance: value
+                .customer_acceptance
+                .map(mandates::CustomerAcceptance::foreign_try_from)
+                .transpose()?,
+            setup_mandate_details: value
+                .setup_mandate_details
+                .map(MandateData::foreign_try_from)
+                .transpose()?,
+            mit_category,
+            merchant_initiated: value.merchant_initiated,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
@@ -13714,8 +13693,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
         value: grpc_api_types::payments::PaymentServiceCaptureRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let capture_method = Some(CaptureMethod::foreign_try_from(value.capture_method())?);
-        let setup_future_usage = value.setup_future_usage();
-        let mit_category = value.mit_category();
+        let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
+        let mit_category = optional_mit_category(value.mit_category());
 
         let connector_transaction_id =
             ResponseId::ConnectorTransactionId(value.connector_transaction_id);
@@ -13737,20 +13716,23 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
             })),
         }?;
 
-        let original_payment =
-            connector_types::OriginalPaymentDetails::foreign_try_from(OriginalPaymentFields {
-                mit_category,
-                setup_future_usage,
-                network_transaction_id: value.network_transaction_id,
-                network_transaction_link_id: value.network_transaction_link_id,
-                additional_payment_data: value.additional_payment_data,
-                customer_acceptance: value.customer_acceptance,
-                setup_mandate_details: value.setup_mandate_details,
-                merchant_initiated: value.merchant_initiated,
-            })?;
-
         Ok(Self {
-            original_payment,
+            network_transaction_id: value.network_transaction_id,
+            network_transaction_link_id: value.network_transaction_link_id,
+            additional_payment_data: value
+                .additional_payment_data
+                .and_then(Option::<AdditionalPaymentData>::foreign_from),
+            setup_future_usage,
+            customer_acceptance: value
+                .customer_acceptance
+                .map(mandates::CustomerAcceptance::foreign_try_from)
+                .transpose()?,
+            setup_mandate_details: value
+                .setup_mandate_details
+                .map(MandateData::foreign_try_from)
+                .transpose()?,
+            mit_category,
+            merchant_initiated: value.merchant_initiated,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)

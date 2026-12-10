@@ -970,6 +970,5 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             merchant_postal_code: None,
             base_url: None,
         },
-
     }
 }

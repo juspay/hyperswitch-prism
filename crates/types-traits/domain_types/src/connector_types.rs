@@ -1565,32 +1565,6 @@ impl ConnectorResponseHeaders for PaymentFlowData {
     }
 }
 
-/// What a follow-up operation (capture, void, reverse) knows about the original payment.
-#[derive(Debug, Clone, Default)]
-pub struct OriginalPaymentDetails {
-    pub network_transaction_id: Option<String>,
-    pub network_transaction_link_id: Option<String>,
-    /// Payment method details saved from the original authorization (auth code, payment checks).
-    pub additional_payment_data: Option<AdditionalPaymentData>,
-    pub setup_future_usage: Option<common_enums::FutureUsage>,
-    pub customer_acceptance: Option<CustomerAcceptance>,
-    pub setup_mandate_details: Option<MandateData>,
-    pub mit_category: Option<common_enums::MitCategory>,
-    /// Whether the original payment was merchant-initiated with a stored credential.
-    pub merchant_initiated: bool,
-}
-
-impl OriginalPaymentDetails {
-    /// Whether the original payment set up a mandate with the customer present.
-    pub fn is_customer_initiated_mandate(&self) -> bool {
-        is_customer_initiated_mandate(
-            self.customer_acceptance.as_ref(),
-            self.setup_mandate_details.as_ref(),
-            self.setup_future_usage,
-        )
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct PaymentVoidData {
     pub payment_method_data:
@@ -1606,7 +1580,17 @@ pub struct PaymentVoidData {
     pub metadata: Option<SecretSerdeValue>,
     pub merchant_order_id: Option<String>,
     pub split_payments: Option<SplitPaymentsDetails>,
-    pub original_payment: OriginalPaymentDetails,
+    // The original payment this follow-up settles or reverses.
+    pub network_transaction_id: Option<String>,
+    pub network_transaction_link_id: Option<String>,
+    /// Payment method details saved from the original authorization (auth code, payment checks).
+    pub additional_payment_data: Option<AdditionalPaymentData>,
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    pub setup_mandate_details: Option<MandateData>,
+    pub mit_category: Option<common_enums::MitCategory>,
+    /// Whether the original payment was merchant-initiated with a stored credential.
+    pub merchant_initiated: Option<bool>,
 }
 
 impl PaymentVoidData {
@@ -1720,7 +1704,17 @@ pub struct PaymentsCancelPostCaptureData {
     pub payment_method_data: Option<PaymentMethodData<DefaultPCIHolder>>,
     /// Capture method of the original payment being reversed.
     pub capture_method: Option<common_enums::CaptureMethod>,
-    pub original_payment: OriginalPaymentDetails,
+    // The original payment this follow-up settles or reverses.
+    pub network_transaction_id: Option<String>,
+    pub network_transaction_link_id: Option<String>,
+    /// Payment method details saved from the original authorization (auth code, payment checks).
+    pub additional_payment_data: Option<AdditionalPaymentData>,
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    pub setup_mandate_details: Option<MandateData>,
+    pub mit_category: Option<common_enums::MitCategory>,
+    /// Whether the original payment was merchant-initiated with a stored credential.
+    pub merchant_initiated: Option<bool>,
 }
 
 impl PaymentsCancelPostCaptureData {
@@ -4000,7 +3994,17 @@ pub struct PaymentsCaptureData {
     pub split_settlement: Option<Box<SplitSettlement>>,
     /// Merchant-supplied settlement quote for this operation.
     pub currency_conversion_data: Option<CurrencyConversionData>,
-    pub original_payment: OriginalPaymentDetails,
+    // The original payment this follow-up settles or reverses.
+    pub network_transaction_id: Option<String>,
+    pub network_transaction_link_id: Option<String>,
+    /// Payment method details saved from the original authorization (auth code, payment checks).
+    pub additional_payment_data: Option<AdditionalPaymentData>,
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    pub setup_mandate_details: Option<MandateData>,
+    pub mit_category: Option<common_enums::MitCategory>,
+    /// Whether the original payment was merchant-initiated with a stored credential.
+    pub merchant_initiated: Option<bool>,
 }
 
 impl Default for PaymentsCaptureData {
@@ -4013,7 +4017,14 @@ impl Default for PaymentsCaptureData {
                 Default::default(),
             ),
             payment_money: Default::default(),
-            original_payment: Default::default(),
+            network_transaction_id: Default::default(),
+            network_transaction_link_id: Default::default(),
+            additional_payment_data: Default::default(),
+            setup_future_usage: Default::default(),
+            customer_acceptance: Default::default(),
+            setup_mandate_details: Default::default(),
+            mit_category: Default::default(),
+            merchant_initiated: Default::default(),
             currency: Default::default(),
             connector_transaction_id: Default::default(),
             multiple_capture_data: Default::default(),

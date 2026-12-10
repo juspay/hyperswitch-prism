@@ -71,7 +71,7 @@ mod tests {
         assert_eq!(plan(Some(MitCategory::Resubmission)), None);
     }
 
-    /// D58: one bill payment standard for every network; only Visa has an Unscheduled value.
+    /// One bill payment standard for every network; only Visa has an Unscheduled value.
     #[test]
     fn every_network_gets_the_same_bill_payment_indicator() {
         let networks = [

@@ -138,10 +138,6 @@ impl ConnectorAuthType {
     }
 }
 
-/// Connector-specific authentication types.
-///
-/// Each variant holds the exact credentials a specific connector needs,
-/// as opposed to the generic `ConnectorAuthType` which uses positional fields.
 /// How a Rapid Connect terminal takes payments.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub enum RapidconnectPaymentChannel {
@@ -157,6 +153,10 @@ pub enum RapidconnectPaymentChannel {
     Moto,
 }
 
+/// Connector-specific authentication types.
+///
+/// Each variant holds the exact credentials a specific connector needs,
+/// as opposed to the generic `ConnectorAuthType` which uses positional fields.
 #[derive(Debug, Default, Clone, serde::Deserialize, serde::Serialize)]
 pub struct PaysafePaymentMethodDetails {
     pub card: Option<HashMap<common_enums::enums::Currency, PaysafeCardAccountId>>,

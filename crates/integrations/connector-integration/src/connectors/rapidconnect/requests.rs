@@ -396,7 +396,7 @@ pub struct AmexGroup {
     pub stored_credential: Option<StoredCredential>,
 }
 
-/// AVS data; D48 sends both fields or neither.
+/// AVS data: both fields or neither.
 #[derive(Debug, Serialize)]
 pub struct CustomerInfoGroup {
     #[serde(rename = "AVSBillingAddr")]
@@ -539,7 +539,7 @@ pub enum PosEntryMode {
 pub enum PosConditionCode {
     #[serde(rename = "59")]
     Ecommerce,
-    /// UMF 3.1.15: cardholder not present, merchant-initiated (D50).
+    /// UMF 3.1.15: cardholder not present, merchant-initiated.
     #[serde(rename = "04")]
     CardholderNotPresent,
 }

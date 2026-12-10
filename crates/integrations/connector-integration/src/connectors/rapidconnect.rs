@@ -167,7 +167,7 @@ impl GetSoapXml for RapidconnectVoidPostCaptureRequest {
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Rapidconnect<T> {
-    /// HTTP 4xx from Datawire (D15a): the request was refused; `status` is the flow's failed status.
+    /// HTTP 4xx from Datawire: the request was refused; `status` is the flow's failed status.
     fn http_error_response(
         &self,
         res: Response,
@@ -242,7 +242,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         Ok(vec![])
     }
 
-    /// HTTP 4xx from Datawire (D15a): the request was refused, so the payment failed.
+    /// HTTP 4xx from Datawire: the request was refused, so the payment failed.
     fn build_error_response(
         &self,
         res: Response,
@@ -330,7 +330,7 @@ macros::macro_connector_implementation!(
             Ok(self.connector_base_url_payments(req).to_string())
         }
 
-        // D35: HTTP 4xx means the capture failed.
+        // HTTP 4xx means the capture failed.
         fn get_error_response_v2(
             &self,
             res: Response,
@@ -377,7 +377,7 @@ macros::macro_connector_implementation!(
             Ok(self.connector_base_url_payments(req).to_string())
         }
 
-        // D41: HTTP 4xx means the void failed.
+        // HTTP 4xx means the void failed.
         fn get_error_response_v2(
             &self,
             res: Response,
@@ -424,7 +424,7 @@ macros::macro_connector_implementation!(
             Ok(self.connector_base_url_payments(req).to_string())
         }
 
-        // D41: HTTP 4xx means the void failed; Prism reports it as post_capture_void_status Failed.
+        // HTTP 4xx means the void failed; Prism reports it as post_capture_void_status Failed.
         fn get_error_response_v2(
             &self,
             res: Response,
@@ -442,7 +442,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 // =============================================================================
-// SETUP MANDATE FLOW: $0 Verification that creates the mandate (D49)
+// SETUP MANDATE FLOW: $0 Verification that creates the mandate
 // =============================================================================
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type],
@@ -488,7 +488,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 // =============================================================================
-// REFUND FLOW: standalone online credit (D45, D46)
+// REFUND FLOW: standalone online credit
 // =============================================================================
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type],
@@ -535,7 +535,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 // =============================================================================
-// REPEAT PAYMENT FLOW: merchant-initiated Sale or Authorization on the NTID (D50-D58)
+// REPEAT PAYMENT FLOW: merchant-initiated Sale or Authorization on the NTID
 // =============================================================================
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type],
