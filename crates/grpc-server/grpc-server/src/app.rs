@@ -491,6 +491,12 @@ pub async fn metrics_server_builder(config: configs::Config) -> Result<(), Confi
         }),
     );
 
+    let router = if config.metrics.deep_health.enabled {
+        router.merge(crate::dependency_health::router(config))
+    } else {
+        router
+    };
+
     axum::serve(listener, router.into_make_service())
         .with_graceful_shutdown(async {
             let output = tokio::signal::ctrl_c().await;

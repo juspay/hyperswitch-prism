@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use once_cell::sync::OnceCell;
 use rdkafka::message::{Header, OwnedHeaders};
@@ -203,6 +203,21 @@ pub fn init_event_publisher(config: &EventConfig) {
 /// Returns the global EventPublisher if it was successfully initialized, otherwise `None`.
 fn get_event_publisher() -> Option<&'static EventPublisher> {
     EVENT_PUBLISHER.get().and_then(|opt| opt.as_ref())
+}
+
+/// Checks the running event publisher and both configured event topics.
+pub fn check_event_publisher(config: &EventConfig, timeout: Duration) -> bool {
+    let Some(publisher) = get_event_publisher() else {
+        return false;
+    };
+
+    publisher
+        .writer
+        .check_topics(
+            &[&config.connector_events.topic, &config.api_events.topic],
+            timeout,
+        )
+        .unwrap_or(false)
 }
 
 /// Publish a processed event to Kafka if enabled. Called from emit_event_with_config.

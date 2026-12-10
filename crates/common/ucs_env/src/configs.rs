@@ -269,6 +269,18 @@ pub struct MetricsServer {
     /// Prometheus scrape endpoint at `/metrics` is unaffected.
     #[serde(default)]
     pub otel: OtelMetricsConfig,
+    /// Internal, on-demand dependency checks on the metrics listener.
+    #[serde(default)]
+    #[patch(ignore)]
+    pub deep_health: DeepHealthConfig,
+}
+
+#[derive(Clone, Deserialize, Debug, Serialize, PartialEq, Default)]
+pub struct DeepHealthConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// An operator-controlled HTTPS endpoint that returns a 2xx response.
+    pub proxy_probe_url: Option<String>,
 }
 
 /// OpenTelemetry metrics push (OTLP) configuration.

@@ -168,6 +168,23 @@ impl KafkaWriter {
         })
     }
 
+    /// Checks whether the existing producer can fetch metadata for the requested topics.
+    pub fn check_topics(&self, topics: &[&str], timeout: Duration) -> Result<bool, KafkaError> {
+        // A named metadata request can auto-create a missing topic on some broker configurations.
+        let metadata = self.producer.client().fetch_metadata(None, timeout)?;
+        Ok(topics.iter().all(|name| {
+            metadata.topics().iter().any(|topic| {
+                topic.name() == *name
+                    && topic.error().is_none()
+                    && !topic.partitions().is_empty()
+                    && topic
+                        .partitions()
+                        .iter()
+                        .all(|partition| partition.error().is_none() && partition.leader() >= 0)
+            })
+        }))
+    }
+
     /// Publishes a single event to Kafka. This method is non-blocking.
     /// Returns an error if the message cannot be enqueued to the producer's buffer.
     pub fn publish_event(
@@ -301,5 +318,29 @@ impl Drop for KafkaWriter {
                 .producer
                 .flush(rdkafka::util::Timeout::After(Duration::from_secs(5)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rdkafka::mocking::MockCluster;
+
+    use super::*;
+    use crate::builder::KafkaWriterBuilder;
+
+    #[test]
+    fn check_topics_requires_all_configured_topics() -> Result<(), Box<dyn std::error::Error>> {
+        let cluster = MockCluster::new(1)?;
+        cluster.create_topic("connector-events", 1, 1)?;
+        cluster.create_topic("api-events", 1, 1)?;
+        let writer = KafkaWriterBuilder::new()
+            .brokers(vec![cluster.bootstrap_servers()])
+            .topic("connector-events".to_owned())
+            .build()?;
+        let timeout = Duration::from_secs(2);
+
+        assert!(writer.check_topics(&["connector-events", "api-events"], timeout)?);
+        assert!(!writer.check_topics(&["connector-events", "missing-events"], timeout)?);
+        Ok(())
     }
 }

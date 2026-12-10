@@ -311,6 +311,25 @@ docker run --rm -p 8000:8000 \
 The endpoint must be an OTLP gRPC receiver (default port `4317`). Enabling this does
 not affect the Prometheus endpoint above.
 
+### Dependency health
+
+Enable `GET /health/deep` on the internal metrics listener with
+`CS__METRICS__DEEP_HEALTH__ENABLED=true`. The endpoint is intended for operator
+diagnostics. Keep the regular service health check for Kubernetes probes.
+
+- `kafka_events` checks that the running event publisher can fetch metadata
+  and find leaders for its configured event topics. It sends no events.
+- `proxy_egress` makes an HTTPS GET through the configured primary proxy.
+  Set `CS__METRICS__DEEP_HEALTH__PROXY_PROBE_URL` to an operator-controlled
+  endpoint that returns 2xx without credentials. The check opens a fresh
+  connection and uses the same proxy and CA settings as connector traffic.
+
+The checks run in parallel with a two-second timeout each. The response is
+HTTP 200 when the configured checks pass and HTTP 503 if any check fails.
+Disabled or unconfigured checks report `not_configured`. When neither check
+is configured, the overall status is also `not_configured`. The endpoint
+returns HTTP 429 if a check is already running on the same instance.
+
 ---
 
 ## 🛠️ Development

@@ -35,6 +35,7 @@ error-stack = "0.4.1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_path_to_error = "0.1.16"
+reqwest = "0.12"
 thiserror = { workspace = true }
 time = { version = "0.3.36", features = ["parsing", "macros"] }
 tracing = { workspace = true }
@@ -49,6 +50,7 @@ tokio = { version = "1.48.0", features = [
     "macros",
     "rt-multi-thread",
     "signal",
+    "sync",
 ] }
 tonic = { workspace = true }
 tonic-reflection = "0.14.0"
