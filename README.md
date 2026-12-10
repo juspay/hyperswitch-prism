@@ -319,7 +319,7 @@ operator diagnostics and keep the regular service health check for Kubernetes pr
 - In gRPC mode, call `ucs.health.v1.DependencyHealthService/Check` with an empty
   request. Inspect the response status field for the health result. A completed
   check returns gRPC OK even when a dependency is unhealthy.
-- In HTTP mode, call `GET /health/deep`. It returns the same statuses, with
+- In HTTP mode, call `GET /health/dependencies`. It returns the same statuses, with
   HTTP 503 when any configured check fails and HTTP 200 otherwise.
 
 `kafka_events` checks that the running event publisher can fetch metadata and

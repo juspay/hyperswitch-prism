@@ -46,7 +46,7 @@ impl DependencyHealth {
 
     pub(crate) fn http_router(self) -> Router {
         Router::new()
-            .route("/health/deep", get(check_dependencies_http))
+            .route("/health/dependencies", get(check_dependencies_http))
             .with_state(self)
     }
 
