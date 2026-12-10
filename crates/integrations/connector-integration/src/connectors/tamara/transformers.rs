@@ -1462,9 +1462,8 @@ impl From<TamaraWebhookEvent> for interfaces::webhooks::IncomingWebhookEvent {
             }
             TamaraWebhookEvent::OrderCanceled => Self::PaymentIntentCancelled,
             TamaraWebhookEvent::OrderCaptured => Self::PaymentIntentCaptureSuccess,
-            TamaraWebhookEvent::OrderDeclined | TamaraWebhookEvent::OrderExpired => {
-                Self::PaymentIntentFailure
-            }
+            TamaraWebhookEvent::OrderDeclined => Self::PaymentIntentFailure,
+            TamaraWebhookEvent::OrderExpired => Self::PaymentIntentExpired,
             TamaraWebhookEvent::OrderRefunded => Self::RefundSuccess,
             TamaraWebhookEvent::OrderUpdated => Self::PaymentIntentProcessing,
             TamaraWebhookEvent::Unknown => Self::EventNotSupported,
