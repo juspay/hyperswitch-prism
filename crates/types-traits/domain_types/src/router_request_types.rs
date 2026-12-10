@@ -179,14 +179,12 @@ impl AuthenticationData {
         self.cavv.is_some() || self.eci.is_some() || self.ds_trans_id.is_some()
     }
 
-    /// Single-digit CAVV algorithm code (`"0".."4"`, `"A"`) from the Cartes Bancaires
-    /// network params, as expected by connectors like Travelhub. Returns `None` when
-    /// no Cartes Bancaires parameters are present.
+    /// The Cartes Bancaires CAVV algorithm code, if supplied.
     pub fn get_cavv_algorithm(&self) -> Option<&'static str> {
         self.network_params
             .as_ref()
             .and_then(|params| params.cartes_bancaires.as_ref())
-            .map(|cb| cb.cavv_algorithm_code().unwrap_or("0"))
+            .and_then(CartesBancairesParams::cavv_algorithm_code)
     }
 }
 
@@ -293,9 +291,7 @@ impl TryFrom<payments::AuthenticationData> for AuthenticationData {
                     )),
                     ..Default::default()
                 },
-            })}).transpose()?
-        .filter(|status| *status != payments::TransactionStatus::Unspecified)
-        .map(common_enums::TransactionStatus::foreign_from);
+            })}).transpose()?.map(common_enums::TransactionStatus::foreign_from);
 
         Ok(Self {
             ucaf_collection_indicator,
