@@ -19,6 +19,24 @@ message DependencyHealthCheckResponse {
   DependencyFailureReason proxy_egress_failure = 5;
   // Status returned by the HTTPS destination after connecting through the proxy.
   optional uint32 proxy_egress_http_status = 6;
+  // Diagnostic status of this instance's metrics exporter.
+  OtelExportHealth otel_metrics = 7;
+}
+
+message OtelExportHealth {
+  OtelExportStatus status = 1;
+  optional uint64 last_result_age_ms = 2;
+  optional uint64 last_success_age_ms = 3;
+}
+
+enum OtelExportStatus {
+  OTEL_EXPORT_STATUS_UNSPECIFIED = 0;
+  OTEL_EXPORT_STATUS_NOT_CONFIGURED = 1;
+  OTEL_EXPORT_STATUS_NOT_OBSERVED = 2;
+  OTEL_EXPORT_STATUS_EXPORTER_UNAVAILABLE = 3;
+  OTEL_EXPORT_STATUS_SUCCEEDED = 4;
+  OTEL_EXPORT_STATUS_FAILED = 5;
+  OTEL_EXPORT_STATUS_TIMED_OUT = 6;
 }
 
 enum DependencyStatus {

@@ -1,11 +1,12 @@
 use grpc_api_types::{
     dependency_health::{
         dependency_health_service_server::DependencyHealthService, DependencyHealthCheckRequest,
-        DependencyHealthCheckResponse, DependencyStatus,
+        DependencyHealthCheckResponse, DependencyStatus, OtelExportHealth, OtelExportStatus,
     },
     health_check::{self, health_server},
 };
 use tonic::{Request, Response, Status};
+use ucs_env::logger::otel_export_health::{self, ExportStatus};
 
 use crate::dependency_health::{CheckError, DependencyHealth, ProbeStatus};
 
@@ -39,6 +40,7 @@ impl DependencyHealthService for DependencyHealth {
             CheckError::TaskFailed => Status::internal("dependency check failed"),
         })?;
 
+        let otel_metrics = otel_export_health::snapshot();
         Ok(Response::new(DependencyHealthCheckResponse {
             status: DependencyStatus::from(report.status()).into(),
             kafka_events: DependencyStatus::from(report.kafka_events.status()).into(),
@@ -46,7 +48,23 @@ impl DependencyHealthService for DependencyHealth {
             kafka_events_failure: report.kafka_events.failure().unwrap_or_default().into(),
             proxy_egress_failure: report.proxy_egress.failure().unwrap_or_default().into(),
             proxy_egress_http_status: report.proxy_http_status().map(u32::from),
+            otel_metrics: Some(OtelExportHealth {
+                status: otel_export_status(otel_metrics.status).into(),
+                last_result_age_ms: otel_metrics.last_result_age_ms,
+                last_success_age_ms: otel_metrics.last_success_age_ms,
+            }),
         }))
+    }
+}
+
+fn otel_export_status(status: ExportStatus) -> OtelExportStatus {
+    match status {
+        ExportStatus::NotConfigured => OtelExportStatus::NotConfigured,
+        ExportStatus::NotObserved => OtelExportStatus::NotObserved,
+        ExportStatus::ExporterUnavailable => OtelExportStatus::ExporterUnavailable,
+        ExportStatus::Succeeded => OtelExportStatus::Succeeded,
+        ExportStatus::Failed => OtelExportStatus::Failed,
+        ExportStatus::TimedOut => OtelExportStatus::TimedOut,
     }
 }
 

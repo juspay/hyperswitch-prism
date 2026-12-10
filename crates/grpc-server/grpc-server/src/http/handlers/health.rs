@@ -6,6 +6,7 @@ use axum::{
 };
 use serde::Serialize;
 use serde_json::json;
+use ucs_env::logger::otel_export_health::{self, ExportHealth};
 
 use crate::{
     dependency_health::{CheckError, DependencyHealth, ProbeStatus},
@@ -45,6 +46,7 @@ pub(crate) async fn check_dependencies(
             .failure()
             .map(|reason| reason.as_str_name()),
         proxy_egress_http_status: report.proxy_http_status(),
+        otel_metrics: otel_export_health::snapshot(),
     };
     Ok((code, [(header::CACHE_CONTROL, "no-store")], Json(body)))
 }
@@ -60,6 +62,7 @@ struct DependencyHealthResponse {
     proxy_egress_failure: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     proxy_egress_http_status: Option<u16>,
+    otel_metrics: ExportHealth,
 }
 
 fn status_name(status: ProbeStatus) -> &'static str {
