@@ -614,7 +614,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let return_url = request.get_router_return_url()?;
 
         let amount = AsiapayAmountConvertor::convert(&request.money)?;
-        let curr_code = request.currency.iso_4217();
+        let curr_code = request.money.currency().iso_4217();
         let pay_type = AsiapayPayType::N;
         let order_ref = common.connector_request_reference_id.clone();
 
@@ -885,7 +885,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let auth = AsiapayAuthType::try_from(&router_data.connector_config)?;
 
         let amount = AsiapayAmountConvertor::convert(&request.money)?;
-        let curr_code = request.currency.iso_4217();
+        let curr_code = request.money.currency().iso_4217();
         let pay_type = AsiapayPayType::N;
         let order_ref = common.connector_request_reference_id.clone();
         let return_url = request.get_router_return_url()?;
@@ -1922,7 +1922,7 @@ impl TryFrom<ResponseRouterData<AsiapayRefundResponse, Self>>
             .cur
             .as_deref()
             .and_then(crate::utils::currency_from_iso_4217_numeric)
-            .unwrap_or(router_data.request.currency);
+            .unwrap_or(router_data.request.refund_money.currency());
         let refund_amount = match response.amt.as_deref() {
             Some(amt) => parse_echoed_amount(amt, currency, http_code)?,
             None => router_data.request.refund_money.amount(),
