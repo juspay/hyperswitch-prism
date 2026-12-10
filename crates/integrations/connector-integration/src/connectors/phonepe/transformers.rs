@@ -2081,8 +2081,15 @@ pub struct PhonepeWebhookPayloadData {
     #[serde(default)]
     pub amount: Option<MinorUnit>,
     /// Transaction state: COMPLETED, FAILED or PENDING.
+    ///
+    /// PhonePe's callback reference table names this field `paymentState` while the
+    /// sample payload and the gateway use `state`, so accept either. It is also
+    /// defaulted: a callback that omits it must still decode, so that
+    /// `attempt_status()` can fall back to the envelope `code` instead of the whole
+    /// body failing to deserialize.
+    #[serde(default, alias = "paymentState")]
     pub state: String,
-    #[serde(rename = "responseCode", default)]
+    #[serde(rename = "responseCode", alias = "payResponseCode", default)]
     pub response_code: Option<String>,
     #[serde(rename = "paymentInstrument", default)]
     pub payment_instrument: Option<serde_json::Value>,
@@ -2506,6 +2513,23 @@ mod webhook_tests {
         let payload = decode_phonepe_webhook_payload(&body).expect("documented callback decodes");
         assert!(payload.code.is_none());
         assert_eq!(payload.data.transaction_id, "T2111221437456190170379");
+        assert_eq!(
+            payload.attempt_status(),
+            common_enums::AttemptStatus::Charged
+        );
+    }
+
+    #[test]
+    fn accepts_documented_payment_state_spelling() {
+        let (_, body) = wrap(
+            r#"{"success":true,"message":"ok",
+            "data":{"merchantId":"FKRT","merchantTransactionId":"MT7850590068188104",
+            "transactionId":"T2111221437456190170379","amount":100,"paymentState":"COMPLETED",
+            "payResponseCode":"SUCCESS"}}"#,
+        );
+        let payload = decode_phonepe_webhook_payload(&body).expect("paymentState callback decodes");
+        assert_eq!(payload.data.state, "COMPLETED");
+        assert_eq!(payload.data.response_code.as_deref(), Some("SUCCESS"));
         assert_eq!(
             payload.attempt_status(),
             common_enums::AttemptStatus::Charged
