@@ -16,7 +16,7 @@ const scenario = scenarioFromFile(import.meta.url, {
   description:
     "Capture a 6000-unit payment, refund 2500 units, and preserve the remaining captured amount.",
   verifies:
-    "Verify the captured payment, exact partial-refund amount and identity, processor refund reference, and recorded refund relationship.",
+    "Verify the captured payment, exact partial-refund amount and identity, processor refund reference, and recorded refund relationship. Verify that a second refund can consume exactly the remaining captured balance.",
   requirements: {
     connectorAccount: {
       paymentMethodsEnabled: [
@@ -113,6 +113,21 @@ test(
         ({ actual, expected }) => expect(actual).toMatchObject(expected),
       );
       return response;
+    });
+
+    await report.step("Refund the remaining captured balance", async () => {
+      const balance = 6000 - 2500;
+      const response = await refunds.createRefund("remaining-refund", request("refunds/create.json", {
+        payment_id: payment.payment_id,
+        amount: balance,
+      }));
+      expect(response).toMatchObject({
+        payment_id: payment.payment_id,
+        amount: balance,
+        currency: "USD",
+        ...expected("remaining-refund-status", { status: "succeeded" }),
+      });
+      expect(response.refund_id === refund.refund_id, "A second refund was created").toBe(false);
     });
 
     const recorded = await databaseEvidence.readRefund(

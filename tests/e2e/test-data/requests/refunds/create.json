@@ -1,5 +1,4 @@
 {
-  "amount": 6000,
   "reason": "requested_by_customer",
   "refund_type": "instant",
   "metadata": {

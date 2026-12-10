@@ -405,7 +405,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/ecommpay/ecommpay.py) · [TypeScript](../../examples/ecommpay/ecommpay.ts#L492) · [Kotlin](../../examples/ecommpay/ecommpay.kt#L434) · [Rust](../../examples/ecommpay/ecommpay.rs)
+**Examples:** [Python](../../examples/ecommpay/ecommpay.py) · [TypeScript](../../examples/ecommpay/ecommpay.ts#L492) · [Kotlin](../../examples/ecommpay/ecommpay.kt#L432) · [Rust](../../examples/ecommpay/ecommpay.rs)
 
 #### PaymentService.SetupRecurring
 
@@ -416,7 +416,7 @@ Configure a payment method for recurring billing. Sets up the mandate and paymen
 | **Request** | `PaymentServiceSetupRecurringRequest` |
 | **Response** | `PaymentServiceSetupRecurringResponse` |
 
-**Examples:** [Python](../../examples/ecommpay/ecommpay.py) · [TypeScript](../../examples/ecommpay/ecommpay.ts#L510) · [Kotlin](../../examples/ecommpay/ecommpay.kt#L456) · [Rust](../../examples/ecommpay/ecommpay.rs)
+**Examples:** [Python](../../examples/ecommpay/ecommpay.py) · [TypeScript](../../examples/ecommpay/ecommpay.ts#L510) · [Kotlin](../../examples/ecommpay/ecommpay.kt#L454) · [Rust](../../examples/ecommpay/ecommpay.rs)
 
 #### PaymentService.Void
 
@@ -427,7 +427,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/ecommpay/ecommpay.py) · [TypeScript](../../examples/ecommpay/ecommpay.ts) · [Kotlin](../../examples/ecommpay/ecommpay.kt#L502) · [Rust](../../examples/ecommpay/ecommpay.rs)
+**Examples:** [Python](../../examples/ecommpay/ecommpay.py) · [TypeScript](../../examples/ecommpay/ecommpay.ts) · [Kotlin](../../examples/ecommpay/ecommpay.kt#L500) · [Rust](../../examples/ecommpay/ecommpay.rs)
 
 ### Refunds
 
@@ -440,7 +440,7 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/ecommpay/ecommpay.py) · [TypeScript](../../examples/ecommpay/ecommpay.ts#L501) · [Kotlin](../../examples/ecommpay/ecommpay.kt#L444) · [Rust](../../examples/ecommpay/ecommpay.rs)
+**Examples:** [Python](../../examples/ecommpay/ecommpay.py) · [TypeScript](../../examples/ecommpay/ecommpay.ts#L501) · [Kotlin](../../examples/ecommpay/ecommpay.kt#L442) · [Rust](../../examples/ecommpay/ecommpay.rs)
 
 ### Mandates
 

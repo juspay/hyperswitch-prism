@@ -359,7 +359,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/trustpay/trustpay.py) · [TypeScript](../../examples/trustpay/trustpay.ts#L386) · [Kotlin](../../examples/trustpay/trustpay.kt#L360) · [Rust](../../examples/trustpay/trustpay.rs)
+**Examples:** [Python](../../examples/trustpay/trustpay.py) · [TypeScript](../../examples/trustpay/trustpay.ts#L386) · [Kotlin](../../examples/trustpay/trustpay.kt#L358) · [Rust](../../examples/trustpay/trustpay.rs)
 
 ### Refunds
 
@@ -372,7 +372,7 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/trustpay/trustpay.py) · [TypeScript](../../examples/trustpay/trustpay.ts#L395) · [Kotlin](../../examples/trustpay/trustpay.kt#L370) · [Rust](../../examples/trustpay/trustpay.rs)
+**Examples:** [Python](../../examples/trustpay/trustpay.py) · [TypeScript](../../examples/trustpay/trustpay.ts#L395) · [Kotlin](../../examples/trustpay/trustpay.kt#L368) · [Rust](../../examples/trustpay/trustpay.rs)
 
 ### Mandates
 
