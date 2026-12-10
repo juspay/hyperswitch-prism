@@ -2,7 +2,7 @@
 #[allow(clippy::expect_used)]
 #[allow(clippy::panic)]
 mod tests {
-    use common_enums::{CardNetwork, Currency, MitCategory};
+    use common_enums::{CardNetwork, ClientPlatform, Currency, MitCategory};
     use common_utils::ext_traits::XmlExt;
     use common_utils::types::Money;
     use domain_types::payment_method_data::AdditionalCardInfo;
@@ -16,8 +16,8 @@ mod tests {
         },
         transformers::{
             currency_from_numeric, saved_card_network, saved_expiry_date, wire_amount,
-            MerchantInitiatedPlan, ReferenceNumber, Stan, BILLING_LINE1, BILLING_ZIP,
-            WEBSITE_URL_VISA_DISCOVER,
+            MerchantInitiatedPlan, ReferenceNumber, Stan, WalletChannel, WalletNetwork,
+            BILLING_LINE1, BILLING_ZIP, WEBSITE_URL_VISA_DISCOVER,
         },
     };
 
@@ -101,6 +101,39 @@ mod tests {
         assert_eq!(
             MerchantInitiatedPlan::Unscheduled.bill_payment(CardType::MasterCard),
             None
+        );
+    }
+
+    #[test]
+    fn only_discover_in_app_wallets_send_in_app_values() {
+        let wire = |network: WalletNetwork, channel: WalletChannel| {
+            (
+                serde_json::to_value(network.pos_entry_mode(channel)).expect("entry mode"),
+                serde_json::to_value(network.terminal_category(channel))
+                    .expect("terminal category"),
+            )
+        };
+        let in_app = (serde_json::json!("820"), serde_json::json!("09"));
+        let web = (serde_json::json!("010"), serde_json::json!("00"));
+        assert_eq!(wire(WalletNetwork::Discover, WalletChannel::InApp), in_app);
+        assert_eq!(wire(WalletNetwork::Discover, WalletChannel::Web), web);
+        assert_eq!(wire(WalletNetwork::Jcb, WalletChannel::InApp), web);
+    }
+
+    #[test]
+    fn missing_or_web_platform_is_web() {
+        assert_eq!(WalletChannel::from(None), WalletChannel::Web);
+        assert_eq!(
+            WalletChannel::from(Some(ClientPlatform::Web)),
+            WalletChannel::Web
+        );
+        assert_eq!(
+            WalletChannel::from(Some(ClientPlatform::Ios)),
+            WalletChannel::InApp
+        );
+        assert_eq!(
+            WalletChannel::from(Some(ClientPlatform::Android)),
+            WalletChannel::InApp
         );
     }
 

@@ -1,8 +1,8 @@
 use std::{fmt::Debug, ops::RangeInclusive};
 
 use common_enums::{
-    AttemptStatus, CaptureMethod, CardNetwork, Currency, FutureUsage, MitCategory, PaymentChannel,
-    PostCaptureVoidStatus, RefundStatus,
+    AttemptStatus, CaptureMethod, CardNetwork, ClientPlatform, Currency, FutureUsage, MitCategory,
+    PaymentChannel, PostCaptureVoidStatus, RefundStatus,
 };
 use common_utils::pii::SecretSerdeValue;
 use common_utils::{
@@ -407,7 +407,7 @@ impl TransactionTimestamps {
 // =============================================================================
 
 #[derive(Debug, Clone, Copy)]
-enum WalletNetwork {
+pub(super) enum WalletNetwork {
     Visa,
     Mastercard,
     Amex,
@@ -426,6 +426,46 @@ impl TryFrom<&str> for WalletNetwork {
             "discover" => Ok(Self::Discover),
             "jcb" => Ok(Self::Jcb),
             _ => Err(not_supported(format!("Wallet card network {network}"))),
+        }
+    }
+}
+
+/// Where the customer paid with the wallet: in a mobile app or on a website.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WalletChannel {
+    InApp,
+    /// Also used when the client sent no platform.
+    #[default]
+    Web,
+}
+
+impl From<Option<ClientPlatform>> for WalletChannel {
+    fn from(platform: Option<ClientPlatform>) -> Self {
+        match platform {
+            Some(ClientPlatform::Ios | ClientPlatform::Android) => Self::InApp,
+            Some(ClientPlatform::Web) | None => Self::Web,
+        }
+    }
+}
+
+impl WalletNetwork {
+    /// UMF 3.1.36: a Discover in-app wallet sends 820, Amex wallets 080, the rest keyed entry.
+    pub(super) fn pos_entry_mode(self, channel: WalletChannel) -> PosEntryMode {
+        match (self, channel) {
+            (Self::Discover, WalletChannel::InApp) => PosEntryMode::DiscoverInApp,
+            (Self::Amex, _) => PosEntryMode::AmexDigitalWallet,
+            (Self::Visa | Self::Mastercard | Self::Jcb | Self::Discover, _) => {
+                PosEntryMode::ManualKeyEntry
+            }
+        }
+    }
+
+    /// UMF 3.1.16: Visa/Mastercard wallets are customer-present ecommerce, Discover in-app is 09, the rest 00.
+    pub(super) fn terminal_category(self, channel: WalletChannel) -> TerminalCategory {
+        match (self, channel) {
+            (Self::Visa | Self::Mastercard, _) => TerminalCategory::EcommerceCustomerPresent,
+            (Self::Discover, WalletChannel::InApp) => TerminalCategory::MobilePos,
+            (Self::Amex | Self::Jcb | Self::Discover, _) => TerminalCategory::Unspecified,
         }
     }
 }
@@ -477,6 +517,7 @@ struct WalletPayment {
     expiry_date: Option<Secret<String>>,
     cryptogram: Option<Secret<String>>,
     eci: Option<String>,
+    channel: WalletChannel,
 }
 
 enum PaymentSource {
@@ -514,6 +555,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<&PaymentMethodData<T>> for PaymentSource
                         cryptogram: Some(decrypted.payment_data.online_payment_cryptogram.clone())
                             .filter(|cryptogram| !cryptogram.peek().is_empty()),
                         eci: decrypted.payment_data.eci_indicator.clone(),
+                        channel: WalletChannel::default(),
                     })),
                     ApplePayPaymentData::Encrypted(_) => {
                         Err(not_supported("Encrypted Apple Pay tokens".to_string()))
@@ -536,6 +578,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<&PaymentMethodData<T>> for PaymentSource
                         )?),
                         cryptogram: decrypted.cryptogram.clone(),
                         eci: decrypted.eci_indicator.clone(),
+                        channel: WalletChannel::default(),
                     })),
                     GpayTokenizationData::Encrypted(_) => {
                         Err(not_supported("Encrypted Google Pay tokens".to_string()))
@@ -560,6 +603,21 @@ impl WalletPayment {
 }
 
 impl PaymentSource {
+    /// Sets where a wallet payment was made; a card is unchanged.
+    fn with_channel(self, channel: WalletChannel) -> Self {
+        match self {
+            Self::Wallet(wallet) => Self::Wallet(WalletPayment { channel, ..wallet }),
+            card @ Self::Card(_) => card,
+        }
+    }
+
+    fn wallet_channel(&self) -> Option<WalletChannel> {
+        match self {
+            Self::Wallet(wallet) => Some(wallet.channel),
+            Self::Card(_) => None,
+        }
+    }
+
     fn card_type(&self) -> CardType {
         match self {
             Self::Card(card) => card.card_type,
@@ -570,25 +628,14 @@ impl PaymentSource {
     fn pos_entry_mode(&self) -> PosEntryMode {
         match self {
             Self::Card(_) => PosEntryMode::ManualKeyEntry,
-            Self::Wallet(wallet) => match wallet.network {
-                WalletNetwork::Visa | WalletNetwork::Mastercard => PosEntryMode::ManualKeyEntry,
-                WalletNetwork::Amex => PosEntryMode::AmexDigitalWallet,
-                WalletNetwork::Discover | WalletNetwork::Jcb => PosEntryMode::DiscoverInApp,
-            },
+            Self::Wallet(wallet) => wallet.network.pos_entry_mode(wallet.channel),
         }
     }
 
-    /// Visa/Mastercard wallets are customer-present ecommerce; Discover/JCB wallets are in-app.
     fn terminal_category(&self) -> TerminalCategory {
         match self {
             Self::Card(_) => TerminalCategory::Unspecified,
-            Self::Wallet(wallet) => match wallet.network {
-                WalletNetwork::Visa | WalletNetwork::Mastercard => {
-                    TerminalCategory::EcommerceCustomerPresent
-                }
-                WalletNetwork::Amex => TerminalCategory::Unspecified,
-                WalletNetwork::Discover | WalletNetwork::Jcb => TerminalCategory::MobilePos,
-            },
+            Self::Wallet(wallet) => wallet.network.terminal_category(wallet.channel),
         }
     }
 
@@ -841,6 +888,7 @@ impl TryFrom<&AdditionalPaymentData> for PaymentSource {
                 expiry_date: expiry_date.clone(),
                 cryptogram: None,
                 eci: None,
+                channel: WalletChannel::default(),
             }))
         };
         match saved {
@@ -1493,7 +1541,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         )?;
         let stan = Stan::random().0;
         let timestamps = TransactionTimestamps::now()?;
-        let source = PaymentSource::try_from(&request.payment_method_data)?;
+        let source = PaymentSource::try_from(&request.payment_method_data)?
+            .with_channel(WalletChannel::from(request.client_platform));
         let authorization_kind = AuthorizationKind::try_from(request.capture_method)?;
         let stored_credential = is_customer_initiated_setup(
             request.customer_acceptance.as_ref(),
@@ -1664,6 +1713,9 @@ pub struct RapidconnectAuthMetadata {
     /// The UCAFCollectInd a Mastercard wallet MIT sent; follow-ups repeat it when none was returned.
     #[serde(default)]
     pub ucaf_collection: Option<UcafCollection>,
+    /// Where a wallet payment was made; UMF 3.1.14 has follow-ups repeat the entry mode it decided.
+    #[serde(default)]
+    pub wallet_channel: Option<WalletChannel>,
     pub returned: ReturnedValues,
     /// The Completion of a manual capture, written by Capture.
     #[serde(default)]
@@ -2210,6 +2262,7 @@ struct ApprovedAuthorize<'a, T: PaymentMethodDataTypes> {
     status: AttemptStatus,
     authorization_kind: AuthorizationKind,
     ecomm_txn_ind: EcommerceIndicator,
+    wallet_channel: Option<WalletChannel>,
     router_data: &'a RouterDataV2<
         Authorize,
         PaymentFlowData,
@@ -2224,6 +2277,7 @@ struct SentAuthorizationValues {
     estimated_authorization: bool,
     ecomm_txn_ind: Option<EcommerceIndicator>,
     ucaf_collection: Option<UcafCollection>,
+    wallet_channel: Option<WalletChannel>,
 }
 
 impl CreditResponse {
@@ -2254,6 +2308,7 @@ impl CreditResponse {
             estimated_authorization: sent.estimated_authorization,
             ecomm_txn_ind: sent.ecomm_txn_ind,
             ucaf_collection: sent.ucaf_collection,
+            wallet_channel: sent.wallet_channel,
             returned: self.returned_values(),
             completion: None,
         })
@@ -2271,6 +2326,7 @@ impl<T: PaymentMethodDataTypes> ApprovedAuthorize<'_, T> {
                 ),
                 ecomm_txn_ind: Some(self.ecomm_txn_ind),
                 ucaf_collection: None,
+                wallet_channel: self.wallet_channel,
             },
             self.http_code,
         )
@@ -2396,16 +2452,19 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectAuthorize
                     })?;
                 match approved_status(response_code, authorization_kind) {
                     Some(status) => {
-                        let ecomm_txn_ind =
+                        let source =
                             PaymentSource::try_from(&router_data.request.payment_method_data)
                                 .map_err(request_failed)?
-                                .ecommerce_indicator();
+                                .with_channel(WalletChannel::from(
+                                    router_data.request.client_platform,
+                                ));
                         return ApprovedAuthorize {
                             credit,
                             response_code,
                             status,
                             authorization_kind,
-                            ecomm_txn_ind,
+                            ecomm_txn_ind: source.ecommerce_indicator(),
+                            wallet_channel: source.wallet_channel(),
                             router_data,
                             http_code,
                         }
@@ -2542,7 +2601,8 @@ impl TryFrom<VoidInput<'_>> for RapidconnectReversalRequest {
         let source = PaymentSource::try_from(FollowUpPaymentMethod {
             payment_method: input.payment_method,
             saved,
-        })?;
+        })?
+        .with_channel(metadata.wallet_channel.unwrap_or_default());
         let account_number = source.required_account_number()?;
         // UMF 3.2.2, the expiry must be on a Void when the original had one (ours always does).
         let expiry_date = source.expiry_date().cloned().ok_or_else(|| {
@@ -3013,7 +3073,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let source = PaymentSource::try_from(FollowUpPaymentMethod {
             payment_method: request.payment_method_data.as_ref(),
             saved,
-        })?;
+        })?
+        .with_channel(metadata.wallet_channel.unwrap_or_default());
         // OrigAuthID is mandatory on a Completion (matrix M).
         let auth_id = card_info
             .and_then(|info| info.auth_code.clone())
@@ -3404,7 +3465,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 .connector_request_reference_id
                 .as_str(),
         )?;
-        let source = PaymentSource::try_from(&request.payment_method_data)?;
+        let source = PaymentSource::try_from(&request.payment_method_data)?
+            .with_channel(WalletChannel::from(request.client_platform));
         let money = verification_money(request.money.as_ref(), request.currency)?;
         let amount = wire_amount(&money)?;
         let customer_info = required_verification_address(
@@ -3967,6 +4029,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<RepeatPaymentMethod<'_, T>> for PaymentS
                         expiry_date,
                         cryptogram: None,
                         eci: token.eci.clone(),
+                        channel: WalletChannel::default(),
                     })),
                     None => Ok(Self::Card(CardPayment {
                         card_type,
@@ -4260,6 +4323,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectRepeatPay
                                 estimated_authorization: false,
                                 ecomm_txn_ind: source.merchant_initiated_ecommerce_indicator(plan),
                                 ucaf_collection: source.merchant_initiated_ucaf_collection(),
+                                wallet_channel: None,
                             },
                             http_code,
                         )?;

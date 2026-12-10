@@ -1798,6 +1798,8 @@ pub struct PaymentsAuthorizeData<T: PaymentMethodDataTypes> {
     pub connector_feature_data: Option<SecretSerdeValue>,
     pub connector_testing_data: Option<SecretSerdeValue>,
     pub payment_channel: Option<PaymentChannel>,
+    /// The platform the customer paid on (web or a mobile app), from the client's X-Client-Platform header.
+    pub client_platform: Option<common_enums::ClientPlatform>,
     pub enable_partial_authorization: Option<bool>,
     pub locale: Option<String>,
     pub redirect_response: Option<ContinueRedirectionResponse>,
@@ -4107,6 +4109,8 @@ pub struct SetupMandateRequestData<T: PaymentMethodDataTypes> {
     pub customer_id: Option<CustomerId>,
     pub integrity_object: Option<SetupMandateIntegrityObject>,
     pub payment_channel: Option<PaymentChannel>,
+    /// The platform the customer paid on (web or a mobile app), from the client's X-Client-Platform header.
+    pub client_platform: Option<common_enums::ClientPlatform>,
     pub enable_partial_authorization: Option<bool>,
     /// Opt in to account name verification for supported connectors.
     pub enable_account_name_verification: Option<bool>,

@@ -66,6 +66,7 @@ message CompositeAuthorizeRequest {
   optional PaymentExperience payment_experience = 28; // Preferred payment experience
   optional string description = 29; // Additional description for the payment
   optional PaymentChannel payment_channel = 30; // Describes the channel through which the payment was initiated
+  optional ClientPlatform client_platform = 74; // The platform the customer paid on, from the client's X-Client-Platform header
   // Mandate Setup Details
   optional SetupMandateDetails setup_mandate_details = 31; // Setup mandate details for the authorization
   // Statement Descriptor

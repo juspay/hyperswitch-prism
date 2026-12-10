@@ -115,6 +115,17 @@ fn optional_mit_category(
     }
 }
 
+fn optional_client_platform(
+    value: grpc_payment_types::ClientPlatform,
+) -> Option<common_enums::ClientPlatform> {
+    match value {
+        grpc_payment_types::ClientPlatform::Unspecified => None,
+        grpc_payment_types::ClientPlatform::Web => Some(common_enums::ClientPlatform::Web),
+        grpc_payment_types::ClientPlatform::Ios => Some(common_enums::ClientPlatform::Ios),
+        grpc_payment_types::ClientPlatform::Android => Some(common_enums::ClientPlatform::Android),
+    }
+}
+
 fn optional_payment_channel(
     value: grpc_payment_types::PaymentChannel,
 ) -> Result<Option<common_enums::PaymentChannel>, error_stack::Report<IntegrationError>> {
@@ -4283,6 +4294,7 @@ pub struct AuthorizationRequest {
     pub payment_experience: Option<grpc_payment_types::PaymentExperience>,
     pub description: Option<String>,
     pub payment_channel: grpc_payment_types::PaymentChannel,
+    pub client_platform: grpc_payment_types::ClientPlatform,
     pub locale: Option<String>,
     pub state: Option<grpc_payment_types::ConnectorState>,
     pub threeds_completion_indicator: Option<grpc_payment_types::ThreeDsCompletionIndicator>,
@@ -4360,6 +4372,7 @@ pub struct SetupRecurringRequest {
     pub billing_descriptor: Option<grpc_payment_types::BillingDescriptor>,
     pub locale: Option<String>,
     pub payment_channel: Option<grpc_payment_types::PaymentChannel>,
+    pub client_platform: Option<grpc_payment_types::ClientPlatform>,
     pub complete_authorize_url: Option<String>,
     pub off_session: Option<bool>,
     /// Whether this payment uses a previously stored credential.
@@ -4437,6 +4450,7 @@ impl From<grpc_payment_types::PaymentServiceAuthorizeRequest> for AuthorizationR
             payment_experience: Some(req.payment_experience()),
             description: req.description.clone(),
             payment_channel: req.payment_channel(),
+            client_platform: req.client_platform(),
             locale: req.locale.clone(),
             state: req.state.clone(),
             tokenization_strategy,
@@ -4521,6 +4535,7 @@ impl From<grpc_payment_types::PaymentServiceProxyAuthorizeRequest> for Authoriza
             payment_experience: None,
             description: req.description.clone(),
             payment_channel: grpc_payment_types::PaymentChannel::Unspecified,
+            client_platform: grpc_payment_types::ClientPlatform::Unspecified,
             locale: None,
             state: req.state,
             threeds_completion_indicator,
@@ -4586,6 +4601,9 @@ impl From<grpc_payment_types::PaymentServiceSetupRecurringRequest> for SetupRecu
             payment_channel: req
                 .payment_channel
                 .and_then(|v| grpc_payment_types::PaymentChannel::try_from(v).ok()),
+            client_platform: req
+                .client_platform
+                .and_then(|v| grpc_payment_types::ClientPlatform::try_from(v).ok()),
             complete_authorize_url: req.complete_authorize_url,
             off_session: req.off_session,
             is_stored_credential: req.is_stored_credential,
@@ -4652,6 +4670,7 @@ impl From<grpc_payment_types::PaymentServiceProxySetupRecurringRequest> for Setu
             billing_descriptor: None,
             locale: None,
             payment_channel: None,
+            client_platform: None,
             complete_authorize_url: None,
             off_session: None,
             is_stored_credential: None,
@@ -6215,6 +6234,7 @@ impl<
             connector_feature_data,
             connector_testing_data,
             payment_channel,
+            client_platform: optional_client_platform(value.client_platform),
             enable_partial_authorization: value.enable_partial_authorization,
             locale: value.locale.clone(),
             continue_redirection_url: value
@@ -6421,6 +6441,7 @@ impl<
                 })?,
             integrity_object: None,
             payment_channel,
+            client_platform: value.client_platform.and_then(optional_client_platform),
             enable_partial_authorization: value.enable_partial_authorization,
             enable_account_name_verification: value.enable_account_name_verification,
             locale: value.locale.clone(),
@@ -14562,6 +14583,7 @@ impl<
                 });
 
         let payment_channel = optional_payment_channel(value.payment_channel())?;
+        let client_platform = optional_client_platform(value.client_platform());
 
         let mit_category = match value.mit_category() {
             grpc_payment_types::MitCategory::Unspecified => None,
@@ -14635,6 +14657,7 @@ impl<
             billing_descriptor,
             merchant_order_id: value.merchant_order_id,
             payment_channel,
+            client_platform,
             enable_partial_authorization: value.enable_partial_authorization,
             enable_account_name_verification: value.enable_account_name_verification,
             locale: value.locale.clone(),
@@ -22874,6 +22897,7 @@ pub fn tokenized_authorize_to_base(
         payment_experience: v.payment_experience,
         description: v.description,
         payment_channel: v.payment_channel,
+        client_platform: None,
         test_mode: v.test_mode,
         enable_partial_authorization: v.enable_partial_authorization,
         integrity_specifications: v.integrity_specifications,
@@ -22991,6 +23015,7 @@ pub fn tokenized_setup_recurring_to_base(
         order_id: None,
         order_tax_amount: None,
         payment_channel: None,
+        client_platform: None,
         payment_experience: None,
         request_extended_authorization: None,
         request_incremental_authorization: false,
@@ -23095,6 +23120,7 @@ pub fn proxied_authorize_to_base(
         request_incremental_authorization: None,
         request_extended_authorization: None,
         payment_channel: None,
+        client_platform: None,
         payment_experience: None,
         order_category: v.order_category,
         order_details: Vec::new(),
@@ -23234,6 +23260,7 @@ pub fn proxied_setup_recurring_to_base(
         order_id: None,
         order_tax_amount: None,
         payment_channel: None,
+        client_platform: None,
         payment_experience: None,
         request_extended_authorization: None,
         request_incremental_authorization: false,

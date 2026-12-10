@@ -2697,6 +2697,8 @@ message PaymentServiceAuthorizeRequest {
   optional PaymentExperience payment_experience = 27;
   optional string description = 28;
   optional PaymentChannel payment_channel = 29;
+  // The platform the customer paid on (web, iOS or Android app), from the client's X-Client-Platform header.
+  optional ClientPlatform client_platform = 66;
 
   // Environment Configuration
   optional bool test_mode = 30;
@@ -3963,6 +3965,8 @@ message PaymentServiceSetupRecurringRequest {
       26; // Preferred payment experience
   optional PaymentChannel payment_channel =
       27; // Describes the channel through which the payment was initiated
+  // The platform the customer paid on (web, iOS or Android app), from the client's X-Client-Platform header.
+  optional ClientPlatform client_platform = 48;
 
   // Billing Descriptor
   optional BillingDescriptor billing_descriptor =
