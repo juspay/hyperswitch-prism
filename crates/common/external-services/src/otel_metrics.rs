@@ -14,59 +14,27 @@ use opentelemetry::{
     KeyValue,
 };
 
-/// Previous OTLP boundaries, retained so mixed releases can be aggregated at these thresholds.
-const LEGACY_LATENCY_BUCKETS: &[f64] = &[
-    0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
+/// Internal processing boundaries in seconds. Keep finer steps from 1.5 to 2 ms
+/// for tracking small changes in the typical processing time.
+const INTERNAL_LATENCY_BUCKETS: &[f64] = &[
+    0.00025, 0.0005, 0.000625, 0.00075, 0.000875, 0.001, 0.001125, 0.00125, 0.001375, 0.0015,
+    0.001525, 0.00155, 0.001575, 0.0016, 0.001625, 0.00165, 0.001675, 0.0017, 0.001725, 0.00175,
+    0.001775, 0.0018, 0.001825, 0.00185, 0.001875, 0.0019, 0.001925, 0.00195, 0.001975, 0.002,
+    0.0021, 0.0022, 0.0023, 0.0024, 0.0025, 0.0026, 0.0027, 0.0028, 0.0029, 0.003, 0.004, 0.005,
+    0.006, 0.007, 0.008, 0.009, 0.01, 0.011, 0.012, 0.013, 0.014, 0.015, 0.016, 0.017, 0.018,
+    0.019, 0.02, 0.021, 0.022, 0.023, 0.024, 0.025, 0.03, 0.035, 0.04, 0.045, 0.05, 0.06, 0.075,
+    0.1, 0.15, 0.25, 0.5, 1.0,
 ];
 
-const LEGACY_INTERNAL_LATENCY_BUCKETS: &[f64] = &[
-    0.00025, 0.0005, 0.001, 0.0015, 0.002, 0.003, 0.004, 0.005, 0.0075, 0.01, 0.025, 0.05, 0.1,
-    0.25, 1.0,
+/// Outbound connector and gRPC request boundaries in seconds.
+const ROUND_TRIP_LATENCY_BUCKETS: &[f64] = &[
+    0.0001, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.035, 0.05, 0.075, 0.1, 0.125, 0.15, 0.175,
+    0.2, 0.225, 0.25, 0.275, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9,
+    0.95, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7,
+    2.8, 2.9, 3.0, 3.25, 3.5, 3.75, 4.0, 4.25, 4.5, 4.75, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5,
+    9.0, 9.5, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0,
+    24.0, 25.0, 26.0, 27.0, 28.0, 29.0, 30.0,
 ];
-
-// Zero gets its own bucket. Use 16 steps per doubling near key thresholds,
-// 8 in the surrounding range, and 2 in the tails to limit snapshot and export size.
-// Internal: 0.5–2 ms at finest resolution, 62.5 µs–64 ms at medium resolution.
-static INTERNAL_LATENCY_BUCKETS: LazyLock<Vec<f64>> = LazyLock::new(|| {
-    latency_buckets(
-        -128..=240,
-        -64..=96,
-        -16..=16,
-        LEGACY_INTERNAL_LATENCY_BUCKETS,
-    )
-});
-// Connector and gRPC: 0.512–4.096 s at finest resolution, 32 ms–8.192 s at medium resolution.
-static LATENCY_BUCKETS: LazyLock<Vec<f64>> =
-    LazyLock::new(|| latency_buckets(-64..=272, 80..=208, 144..=192, LEGACY_LATENCY_BUCKETS));
-
-fn latency_buckets(
-    full_range: std::ops::RangeInclusive<i32>,
-    medium_range: std::ops::RangeInclusive<i32>,
-    fine_range: std::ops::RangeInclusive<i32>,
-    legacy_bounds: &[f64],
-) -> Vec<f64> {
-    let boundary = |index| 0.001 * 2_f64.powf(f64::from(index) / 16.0);
-    let upper_limit = boundary(*full_range.end());
-    let mut buckets = vec![0.0];
-    buckets.extend_from_slice(legacy_bounds);
-    buckets.extend(
-        [0.000_1, 0.001, 0.010, 0.050, 0.100, 2.0, 30.0, 60.0]
-            .into_iter()
-            .filter(|threshold| *threshold <= upper_limit),
-    );
-    buckets.extend(
-        full_range
-            .filter(|index| {
-                fine_range.contains(index)
-                    || (medium_range.contains(index) && index % 2 == 0)
-                    || index % 8 == 0
-            })
-            .map(boundary),
-    );
-    buckets.sort_unstable_by(f64::total_cmp);
-    buckets.dedup();
-    buckets
-}
 
 // Keep the bucket layout and each pod's cumulative counts identifiable after OTLP ingestion.
 const LATENCY_BUCKET_SCHEMA: &str = "fine_v1";
@@ -100,7 +68,7 @@ static GRPC_SERVER_REQUEST_DURATION: LazyLock<Histogram<f64>> = LazyLock::new(||
             "{METRIC_PREFIX}grpc_server_request_duration_seconds"
         ))
         .with_description("gRPC request latency in seconds")
-        .with_boundaries(LATENCY_BUCKETS.to_vec())
+        .with_boundaries(ROUND_TRIP_LATENCY_BUCKETS.to_vec())
         .build()
 });
 
@@ -130,7 +98,7 @@ static EXTERNAL_SERVICE_API_CALLS_LATENCY: LazyLock<Histogram<f64>> = LazyLock::
             "{METRIC_PREFIX}external_service_api_calls_latency_seconds"
         ))
         .with_description("Latency of outbound external/connector API calls, in seconds")
-        .with_boundaries(LATENCY_BUCKETS.to_vec())
+        .with_boundaries(ROUND_TRIP_LATENCY_BUCKETS.to_vec())
         .build()
 });
 
