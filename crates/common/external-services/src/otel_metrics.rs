@@ -24,17 +24,24 @@ const LEGACY_INTERNAL_LATENCY_BUCKETS: &[f64] = &[
     0.25, 1.0,
 ];
 
-// Zero gets its own bucket. Other boundaries are in seconds, with 8 steps per doubling
-// across the full range and 16 in the ranges where operational thresholds are concentrated.
-// Internal: approximately 4 µs–33 s, tighter from 125 µs to 64 ms.
-// Connector and gRPC: approximately 63 µs–131 s, tighter from 128 ms to 8.2 s.
-static INTERNAL_LATENCY_BUCKETS: LazyLock<Vec<f64>> =
-    LazyLock::new(|| latency_buckets(-128..=240, -48..=96, LEGACY_INTERNAL_LATENCY_BUCKETS));
+// Zero gets its own bucket. Use 16 steps per doubling near key thresholds,
+// 8 in the surrounding range, and 2 in the tails to limit snapshot and export size.
+// Internal: 0.5–2 ms at finest resolution, 62.5 µs–64 ms at medium resolution.
+static INTERNAL_LATENCY_BUCKETS: LazyLock<Vec<f64>> = LazyLock::new(|| {
+    latency_buckets(
+        -128..=240,
+        -64..=96,
+        -16..=16,
+        LEGACY_INTERNAL_LATENCY_BUCKETS,
+    )
+});
+// Connector and gRPC: 0.512–4.096 s at finest resolution, 32 ms–8.192 s at medium resolution.
 static LATENCY_BUCKETS: LazyLock<Vec<f64>> =
-    LazyLock::new(|| latency_buckets(-64..=272, 112..=208, LEGACY_LATENCY_BUCKETS));
+    LazyLock::new(|| latency_buckets(-64..=272, 80..=208, 144..=192, LEGACY_LATENCY_BUCKETS));
 
 fn latency_buckets(
     full_range: std::ops::RangeInclusive<i32>,
+    medium_range: std::ops::RangeInclusive<i32>,
     fine_range: std::ops::RangeInclusive<i32>,
     legacy_bounds: &[f64],
 ) -> Vec<f64> {
@@ -49,7 +56,11 @@ fn latency_buckets(
     );
     buckets.extend(
         full_range
-            .filter(|index| index % 2 == 0 || fine_range.contains(index))
+            .filter(|index| {
+                fine_range.contains(index)
+                    || (medium_range.contains(index) && index % 2 == 0)
+                    || index % 8 == 0
+            })
             .map(boundary),
     );
     buckets.sort_unstable_by(f64::total_cmp);
