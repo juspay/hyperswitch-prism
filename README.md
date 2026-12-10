@@ -317,21 +317,26 @@ Dependency checks are available on demand on the service listener. Use them for
 operator diagnostics and keep the regular service health check for Kubernetes probes.
 
 - In gRPC mode, call `ucs.health.v1.DependencyHealthService/Check` with an empty
-  request. Read the overall and per-dependency statuses from the response.
+  request. Inspect the response status field for the health result. A completed
+  check returns gRPC OK even when a dependency is unhealthy.
 - In HTTP mode, call `GET /health/deep`. It returns the same statuses, with
   HTTP 503 when any configured check fails and HTTP 200 otherwise.
 
 `kafka_events` checks that the running event publisher can fetch metadata and
-find leaders for its configured event topics. It sends no events.
+find leaders for its configured event topics. This is a metadata check. It
+sends no events.
 `proxy_egress` makes an HTTPS GET through the configured primary proxy. Set
 `CS__PROXY_PROBE_URL` to an operator-controlled endpoint that returns
 2xx without credentials. The check opens a fresh connection and uses the same
-proxy and CA settings as connector traffic.
+proxy and CA settings as connector traffic. The result measures the full
+HTTPS path to the target.
 
 The checks run in parallel with a two-second timeout each. Unconfigured checks
 report `not_configured`. The overall status is also `not_configured` when
-neither check is configured. A concurrent request receives gRPC
-`RESOURCE_EXHAUSTED` or HTTP 429.
+neither check is configured. An unhealthy check includes a failure reason.
+Each instance reuses completed results for five seconds. While a result is
+being refreshed, a concurrent request receives gRPC `RESOURCE_EXHAUSTED` or
+HTTP 429.
 
 ---
 

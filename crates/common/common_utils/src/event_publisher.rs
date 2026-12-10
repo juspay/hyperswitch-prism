@@ -205,19 +205,31 @@ fn get_event_publisher() -> Option<&'static EventPublisher> {
     EVENT_PUBLISHER.get().and_then(|opt| opt.as_ref())
 }
 
-/// Checks the running event publisher and both configured event topics.
-pub fn check_event_publisher(config: &EventConfig, timeout: Duration) -> bool {
-    let Some(publisher) = get_event_publisher() else {
-        return false;
-    };
+/// A failed event-topic metadata probe.
+pub enum EventTopicMetadataError {
+    PublisherUnavailable,
+    MetadataUnavailable,
+    TopicUnavailable,
+}
 
-    publisher
+/// Checks that both configured event topics have partition leaders visible to the publisher.
+pub fn check_event_topic_metadata(
+    config: &EventConfig,
+    timeout: Duration,
+) -> Result<(), EventTopicMetadataError> {
+    let publisher = get_event_publisher().ok_or(EventTopicMetadataError::PublisherUnavailable)?;
+    let topics_available = publisher
         .writer
         .check_topics(
             &[&config.connector_events.topic, &config.api_events.topic],
             timeout,
         )
-        .unwrap_or(false)
+        .map_err(|_| EventTopicMetadataError::MetadataUnavailable)?;
+    if topics_available {
+        Ok(())
+    } else {
+        Err(EventTopicMetadataError::TopicUnavailable)
+    }
 }
 
 /// Publish a processed event to Kafka if enabled. Called from emit_event_with_config.
