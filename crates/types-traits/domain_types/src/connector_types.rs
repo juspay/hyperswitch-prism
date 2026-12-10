@@ -184,6 +184,7 @@ pub enum ConnectorEnum {
     Revpay,
     Fire,
     Kgp,
+    Ipay,
     Rapidconnect,
 }
 
@@ -6828,6 +6829,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Revpay(_) => Ok(Self::Payment(ConnectorEnum::Revpay)),
             AuthType::Fire(_) => Ok(Self::Payment(ConnectorEnum::Fire)),
             AuthType::Kgp(_) => Ok(Self::Payment(ConnectorEnum::Kgp)),
+            AuthType::Ipay(_) => Ok(Self::Payment(ConnectorEnum::Ipay)),
             AuthType::Rapidconnect(_) => Ok(Self::Payment(ConnectorEnum::Rapidconnect)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),
             AuthType::TsysTransit(_) => Ok(Self::Payment(ConnectorEnum::TsysTransit)),

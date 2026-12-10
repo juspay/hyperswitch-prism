@@ -889,7 +889,8 @@ enum Connector {
   REVPAY = 158;
   KGP = 159;
   FIRE = 160;
-  RAPIDCONNECT = 161;
+  IPAY = 161;
+  RAPIDCONNECT = 162;
 }
 
 // Payment method types
@@ -3629,6 +3630,10 @@ message PaymentServiceCreateOrderRequest {
   // Future Usage
   optional FutureUsage setup_future_usage =
       11; // Store-for-later intent of the payment this order is created for. OFF_SESSION when the payment method will be stored for merchant-initiated charges.
+
+  // URLs and Description
+  optional string return_url = 12;  // Browser landing URL after a redirect or 3DS challenge
+  optional string description = 13; // Description of the order
 }
 
 // Response message for create order operation
@@ -6446,6 +6451,16 @@ message FireConfig {
   optional string base_url = 50;
 }
 
+message IpayConfig {
+  // iPay merchant API username, issued by Banca Transylvania.
+  // Sent with the password as HTTP Basic auth on every request.
+  SecretString username = 1;
+  // iPay merchant API password, paired with the username for HTTP Basic auth.
+  SecretString password = 2;
+  // Optional host-only override (e.g. https://ecclients-sandbox.btrl.ro); defaults to the env config.
+  optional string base_url = 50;
+}
+
 message RapidconnectConfig {
   // Fiserv Group ID, sent as GroupID and in the Datawire Auth.
   SecretString group_id = 1;
@@ -6859,8 +6874,10 @@ message ConnectorSpecificConfig {
     KgpConfig kgp = 171;
     // FIRE = 160
     FireConfig fire = 172;
-    // RAPIDCONNECT = 161
-    RapidconnectConfig rapidconnect = 173;
+    // IPAY = 173
+    IpayConfig ipay = 173;
+    // RAPIDCONNECT = 174
+    RapidconnectConfig rapidconnect = 174;
   }
 }
 

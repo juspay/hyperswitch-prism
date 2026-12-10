@@ -67,6 +67,7 @@ rapidconnect.base_url = "https://stg.dw.us.fdcnet.biz/rc"
 # fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host
 fire.base_url = "https://api-preprod.fire.com"
 fire.secondary_base_url = "https://preprod.securebankpay.com"
+ipay.base_url = "https://ecclients-sandbox.btrl.ro"
 revpay.base_url = "https://stg-mpg.revpay-sandbox.com.my"
 betterpayment.base_url = "https://testapi.betterpayment.de"
 ecommpay.base_url = "https://api.ecommpay.com/"

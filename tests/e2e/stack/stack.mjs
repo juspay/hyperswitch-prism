@@ -10,21 +10,22 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConnectors } from "../framework/connector-registry.js";
+import { loadConnectors } from "../framework/connectors/registry.js";
 
 const connectors = await loadConnectors();
 
 const e2eRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const runtime = resolve(e2eRoot, ".runtime");
 const composeFile = resolve(e2eRoot, "stack/compose.yml");
+const externalUcsComposeFile = resolve(e2eRoot, "stack/external-ucs.yml");
 const versionsFile = resolve(runtime, "versions.json");
 const action = process.argv[2];
-const hsImage =
-  process.env.HS_IMAGE ??
-  "docker.juspay.io/juspaydotin/hyperswitch-router@sha256:273e72877a1c94f843d8a87b591023bf44700d2454f0eba5edcb97fc0b876079";
+const requestedHsImage =
+  process.env.HS_IMAGE ?? "docker.juspay.io/juspaydotin/hyperswitch-router:nightly";
 const ucsImage =
   process.env.UCS_IMAGE ?? "docker.io/juspaydotin/hyperswitch-prism@sha256:56bbd606a8c75d4014eba6e3bbc88a8ba0433aca29949361979037e61dccb367";
 const ucsEnvironment = process.env.UCS_ENVIRONMENT ?? "development";
+const externalUcsBaseUrl = process.env.E2E_UCS_BASE_URL;
 const ucsConnectors = [
   ...new Set(connectors.map((connector) => connector.id)),
 ].join(",");
@@ -39,6 +40,9 @@ if (action === "up" && !["development", "sandbox"].includes(ucsEnvironment)) {
 }
 if (action === "up" && !ucsConnectors) {
   throw new Error("Register at least one E2E connector before starting the stack");
+}
+if (action === "up" && externalUcsBaseUrl) {
+  assertHttpUrl(externalUcsBaseUrl, "E2E_UCS_BASE_URL");
 }
 
 function run(command, args, options = {}) {
@@ -55,7 +59,19 @@ function output(command, args) {
   return result.stdout.trim();
 }
 
-async function sourceCheckout() {
+function assertHttpUrl(raw, label) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`${label} must be a valid HTTP URL`);
+  }
+  if (!new Set(["http:", "https:"]).has(url.protocol)) {
+    throw new Error(`${label} must be a valid HTTP URL`);
+  }
+}
+
+async function sourceCheckout(hsImage) {
   if (process.env.HS_SOURCE_DIR) return resolve(process.env.HS_SOURCE_DIR);
 
   if (action === "down" && existsSync(versionsFile)) {
@@ -64,7 +80,6 @@ async function sourceCheckout() {
   if (action === "down")
     throw new Error("No local E2E stack has been prepared");
 
-  run("docker", ["pull", hsImage]);
   const version = output("docker", [
     "run",
     "--rm",
@@ -147,14 +162,23 @@ async function sourceCheckout() {
 }
 
 mkdirSync(runtime, { recursive: true });
-const checkout = await sourceCheckout();
+const savedVersions = action === "down" && existsSync(versionsFile)
+  ? JSON.parse(readFileSync(versionsFile, "utf8"))
+  : undefined;
+const hsImage = action === "up"
+  ? pullHsImage(requestedHsImage)
+  : savedVersions?.hsImageDigest ?? savedVersions?.hsImage ?? requestedHsImage;
+const checkout = await sourceCheckout(hsImage);
 if (!checkout || !existsSync(resolve(checkout, "docker-compose.yml"))) {
   throw new Error("The matching Hyperswitch source checkout is unavailable");
 }
 
 const dieselConfig = resolve(runtime, "diesel.toml");
 if (action === "up") {
-  run("docker", ["pull", ucsImage]);
+  if (!externalUcsBaseUrl) run("docker", ["pull", ucsImage]);
+  const hsImageId = imageId(hsImage);
+  const ucsImageId = externalUcsBaseUrl ? null : imageId(ucsImage);
+  const hsRevision = output("git", ["-C", checkout, "rev-parse", "HEAD"]);
   writeFileSync(
     dieselConfig,
     '[migrations_directory]\ndir = "/app/migrations"\n',
@@ -162,11 +186,60 @@ if (action === "up") {
   writeFileSync(
     versionsFile,
     JSON.stringify(
-      { hsImage, ucsImage, ucsEnvironment, ucsConnectors, hsSourceDir: checkout },
+      {
+        hsImage: requestedHsImage,
+        hsImageDigest: hsImage,
+        hsImageId,
+        hsRevision,
+        ucsImage: externalUcsBaseUrl ? null : ucsImage,
+        ucsImageId,
+        ucsBaseUrl: externalUcsBaseUrl ?? "http://ucs:8000",
+        ucsEnvironment,
+        ucsConnectors,
+        hsSourceDir: checkout,
+      },
       null,
       2,
     ),
   );
+}
+
+function pullHsImage(image) {
+  run("docker", ["pull", image]);
+  if (image.includes("@sha256:")) return image;
+
+  const repository = canonicalRepository(image);
+  const digests = JSON.parse(
+    output("docker", ["image", "inspect", "--format", "{{json .RepoDigests}}", image]),
+  );
+  const digest = digests?.find((reference) => {
+    const [name, hash] = reference.split("@");
+    return canonicalRepository(name) === repository && /^sha256:[0-9a-f]{64}$/.test(hash);
+  });
+  if (!digest) throw new Error(`Cannot resolve the published digest for ${image}`);
+  return digest;
+}
+
+// Docker may omit the Docker Hub registry and the library namespace in RepoDigests.
+function canonicalRepository(image) {
+  const name = image.replace(/:[^/:]+$/, "");
+  const [first, ...path] = name.split("/");
+  if (path.length && first !== "docker.io" && first !== "index.docker.io" &&
+      (first.includes(".") || first.includes(":") || first === "localhost")) {
+    return name;
+  }
+  const repository = first === "docker.io" || first === "index.docker.io"
+    ? path.join("/")
+    : name;
+  return `docker.io/${repository.includes("/") ? repository : `library/${repository}`}`;
+}
+
+function imageId(image) {
+  const id = output("docker", ["image", "inspect", "--format", "{{.Id}}", image]);
+  if (!/^sha256:[0-9a-f]{64}$/.test(id)) {
+    throw new Error("Container image has an invalid immutable image ID");
+  }
+  return id;
 }
 
 const compose = [
@@ -179,6 +252,7 @@ const compose = [
   resolve(checkout, "docker-compose.yml"),
   "-f",
   composeFile,
+  ...(externalUcsBaseUrl ? ["-f", externalUcsComposeFile] : []),
 ];
 const env = {
   ...process.env,
@@ -186,11 +260,14 @@ const env = {
   UCS_IMAGE: ucsImage,
   UCS_ENVIRONMENT: ucsEnvironment,
   E2E_UCS_CONNECTORS: ucsConnectors,
+  E2E_UCS_BASE_URL: externalUcsBaseUrl ?? "http://ucs:8000",
   E2E_STACK_DIR: resolve(e2eRoot, "stack"),
   E2E_DIESEL_CONFIG: dieselConfig,
 };
 
-if (action === "up") run("docker", [...compose, "build", "ucs"], { env });
+if (action === "up" && !externalUcsBaseUrl) {
+  run("docker", [...compose, "build", "ucs"], { env });
+}
 
 run(
   "docker",

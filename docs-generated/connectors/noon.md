@@ -420,7 +420,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/noon/noon.py) · [TypeScript](../../examples/noon/noon.ts#L467) · [Kotlin](../../examples/noon/noon.kt#L397) · [Rust](../../examples/noon/noon.rs)
+**Examples:** [Python](../../examples/noon/noon.py) · [TypeScript](../../examples/noon/noon.ts#L467) · [Kotlin](../../examples/noon/noon.kt#L395) · [Rust](../../examples/noon/noon.rs)
 
 #### PaymentService.SetupRecurring
 
@@ -431,7 +431,7 @@ Configure a payment method for recurring billing. Sets up the mandate and paymen
 | **Request** | `PaymentServiceSetupRecurringRequest` |
 | **Response** | `PaymentServiceSetupRecurringResponse` |
 
-**Examples:** [Python](../../examples/noon/noon.py) · [TypeScript](../../examples/noon/noon.ts#L485) · [Kotlin](../../examples/noon/noon.kt#L421) · [Rust](../../examples/noon/noon.rs)
+**Examples:** [Python](../../examples/noon/noon.py) · [TypeScript](../../examples/noon/noon.ts#L485) · [Kotlin](../../examples/noon/noon.kt#L419) · [Rust](../../examples/noon/noon.rs)
 
 #### PaymentService.Void
 
@@ -442,7 +442,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/noon/noon.py) · [TypeScript](../../examples/noon/noon.ts) · [Kotlin](../../examples/noon/noon.kt#L470) · [Rust](../../examples/noon/noon.rs)
+**Examples:** [Python](../../examples/noon/noon.py) · [TypeScript](../../examples/noon/noon.ts) · [Kotlin](../../examples/noon/noon.kt#L468) · [Rust](../../examples/noon/noon.rs)
 
 ### Refunds
 
@@ -455,7 +455,7 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/noon/noon.py) · [TypeScript](../../examples/noon/noon.ts#L476) · [Kotlin](../../examples/noon/noon.kt#L407) · [Rust](../../examples/noon/noon.rs)
+**Examples:** [Python](../../examples/noon/noon.py) · [TypeScript](../../examples/noon/noon.ts#L476) · [Kotlin](../../examples/noon/noon.kt#L405) · [Rust](../../examples/noon/noon.rs)
 
 ### Mandates
 
@@ -479,4 +479,4 @@ Cancel an existing recurring payment mandate. Stops future automatic charges on 
 | **Request** | `RecurringPaymentServiceRevokeRequest` |
 | **Response** | `RecurringPaymentServiceRevokeResponse` |
 
-**Examples:** [Python](../../examples/noon/noon.py) · [TypeScript](../../examples/noon/noon.ts#L458) · [Kotlin](../../examples/noon/noon.kt#L385) · [Rust](../../examples/noon/noon.rs)
+**Examples:** [Python](../../examples/noon/noon.py) · [TypeScript](../../examples/noon/noon.ts#L458) · [Kotlin](../../examples/noon/noon.kt#L383) · [Rust](../../examples/noon/noon.rs)

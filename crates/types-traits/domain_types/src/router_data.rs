@@ -1246,6 +1246,11 @@ pub enum ConnectorSpecificConfig {
         base_url: Option<String>,
         secondary_base_url: Option<String>,
     },
+    Ipay {
+        username: Secret<String>,
+        password: Secret<String>,
+        base_url: Option<String>,
+    },
     Rapidconnect {
         group_id: Secret<String>,
         terminal_id: Secret<String>,
@@ -1747,6 +1752,7 @@ impl ConnectorSpecificConfig {
                 base_url
             },
             Kgp { api_key },
+            Ipay { username, password },
             Rapidconnect {
                 group_id,
                 terminal_id,
@@ -2331,6 +2337,7 @@ impl ConnectorSpecificConfig {
                     base_url
                 },
                 Kgp { api_key },
+                Ipay { username, password },
                 Rapidconnect {
                     group_id,
                     terminal_id,
@@ -3213,6 +3220,11 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 public_key: kgp.public_key,
                 base_url: kgp.base_url,
                 secondary_base_url: kgp.secondary_base_url,
+            }),
+            AuthType::Ipay(ipay) => Ok(Self::Ipay {
+                username: ipay.username.ok_or_else(err)?,
+                password: ipay.password.ok_or_else(err)?,
+                base_url: ipay.base_url,
             }),
             AuthType::Rapidconnect(rapidconnect) => Ok(Self::Rapidconnect {
                 group_id: rapidconnect.group_id.ok_or_else(err)?,
@@ -4782,6 +4794,14 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         public_key: Some(key1.clone()),
                         base_url: None,
                         secondary_base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Ipay => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ipay {
+                        username: key1.clone(),
+                        password: api_key.clone(),
+                        base_url: None,
                     }),
                     _ => Err(err().into()),
                 },

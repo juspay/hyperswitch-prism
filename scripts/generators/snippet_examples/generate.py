@@ -2704,29 +2704,6 @@ _KT_FLOW_STATUS_BLOCK: dict[str, str] = {
 }
 
 
-def _preprocess_kt_payload(flow_key: str, proto_req: dict) -> dict:
-    """Fix probe data encodings that are invalid for Kotlin builder generation.
-
-    Specifically, oneof group names (e.g. mandate_id_type in MandateReference) appear as
-    extra nesting levels in probe JSON but have no corresponding builder in the Kotlin API.
-    """
-    if flow_key == "recurring_charge" and "connector_recurring_payment_id" in proto_req:
-        cri = proto_req["connector_recurring_payment_id"]
-        if isinstance(cri, dict) and "mandate_id_type" in cri:
-            mit = cri["mandate_id_type"]
-            if isinstance(mit, dict) and "connector_mandate_id" in mit:
-                # Rewrite: { mandate_id_type: { connector_mandate_id: val } }
-                # →        { connector_mandate_id: { connector_mandate_id: val } }
-                processed = dict(proto_req)
-                processed["connector_recurring_payment_id"] = {
-                    "connector_mandate_id": {
-                        "connector_mandate_id": mit["connector_mandate_id"],
-                    }
-                }
-                return processed
-    return proto_req
-
-
 # Proto primitive type names — fields of these types use direct Kotlin assignment
 _KOTLIN_PRIMITIVES = frozenset({
     "string", "bool", "int32", "int64", "uint32", "uint64",
@@ -3527,8 +3504,7 @@ def render_consolidated_kotlin(
                 f"}}"
             )
         else:
-            processed_req = _preprocess_kt_payload(flow_key, proto_req)
-            body_lines = _kotlin_payload_lines(processed_req, grpc_req, message_schemas, indent=2)
+            body_lines = _kotlin_payload_lines(proto_req, grpc_req, message_schemas, indent=2)
             body       = "\n".join(body_lines)
             func_blocks.append(
                 f"// Flow: {svc}.{rpc_name}{pm_part}\n"

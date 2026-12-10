@@ -7,12 +7,18 @@ use common_utils::{
     consts, errors::CustomResult, events, ext_traits::ByteSliceExt, types::FloatMajorUnit,
 };
 use domain_types::{
-    connector_flow::{Authorize, PSync, RepeatPayment, ServerAuthenticationToken, SetupMandate},
-    connector_types::{
-        PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
-        RepeatPaymentData, ServerAuthenticationTokenRequestData,
-        ServerAuthenticationTokenResponseData, SetupMandateRequestData,
+    connector_flow::{
+        Authorize, Capture, IncrementalAuthorization, PSync, RSync, Refund, RepeatPayment,
+        ServerAuthenticationToken, SetupMandate, Void,
     },
+    connector_types::{
+        PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCaptureData,
+        PaymentsIncrementalAuthorizationData, PaymentsResponseData, PaymentsSyncData,
+        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
+        ServerAuthenticationTokenRequestData, ServerAuthenticationTokenResponseData,
+        SetupMandateRequestData,
+    },
+    errors::{ConnectorError, IntegrationError},
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::PaymentMethodDataTypes,
     router_data::{ConnectorSpecificConfig, ErrorResponse},
@@ -21,7 +27,7 @@ use domain_types::{
     types::Connectors,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use interfaces::{
     api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2, connector_types,
     decode::BodyDecoding, verification::SourceVerification,
@@ -30,13 +36,16 @@ use serde::Serialize;
 use transformers as tesouro;
 use transformers::{
     TesouroAccessTokenResponse, TesouroAuthorizeRequest, TesouroAuthorizeResponse,
-    TesouroRepeatPaymentRequest, TesouroRepeatPaymentResponse, TesouroSetupMandateRequest,
-    TesouroSetupMandateResponse, TesouroSyncRequest, TesouroSyncResponse, TesouroTokenRequest,
+    TesouroCaptureRequest, TesouroCaptureResponse, TesouroIncrementRequest,
+    TesouroIncrementResponse, TesouroRefundRequest, TesouroRefundResponse,
+    TesouroRefundSyncRequest, TesouroRefundSyncResponse, TesouroRepeatPaymentRequest,
+    TesouroRepeatPaymentResponse, TesouroSetupMandateRequest, TesouroSetupMandateResponse,
+    TesouroSyncRequest, TesouroSyncResponse, TesouroTokenRequest, TesouroVoidRequest,
+    TesouroVoidResponse,
 };
 
 use super::macros;
 use crate::{types::ResponseRouterData, with_error_response_body};
-use domain_types::errors::{ConnectorError, IntegrationError};
 
 pub(crate) mod headers {
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
@@ -69,9 +78,39 @@ macros::create_all_prerequisites!(
         ),
         (
             flow: RepeatPayment,
-            request_body: TesouroRepeatPaymentRequest,
+            request_body: TesouroRepeatPaymentRequest<T>,
             response_body: TesouroRepeatPaymentResponse,
             router_data: RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ),
+        (
+            flow: Capture,
+            request_body: TesouroCaptureRequest,
+            response_body: TesouroCaptureResponse,
+            router_data: RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ),
+        (
+            flow: Void,
+            request_body: TesouroVoidRequest,
+            response_body: TesouroVoidResponse,
+            router_data: RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ),
+        (
+            flow: Refund,
+            request_body: TesouroRefundRequest,
+            response_body: TesouroRefundResponse,
+            router_data: RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
+        ),
+        (
+            flow: RSync,
+            request_body: TesouroRefundSyncRequest,
+            response_body: TesouroRefundSyncResponse,
+            router_data: RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+        ),
+        (
+            flow: IncrementalAuthorization,
+            request_body: TesouroIncrementRequest,
+            response_body: TesouroIncrementResponse,
+            router_data: RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>,
         ),
         (
             flow: PSync,
@@ -84,27 +123,11 @@ macros::create_all_prerequisites!(
         amount_converter: FloatMajorUnit
     ],
     member_functions: {
-        // Bearer-token header builder shared by all payment flows (PaymentFlowData).
-        pub fn build_headers<F, Req, Res>(
-            &self,
-            req: &RouterDataV2<F, PaymentFlowData, Req, Res>,
-        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            let mut headers = vec![(
-                headers::CONTENT_TYPE.to_string(),
-                Self::common_get_content_type(self).to_string().into(),
-            )];
-            let access_token = req
-                .resource_common_data
-                .access_token
-                .as_ref()
-                .ok_or(IntegrationError::FailedToObtainAuthType {
-                    context: Default::default(),
-                })?;
-            headers.push((
-                headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.access_token.peek()).into_masked(),
-            ));
-            Ok(headers)
+        pub fn bearer_headers(&self, access_token: String) -> Vec<(String, Maskable<String>)> {
+            vec![
+                (headers::CONTENT_TYPE.to_string(), Self::common_get_content_type(self).to_string().into()),
+                (headers::AUTHORIZATION.to_string(), format!("Bearer {access_token}").into_masked()),
+            ]
         }
 
         pub fn connector_base_url_payments<'a, F, Req, Res>(
@@ -245,6 +268,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Body
 {
 }
 
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentCapture for Tesouro<T>
+{
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentVoidV2 for Tesouro<T>
+{
+}
+
 // ===== Flow implementations =====
 
 // AccessToken (OAuth2 client_credentials)
@@ -303,7 +336,7 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            self.build_headers(req)
+            Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
         }
         fn get_url(
             &self,
@@ -332,7 +365,7 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            self.build_headers(req)
+            Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
         }
         fn get_url(
             &self,
@@ -361,7 +394,7 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            self.build_headers(req)
+            Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
         }
         fn get_url(
             &self,
@@ -390,11 +423,67 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            self.build_headers(req)
+            Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
         }
         fn get_url(
             &self,
             req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            Ok(format!("{}/graphql", self.connector_base_url_payments(req)))
+        }
+    }
+);
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Tesouro,
+    curl_request: Json(TesouroCaptureRequest),
+    curl_response: TesouroCaptureResponse,
+    flow_name: Capture,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsCaptureData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
+        }
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            Ok(format!("{}/graphql", self.connector_base_url_payments(req)))
+        }
+    }
+);
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Tesouro,
+    curl_request: Json(TesouroVoidRequest),
+    curl_response: TesouroVoidResponse,
+    flow_name: Void,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentVoidData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
+        }
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
         ) -> CustomResult<String, IntegrationError> {
             Ok(format!("{}/graphql", self.connector_base_url_payments(req)))
         }
@@ -408,21 +497,96 @@ crate::connectors::macros::macro_connector_payout_implementation!(
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize]
 );
 
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::RefundV2 for Tesouro<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Tesouro,
+    curl_request: Json(TesouroRefundRequest),
+    curl_response: TesouroRefundResponse,
+    flow_name: Refund,
+    resource_common_data: RefundFlowData,
+    flow_request: RefundsData,
+    flow_response: RefundsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(&self, req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
+        }
+        fn get_url(&self, req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>) -> CustomResult<String, IntegrationError> {
+            Ok(format!("{}/graphql", self.base_url(&req.resource_common_data.connectors)))
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::RefundSyncV2 for Tesouro<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Tesouro,
+    curl_request: Json(TesouroRefundSyncRequest),
+    curl_response: TesouroRefundSyncResponse,
+    flow_name: RSync,
+    resource_common_data: RefundFlowData,
+    flow_request: RefundSyncData,
+    flow_response: RefundsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(&self, req: &RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
+        }
+        fn get_url(&self, req: &RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>) -> CustomResult<String, IntegrationError> {
+            Ok(format!("{}/graphql", self.base_url(&req.resource_common_data.connectors)))
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentIncrementalAuthorization for Tesouro<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Tesouro,
+    curl_request: Json(TesouroIncrementRequest),
+    curl_response: TesouroIncrementResponse,
+    flow_name: IncrementalAuthorization,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsIncrementalAuthorizationData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(&self, req: &RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            Ok(self.bearer_headers(req.resource_common_data.get_access_token()?))
+        }
+        fn get_url(&self, req: &RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>) -> CustomResult<String, IntegrationError> {
+            Ok(format!("{}/graphql", self.connector_base_url_payments(req)))
+        }
+    }
+);
+
 // ===== Remaining flows: not implemented =====
 crate::connectors::macros::macro_connector_flow_status_impls!(
     connector: Tesouro,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     not_implemented: [
-        // Payment lifecycle beyond auth/sale (Tesouro auto-captures via `automaticCapture`)
-        Capture,
-        Void,
+        // Remaining payment lifecycle flows
         VoidPC,
         CreateOrder,
-        IncrementalAuthorization,
-        // Refunds
-        Refund,
-        RSync,
         // Mandates / tokenization
         MandateRevoke,
         PaymentMethodToken,

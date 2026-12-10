@@ -302,9 +302,7 @@ fun recurringCharge(txnId: String, config: ConnectorConfig = _defaultConfig) {
         merchantChargeId = "probe_recurring_charge_001"  // Reference ID for tracking.
         connectorRecurringPaymentIdBuilder.apply {  // Reference to existing mandate.
             connectorMandateIdBuilder.apply {  // mandate_id sent by the connector.
-                connectorMandateIdBuilder.apply {
-                    connectorMandateId = "probe-mandate-123"
-                }
+                connectorMandateId = "probe-mandate-123"
             }
         }
         amountBuilder.apply {  // Amount Information.
