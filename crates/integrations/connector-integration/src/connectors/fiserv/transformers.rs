@@ -182,9 +182,6 @@ pub struct DecryptedWalletDetails {
     card: DecryptedWalletCardData,
     /// The wallet's online payment cryptogram.
     cavv: Secret<String>,
-    /// The wallet's transaction identifier (Apple Pay), which Fiserv uses for fraud screening.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    xid: Option<Secret<String>>,
     wallet_type: FiservDecryptedWalletType,
     account_type: FiservWalletAccountType,
 }
@@ -213,7 +210,9 @@ pub enum FiservWalletAccountType {
 
 /// A vault-held wallet: the DPAN, expiry and cryptogram are vault placeholders, filled in by the
 /// vault before the request reaches Fiserv. The vault holds the expiry as MM and YYYY, as Fiserv
-/// expects.
+/// expects. The Apple Pay transaction identifier is not sent: Fiserv takes it only in the
+/// encrypted Apple Pay source (`header.transactionId`), and `DecryptedWallet.xid` is a 3-D Secure
+/// XID of at most 40 characters, which rejects Apple's 64-character identifier.
 impl From<&WalletProxyData> for DecryptedWalletDetails {
     fn from(wallet_proxy: &WalletProxyData) -> Self {
         let network_token = wallet_proxy.get_network_token();
@@ -224,10 +223,6 @@ impl From<&WalletProxyData> for DecryptedWalletDetails {
                 expiration_year: network_token.expiry_year.clone(),
             },
             cavv: network_token.cryptogram.clone(),
-            xid: network_token
-                .transaction_identifier
-                .clone()
-                .map(Secret::new),
             wallet_type: match wallet_proxy {
                 WalletProxyData::ApplePay(_) => FiservDecryptedWalletType::ApplePay,
                 WalletProxyData::GooglePay(_) => FiservDecryptedWalletType::GooglePay,
@@ -796,7 +791,7 @@ mod wallet_proxy_tests {
             false,
             None,
             None,
-            Some("38eabb9325370e4e".to_string()),
+            Some("38eabb9325370e4e9067faceb86b1dd64100d4615c90adc7142d529018e3f776".to_string()),
         ));
         let expected = serde_json::json!({
             "sourceType": "DecryptedWallet",
@@ -806,7 +801,6 @@ mod wallet_proxy_tests {
                 "expirationYear": "{{$expiry_year}}"
             },
             "cavv": "{{$cryptogram}}",
-            "xid": "38eabb9325370e4e",
             "walletType": "APPLE_PAY",
             "accountType": "DPAN"
         });
