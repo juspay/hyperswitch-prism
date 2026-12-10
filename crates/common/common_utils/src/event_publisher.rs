@@ -3,12 +3,21 @@ use std::{sync::Arc, time::Duration};
 use once_cell::sync::OnceCell;
 use rdkafka::message::{Header, OwnedHeaders};
 use serde_json;
-use tracing_kafka::{builder::KafkaWriterBuilder, KafkaWriter};
+use tracing_kafka::{builder::KafkaWriterBuilder, KafkaEventOutcome, KafkaWriter};
 
 use crate::{
     events::{Event, EventConfig},
     CustomResult, EventPublisherError,
 };
+
+#[cfg(feature = "otel")]
+mod otel_metrics;
+
+#[cfg(feature = "otel")]
+const EVENT_OUTCOME_OBSERVER: Option<fn(KafkaEventOutcome)> =
+    Some(otel_metrics::record_audit_event);
+#[cfg(not(feature = "otel"))]
+const EVENT_OUTCOME_OBSERVER: Option<fn(KafkaEventOutcome)> = None;
 
 const PARTITION_KEY_METADATA: &str = "partitionKey";
 
@@ -115,7 +124,13 @@ impl EventPublisher {
         })?;
 
         self.writer
-            .publish_event(topic, key, &event_bytes, Some(headers))
+            .publish_event_with_observer(
+                topic,
+                key,
+                &event_bytes,
+                Some(headers),
+                EVENT_OUTCOME_OBSERVER,
+            )
             .map_err(|e| {
                 let event_json = serde_json::to_string(&event).unwrap_or_default();
                 error_stack::Report::new(EventPublisherError::EventPublishFailed)

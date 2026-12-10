@@ -15,7 +15,6 @@ log_utils = { git = "https://github.com/juspay/framework-libs-rs", rev = "3cdcc2
 
 # Optional dependencies for metrics
 prometheus = { version = "0.14", optional = true }
-opentelemetry = { version = "0.32", optional = true, default-features = false, features = ["metrics"] }
 
 [lib]
 name = "tracing_kafka"
@@ -24,7 +23,6 @@ path = "src/lib.rs"
 [features]
 default = ["kafka-metrics"]
 kafka-metrics = ["dep:prometheus"]
-otel = ["dep:opentelemetry"]
 
 [lints]
 workspace = true

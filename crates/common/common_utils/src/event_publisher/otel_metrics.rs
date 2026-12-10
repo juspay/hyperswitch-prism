@@ -1,6 +1,7 @@
 use std::sync::LazyLock;
 
 use opentelemetry::{global, metrics::Counter, KeyValue};
+use tracing_kafka::KafkaEventOutcome;
 
 // Keep a separate cumulative counter per pod even when the collector drops resource attributes.
 static POD: LazyLock<KeyValue> = LazyLock::new(|| {
@@ -10,22 +11,13 @@ static POD: LazyLock<KeyValue> = LazyLock::new(|| {
     )
 });
 
-#[derive(Clone, Copy)]
-pub(crate) enum AuditEventOutcome {
-    Delivered,
-    EnqueueFailed,
-    DeliveryFailed,
-}
-
-impl AuditEventOutcome {
-    fn attributes(self) -> [KeyValue; 2] {
-        let outcome = match self {
-            Self::Delivered => "delivered",
-            Self::EnqueueFailed => "enqueue_failed",
-            Self::DeliveryFailed => "delivery_failed",
-        };
-        [KeyValue::new("outcome", outcome), POD.clone()]
-    }
+fn attributes(outcome: KafkaEventOutcome) -> [KeyValue; 2] {
+    let outcome = match outcome {
+        KafkaEventOutcome::Delivered => "delivered",
+        KafkaEventOutcome::EnqueueFailed => "enqueue_failed",
+        KafkaEventOutcome::DeliveryFailed => "delivery_failed",
+    };
+    [KeyValue::new("outcome", outcome), POD.clone()]
 }
 
 static AUDIT_EVENTS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
@@ -36,15 +28,15 @@ static AUDIT_EVENTS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
 
     // Report zero for outcomes that have not occurred once the producer reports an outcome.
     for outcome in [
-        AuditEventOutcome::Delivered,
-        AuditEventOutcome::EnqueueFailed,
-        AuditEventOutcome::DeliveryFailed,
+        KafkaEventOutcome::Delivered,
+        KafkaEventOutcome::EnqueueFailed,
+        KafkaEventOutcome::DeliveryFailed,
     ] {
-        counter.add(0, &outcome.attributes());
+        counter.add(0, &attributes(outcome));
     }
     counter
 });
 
-pub(crate) fn record_audit_event(outcome: AuditEventOutcome) {
-    AUDIT_EVENTS_TOTAL.add(1, &outcome.attributes());
+pub(super) fn record_audit_event(outcome: KafkaEventOutcome) {
+    AUDIT_EVENTS_TOTAL.add(1, &attributes(outcome));
 }

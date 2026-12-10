@@ -53,12 +53,10 @@ mod layer;
 mod writer;
 
 pub use layer::{KafkaLayer, KafkaLayerError};
-pub use writer::{KafkaWriter, KafkaWriterError};
+pub use writer::{KafkaEventOutcome, KafkaWriter, KafkaWriterError};
 
 #[cfg(feature = "kafka-metrics")]
 mod metrics;
-#[cfg(feature = "otel")]
-mod otel_metrics;
 
 /// Initializes the metrics for the tracing kafka.
 /// This function should be called once at application startup.

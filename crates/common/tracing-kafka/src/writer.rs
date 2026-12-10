@@ -6,9 +6,11 @@ use std::{
     time::Duration,
 };
 
+#[cfg(feature = "kafka-metrics")]
+use rdkafka::error::RDKafkaErrorCode;
 use rdkafka::{
     config::ClientConfig,
-    error::{KafkaError, RDKafkaErrorCode},
+    error::KafkaError,
     message::OwnedHeaders,
     producer::{BaseRecord, DeliveryResult, Producer, ProducerContext, ThreadedProducer},
     ClientContext,
@@ -22,8 +24,6 @@ use super::metrics::{
     KAFKA_DROPS_QUEUE_FULL, KAFKA_DROPS_TIMEOUT, KAFKA_LOGS_DROPPED, KAFKA_LOGS_SENT,
     KAFKA_QUEUE_SIZE,
 };
-#[cfg(feature = "otel")]
-use super::otel_metrics::{record_audit_event, AuditEventOutcome};
 
 /// A `ProducerContext` that handles delivery callbacks to increment metrics.
 #[derive(Clone)]
@@ -38,47 +38,46 @@ impl ProducerContext for MetricsProducerContext {
         let message_type = *opaque;
         let is_success = delivery_result.is_ok();
 
-        #[cfg(feature = "otel")]
-        if matches!(message_type, KafkaMessageType::Event) {
-            record_audit_event(if is_success {
-                AuditEventOutcome::Delivered
+        if let KafkaMessageType::Event(Some(observe)) = message_type {
+            observe(if is_success {
+                KafkaEventOutcome::Delivered
             } else {
-                AuditEventOutcome::DeliveryFailed
+                KafkaEventOutcome::DeliveryFailed
             });
         }
 
         #[cfg(feature = "kafka-metrics")]
         {
             match (message_type, is_success) {
-                (KafkaMessageType::Event, true) => KAFKA_AUDIT_EVENTS_SENT.inc(),
-                (KafkaMessageType::Event, false) => KAFKA_AUDIT_EVENTS_DROPPED.inc(),
+                (KafkaMessageType::Event(_), true) => KAFKA_AUDIT_EVENTS_SENT.inc(),
+                (KafkaMessageType::Event(_), false) => KAFKA_AUDIT_EVENTS_DROPPED.inc(),
                 (KafkaMessageType::Log, true) => KAFKA_LOGS_SENT.inc(),
                 (KafkaMessageType::Log, false) => KAFKA_LOGS_DROPPED.inc(),
             }
         }
 
+        #[cfg(feature = "kafka-metrics")]
         if let Err((kafka_error, _)) = delivery_result {
-            #[cfg(feature = "kafka-metrics")]
             match (message_type, &kafka_error) {
                 (
-                    KafkaMessageType::Event,
+                    KafkaMessageType::Event(_),
                     KafkaError::MessageProduction(RDKafkaErrorCode::QueueFull),
                 ) => {
                     KAFKA_AUDIT_DROPS_QUEUE_FULL.inc();
                 }
                 (
-                    KafkaMessageType::Event,
+                    KafkaMessageType::Event(_),
                     KafkaError::MessageProduction(RDKafkaErrorCode::MessageSizeTooLarge),
                 ) => {
                     KAFKA_AUDIT_DROPS_MSG_TOO_LARGE.inc();
                 }
                 (
-                    KafkaMessageType::Event,
+                    KafkaMessageType::Event(_),
                     KafkaError::MessageProduction(RDKafkaErrorCode::MessageTimedOut),
                 ) => {
                     KAFKA_AUDIT_DROPS_TIMEOUT.inc();
                 }
-                (KafkaMessageType::Event, _) => {
+                (KafkaMessageType::Event(_), _) => {
                     KAFKA_AUDIT_DROPS_OTHER.inc();
                 }
                 (
@@ -110,8 +109,19 @@ impl ProducerContext for MetricsProducerContext {
 /// This enum helps the callback distinguish between logs and events.
 #[derive(Clone, Copy, Debug)]
 enum KafkaMessageType {
-    Event,
+    Event(Option<fn(KafkaEventOutcome)>),
     Log,
+}
+
+/// The outcome of publishing an event to Kafka.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KafkaEventOutcome {
+    /// The producer reported successful delivery.
+    Delivered,
+    /// The producer could not enqueue the event.
+    EnqueueFailed,
+    /// The producer accepted the event but later reported a delivery failure.
+    DeliveryFailed,
 }
 
 /// Kafka writer that implements std::io::Write for seamless integration with tracing
@@ -205,20 +215,35 @@ impl KafkaWriter {
         payload: &[u8],
         headers: Option<OwnedHeaders>,
     ) -> Result<(), KafkaError> {
+        self.publish_event_with_observer(topic, key, payload, headers, None)
+    }
+
+    /// Publishes an event with an optional outcome observer.
+    /// Enqueue failures run on the caller's thread. Delivery outcomes run on the
+    /// producer's thread. The observer must return promptly and must not panic.
+    pub fn publish_event_with_observer(
+        &self,
+        topic: &str,
+        key: Option<&str>,
+        payload: &[u8],
+        headers: Option<OwnedHeaders>,
+        observe: Option<fn(KafkaEventOutcome)>,
+    ) -> Result<(), KafkaError> {
         #[cfg(feature = "kafka-metrics")]
         {
             let queue_size = self.producer.in_flight_count();
             KAFKA_AUDIT_EVENT_QUEUE_SIZE.set(queue_size.into());
         }
 
-        let mut record = BaseRecord::with_opaque_to(topic, Box::new(KafkaMessageType::Event))
-            .payload(payload)
-            .timestamp(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis().try_into().unwrap_or(0))
-                    .unwrap_or(0),
-            );
+        let mut record =
+            BaseRecord::with_opaque_to(topic, Box::new(KafkaMessageType::Event(observe)))
+                .payload(payload)
+                .timestamp(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis().try_into().unwrap_or(0))
+                        .unwrap_or(0),
+                );
 
         if let Some(k) = key {
             record = record.key(k);
@@ -231,8 +256,9 @@ impl KafkaWriter {
         match self.producer.send(record) {
             Ok(_) => Ok(()),
             Err((kafka_error, _)) => {
-                #[cfg(feature = "otel")]
-                record_audit_event(AuditEventOutcome::EnqueueFailed);
+                if let Some(observe) = observe {
+                    observe(KafkaEventOutcome::EnqueueFailed);
+                }
 
                 #[cfg(feature = "kafka-metrics")]
                 {
@@ -276,21 +302,22 @@ impl Write for KafkaWriter {
                     .unwrap_or(0),
             );
 
-        if let Err((kafka_error, _)) = self.producer.send::<(), [u8]>(record) {
-            #[cfg(feature = "kafka-metrics")]
-            {
-                KAFKA_LOGS_DROPPED.inc();
+        let result = self.producer.send::<(), [u8]>(record);
+        #[cfg(feature = "kafka-metrics")]
+        if let Err((kafka_error, _)) = result {
+            KAFKA_LOGS_DROPPED.inc();
 
-                match &kafka_error {
-                    KafkaError::MessageProduction(RDKafkaErrorCode::QueueFull) => {
-                        KAFKA_DROPS_QUEUE_FULL.inc();
-                    }
-                    _ => {
-                        KAFKA_DROPS_OTHER.inc();
-                    }
+            match &kafka_error {
+                KafkaError::MessageProduction(RDKafkaErrorCode::QueueFull) => {
+                    KAFKA_DROPS_QUEUE_FULL.inc();
+                }
+                _ => {
+                    KAFKA_DROPS_OTHER.inc();
                 }
             }
         }
+        #[cfg(not(feature = "kafka-metrics"))]
+        let _ = result;
 
         // Return Ok to not block the application. The actual delivery result
         // is handled by the callback in the background.
