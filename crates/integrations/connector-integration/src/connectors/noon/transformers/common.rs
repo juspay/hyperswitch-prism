@@ -468,6 +468,7 @@ pub(crate) fn build_noon_payment_data<
         | PaymentMethodData::PaymentMethodToken(_)
         | PaymentMethodData::NetworkToken(_)
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+        | PaymentMethodData::WalletProxy(_)
         | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
             Err(noon_payment_method_not_supported(
                 PaymentMethodDataType::from(payment_method_data.clone()),

@@ -330,6 +330,7 @@ fn get_payment_details_and_product<
         | PaymentMethodData::OpenBanking(_)
         | PaymentMethodData::PaymentMethodToken(_)
         | PaymentMethodData::NetworkToken(_)
+        | PaymentMethodData::WalletProxy(_)
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
         | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
             Err(IntegrationError::NotImplemented(

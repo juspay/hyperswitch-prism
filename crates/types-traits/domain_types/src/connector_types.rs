@@ -4852,6 +4852,10 @@ impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for PaymentMethodData
             PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
                 Self::NetworkToken
             }
+            PaymentMethodData::WalletProxy(wallet_proxy) => match wallet_proxy {
+                payment_method_data::WalletProxyData::ApplePay(_) => Self::ApplePay,
+                payment_method_data::WalletProxyData::GooglePay(_) => Self::GooglePay,
+            },
             PaymentMethodData::MobilePayment(mobile_payment_data) => match mobile_payment_data {
                 payment_method_data::MobilePaymentData::DirectCarrierBilling { .. } => {
                     Self::DirectCarrierBilling

@@ -508,6 +508,7 @@ pub enum PaymentMethodData<T: PaymentMethodDataTypes> {
     DecryptedWalletTokenDetailsForNetworkTransactionId(
         DecryptedWalletTokenDetailsForNetworkTransactionId,
     ),
+    WalletProxy(WalletProxyData),
     CardRedirect(CardRedirectData),
     Wallet(WalletData),
     PayLater(PayLaterData),
@@ -1818,6 +1819,55 @@ pub struct DecryptedWalletTokenDetailsForNetworkTransactionId {
 pub enum TokenSource {
     GooglePay,
     ApplePay,
+}
+
+/// Apple Pay / Google Pay network token held in an external vault. The DPAN, expiry, cryptogram
+/// and ECI are vault placeholders (the field names `/v2/proxy` fills; a proxy vault swaps them for
+/// its aliases). The Hyperswitch vault holds the expiry as MM and YYYY.
+#[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub enum WalletProxyData {
+    ApplePay(WalletProxyNetworkToken),
+    GooglePay(WalletProxyNetworkToken),
+}
+
+impl WalletProxyData {
+    pub fn get_network_token(&self) -> &WalletProxyNetworkToken {
+        match self {
+            Self::ApplePay(network_token) | Self::GooglePay(network_token) => network_token,
+        }
+    }
+}
+
+#[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub struct WalletProxyNetworkToken {
+    pub application_primary_account_number: Secret<String>,
+    pub expiry_month: Secret<String>,
+    pub expiry_year: Secret<String>,
+    pub cryptogram: Secret<String>,
+    /// `None` when the wallet carries no ECI token; the request then carries no ECI.
+    pub eci: Option<Secret<String>>,
+    pub card_network: Option<CardNetwork>,
+    pub last4: Option<String>,
+}
+
+impl WalletProxyNetworkToken {
+    pub const DPAN_PLACEHOLDER: &'static str = "{{$application_primary_account_number}}";
+    pub const EXPIRY_MONTH_PLACEHOLDER: &'static str = "{{$expiry_month}}";
+    pub const EXPIRY_YEAR_PLACEHOLDER: &'static str = "{{$expiry_year}}";
+    pub const CRYPTOGRAM_PLACEHOLDER: &'static str = "{{$cryptogram}}";
+    pub const ECI_PLACEHOLDER: &'static str = "{{$eci}}";
+
+    pub fn new(has_eci: bool, card_network: Option<CardNetwork>, last4: Option<String>) -> Self {
+        Self {
+            application_primary_account_number: Secret::new(Self::DPAN_PLACEHOLDER.to_string()),
+            expiry_month: Secret::new(Self::EXPIRY_MONTH_PLACEHOLDER.to_string()),
+            expiry_year: Secret::new(Self::EXPIRY_YEAR_PLACEHOLDER.to_string()),
+            cryptogram: Secret::new(Self::CRYPTOGRAM_PLACEHOLDER.to_string()),
+            eci: has_eci.then(|| Secret::new(Self::ECI_PLACEHOLDER.to_string())),
+            card_network,
+            last4,
+        }
+    }
 }
 
 impl DecryptedWalletTokenDetailsForNetworkTransactionId {

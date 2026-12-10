@@ -220,3 +220,90 @@ impl ForeignTryFrom<&grpc_api_types::payments::ProxyCardDetailsForNetworkTransac
         }))
     }
 }
+
+/// Vault tokens keyed by the placeholder names in a vault-held wallet's connector request. A proxy
+/// vault (VGS) swaps each `{{$field}}` for its alias; the Hyperswitch vault reads the single
+/// retrieval token from `card_number` (injector `HyperswitchVaultProxyRequest::try_from_injector_request`).
+#[derive(Debug, serde::Serialize)]
+struct WalletProxyTokenData {
+    card_number: Secret<String>,
+    application_primary_account_number: Secret<String>,
+    expiry_month: Secret<String>,
+    expiry_year: Secret<String>,
+    cryptogram: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    eci: Option<Secret<String>>,
+}
+
+impl ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails> for InjectorTokenData {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        details: &grpc_api_types::payments::WalletProxyDetails,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let required_token =
+            |token: Option<&Secret<String>>,
+             field_name: &'static str|
+             -> Result<Secret<String>, error_stack::Report<IntegrationError>> {
+                token
+                    .filter(|token| !token.peek().is_empty())
+                    .cloned()
+                    .ok_or_else(|| {
+                        error_stack::report!(IntegrationError::MissingRequiredField {
+                            field_name,
+                            context: Default::default(),
+                        })
+                    })
+            };
+        let network_token = match details.wallet.as_ref() {
+            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::ApplePay(
+                network_token,
+            ))
+            | Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(
+                network_token,
+            )) => network_token,
+            None => {
+                return Err(error_stack::report!(
+                    IntegrationError::MissingRequiredField {
+                        field_name: "wallet_proxy.wallet",
+                        context: Default::default(),
+                    }
+                ))
+            }
+        };
+        let application_primary_account_number = required_token(
+            network_token.application_primary_account_number.as_ref(),
+            "wallet_proxy.application_primary_account_number",
+        )?;
+        let token_data = WalletProxyTokenData {
+            card_number: application_primary_account_number.clone(),
+            application_primary_account_number,
+            expiry_month: required_token(
+                network_token.expiry_month.as_ref(),
+                "wallet_proxy.expiry_month",
+            )?,
+            expiry_year: required_token(
+                network_token.expiry_year.as_ref(),
+                "wallet_proxy.expiry_year",
+            )?,
+            cryptogram: required_token(
+                network_token.cryptogram.as_ref(),
+                "wallet_proxy.cryptogram",
+            )?,
+            eci: network_token
+                .eci
+                .clone()
+                .filter(|eci| !eci.peek().is_empty()),
+        };
+
+        let token_json = serde_json::to_value(token_data).change_context(
+            IntegrationError::RequestEncodingFailed {
+                context: Default::default(),
+            },
+        )?;
+
+        Ok(Self(injector::TokenData {
+            specific_token_data: common_utils::SecretSerdeValue::new(token_json),
+        }))
+    }
+}

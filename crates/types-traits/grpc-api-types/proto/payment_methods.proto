@@ -55,6 +55,7 @@ message PaymentMethod {
     CardRedirect card_redirect = 4;                     // Card redirect flow
     CardDetailsWithNoCvc card_with_no_cvc = 5;          // Card payment where CVC is not required
     ProxyCardDetails card_proxy = 7;                         // Generic card proxy payment
+    WalletProxyDetails wallet_proxy = 196;                   // Apple Pay / Google Pay vaulted by the external vault (proxy-filled network token)
     TokenPaymentMethodType token = 8;                   // Payment tokens
     
     // ============================================================================
@@ -339,6 +340,26 @@ message ProxyCardDetails {
   optional string card_issuing_country_alpha2 = 9;
   optional string bank_code = 10;
   optional string nick_name = 11;
+}
+
+// Apple Pay / Google Pay network token held in an external vault. The DPAN, expiry, cryptogram and
+// ECI are vault tokens (the Hyperswitch vault retrieval token, or per-field aliases for a proxy
+// vault such as VGS) that the vault fills into the connector request.
+message WalletProxyDetails {
+  oneof wallet {
+    WalletProxyNetworkTokenDetails apple_pay = 1;
+    WalletProxyNetworkTokenDetails google_pay = 2;
+  }
+}
+
+message WalletProxyNetworkTokenDetails {
+  SecretString application_primary_account_number = 1;  // Required. Vault token for the DPAN
+  SecretString expiry_month = 2;                         // Required. Vault token for the expiry month (MM)
+  SecretString expiry_year = 3;                          // Required. Vault token for the expiry year (YYYY)
+  SecretString cryptogram = 4;                           // Required. Vault token for the one-time cryptogram
+  optional SecretString eci = 5;                         // Vault token for the ECI; absent when the wallet has none
+  optional CardNetwork card_network = 6;
+  optional string last4 = 7;
 }
 
 message CardNumberType {
