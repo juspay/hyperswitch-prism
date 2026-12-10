@@ -313,10 +313,7 @@ impl Service {
             .layer(propagate_request_id_layer)
             .layer(config_override_layer);
 
-        let router = match DependencyHealth::from_config(&base_config) {
-            Some(health) => router.merge(health.http_router()),
-            None => router,
-        };
+        let router = router.merge(DependencyHealth::from_config(&base_config).http_router());
 
         let listener = tokio::net::TcpListener::bind(socket).await?;
 
@@ -395,14 +392,14 @@ impl Service {
         #[cfg(feature = "deja")]
         let server_builder =
             server_builder.layer(crate::deja::layer::DejaIngressLayer::new(deja_sampler));
-        let dependency_health =
-            DependencyHealth::from_config(&base_config).map(DependencyHealthServiceServer::new);
         server_builder
             .layer(config_override_layer)
             .layer(metrics_layer)
             .add_service(reflection_service)
             .add_service(health_server::HealthServer::new(self.health_check_service))
-            .add_optional_service(dependency_health)
+            .add_service(DependencyHealthServiceServer::new(
+                DependencyHealth::from_config(&base_config),
+            ))
             .add_service(payment_service_server::PaymentServiceServer::new(
                 self.payments_service.clone(),
             ))

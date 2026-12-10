@@ -26,15 +26,13 @@ struct Checks {
 pub(crate) struct DependencyHealth(Arc<Checks>);
 
 impl DependencyHealth {
-    pub(crate) fn from_config(config: &Config) -> Option<Self> {
-        config.deep_health.enabled.then(|| {
-            Self(Arc::new(Checks {
-                events: config.events.clone(),
-                proxy: config.proxy.clone(),
-                proxy_probe_url: config.deep_health.proxy_probe_url.clone(),
-                in_flight: Arc::new(Semaphore::new(1)),
-            }))
-        })
+    pub(crate) fn from_config(config: &Config) -> Self {
+        Self(Arc::new(Checks {
+            events: config.events.clone(),
+            proxy: config.proxy.clone(),
+            proxy_probe_url: config.proxy_probe_url.clone(),
+            in_flight: Arc::new(Semaphore::new(1)),
+        }))
     }
 
     pub(crate) fn http_router(self) -> Router {

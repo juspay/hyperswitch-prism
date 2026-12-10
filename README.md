@@ -313,9 +313,8 @@ not affect the Prometheus endpoint above.
 
 ### Dependency health
 
-Set `CS__DEEP_HEALTH__ENABLED=true` to enable on-demand dependency checks on
-the service listener. Use these checks for operator diagnostics and keep the
-regular service health check for Kubernetes probes.
+Dependency checks are available on demand on the service listener. Use them for
+operator diagnostics and keep the regular service health check for Kubernetes probes.
 
 - In gRPC mode, call `ucs.health.v1.DependencyHealthService/Check` with an empty
   request. Read the overall and per-dependency statuses from the response.
@@ -325,7 +324,7 @@ regular service health check for Kubernetes probes.
 `kafka_events` checks that the running event publisher can fetch metadata and
 find leaders for its configured event topics. It sends no events.
 `proxy_egress` makes an HTTPS GET through the configured primary proxy. Set
-`CS__DEEP_HEALTH__PROXY_PROBE_URL` to an operator-controlled endpoint that returns
+`CS__PROXY_PROBE_URL` to an operator-controlled endpoint that returns
 2xx without credentials. The check opens a fresh connection and uses the same
 proxy and CA settings as connector traffic.
 
