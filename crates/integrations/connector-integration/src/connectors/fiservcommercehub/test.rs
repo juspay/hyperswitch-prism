@@ -341,3 +341,30 @@ fn authorize_serializes_external_3ds_data_with_documented_key() {
     );
     assert!(serialized.get("additionalData3ds").is_none());
 }
+
+/// A vault-held wallet becomes Fiserv's MUPK `DecryptedWallet`: the block and the field lengths
+/// are vault placeholders, which the vault proxy fills before it encrypts the block.
+#[test]
+fn vault_wallet_source_is_an_encrypted_decrypted_wallet_of_placeholders() {
+    use domain_types::payment_method_data::{WalletProxyData, WalletProxyNetworkToken};
+
+    let source = build_vault_wallet_source(
+        &WalletProxyData::ApplePay(WalletProxyNetworkToken::new(true, None, None, None)),
+        "key-id".to_string(),
+    );
+    assert_eq!(
+        serde_json::to_value(&source).ok(),
+        Some(serde_json::json!({
+            "sourceType": "DecryptedWallet",
+            "walletType": "APPLE_PAY",
+            "encryptionData": {
+                "keyId": "key-id",
+                "encryptionType": "RSA",
+                "encryptionBlock": "{{$cryptogram}}{{$application_primary_account_number}}{{$expiry_month}}{{$expiry_year | exp_year_4}}",
+                "encryptionBlockFields": "cavv:{{$cryptogram | byte_length}},card.cardData:{{$application_primary_account_number | byte_length}},card.expirationMonth:{{$expiry_month | byte_length}},card.expirationYear:4",
+                "encryptionTarget": "MANUAL"
+            },
+            "accountType": "DPAN"
+        }))
+    );
+}
