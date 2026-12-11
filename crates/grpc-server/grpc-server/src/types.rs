@@ -259,55 +259,68 @@ impl ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails> for InjectorT
                         })
                     })
             };
-        let network_token = match details.wallet.as_ref() {
-            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::ApplePay(
-                network_token,
-            ))
-            | Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(
-                network_token,
-            )) => network_token,
-            None => {
-                return Err(error_stack::report!(
-                    IntegrationError::MissingRequiredField {
-                        field_name: "wallet_proxy.wallet",
-                        context: Default::default(),
-                    }
-                ))
-            }
+        let optional_token = |token: Option<&Secret<String>>| {
+            token.filter(|token| !token.peek().is_empty()).cloned()
         };
-        let application_primary_account_number = required_token(
-            network_token.application_primary_account_number.as_ref(),
-            "wallet_proxy.application_primary_account_number",
-        )?;
-        let token_data = WalletProxyTokenData {
-            card_number: application_primary_account_number.clone(),
-            application_primary_account_number,
-            expiry_month: required_token(
-                network_token.expiry_month.as_ref(),
-                "wallet_proxy.expiry_month",
-            )?,
-            expiry_year: required_token(
-                network_token.expiry_year.as_ref(),
-                "wallet_proxy.expiry_year",
-            )?,
-            cryptogram: required_token(
-                network_token.cryptogram.as_ref(),
-                "wallet_proxy.cryptogram",
-            )?,
-            eci: network_token
-                .eci
-                .clone()
-                .filter(|eci| !eci.peek().is_empty()),
-            device_manufacturer_identifier: network_token
-                .device_manufacturer_identifier
-                .clone()
-                .filter(|device_manufacturer_identifier| {
-                    !device_manufacturer_identifier.peek().is_empty()
-                }),
-            auth_method: network_token
-                .auth_method
-                .clone()
-                .filter(|auth_method| !auth_method.peek().is_empty()),
+        let token_data = match details.wallet.as_ref() {
+            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::ApplePay(apple_pay)) => {
+                let application_primary_account_number = required_token(
+                    apple_pay.application_primary_account_number.as_ref(),
+                    "wallet_proxy.apple_pay.application_primary_account_number",
+                )?;
+                WalletProxyTokenData {
+                    card_number: application_primary_account_number.clone(),
+                    application_primary_account_number,
+                    expiry_month: required_token(
+                        apple_pay.application_expiration_month.as_ref(),
+                        "wallet_proxy.apple_pay.application_expiration_month",
+                    )?,
+                    expiry_year: required_token(
+                        apple_pay.application_expiration_year.as_ref(),
+                        "wallet_proxy.apple_pay.application_expiration_year",
+                    )?,
+                    cryptogram: required_token(
+                        apple_pay.online_payment_cryptogram.as_ref(),
+                        "wallet_proxy.apple_pay.online_payment_cryptogram",
+                    )?,
+                    eci: optional_token(apple_pay.eci_indicator.as_ref()),
+                    device_manufacturer_identifier: optional_token(
+                        apple_pay.device_manufacturer_identifier.as_ref(),
+                    ),
+                    auth_method: None,
+                }
+            }
+            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(google_pay)) => {
+                let application_primary_account_number = required_token(
+                    google_pay.application_primary_account_number.as_ref(),
+                    "wallet_proxy.google_pay.application_primary_account_number",
+                )?;
+                WalletProxyTokenData {
+                    card_number: application_primary_account_number.clone(),
+                    application_primary_account_number,
+                    expiry_month: required_token(
+                        google_pay.card_exp_month.as_ref(),
+                        "wallet_proxy.google_pay.card_exp_month",
+                    )?,
+                    expiry_year: required_token(
+                        google_pay.card_exp_year.as_ref(),
+                        "wallet_proxy.google_pay.card_exp_year",
+                    )?,
+                    cryptogram: required_token(
+                        google_pay.cryptogram.as_ref(),
+                        "wallet_proxy.google_pay.cryptogram",
+                    )?,
+                    eci: optional_token(google_pay.eci_indicator.as_ref()),
+                    device_manufacturer_identifier: None,
+                    auth_method: optional_token(google_pay.auth_method.as_ref()),
+                }
+            }
+            None => Err(error_stack::report!(
+                IntegrationError::MissingRequiredField {
+                    field_name: "wallet_proxy.wallet",
+                    context: Default::default(),
+                }
+            ))?,
         };
 
         let token_json = serde_json::to_value(token_data).change_context(

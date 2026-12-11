@@ -342,27 +342,39 @@ message ProxyCardDetails {
   optional string nick_name = 11;
 }
 
-// Apple Pay / Google Pay network token held in an external vault. The DPAN, expiry, cryptogram and
-// ECI are vault tokens (the Hyperswitch vault retrieval token, or per-field aliases for a proxy
-// vault such as VGS) that the vault fills into the connector request.
+// Apple Pay / Google Pay held in an external vault. The token fields are vault tokens (the
+// Hyperswitch vault retrieval token, or per-field aliases for a proxy vault such as VGS) that the
+// vault fills into the connector request.
 message WalletProxyDetails {
   oneof wallet {
-    WalletProxyNetworkTokenDetails apple_pay = 1;
-    WalletProxyNetworkTokenDetails google_pay = 2;
+    WalletProxyApplePayDetails apple_pay = 1;
+    WalletProxyGooglePayDetails google_pay = 2;
   }
 }
 
-message WalletProxyNetworkTokenDetails {
+// Apple Pay held in an external vault; mirrors the decrypted Apple Pay payment data.
+message WalletProxyApplePayDetails {
+  SecretString application_primary_account_number = 1;      // Required. Vault token for the DPAN
+  SecretString application_expiration_month = 2;            // Required. Vault token for the expiry month (MM)
+  SecretString application_expiration_year = 3;             // Required. Vault token for the expiry year (YYYY)
+  SecretString online_payment_cryptogram = 4;               // Required. Vault token for the one-time cryptogram
+  optional SecretString eci_indicator = 5;                  // Vault token for the ECI; absent when the wallet has none
+  optional SecretString device_manufacturer_identifier = 6; // Vault token for the device manufacturer identifier; absent when not sent
+  optional string transaction_identifier = 7;               // Apple Pay transaction identifier (plain, not a vault token)
+  optional CardNetwork card_network = 8;
+  optional string last4 = 9;
+}
+
+// Google Pay held in an external vault; mirrors the decrypted Google Pay payment data.
+message WalletProxyGooglePayDetails {
   SecretString application_primary_account_number = 1;  // Required. Vault token for the DPAN
-  SecretString expiry_month = 2;                         // Required. Vault token for the expiry month (MM)
-  SecretString expiry_year = 3;                          // Required. Vault token for the expiry year (YYYY)
+  SecretString card_exp_month = 2;                       // Required. Vault token for the expiry month (MM)
+  SecretString card_exp_year = 3;                        // Required. Vault token for the expiry year (YYYY)
   SecretString cryptogram = 4;                           // Required. Vault token for the one-time cryptogram
-  optional SecretString eci = 5;                         // Vault token for the ECI; absent when the wallet has none
-  optional CardNetwork card_network = 6;
-  optional string last4 = 7;
-  optional string transaction_identifier = 8;           // Apple Pay transaction identifier (plain, not a vault token); absent for Google Pay
-  optional SecretString device_manufacturer_identifier = 9;  // Apple Pay: vault token for the device manufacturer identifier; absent when not sent and for Google Pay
-  optional SecretString auth_method = 10;                // Google Pay: vault token for the auth method (PAN_ONLY or CRYPTOGRAM_3DS); absent when not sent and for Apple Pay
+  optional SecretString eci_indicator = 5;               // Vault token for the ECI; absent when the wallet has none
+  optional SecretString auth_method = 6;                 // Vault token for the auth method (PAN_ONLY or CRYPTOGRAM_3DS); absent when not sent
+  optional CardNetwork card_network = 7;
+  optional string last4 = 8;
 }
 
 message CardNumberType {

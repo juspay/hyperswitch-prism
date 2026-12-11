@@ -4902,36 +4902,56 @@ impl ForeignTryFrom<grpc_api_types::payments::WalletProxyDetails>
     fn foreign_try_from(
         details: grpc_api_types::payments::WalletProxyDetails,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
-        let to_network_token =
-            |details: grpc_api_types::payments::WalletProxyNetworkTokenDetails| -> Result<
-                payment_method_data::WalletProxyNetworkToken,
-                error_stack::Report<IntegrationError>,
-            > {
-                let card_network = details.card_network.and_then(|n| {
-                    grpc_api_types::payments::CardNetwork::try_from(n)
-                        .ok()
-                        .and_then(|cn| CardNetwork::foreign_try_from(cn).ok())
-                });
-                let has_token = |token: Option<&Secret<String>>| {
-                    token.is_some_and(|token| !token.peek().is_empty())
-                };
-                Ok(payment_method_data::WalletProxyNetworkToken::new(
-                    has_token(details.eci.as_ref()),
-                    has_token(details.device_manufacturer_identifier.as_ref()),
-                    has_token(details.auth_method.as_ref()),
-                    card_network,
-                    details.last4,
-                    details
-                        .transaction_identifier
-                        .filter(|transaction_identifier| !transaction_identifier.is_empty()),
-                ))
-            };
+        let to_card_network = |card_network: Option<i32>| {
+            card_network.and_then(|card_network| {
+                grpc_api_types::payments::CardNetwork::try_from(card_network)
+                    .inspect_err(|error| {
+                        tracing::warn!(
+                            ?error,
+                            "unrecognized wallet proxy card network; omitting it"
+                        )
+                    })
+                    .ok()
+                    .and_then(|card_network| {
+                        CardNetwork::foreign_try_from(card_network)
+                            .inspect_err(|error| {
+                                tracing::warn!(
+                                    ?error,
+                                    "unsupported wallet proxy card network; omitting it"
+                                )
+                            })
+                            .ok()
+                    })
+            })
+        };
+        let has_token =
+            |token: Option<&Secret<String>>| token.is_some_and(|token| !token.peek().is_empty());
         match details.wallet {
-            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::ApplePay(details)) => {
-                Ok(Self::ApplePay(to_network_token(details)?))
+            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::ApplePay(apple_pay)) => {
+                Ok(Self::ApplePay(
+                    payment_method_data::WalletProxyNetworkToken::new(
+                        has_token(apple_pay.eci_indicator.as_ref()),
+                        has_token(apple_pay.device_manufacturer_identifier.as_ref()),
+                        false,
+                        to_card_network(apple_pay.card_network),
+                        apple_pay.last4,
+                        apple_pay
+                            .transaction_identifier
+                            .filter(|transaction_identifier| !transaction_identifier.is_empty()),
+                    ),
+                ))
             }
-            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(details)) => {
-                Ok(Self::GooglePay(to_network_token(details)?))
+            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(google_pay)) => {
+                Ok(Self::GooglePay(
+                    payment_method_data::WalletProxyNetworkToken::new(
+                        has_token(google_pay.eci_indicator.as_ref()),
+                        false,
+                        has_token(google_pay.auth_method.as_ref()),
+                        to_card_network(google_pay.card_network),
+                        google_pay.last4,
+                        None,
+                    ),
+                ))
             }
             None => Err(report!(IntegrationError::MissingRequiredField {
                 field_name: "payment_method.wallet_proxy.wallet",
