@@ -579,7 +579,12 @@ impl<T: PaymentMethodDataTypes>
                 );
 
                 let request3ds = item.request.authentication_data.as_ref().map(|auth_data| {
-                    let cavv_algorithm = auth_data.get_cavv_algorithm().map(ToString::to_string);
+                    // Preserve Travelhub's "0" fallback when Cartes Bancaires data is present.
+                    let cavv_algorithm = auth_data
+                        .network_params
+                        .as_ref()
+                        .and_then(|params| params.cartes_bancaires.as_ref())
+                        .map(|cb| cb.cavv_algorithm_code().unwrap_or("0").to_owned());
                     TravelhubRequest3DS {
                         cavv: auth_data.cavv.as_ref().map(|c| c.peek().to_string()),
                         cavv_algorithm,
