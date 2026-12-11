@@ -46,7 +46,7 @@ const { PaymentClient } = require('hyperswitch-prism');
 const { ConnectorConfig, Environment, Connector } = require('hyperswitch-prism').types;
 
 const config = ConnectorConfig.create({
-    connector: Connector.Eron,
+    connector: Connector.ERON,
     environment: Environment.SANDBOX,
     auth: {
         eron: {
