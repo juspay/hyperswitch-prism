@@ -1,7 +1,7 @@
 use super::frm_types::{
-    FrmChargebackReceivedRequest, FrmFlowData, FrmPaymentOutcomeRequest, FrmRefundProcessedRequest,
-    MerchantDetails, PostRiskCheckRequest, PostRiskCheckResponse, PreRiskCheckRequest,
-    PreRiskCheckResponse,
+    DeviceDataHandling, FrmChargebackReceivedRequest, FrmFlowData, FrmPaymentOutcomeRequest,
+    FrmRefundProcessedRequest, MerchantDetails, PostRiskCheckRequest, PostRiskCheckResponse,
+    PreRiskCheckRequest, PreRiskCheckResponse,
 };
 use crate::{
     connector_types::{
@@ -52,6 +52,18 @@ impl ForeignFrom<grpc_api_types::payments::MerchantDetails> for MerchantDetails 
             merchant_category_code: value.merchant_category_code,
             merchant_name: value.merchant_name,
             merchant_country_code,
+        }
+    }
+}
+
+// ── DeviceDataHandling conversion ─────────────────────────────────────────────
+
+impl ForeignFrom<grpc_api_types::frm::DeviceDataHandling> for Option<DeviceDataHandling> {
+    fn foreign_from(value: grpc_api_types::frm::DeviceDataHandling) -> Self {
+        match value {
+            grpc_api_types::frm::DeviceDataHandling::Unspecified => None,
+            grpc_api_types::frm::DeviceDataHandling::Include => Some(DeviceDataHandling::Include),
+            grpc_api_types::frm::DeviceDataHandling::Exclude => Some(DeviceDataHandling::Exclude),
         }
     }
 }
@@ -381,6 +393,10 @@ impl ForeignTryFrom<grpc_api_types::frm::FrmServicePreRiskCheckRequest> for PreR
                         ..Default::default()
                     },
                 })?,
+            device_data_handling: value
+                .device_data_handling
+                .and_then(|raw| grpc_api_types::frm::DeviceDataHandling::try_from(raw).ok())
+                .and_then(Option::<DeviceDataHandling>::foreign_from),
         })
     }
 }

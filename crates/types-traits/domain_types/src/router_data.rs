@@ -1231,6 +1231,11 @@ pub enum ConnectorSpecificConfig {
         base_url: Option<String>,
         secondary_base_url: Option<String>,
     },
+    Ipay {
+        username: Secret<String>,
+        password: Secret<String>,
+        base_url: Option<String>,
+    },
 }
 
 /// Config-patch key for a `ConnectorSpecificConfig` variant.
@@ -1710,6 +1715,7 @@ impl ConnectorSpecificConfig {
                 base_url
             },
             Kgp { api_key },
+            Ipay { username, password },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
             Paydotcom { api_key },
@@ -2288,6 +2294,7 @@ impl ConnectorSpecificConfig {
                     base_url
                 },
                 Kgp { api_key },
+                Ipay { username, password },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
                 Paydotcom { api_key },
@@ -3164,6 +3171,11 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 public_key: kgp.public_key,
                 base_url: kgp.base_url,
                 secondary_base_url: kgp.secondary_base_url,
+            }),
+            AuthType::Ipay(ipay) => Ok(Self::Ipay {
+                username: ipay.username.ok_or_else(err)?,
+                password: ipay.password.ok_or_else(err)?,
+                base_url: ipay.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4711,6 +4723,14 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
+                ConnectorEnum::Ipay => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ipay {
+                        username: key1.clone(),
+                        password: api_key.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
                 ConnectorEnum::PinelabsOnline => match auth {
                     ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::PinelabsOnline {
                         client_id: api_key.clone(),
@@ -5031,6 +5051,15 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         password: key1.clone(),
                         private_key: api_secret.clone(),
                         base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                PayoutConnectorEnum::Paysafe => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Paysafe {
+                        username: api_key.clone(),
+                        password: key1.clone(),
+                        base_url: None,
+                        account_id: None,
                     }),
                     _ => Err(err().into()),
                 },

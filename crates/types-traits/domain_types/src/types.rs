@@ -487,6 +487,7 @@ pub struct Connectors {
     pub revpay: ConnectorParams,
     pub fire: ConnectorParams,
     pub kgp: ConnectorParams,
+    pub ipay: ConnectorParams,
 }
 
 #[derive(Clone, Deserialize, Serialize, Debug, Default, PartialEq, config_patch_derive::Patch)]
@@ -1020,6 +1021,7 @@ impl Connectors {
             ConnectorEnum::Kgp => {
                 patched.kgp.apply(params_patch);
             }
+            ConnectorEnum::Ipay => patched.ipay.apply(params_patch),
         }
 
         Ok(patched)
@@ -1065,6 +1067,7 @@ impl Connectors {
             }
             PayoutConnectorEnum::Truelayer => patched.truelayer.apply(params_patch),
             PayoutConnectorEnum::Mifinity => patched.mifinity.apply(params_patch),
+            PayoutConnectorEnum::Paysafe => patched.paysafe.apply(params_patch),
         }
         Ok(patched)
     }
@@ -3003,6 +3006,7 @@ impl<
                         bank_code: network_token_data.bank_code,
                         nick_name: network_token_data.nick_name,
                         eci: network_token_data.eci,
+                        card_holder_name: network_token_data.card_holder_name,
                     }))
                 }
 
@@ -15662,8 +15666,8 @@ impl
             ),
             customer_id: None, // PaymentServiceCreateOrderRequest doesn't have customer_id field
             connector_customer,
-            description: None,
-            return_url: None,
+            description: value.description,
+            return_url: value.return_url,
             connector_feature_data,
             captured_money: None,
             capturable_money: None,

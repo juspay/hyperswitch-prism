@@ -12,14 +12,14 @@ import types.Events.*
 import types.PaymentMethods.*
 import payments.PaymentClient
 import payments.MerchantAuthenticationClient
+import payments.EventClient
 import payments.RecurringPaymentClient
 import payments.RefundClient
-import payments.AcceptanceType
 import payments.AuthenticationType
 import payments.CaptureMethod
 import payments.CardNetwork
 import payments.Currency
-import payments.FutureUsage
+import payments.HttpMethod
 import payments.PaymentMethodType
 import payments.ConnectorConfig
 import payments.SdkOptions
@@ -28,7 +28,7 @@ import payments.ConnectorSpecificConfig
 import types.Payment.DatatransConfig
 import payments.SecretString
 
-val SUPPORTED_FLOWS = listOf<String>("authorize", "capture", "create_client_authentication_token", "get", "proxy_authorize", "proxy_setup_recurring", "recurring_charge", "refund", "refund_get", "reverse", "setup_recurring", "token_authorize", "token_setup_recurring", "void")
+val SUPPORTED_FLOWS = listOf<String>("authorize", "capture", "create_client_authentication_token", "get", "parse_event", "proxy_authorize", "recurring_charge", "refund", "refund_get", "reverse", "token_authorize", "void")
 
 val _defaultConfig: ConnectorConfig = ConnectorConfig.newBuilder()
     .setOptions(SdkOptions.newBuilder().setEnvironment(Environment.SANDBOX).build())
@@ -265,6 +265,37 @@ fun get(txnId: String, config: ConnectorConfig = _defaultConfig) {
     println("Status: ${response.status.name}")
 }
 
+// Flow: EventService.HandleEvent
+fun handleEvent(txnId: String, config: ConnectorConfig = _defaultConfig) {
+    val client = EventClient(config)
+    val request = EventServiceHandleRequest.newBuilder().apply {
+        merchantEventId = "probe_event_001"
+        requestDetailsBuilder.apply {
+            method = HttpMethod.HTTP_METHOD_POST  // HTTP method of the request (e.g., GET, POST).
+            uri = "https://example.com/webhook"  // URI of the request.
+            putAllHeaders(mapOf())  // Headers of the HTTP request.
+            body = com.google.protobuf.ByteString.copyFromUtf8("{\"transactionId\":\"271230071053486664\",\"merchantId\":\"1234523456\",\"type\":\"payment\",\"status\":\"settled\",\"currency\":\"USD\",\"refno\":\"pay_YHCQAjnO4Gsq9sEv1kis_1\",\"paymentMethod\":\"VIS\",\"detail\":{\"authorize\":{\"amount\":6000,\"acquirerAuthorizationCode\":\"050103\"},\"settle\":{\"amount\":6000}},\"card\":{\"masked\":\"411111xxxxxx1111\",\"expiryMonth\":\"06\",\"expiryYear\":\"28\",\"info\":{\"brand\":\"VISA\",\"type\":\"debit\",\"usage\":\"consumer\",\"country\":\"US\",\"issuer\":\"\"}},\"history\":[{\"action\":\"authorize\",\"autoSettle\":true,\"amount\":6000,\"source\":\"api\",\"date\":\"2026-11-19T04:10:53Z\",\"success\":true,\"ip\":\"69.36.10.169\"}]}")  // Body of the HTTP request.
+        }
+    }.build()
+    val response = client.handle_event(request)
+    println("Webhook: type=${response.eventType.name} verified=${response.sourceVerified}")
+}
+
+// Flow: EventService.ParseEvent
+fun parseEvent(txnId: String, config: ConnectorConfig = _defaultConfig) {
+    val client = EventClient(config)
+    val request = EventServiceParseRequest.newBuilder().apply {
+        requestDetailsBuilder.apply {
+            method = HttpMethod.HTTP_METHOD_POST  // HTTP method of the request (e.g., GET, POST).
+            uri = "https://example.com/webhook"  // URI of the request.
+            putAllHeaders(mapOf())  // Headers of the HTTP request.
+            body = com.google.protobuf.ByteString.copyFromUtf8("{\"transactionId\":\"271230071053486664\",\"merchantId\":\"1234523456\",\"type\":\"payment\",\"status\":\"settled\",\"currency\":\"USD\",\"refno\":\"pay_YHCQAjnO4Gsq9sEv1kis_1\",\"paymentMethod\":\"VIS\",\"detail\":{\"authorize\":{\"amount\":6000,\"acquirerAuthorizationCode\":\"050103\"},\"settle\":{\"amount\":6000}},\"card\":{\"masked\":\"411111xxxxxx1111\",\"expiryMonth\":\"06\",\"expiryYear\":\"28\",\"info\":{\"brand\":\"VISA\",\"type\":\"debit\",\"usage\":\"consumer\",\"country\":\"US\",\"issuer\":\"\"}},\"history\":[{\"action\":\"authorize\",\"autoSettle\":true,\"amount\":6000,\"source\":\"api\",\"date\":\"2026-11-19T04:10:53Z\",\"success\":true,\"ip\":\"69.36.10.169\"}]}")  // Body of the HTTP request.
+        }
+    }.build()
+    val response = client.parse_event(request)
+    println("Webhook parsed: type=${response.eventType.name}")
+}
+
 // Flow: PaymentService.ProxyAuthorize
 fun proxyAuthorize(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val client = PaymentClient(config)
@@ -294,49 +325,13 @@ fun proxyAuthorize(txnId: String, config: ConnectorConfig = _defaultConfig) {
     println("Status: ${response.status.name}")
 }
 
-// Flow: PaymentService.ProxySetupRecurring
-fun proxySetupRecurring(txnId: String, config: ConnectorConfig = _defaultConfig) {
-    val client = PaymentClient(config)
-    val request = PaymentServiceProxySetupRecurringRequest.newBuilder().apply {
-        merchantRecurringPaymentId = "probe_proxy_mandate_001"
-        amountBuilder.apply {
-            minorAmount = 0L
-            currency = Currency.USD
-        }
-        cardProxyBuilder.apply {  // Card proxy for vault-aliased payments.
-            cardNumberBuilder.value = "4111111111111111"  // Card Identification.
-            cardExpMonthBuilder.value = "03"
-            cardExpYearBuilder.value = "2030"
-            cardCvcBuilder.value = "123"
-            cardHolderNameBuilder.value = "John Doe"  // Cardholder Information.
-            cardNetwork = CardNetwork.VISA
-        }
-        addressBuilder.apply {
-            billingAddressBuilder.apply {
-                firstNameBuilder.value = "John"
-                emailBuilder.value = "test@example.com"
-            }
-        }
-        customerAcceptanceBuilder.apply {
-            acceptanceType = AcceptanceType.OFFLINE  // Type of acceptance (e.g., online, offline).
-            acceptedAt = 0L  // Timestamp when the acceptance was made (Unix timestamp, seconds since epoch).
-        }
-        authType = AuthenticationType.NO_THREE_DS
-        setupFutureUsage = FutureUsage.OFF_SESSION
-    }.build()
-    val response = client.proxy_setup_recurring(request)
-    println("Status: ${response.status.name}")
-}
-
 // Flow: RecurringPaymentService.Charge
 fun recurringCharge(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val client = RecurringPaymentClient(config)
     val request = RecurringPaymentServiceChargeRequest.newBuilder().apply {
         connectorRecurringPaymentIdBuilder.apply {  // Reference to existing mandate.
             connectorMandateIdBuilder.apply {  // mandate_id sent by the connector.
-                connectorMandateIdBuilder.apply {
-                    connectorMandateId = "probe-mandate-123"
-                }
+                connectorMandateId = "probe-mandate-123"
             }
         }
         amountBuilder.apply {  // Amount Information.
@@ -395,47 +390,6 @@ fun reverse(txnId: String, config: ConnectorConfig = _defaultConfig) {
     println("Status: ${response.status.name}")
 }
 
-// Flow: PaymentService.SetupRecurring
-fun setupRecurring(txnId: String, config: ConnectorConfig = _defaultConfig) {
-    val client = PaymentClient(config)
-    val request = PaymentServiceSetupRecurringRequest.newBuilder().apply {
-        merchantRecurringPaymentId = "probe_mandate_001"  // Identification.
-        amountBuilder.apply {  // Mandate Details.
-            minorAmount = 0L
-            currency = Currency.USD
-        }
-        paymentMethodBuilder.apply {
-            cardBuilder.apply {  // Generic card payment.
-                cardNumberBuilder.value = "4111111111111111"  // Card Identification.
-                cardExpMonthBuilder.value = "03"
-                cardExpYearBuilder.value = "2030"
-                cardCvcBuilder.value = "737"
-                cardHolderNameBuilder.value = "John Doe"  // Cardholder Information.
-            }
-        }
-        addressBuilder.apply {  // Address Information.
-            billingAddressBuilder.apply {
-                firstNameBuilder.value = "John"
-                emailBuilder.value = "test@example.com"
-            }
-        }
-        authType = AuthenticationType.NO_THREE_DS  // Type of authentication to be used.
-        enrolledFor3Ds = false  // Indicates if the customer is enrolled for 3D Secure.
-        returnUrl = "https://example.com/mandate-return"  // URL to redirect after setup.
-        setupFutureUsage = FutureUsage.OFF_SESSION  // Indicates future usage intention.
-        requestIncrementalAuthorization = false  // Indicates if incremental authorization is requested.
-        customerAcceptanceBuilder.apply {  // Details of customer acceptance.
-            acceptanceType = AcceptanceType.OFFLINE  // Type of acceptance (e.g., online, offline).
-            acceptedAt = 0L  // Timestamp when the acceptance was made (Unix timestamp, seconds since epoch).
-        }
-    }.build()
-    val response = client.setup_recurring(request)
-    when (response.status.name) {
-        "FAILED" -> throw RuntimeException("Setup failed: ${response.error.unifiedDetails.message}")
-        else     -> println("Mandate stored: ${response.connectorRecurringPaymentId}")
-    }
-}
-
 // Flow: PaymentService.TokenAuthorize
 fun tokenAuthorize(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val client = PaymentClient(config)
@@ -454,48 +408,6 @@ fun tokenAuthorize(txnId: String, config: ConnectorConfig = _defaultConfig) {
         returnUrl = "https://example.com/return"
     }.build()
     val response = client.token_authorize(request)
-    println("Status: ${response.status.name}")
-}
-
-// Flow: PaymentService.TokenSetupRecurring
-fun tokenSetupRecurring(txnId: String, config: ConnectorConfig = _defaultConfig) {
-    val client = PaymentClient(config)
-    val request = PaymentServiceTokenSetupRecurringRequest.newBuilder().apply {
-        merchantRecurringPaymentId = "probe_tokenized_mandate_001"
-        amountBuilder.apply {
-            minorAmount = 0L
-            currency = Currency.USD
-        }
-        connectorTokenBuilder.value = "pm_1AbcXyzStripeTestToken"
-        addressBuilder.apply {
-            billingAddressBuilder.apply {
-                firstNameBuilder.value = "John"
-                emailBuilder.value = "test@example.com"
-            }
-        }
-        customerAcceptanceBuilder.apply {
-            acceptanceType = AcceptanceType.ONLINE  // Type of acceptance (e.g., online, offline).
-            acceptedAt = 0L  // Timestamp when the acceptance was made (Unix timestamp, seconds since epoch).
-            onlineMandateDetailsBuilder.apply {  // Details if the acceptance was an online mandate.
-                ipAddress = "127.0.0.1"  // IP address from which the mandate was accepted.
-                userAgent = "Mozilla/5.0"  // User agent string of the browser used for mandate acceptance.
-            }
-        }
-        setupMandateDetailsBuilder.apply {
-            mandateTypeBuilder.apply {  // Type of mandate (single_use or multi_use) with amount details.
-                multiUseBuilder.apply {  // Multi use mandate with amount details (for recurring payments).
-                    amount = 0L  // Use amount_money instead (will be removed in a future release).
-                    currency = Currency.USD  // Use amount_money.currency instead (will be removed in a future release).
-                    amountMoneyBuilder.apply {  // Amount in Money type.
-                        minorAmount = 0L
-                        currency = Currency.USD
-                    }
-                }
-            }
-        }
-        setupFutureUsage = FutureUsage.OFF_SESSION
-    }.build()
-    val response = client.token_setup_recurring(request)
     println("Status: ${response.status.name}")
 }
 
@@ -523,16 +435,15 @@ fun main(args: Array<String>) {
         "capture" -> capture(txnId)
         "createClientAuthenticationToken" -> createClientAuthenticationToken(txnId)
         "get" -> get(txnId)
+        "handleEvent" -> handleEvent(txnId)
+        "parseEvent" -> parseEvent(txnId)
         "proxyAuthorize" -> proxyAuthorize(txnId)
-        "proxySetupRecurring" -> proxySetupRecurring(txnId)
         "recurringCharge" -> recurringCharge(txnId)
         "refund" -> refund(txnId)
         "refundGet" -> refundGet(txnId)
         "reverse" -> reverse(txnId)
-        "setupRecurring" -> setupRecurring(txnId)
         "tokenAuthorize" -> tokenAuthorize(txnId)
-        "tokenSetupRecurring" -> tokenSetupRecurring(txnId)
         "void" -> void(txnId)
-        else -> System.err.println("Unknown flow: $flow. Available: processCheckoutAutocapture, processCheckoutCard, processRefund, processVoidPayment, processGetPayment, authorize, capture, createClientAuthenticationToken, get, proxyAuthorize, proxySetupRecurring, recurringCharge, refund, refundGet, reverse, setupRecurring, tokenAuthorize, tokenSetupRecurring, void")
+        else -> System.err.println("Unknown flow: $flow. Available: processCheckoutAutocapture, processCheckoutCard, processRefund, processVoidPayment, processGetPayment, authorize, capture, createClientAuthenticationToken, get, handleEvent, parseEvent, proxyAuthorize, recurringCharge, refund, refundGet, reverse, tokenAuthorize, void")
     }
 }

@@ -166,6 +166,7 @@ mod tests {
             }),
             shipping_document_data: None,
             domain_data: None,
+            device_data_handling: None,
         }
     }
 

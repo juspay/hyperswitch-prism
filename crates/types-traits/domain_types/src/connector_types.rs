@@ -184,6 +184,7 @@ pub enum ConnectorEnum {
     Revpay,
     Fire,
     Kgp,
+    Ipay,
 }
 
 // snake case for enum variants
@@ -277,6 +278,7 @@ pub enum PayoutConnectorEnum {
     Trustly,
     GotymeSanlam,
     Mifinity,
+    Paysafe,
 }
 
 impl TryFrom<ConnectorEnum> for PayoutConnectorEnum {
@@ -296,6 +298,7 @@ impl TryFrom<ConnectorEnum> for PayoutConnectorEnum {
             ConnectorEnum::Truelayer => Ok(Self::Truelayer),
             ConnectorEnum::Trustly => Ok(Self::Trustly),
             ConnectorEnum::Mifinity => Ok(Self::Mifinity),
+            ConnectorEnum::Paysafe => Ok(Self::Paysafe),
             _ => Err(IntegrationError::InvalidDataFormat {
                 field_name: "connector",
                 context: IntegrationErrorContext::default(),
@@ -345,6 +348,7 @@ impl ForeignTryFrom<AuthType> for PayoutConnectorEnum {
             AuthType::Trustly(_) => Ok(Self::Trustly),
             AuthType::GotymeSanlam(_) => Ok(Self::GotymeSanlam),
             AuthType::Mifinity(_) => Ok(Self::Mifinity),
+            AuthType::Paysafe(_) => Ok(Self::Paysafe),
             _ => Err(error_stack::Report::new(
                 IntegrationError::InvalidDataFormat {
                     field_name: "connector",
@@ -6780,6 +6784,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Revpay(_) => Ok(Self::Payment(ConnectorEnum::Revpay)),
             AuthType::Fire(_) => Ok(Self::Payment(ConnectorEnum::Fire)),
             AuthType::Kgp(_) => Ok(Self::Payment(ConnectorEnum::Kgp)),
+            AuthType::Ipay(_) => Ok(Self::Payment(ConnectorEnum::Ipay)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),
             AuthType::TsysTransit(_) => Ok(Self::Payment(ConnectorEnum::TsysTransit)),
             AuthType::GlobalpaymentsRealex(_) => {

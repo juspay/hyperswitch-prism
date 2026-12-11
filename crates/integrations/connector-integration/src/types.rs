@@ -169,6 +169,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Payhound => Box::new(connectors::Payhound::<T>::new()),
             ConnectorEnum::Fire => Box::new(connectors::Fire::<T>::new()),
             ConnectorEnum::Kgp => Box::new(connectors::Kgp::<T>::new()),
+            ConnectorEnum::Ipay => Box::new(connectors::Ipay::<T>::new()),
         }
     }
 }
@@ -283,6 +284,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             PayoutConnectorEnum::GotymeSanlam => {
                 Box::new(payout_connectors::GotymeSanlamPayouts::<T>::new())
             }
+            PayoutConnectorEnum::Paysafe => Box::new(payout_connectors::PaysafePayouts::<T>::new()),
         }
     }
 }
