@@ -76,7 +76,7 @@ const _SECRET_STRING_FIELDS: Record<string, readonly string[]> = {
   CardDetailsWithNoCvc: ["cardNumber", "cardExpMonth", "cardExpYear", "cardHolderName"],
   CardDetails: ["cardNumber", "cardExpMonth", "cardExpYear", "cardCvc", "cardHolderName"],
   ProxyCardDetails: ["cardNumber", "cardExpMonth", "cardExpYear", "cardCvc", "cardHolderName"],
-  WalletProxyNetworkTokenDetails: ["applicationPrimaryAccountNumber", "expiryMonth", "expiryYear", "cryptogram", "eci"],
+  WalletProxyNetworkTokenDetails: ["applicationPrimaryAccountNumber", "expiryMonth", "expiryYear", "cryptogram", "eci", "deviceManufacturerIdentifier", "authMethod"],
   ApplePayDecryptedData: ["applicationPrimaryAccountNumber", "applicationExpirationMonth", "applicationExpirationYear", "deviceManufacturerIdentifier"],
   ApplePayCryptogramData: ["onlinePaymentCryptogram"],
   GooglePayDecryptedData: ["cardExpMonth", "cardExpYear", "applicationPrimaryAccountNumber", "cryptogram"],
