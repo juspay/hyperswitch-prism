@@ -5955,11 +5955,12 @@ message TsysSierraConfig {
   // 12-digit merchant number. Bytes 10-21.
   SecretString merchant_number = 1;
 
-  // Field 2 is held for gen_key: the 24-character GenKey from Gen2 terminal
-  // authentication (G3v049), needed only once Voltage encryption (G3v052) or
-  // Global Payments tokens (G3v053) are in play. Not required for a plain
-  // card-not-present authorization, so it is left out for now.
-  reserved 2;
+  // 24-character GenKey returned by Gen2 terminal authentication (transaction
+  // code TA). Global Payments require it in G3v049 on every request once the
+  // terminal has been authenticated, so when this is set the connector appends
+  // the group to each authorization. Obtain it once at onboarding and store it;
+  // re-running TA issues a new key and invalidates the previous one.
+  optional SecretString gen_key = 2;
 
   // ---- from merchant connector account metadata ----
 

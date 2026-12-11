@@ -79,6 +79,9 @@ fn pad_num(value: &str, width: usize) -> String {
 #[derive(Debug, Clone)]
 pub struct TsysSierraAuthType {
     pub merchant_number: Secret<String>,
+    /// Present once the terminal has been authenticated. Global Payments require
+    /// G3v049 on every request thereafter.
+    pub gen_key: Option<Secret<String>>,
     pub bin: String,
     pub store_number: String,
     pub terminal_number: String,
@@ -118,6 +121,7 @@ impl TryFrom<&ConnectorSpecificConfig> for TsysSierraAuthType {
         match config {
             ConnectorSpecificConfig::TsysSierra {
                 merchant_number,
+                gen_key,
                 bin,
                 store_number,
                 terminal_number,
@@ -135,6 +139,7 @@ impl TryFrom<&ConnectorSpecificConfig> for TsysSierraAuthType {
                 ..
             } => Ok(Self {
                 merchant_number: merchant_number.clone(),
+                gen_key: gen_key.clone(),
                 bin: bin.clone().ok_or_else(|| missing("bin"))?,
                 store_number: store_number
                     .clone()
@@ -240,6 +245,8 @@ pub struct TsysSierraAuthorizeRequest {
     pub moto_ecommerce_indicator: String,
     pub developer_id: String,
     pub application_id: String,
+    /// G3v049. Emitted only when the terminal has been authenticated.
+    pub gen_key: Option<Secret<String>>,
 }
 
 impl TsysSierraAuthorizeRequest {
@@ -329,6 +336,15 @@ impl TsysSierraAuthorizeRequest {
         body.extend_from_slice(pad(&self.application_id, 4).as_bytes());
         body.push(FS);
         body.push(FS);
+
+        // G3v049: the GenKey, 24 characters on an authorization request.
+        // Global Payments require this on every request once the terminal has
+        // been authenticated.
+        if let Some(key) = &self.gen_key {
+            open_group(&mut body, b"049");
+            body.extend_from_slice(key.peek().as_bytes());
+            body.push(FS);
+        }
 
         frame(body)
     }
@@ -500,6 +516,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             moto_ecommerce_indicator: "7".to_string(),
             developer_id: auth.developer_id,
             application_id: auth.application_id,
+            gen_key: auth.gen_key,
         })
     }
 }

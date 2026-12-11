@@ -777,6 +777,10 @@ pub enum ConnectorSpecificConfig {
     /// the merchant connector account metadata.
     TsysSierra {
         merchant_number: Secret<String>,
+        /// 24-character GenKey from Gen2 terminal authentication (G3v049).
+        /// Present once the terminal has been activated; the connector then
+        /// sends the group on every authorization.
+        gen_key: Option<Secret<String>>,
         bin: Option<String>,
         store_number: Option<String>,
         terminal_number: Option<String>,
@@ -3220,6 +3224,7 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
             }
             AuthType::TsysSierra(tsys_sierra) => Ok(Self::TsysSierra {
                 merchant_number: tsys_sierra.merchant_number.ok_or_else(err)?,
+                gen_key: tsys_sierra.gen_key,
                 bin: tsys_sierra.bin,
                 store_number: tsys_sierra.store_number,
                 terminal_number: tsys_sierra.terminal_number,
@@ -4839,6 +4844,7 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                 ConnectorEnum::TsysSierra => match auth {
                     ConnectorAuthType::HeaderKey { api_key } => Ok(Self::TsysSierra {
                         merchant_number: api_key.clone(),
+                        gen_key: None,
                         bin: None,
                         store_number: None,
                         terminal_number: None,
