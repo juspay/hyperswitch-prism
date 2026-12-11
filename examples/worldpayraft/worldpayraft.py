@@ -137,7 +137,10 @@ def _build_proxy_setup_recurring_request():
             card_network=payment_methods_pb2.CardNetwork.Value("VISA"),
         ),
         address=payment_pb2.PaymentAddress(
-            billing_address=common_types_pb2.Address(),
+            billing_address=common_types_pb2.Address(
+                line1=payment_methods_pb2.SecretString(value="123 Main St"),
+                zip_code=payment_methods_pb2.SecretString(value="98101"),
+            ),
         ),
         customer_acceptance=payment_pb2.CustomerAcceptance(
             acceptance_type=payment_pb2.AcceptanceType.Value("OFFLINE"),  # Type of acceptance (e.g., online, offline).
@@ -228,7 +231,10 @@ def _build_setup_recurring_request():
             ),
         ),
         address=payment_pb2.PaymentAddress(  # Address Information.
-            billing_address=common_types_pb2.Address(),
+            billing_address=common_types_pb2.Address(
+                line1=payment_methods_pb2.SecretString(value="123 Main St"),
+                zip_code=payment_methods_pb2.SecretString(value="98101"),
+            ),
         ),
         auth_type=payment_pb2.AuthenticationType.Value("NO_THREE_DS"),  # Type of authentication to be used.
         enrolled_for_3ds=False,  # Indicates if the customer is enrolled for 3D Secure.
