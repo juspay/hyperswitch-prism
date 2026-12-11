@@ -406,6 +406,7 @@ pub struct Connectors {
     pub trustpayments: ConnectorParams,
     pub globalpay: ConnectorParams,
     pub nuvei: ConnectorParams,
+    pub eron: ConnectorParams,
     pub iatapay: ConnectorParams,
     pub jpmorgan: ConnectorParams,
     pub nmi: ConnectorParams,
@@ -691,6 +692,9 @@ impl Connectors {
             }
             ConnectorEnum::Novalnet => {
                 patched.novalnet.apply(params_patch);
+            }
+            ConnectorEnum::Eron => {
+                patched.eron.apply(params_patch);
             }
             ConnectorEnum::Nuvei => {
                 patched.nuvei.apply(params_patch);
@@ -1040,6 +1044,7 @@ impl Connectors {
             third_base_url: Some(urls.third_base_url.clone()),
         };
         match connector {
+            PayoutConnectorEnum::Eron => patched.eron.apply(params_patch),
             PayoutConnectorEnum::Nuvei => patched.nuvei.apply(params_patch),
             PayoutConnectorEnum::Checkout => patched.checkout.apply(params_patch),
             PayoutConnectorEnum::Loonio => patched.loonio.apply(params_patch),
@@ -3635,6 +3640,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             }
             grpc_api_types::payments::PaymentMethodType::Pix => Ok(PaymentMethodType::Pix),
             grpc_api_types::payments::PaymentMethodType::Ted => Ok(PaymentMethodType::Ted),
+            grpc_api_types::payments::PaymentMethodType::Tes => Ok(PaymentMethodType::Tes),
             grpc_api_types::payments::PaymentMethodType::PaySafeCard => {
                 Ok(PaymentMethodType::PaySafeCard)
             }
@@ -10968,6 +10974,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::Ach => Ok(Self::BankTransfer),
             grpc_api_types::payments::PaymentMethodType::Sepa => Ok(Self::BankTransfer),
             grpc_api_types::payments::PaymentMethodType::Bacs => Ok(Self::BankTransfer),
+            grpc_api_types::payments::PaymentMethodType::Tes => Ok(Self::BankTransfer),
 
             grpc_api_types::payments::PaymentMethodType::ClassicReward => Ok(Self::Reward),
             grpc_api_types::payments::PaymentMethodType::Evoucher => Ok(Self::Reward),

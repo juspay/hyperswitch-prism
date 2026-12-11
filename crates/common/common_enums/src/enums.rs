@@ -1652,6 +1652,7 @@ pub enum PaymentMethodType {
     Payhere,
     QwikcilverWallet,
     Ted,
+    Tes,
 }
 
 impl PaymentMethodType {

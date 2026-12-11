@@ -29,6 +29,8 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde_json::Value;
 use std::{collections::HashMap, str::FromStr};
 pub use xml_utils::preprocess_xml_response_bytes;
+pub mod url_utils;
+pub mod validation;
 
 type Error = Report<IntegrationError>;
 use common_enums::enums;
@@ -265,6 +267,29 @@ pub fn amount_conversion_ctx(
         format!("{flow}: amount={minor_amount:?}, currency={currency}"),
         "Send the amount in minor units for that ISO currency (e.g. cents for USD), ensure the currency is enabled for this connector, and keep the value within the connector's allowed range."
             .to_string(),
+    )
+}
+
+/// Encode a major-unit JSON number without floating-point rounding.
+/// Zero-decimal currencies remain integers; other currencies use exactly two
+/// decimals. The converter rejects amounts that cannot be represented exactly.
+pub fn amount_to_json_number(money: &Money) -> Result<Box<serde_json::value::RawValue>, Error> {
+    let major = domain_types::utils::convert_amount(
+        &common_utils::types::StringMajorUnitWithTwoDecimalsForConnector,
+        money,
+    )?;
+    let number = if money.currency().is_zero_decimal_currency() {
+        money.amount().get_amount_as_i64().to_string()
+    } else {
+        major.as_str().to_owned()
+    };
+    serde_json::value::RawValue::from_string(number).change_context(
+        IntegrationError::RequestEncodingFailed {
+            context: integration_ctx(
+                "Could not serialize the major-unit amount as a JSON number",
+                "Supply an amount representable in at most two decimal places",
+            ),
+        },
     )
 }
 

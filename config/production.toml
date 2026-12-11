@@ -169,6 +169,8 @@ paypal.base_url = "https://api-m.paypal.com/"
 paysafe.base_url = "https://api.paysafe.com/paymenthub/"
 billwerk.base_url = "https://api.reepay.com/"
 billwerk.secondary_base_url = "https://card.reepay.com/"
+# Eron will provide the production base URL. Set it here once received.
+eron.base_url = ""
 nuvei.base_url = "https://secure.safecharge.com/ppp/api/v1"
 worldpayxml.base_url = "https://secure.worldpay.com/jsp/merchant/xml/paymentService.jsp"
 tsys.base_url = "https://gateway.transit-pass.com/"

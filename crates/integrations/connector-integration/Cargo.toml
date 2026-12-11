@@ -12,7 +12,7 @@ common_utils = { path = "../../common/common_utils", package = "ucs_common_utils
 interfaces = { path = "../../types-traits/interfaces" }
 hyperswitch_masking = { version = "0.0.1", default-features = false, features = ["alloc", "serde", "time"] }
 serde = { workspace = true }
-serde_json = { workspace = true, features = ["preserve_order"] }
+serde_json = { workspace = true, features = ["preserve_order", "raw_value"] }
 serde_qs = "0.12.0"
 serde_urlencoded = "0.7.1"
 serde_with = "3.21.0"

@@ -957,5 +957,11 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             password: p(),
             base_url: None,
         },
+        ConnectorEnum::Eron => ConnectorSpecificConfig::Eron {
+            api_key: k(),
+            passphrase: p(),
+            api_secret: s(),
+            base_url: None,
+        },
     }
 }

@@ -112,6 +112,7 @@ pub enum ConnectorEnum {
     Redsys,
     Globalpay,
     Nuvei,
+    Eron,
     Iatapay,
     Imerchantsolutions,
     Nmi,
@@ -265,6 +266,7 @@ pub enum AuthenticatorConnectorEnum {
 pub enum PayoutConnectorEnum {
     Checkout,
     Nuvei,
+    Eron,
     Loonio,
     Paypal,
     Itaubank,
@@ -286,6 +288,7 @@ impl TryFrom<ConnectorEnum> for PayoutConnectorEnum {
 
     fn try_from(value: ConnectorEnum) -> Result<Self, Self::Error> {
         match value {
+            ConnectorEnum::Eron => Ok(Self::Eron),
             ConnectorEnum::Nuvei => Ok(Self::Nuvei),
             ConnectorEnum::Checkout => Ok(Self::Checkout),
             ConnectorEnum::Loonio => Ok(Self::Loonio),
@@ -333,6 +336,7 @@ impl ForeignTryFrom<AuthType> for PayoutConnectorEnum {
 
     fn foreign_try_from(config: AuthType) -> Result<Self, error_stack::Report<Self::Error>> {
         match config {
+            AuthType::Eron(_) => Ok(Self::Eron),
             AuthType::Nuvei(_) => Ok(Self::Nuvei),
             AuthType::Checkout(_) => Ok(Self::Checkout),
             AuthType::Paypal(_) => Ok(Self::Paypal),
@@ -6673,6 +6677,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Nmi(_) => Ok(Self::Payment(ConnectorEnum::Nmi)),
             AuthType::Noon(_) => Ok(Self::Payment(ConnectorEnum::Noon)),
             AuthType::Novalnet(_) => Ok(Self::Payment(ConnectorEnum::Novalnet)),
+            AuthType::Eron(_) => Ok(Self::Payment(ConnectorEnum::Eron)),
             AuthType::Nuvei(_) => Ok(Self::Payment(ConnectorEnum::Nuvei)),
             AuthType::Paybox(_) => Ok(Self::Payment(ConnectorEnum::Paybox)),
             AuthType::Payme(_) => Ok(Self::Payment(ConnectorEnum::Payme)),
