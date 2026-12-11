@@ -27,7 +27,7 @@ use error_stack::ResultExt;
 use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
-use crate::{connectors::d24::D24RouterData, types::ResponseRouterData};
+use crate::{connectors::eron::EronRouterData, types::ResponseRouterData};
 
 mod common;
 mod psync;
@@ -39,14 +39,15 @@ pub use psync::*;
 pub use refund::*;
 pub use rsync::*;
 
-/// The Directa24 `payment_method` codes this integration can emit.
+/// The Eron `payment_method` codes this integration can emit.
 ///
-/// Directa24's own catalogue of method codes is an open, per-country set
+/// Eron's own catalogue of method codes is an open, per-country set
 /// published on its coverage page — but that is not what this enum models. It
 /// models only the codes *this connector emits*, which is a closed set:
 ///
-/// * WebPay (Transbank, Chile) — `PaymentMethodData::CardRedirect(Webpay {})`.
-/// * The Mexican and Brazilian methods whose Directa24 payment type is
+/// * WebPay (Transbank, Chile) — `PaymentMethodData::CardRedirect(Webpay {})`,
+///   or the generic `CardRedirect(CardRedirect {})` that Hyperswitch sends.
+/// * The Mexican and Brazilian methods whose Eron payment type is
 ///   `BANK_TRANSFER` **and** that need no `reported_info` —
 ///   `PaymentMethodData::BankTransfer(LocalBankTransfer { .. })`. Tech spec
 ///   §"Per-country bank payment-method codes": only `BANK_TRANSFER`-typed
@@ -56,11 +57,11 @@ pub use rsync::*;
 ///   option a). Chile has no `BANK_TRANSFER`-typed method at all.
 ///
 /// The wire code is declared once per variant with `#[strum(serialize = ..)]`:
-/// [`D24PaymentMethod::code`] and `Serialize` both read it, so WebPay still
+/// [`EronPaymentMethod::code`] and `Serialize` both read it, so WebPay still
 /// serializes as `"WP"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, strum::IntoStaticStr)]
 #[serde(into = "&'static str")]
-pub enum D24PaymentMethod {
+pub enum EronPaymentMethod {
     /// Chile, card redirect.
     #[strum(serialize = "WP")]
     Webpay,
@@ -98,8 +99,8 @@ pub enum D24PaymentMethod {
     MercadoPago,
 }
 
-impl D24PaymentMethod {
-    /// The Directa24 `payment_method` code sent on `POST /v3/deposits`.
+impl EronPaymentMethod {
+    /// The Eron `payment_method` code sent on `POST /v3/deposits`.
     pub fn code(self) -> &'static str {
         self.into()
     }
@@ -174,15 +175,15 @@ impl D24PaymentMethod {
         }
     }
 
-    /// Resolves the Directa24 bank-transfer code for a `LocalBankTransfer`
+    /// Resolves the Eron bank-transfer code for a `LocalBankTransfer`
     /// (UNDECIDED #1, options a + b).
     ///
-    /// `LocalBankTransfer.bank_code`, when present, is read as the Directa24
+    /// `LocalBankTransfer.bank_code`, when present, is read as the Eron
     /// method code and validated against the closed per-country allow-list.
     /// When absent, the country's default is used: SPEI (`SE`) for Mexico and
     /// Pix (`IX`) for Brazil — the methods of the spec's own bank-transfer
     /// request/response examples. Anything else fails locally rather than as an
-    /// opaque `401 PAYMENT_METHOD_NOT_FOUND` from Directa24.
+    /// opaque `401 PAYMENT_METHOD_NOT_FOUND` from Eron.
     fn from_local_bank_transfer(
         bank_code: Option<&str>,
         country: CountryAlpha2,
@@ -198,10 +199,10 @@ impl D24PaymentMethod {
                 // parentheses — never a sentence that already says "not supported".
                 _ => Err(error_stack::report!(IntegrationError::NotSupported {
                     message: format!(
-                        "LocalBankTransfer in billing country {country} (Directa24 bank \
+                        "LocalBankTransfer in billing country {country} (Eron bank \
                          transfer is offered in MX and BR only)"
                     ),
-                    connector: "d24",
+                    connector: "eron",
                     context: IntegrationErrorContext::default(),
                 })),
             };
@@ -223,10 +224,10 @@ impl D24PaymentMethod {
                     "LocalBankTransfer bank_code {code:?} in billing country {country} \
                      (accepted codes: MX SE, COD, BM, STS, AF, BQL; BR IX, I, NU, ME)"
                 ),
-                connector: "d24",
+                connector: "eron",
                 context: IntegrationErrorContext {
                     suggested_action: Some(
-                        "Send one of the accepted Directa24 bank-transfer codes for the \
+                        "Send one of the accepted Eron bank-transfer codes for the \
                          billing country, or omit bank_code to use SPEI (MX) or Pix (BR). \
                          BANK_DEPOSIT methods and methods that require reported_info (such \
                          as BB or B) cannot be requested through LocalBankTransfer."
@@ -239,18 +240,25 @@ impl D24PaymentMethod {
     }
 }
 
-impl TryFrom<&CardRedirectData> for D24PaymentMethod {
+impl TryFrom<&CardRedirectData> for EronPaymentMethod {
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(card_redirect_data: &CardRedirectData) -> Result<Self, Self::Error> {
         match card_redirect_data {
-            CardRedirectData::Webpay {} => Ok(Self::Webpay),
+            // WebPay is the only card-redirect product Eron offers, so the
+            // generic `CardRedirect {}` marker resolves to it unambiguously.
+            // Hyperswitch has no `Webpay` card-redirect variant: its Eron
+            // configuration enables `card_redirect` / `card_redirect`, which
+            // reaches UCS as `CardRedirect {}`. Rejecting it would make WebPay
+            // unreachable from Hyperswitch. Guard 2 still pins the payment to a
+            // Chilean billing address and CLP/USD.
+            CardRedirectData::Webpay {} | CardRedirectData::CardRedirect {} => Ok(Self::Webpay),
             CardRedirectData::Knet {}
             | CardRedirectData::Benefit {}
-            | CardRedirectData::MomoAtm {}
-            | CardRedirectData::CardRedirect {} => {
+            | CardRedirectData::MomoAtm {} => {
                 Err(error_stack::report!(IntegrationError::NotImplemented(
-                    "Directa24 only supports PaymentMethodData::CardRedirect(Webpay {})"
+                    "Eron only supports PaymentMethodData::CardRedirect(Webpay {}) or \
+                     the generic CardRedirect {} (both sent as WebPay)"
                         .to_string(),
                     IntegrationErrorContext::default(),
                 )))
@@ -273,7 +281,7 @@ impl TryFrom<&CardRedirectData> for D24PaymentMethod {
 /// does (UNDECIDED #2, option b for MX / option a for CL and BR).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum D24DocumentType {
+pub enum EronDocumentType {
     Rut,
     Cpf,
     Cnpj,
@@ -283,34 +291,37 @@ pub enum D24DocumentType {
 // AUTH
 // =============================================================================
 
-/// Directa24 Deposits v3 credentials.
+/// Eron Deposits v3 credentials.
 ///
-/// * `api_key`    — the deposit (write) **API Key**. Sent verbatim as `X-Login`
-///   on `POST /v3/deposits` and is the second component of the signed string.
-/// * `key1`       — the **read-only API Key**. `X-Login` on the read-only `GET`
-///   endpoints (PSync).
+/// * `api_key`    — the merchant **API Key**. Sent verbatim as `X-Login` on
+///   every call — `POST /v3/deposits`, `GET /v3/deposits/{id}`,
+///   `POST /v3/refunds` and `GET /v3/refunds/{id}` — and is the second
+///   component of the signed string.
 /// * `api_secret` — the **API Signature**. HMAC-SHA256 key; never transmitted.
-///   D24 issues a single signature that covers both API Keys.
+///
+/// `ConnectorSpecificConfig::Eron::key1` (the read-only API Key) is
+/// deliberately not read. Eron's read-only key is a `Bearer` token for
+/// endpoints such as `/v3/exchange_rates`; the deposit and refund status
+/// endpoints reject it as `X-Login` with `401 {code: 100, INVALID_CREDENTIALS}`
+/// whatever it is signed with. Their documentation names the merchant
+/// "X-Login API Key" for both status endpoints.
 #[derive(Debug, Clone)]
-pub struct D24AuthType {
+pub struct EronAuthType {
     pub api_key: Secret<String>,
-    pub key1: Secret<String>,
     pub api_secret: Secret<String>,
 }
 
-impl TryFrom<&ConnectorSpecificConfig> for D24AuthType {
+impl TryFrom<&ConnectorSpecificConfig> for EronAuthType {
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
         match auth_type {
-            ConnectorSpecificConfig::D24 {
+            ConnectorSpecificConfig::Eron {
                 api_key,
-                key1,
                 api_secret,
                 ..
             } => Ok(Self {
                 api_key: api_key.to_owned(),
-                key1: key1.to_owned(),
                 api_secret: api_secret.to_owned(),
             }),
             _ => Err(error_stack::report!(
@@ -330,12 +341,12 @@ impl TryFrom<&ConnectorSpecificConfig> for D24AuthType {
 /// deposit status. Untagged so one type covers both.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
-pub enum D24ErrorDetails {
+pub enum EronErrorDetails {
     Many(Vec<String>),
     One(String),
 }
 
-impl D24ErrorDetails {
+impl EronErrorDetails {
     fn joined(&self) -> Option<String> {
         match self {
             Self::Many(details) if details.is_empty() => None,
@@ -355,11 +366,11 @@ impl D24ErrorDetails {
 /// untyped `Value` and stringified only when the ErrorResponse is built.
 /// `description` / `message` are the two spellings of the same field.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct D24ErrorBody {
+pub struct EronErrorBody {
     pub code: Option<serde_json::Value>,
     pub description: Option<String>,
     pub message: Option<String>,
-    pub details: Option<D24ErrorDetails>,
+    pub details: Option<EronErrorDetails>,
     #[serde(rename = "type")]
     pub error_type: Option<String>,
     /// KYC rejections (`303 USER_REJECTED_KYC_CHECK`) carry the fraud reason
@@ -379,7 +390,7 @@ fn json_scalar_to_string(value: &serde_json::Value) -> String {
     }
 }
 
-impl D24ErrorBody {
+impl EronErrorBody {
     pub fn code_string(&self) -> Option<String> {
         self.code.as_ref().map(json_scalar_to_string)
     }
@@ -415,7 +426,7 @@ impl D24ErrorBody {
     }
 }
 
-/// Directa24 answers with two structurally different error envelopes on the
+/// Eron answers with two structurally different error envelopes on the
 /// same connector:
 ///
 /// * `POST /v3/deposits` → flat `{code: integer, description, details: [string]}`
@@ -423,18 +434,18 @@ impl D24ErrorBody {
 ///   `{"error": {code: string, message, details: string|null}}`
 ///
 /// `build_error_response` is a single shared `ConnectorCommon` method, so both
-/// must parse. `Nested` is listed first because every field of `D24ErrorBody`
+/// must parse. `Nested` is listed first because every field of `EronErrorBody`
 /// is optional — `Flat` would otherwise swallow the nested envelope and produce
 /// an all-`None` error.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
-pub enum D24ErrorResponse {
-    Nested { error: D24ErrorBody },
-    Flat(D24ErrorBody),
+pub enum EronErrorResponse {
+    Nested { error: EronErrorBody },
+    Flat(EronErrorBody),
 }
 
-impl D24ErrorResponse {
-    pub fn body(&self) -> &D24ErrorBody {
+impl EronErrorResponse {
+    pub fn body(&self) -> &EronErrorBody {
         match self {
             Self::Nested { error } => error,
             Self::Flat(error) => error,
@@ -446,7 +457,7 @@ impl D24ErrorResponse {
 // REQUEST
 // =============================================================================
 
-/// `POST {base}/v3/deposits` — Directa24 "OneShot" deposit creation for the
+/// `POST {base}/v3/deposits` — Eron "OneShot" deposit creation for the
 /// WebPay (`WP`) redirect method and for local bank transfers (`SE`, `IX`, ...).
 /// Field names are snake_case exactly as documented; `amount` is a JSON
 /// **number in major units**.
@@ -455,14 +466,14 @@ impl D24ErrorResponse {
 /// Transbank collects the card details and runs its own authentication; a bank
 /// transfer is pushed by the customer from their own bank.
 #[derive(Debug, Serialize)]
-pub struct D24PaymentsRequest {
+pub struct EronPaymentsRequest {
     pub country: CountryAlpha2,
     pub amount: FloatMajorUnit,
     pub currency: Currency,
     pub invoice_id: String,
-    pub payer: D24Payer,
-    /// Serializes as the Directa24 method code (`"WP"`, `"SE"`, `"IX"`, ...).
-    pub payment_method: D24PaymentMethod,
+    pub payer: EronPayer,
+    /// Serializes as the Eron method code (`"WP"`, `"SE"`, `"IX"`, ...).
+    pub payment_method: EronPaymentMethod,
     /// Always sent for WebPay: it is a mandatory redirect, and
     /// `get_router_return_url()` fails the request locally rather than letting
     /// a deposit be created that the customer cannot return from. For bank
@@ -479,34 +490,34 @@ pub struct D24PaymentsRequest {
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
-    // `notification_url` is deliberately NOT sent. Directa24 webhooks are out
+    // `notification_url` is deliberately NOT sent. Eron webhooks are out
     // of scope for this integration and `IncomingWebhook` is an empty impl, so
-    // supplying the URL would make D24 POST deposit-status notifications at an
+    // supplying the URL would make Eron POST deposit-status notifications at an
     // endpoint that cannot parse them — pure noise in the merchant's webhook
     // log. Status is resolved by PSync instead. Add this field together with a
     // real `IncomingWebhook` implementation, not before.
 }
 
 #[derive(Debug, Serialize)]
-pub struct D24Payer {
+pub struct EronPayer {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     pub document: Secret<String>,
     /// Always present for WebPay (`RUT`) and Brazil (`CPF`/`CNPJ`); omitted for
-    /// Mexico — see [`D24DocumentType`].
+    /// Mexico — see [`EronDocumentType`].
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub document_type: Option<D24DocumentType>,
+    pub document_type: Option<EronDocumentType>,
     pub email: Email,
     pub first_name: Secret<String>,
     pub last_name: Secret<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phone: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub address: Option<D24PayerAddress>,
+    pub address: Option<EronPayerAddress>,
 }
 
 #[derive(Debug, Serialize)]
-pub struct D24PayerAddress {
+pub struct EronPayerAddress {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub street: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -517,7 +528,7 @@ pub struct D24PayerAddress {
     pub zip_code: Option<Secret<String>>,
 }
 
-/// A customer document that fails Directa24's format rule for the billing
+/// A customer document that fails Eron's format rule for the billing
 /// country. The cause goes into `additional_context`, so a bad CPF, a bad CNPJ
 /// and a malformed Mexican document stay distinguishable at the gRPC boundary
 /// instead of collapsing into one bare `InvalidDataFormat`. The document number
@@ -527,7 +538,7 @@ fn invalid_payer_document(reason: String) -> error_stack::Report<IntegrationErro
         field_name: "payer.document",
         context: IntegrationErrorContext {
             suggested_action: Some(
-                "Send customer_document_details.document_number in the format Directa24 \
+                "Send customer_document_details.document_number in the format Eron \
                  accepts for the billing country: BR CPF (11 digits) or CNPJ (14 digits) with \
                  valid check digits, separators allowed; MX 7-18 letters and digits."
                     .to_string(),
@@ -541,9 +552,9 @@ fn invalid_payer_document(reason: String) -> error_stack::Report<IntegrationErro
 /// Brazil: separators stripped, check digits validated.
 fn brazilian_payer_document(
     document: &CustomerDocumentDetails,
-    document_type: D24DocumentType,
+    document_type: EronDocumentType,
     label: &str,
-) -> Result<(Option<D24DocumentType>, Secret<String>), error_stack::Report<IntegrationError>> {
+) -> Result<(Option<EronDocumentType>, Secret<String>), error_stack::Report<IntegrationError>> {
     let digits: String = document
         .document_number
         .peek()
@@ -560,7 +571,7 @@ fn brazilian_payer_document(
     Ok((Some(document_type), Secret::new(digits)))
 }
 
-/// Maps the UCS customer document onto Directa24's `payer.document` /
+/// Maps the UCS customer document onto Eron's `payer.document` /
 /// `payer.document_type` pair for the billing country, normalising and
 /// validating the number locally (tech spec §"Country specifications").
 ///
@@ -574,25 +585,25 @@ fn brazilian_payer_document(
 ///
 /// Every other combination is rejected locally: sending it would only come back
 /// as `411 INVALID_USER_DOCUMENT` or a `201` bean-validation error.
-fn d24_payer_document(
+fn eron_payer_document(
     document: &CustomerDocumentDetails,
     country: CountryAlpha2,
-) -> Result<(Option<D24DocumentType>, Secret<String>), error_stack::Report<IntegrationError>> {
+) -> Result<(Option<EronDocumentType>, Secret<String>), error_stack::Report<IntegrationError>> {
     match (document.document_type, country) {
         (DocumentKind::Other, CountryAlpha2::CL) => Ok((
-            Some(D24DocumentType::Rut),
+            Some(EronDocumentType::Rut),
             crate::utils::validate_and_normalize_chilean_rut(&document.document_number)?,
         )),
         (DocumentKind::Cpf, CountryAlpha2::BR) => {
-            brazilian_payer_document(document, D24DocumentType::Cpf, "CPF")
+            brazilian_payer_document(document, EronDocumentType::Cpf, "CPF")
         }
         (DocumentKind::Cnpj, CountryAlpha2::BR) => {
-            brazilian_payer_document(document, D24DocumentType::Cnpj, "CNPJ")
+            brazilian_payer_document(document, EronDocumentType::Cnpj, "CNPJ")
         }
         (DocumentKind::Other, CountryAlpha2::MX) => {
             let normalized = document.document_number.peek().trim().to_ascii_uppercase();
             // Characters, not bytes: the error message below reports the same
-            // unit, and Directa24 documents the limit as a character count.
+            // unit, and Eron documents the limit as a character count.
             let length = normalized.chars().count();
             if !(7..=18).contains(&length) || !normalized.chars().all(|c| c.is_ascii_alphanumeric())
             {
@@ -605,14 +616,14 @@ fn d24_payer_document(
         }
         (kind, country) => Err(error_stack::report!(IntegrationError::NotSupported {
             message: format!("customer document type {kind:?} for billing country {country}"),
-            connector: "d24",
+            connector: "eron",
             context: IntegrationErrorContext::default(),
         })),
     }
 }
 
 /// `payer.id` is constrained to `^[A-Za-z0-9]*$` (max 128). UCS customer ids may
-/// contain separators, so anything that does not fit is dropped — D24 then
+/// contain separators, so anything that does not fit is dropped — Eron then
 /// autogenerates the payer id.
 fn sanitize_payer_id(customer_id: Option<String>) -> Option<String> {
     customer_id.filter(|id| {
@@ -623,33 +634,33 @@ fn sanitize_payer_id(customer_id: Option<String>) -> Option<String> {
 /// `language` is ISO 639-1, length 2, one of `es`, `en`, `pt`, `ja` (tech spec
 /// §"Request Parameters — top level"). `browser_info.language` carries a BCP 47
 /// tag such as `es-MX`, so only its primary subtag is sent, and only when
-/// Directa24 supports it — the field is optional, so anything else is omitted
+/// Eron supports it — the field is optional, so anything else is omitted
 /// rather than rejected.
-fn d24_language(language: Option<String>) -> Option<String> {
+fn eron_language(language: Option<String>) -> Option<String> {
     language.and_then(|tag| {
         let primary = tag.split(['-', '_']).next()?.trim().to_ascii_lowercase();
         matches!(primary.as_str(), "es" | "en" | "pt" | "ja").then_some(primary)
     })
 }
 
-/// Directa24 caps `description` at 100 characters (tech spec §"Request
+/// Eron caps `description` at 100 characters (tech spec §"Request
 /// Parameters — top level"). It is display text shown to the customer, carrying
 /// no identity and no routing meaning, so an over-long merchant description is
-/// truncated rather than forwarded — forwarding it would make D24 reject the
+/// truncated rather than forwarded — forwarding it would make Eron reject the
 /// whole deposit with a `201` bean-validation error. Same rule as the refund
 /// `comments` below.
-const D24_DESCRIPTION_MAX_LEN: usize = 100;
+const ERON_DESCRIPTION_MAX_LEN: usize = 100;
 
-fn d24_description(description: Option<&str>) -> Option<String> {
+fn eron_description(description: Option<&str>) -> Option<String> {
     description.and_then(|description| {
-        let truncated: String = description.chars().take(D24_DESCRIPTION_MAX_LEN).collect();
+        let truncated: String = description.chars().take(ERON_DESCRIPTION_MAX_LEN).collect();
         (!truncated.is_empty()).then_some(truncated)
     })
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
-        D24RouterData<
+        EronRouterData<
             RouterDataV2<
                 Authorize,
                 PaymentFlowData,
@@ -658,12 +669,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             >,
             T,
         >,
-    > for D24PaymentsRequest
+    > for EronPaymentsRequest
 {
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(
-        item: D24RouterData<
+        item: EronRouterData<
             RouterDataV2<
                 Authorize,
                 PaymentFlowData,
@@ -679,15 +690,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // --- Guard 1: payment method -----------------------------------------
         // WebPay is a hosted redirect — Transbank collects the card details on
         // its own page, so the only representable domain shape is the empty
-        // `Webpay` marker. No card data may reach this endpoint. The generic
-        // `CardRedirect {}` marker is deliberately *not* accepted: the wire code
-        // is chosen from the domain variant, so an unnamed redirect has no code.
+        // `Webpay` marker (or the generic `CardRedirect {}` marker, which is
+        // how Hyperswitch sends it). No card data may reach this endpoint.
         //
         // A local bank transfer carries no country and at most a `bank_code`,
-        // so its Directa24 code is resolved together with the billing country.
+        // so its Eron code is resolved together with the billing country.
         let payment_method = match &request.payment_method_data {
             PaymentMethodData::CardRedirect(card_redirect_data) => {
-                D24PaymentMethod::try_from(card_redirect_data)?
+                EronPaymentMethod::try_from(card_redirect_data)?
             }
             PaymentMethodData::BankTransfer(bank_transfer_data) => {
                 match bank_transfer_data.deref() {
@@ -696,7 +706,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             .resource_common_data
                             .get_billing_address()?
                             .get_country()?;
-                        D24PaymentMethod::from_local_bank_transfer(bank_code.as_deref(), country)?
+                        EronPaymentMethod::from_local_bank_transfer(bank_code.as_deref(), country)?
                     }
                     BankTransferData::AchBankTransfer {}
                     | BankTransferData::SepaBankTransfer {}
@@ -716,7 +726,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     | BankTransferData::InstantBankTransferPoland {}
                     | BankTransferData::IndonesianBankTransfer { .. } => {
                         return Err(error_stack::report!(IntegrationError::NotImplemented(
-                            "Directa24 only supports \
+                            "Eron only supports \
                              PaymentMethodData::BankTransfer(LocalBankTransfer { .. }) among \
                              bank transfers"
                                 .to_string(),
@@ -727,7 +737,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
             _ => {
                 return Err(error_stack::report!(IntegrationError::NotImplemented(
-                    "Directa24 only supports PaymentMethodData::CardRedirect(Webpay {}) and \
+                    "Eron only supports PaymentMethodData::CardRedirect(Webpay {}) or the \
+                     generic CardRedirect {} (both sent as WebPay), and \
                      PaymentMethodData::BankTransfer(LocalBankTransfer { .. }) — no card data \
                      is sent to /v3/deposits"
                         .to_string(),
@@ -750,7 +761,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     name = payment_method.name(),
                     code = payment_method.code(),
                 ),
-                connector: "d24",
+                connector: "eron",
                 context: IntegrationErrorContext::default(),
             }));
         }
@@ -766,17 +777,17 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     payment_method.name(),
                     payment_method.code(),
                 ),
-                connector: "d24",
+                connector: "eron",
                 context: IntegrationErrorContext::default(),
             }));
         }
 
         // --- Guard 4: capture method -----------------------------------------
-        // Directa24 documents no capture endpoint at all — deposits are
-        // sale-only. Reject a manual-capture request before it reaches D24.
+        // Eron documents no capture endpoint at all — deposits are
+        // sale-only. Reject a manual-capture request before it reaches Eron.
         if !request.is_auto_capture() {
             return Err(error_stack::report!(IntegrationError::NotImplemented(
-                "manual capture is not supported by Directa24 (no capture endpoint)".to_string(),
+                "manual capture is not supported by Eron (no capture endpoint)".to_string(),
                 IntegrationErrorContext::default(),
             )));
         }
@@ -784,7 +795,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = utils::convert_amount(item.connector.amount_converter, &request.money)?;
 
         let document = request.get_customer_document_details()?;
-        let (document_type, document_number) = d24_payer_document(&document, country)?;
+        let (document_type, document_number) = eron_payer_document(&document, country)?;
 
         let payer_address = {
             let street = billing.get_optional_line1();
@@ -800,7 +811,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 billing.get_zip()?;
             }
             if street.is_some() || city.is_some() || state.is_some() || zip_code.is_some() {
-                Some(D24PayerAddress {
+                Some(EronPayerAddress {
                     street,
                     city,
                     state,
@@ -811,7 +822,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
         };
 
-        // UCS carries a single return URL; D24 wants three. All three land back
+        // UCS carries a single return URL; Eron wants three. All three land back
         // on the same HS redirect-sync endpoint, which is what triggers PSync.
         //
         // WebPay: required, not optional. It is a mandatory redirect; dropping
@@ -837,7 +848,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     .resource_common_data
                     .connector_request_reference_id,
             ),
-            payer: D24Payer {
+            payer: EronPayer {
                 id: sanitize_payer_id(
                     request
                         .customer_id
@@ -861,8 +872,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             back_url: return_url.clone(),
             error_url: return_url,
             client_ip: request.get_ip_address_as_optional(),
-            description: d24_description(router_data.resource_common_data.description.as_deref()),
-            language: d24_language(request.get_optional_language_from_browser_info()),
+            description: eron_description(router_data.resource_common_data.description.as_deref()),
+            language: eron_language(request.get_optional_language_from_browser_info()),
         })
     }
 }
@@ -876,7 +887,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 /// decision is driven off `redirect_url`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum D24CheckoutType {
+pub enum EronCheckoutType {
     Hosted,
     OneShot,
     #[serde(other)]
@@ -891,17 +902,17 @@ pub enum D24CheckoutType {
 /// arrives as an HTTP 400 (handled by `build_error_response`) or later as
 /// `DECLINED` on PSync. `AttemptStatus::Charged` is therefore unreachable here.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct D24PaymentsResponse {
+pub struct EronPaymentsResponse {
     pub deposit_id: i64,
-    pub checkout_type: Option<D24CheckoutType>,
+    pub checkout_type: Option<EronCheckoutType>,
     pub redirect_url: Option<url::Url>,
     /// Whether the checkout page may be embedded in an iframe.
     pub iframe: Option<bool>,
-    /// Directa24's payer id. Never read; `Secret` like `D24SyncResponse::user_id`.
+    /// Eron's payer id. Never read; `Secret` like `EronSyncResponse::user_id`.
     pub user_id: Option<Secret<String>>,
     pub merchant_invoice_id: Option<String>,
     /// ONE_SHOT only: the payment instructions for the chosen method.
-    pub payment_info: Option<D24PaymentInfo>,
+    pub payment_info: Option<EronPaymentInfo>,
 }
 
 /// `payment_info` of a ONE_SHOT `201` (tech spec §"Response 201 — Created
@@ -912,7 +923,7 @@ pub struct D24PaymentsResponse {
 ///
 /// * `type` is informational only: the spec documents SPEI and Pix with both
 ///   `VOUCHER` and `BANK_TRANSFER`, so nothing branches on it, and an
-///   unannounced value degrades to [`D24PaymentInfoType::Unknown`].
+///   unannounced value degrades to [`EronPaymentInfoType::Unknown`].
 /// * `expiration_date` / `created_at` arrive both as `2025-07-27 19:57:40` and
 ///   as `2020-06-17T07:04:16Z`, so they are kept as strings.
 /// * `metadata` / `secondary_metadata` are method-specific (CLABE, agency,
@@ -922,9 +933,9 @@ pub struct D24PaymentsResponse {
 ///   the CLABE must not reach the logs or the masked typed connector response.
 ///   Serializing them into `connector_metadata` still writes the plain JSON.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct D24PaymentInfo {
+pub struct EronPaymentInfo {
     #[serde(rename = "type")]
-    pub payment_type: Option<D24PaymentInfoType>,
+    pub payment_type: Option<EronPaymentInfoType>,
     pub payment_method: Option<String>,
     pub payment_method_name: Option<String>,
     /// The exact amount the customer must pay — may differ from the requested
@@ -938,10 +949,10 @@ pub struct D24PaymentInfo {
 }
 
 /// `payment_info.type` of a ONE_SHOT `201`. Informational only, see
-/// [`D24PaymentInfo`].
+/// [`EronPaymentInfo`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum D24PaymentInfoType {
+pub enum EronPaymentInfoType {
     Voucher,
     BankTransfer,
     #[serde(other)]
@@ -950,22 +961,22 @@ pub enum D24PaymentInfoType {
 
 /// Serialized into `connector_metadata` (gRPC `connector_feature_data`) when a
 /// ONE_SHOT deposit carries `payment_info`, so the caller can render the
-/// bank-transfer instructions itself — Directa24's recommended "Embedded
+/// bank-transfer instructions itself — Eron's recommended "Embedded
 /// Checkout" — instead of, or as well as, redirecting to `redirect_url`.
 #[derive(Debug, Serialize)]
-pub struct D24DepositInstructionsMetadata<'a> {
-    pub checkout_type: Option<D24CheckoutType>,
+pub struct EronDepositInstructionsMetadata<'a> {
+    pub checkout_type: Option<EronCheckoutType>,
     pub iframe: Option<bool>,
-    pub payment_info: &'a D24PaymentInfo,
+    pub payment_info: &'a EronPaymentInfo,
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<ResponseRouterData<D24PaymentsResponse, Self>>
+    TryFrom<ResponseRouterData<EronPaymentsResponse, Self>>
     for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
-    fn try_from(item: ResponseRouterData<D24PaymentsResponse, Self>) -> Result<Self, Self::Error> {
+    fn try_from(item: ResponseRouterData<EronPaymentsResponse, Self>) -> Result<Self, Self::Error> {
         let response = item.response;
         let deposit_id = response.deposit_id.to_string();
 
@@ -973,7 +984,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // declares no enum for `checkout_type`, so an unannounced value must not
         // decide whether the customer is redirected. A URL means the customer
         // still has to act — authenticate on Transbank's page (WebPay), or open
-        // Directa24's instructions page and push the transfer from their bank
+        // Eron's instructions page and push the transfer from their bank
         // (bank transfer). No URL means the deposit exists but nothing is
         // actionable yet — PSync resolves it. Bank transfers are never final
         // here: completion arrives later as `COMPLETED` on PSync.
@@ -993,14 +1004,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .payment_info
             .as_ref()
             .map(|payment_info| {
-                serde_json::to_value(D24DepositInstructionsMetadata {
+                serde_json::to_value(EronDepositInstructionsMetadata {
                     checkout_type: response.checkout_type,
                     iframe: response.iframe,
                     payment_info,
                 })
                 .change_context(crate::utils::response_handling_fail(
                     item.http_code,
-                    "d24: failed to serialize the deposit payment_info into connector_metadata",
+                    "eron: failed to serialize the deposit payment_info into connector_metadata",
                 ))
             })
             .transpose()?;

@@ -1,11 +1,11 @@
 // This file is auto-generated. Do not edit manually.
 // Replace YOUR_API_KEY and placeholder values with real data.
-// Regenerate: python3 scripts/generate-connector-docs.py d24
+// Regenerate: python3 scripts/generate-connector-docs.py eron
 //
-// D24 — all scenarios and flows in one file.
-// Run a scenario:  ./gradlew run --args="d24 processCheckoutCard"
+// Eron — all scenarios and flows in one file.
+// Run a scenario:  ./gradlew run --args="eron processCheckoutCard"
 
-package examples.d24
+package examples.eron
 
 import types.Payment.*
 import types.Events.*
@@ -22,7 +22,7 @@ import payments.ConnectorConfig
 import payments.SdkOptions
 import payments.Environment
 import payments.ConnectorSpecificConfig
-import types.Payment.D24Config
+import types.Payment.EronConfig
 import payments.SecretString
 
 val SUPPORTED_FLOWS = listOf<String>("get", "refund", "refund_get")
@@ -31,7 +31,7 @@ val _defaultConfig: ConnectorConfig = ConnectorConfig.newBuilder()
     .setOptions(SdkOptions.newBuilder().setEnvironment(Environment.SANDBOX).build())
     .setConnectorConfig(
         ConnectorSpecificConfig.newBuilder()
-            .setD24(D24Config.newBuilder()
+            .setEron(EronConfig.newBuilder()
                 .setApiKey(SecretString.newBuilder().setValue("YOUR_API_KEY").build())
                 .setKey1(SecretString.newBuilder().setValue("YOUR_KEY1").build())
                 .setApiSecret(SecretString.newBuilder().setValue("YOUR_API_SECRET").build())
