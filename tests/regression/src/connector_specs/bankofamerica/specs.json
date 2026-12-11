@@ -4,6 +4,7 @@
     "PaymentService/Authorize",
     "PaymentService/Capture",
     "PaymentService/Get",
+    "RecurringPaymentService/Charge",
     "PaymentService/Refund",
     "RefundService/Get",
     "PaymentService/SetupRecurring",
@@ -11,7 +12,9 @@
     "PaymentService/Reverse"
   ],
   "supported_payment_methods": [
-    "card"
+    "card",
+    "apple_pay_sdk",
+    "google_pay_sdk"
   ],
   "unsupported_scenarios": {
     "PaymentService/Authorize": {
