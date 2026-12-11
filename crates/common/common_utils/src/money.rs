@@ -669,6 +669,11 @@ fn parse_major_unit_with_two_decimals(
 }
 
 impl StringMajorUnitWithTwoDecimals {
+    /// Borrow the exact decimal representation without converting through a float.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
     fn new(value: String) -> Self {
         Self(value)
     }

@@ -106,6 +106,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Payme => Box::new(connectors::Payme::new()),
             ConnectorEnum::Moneris => Box::new(connectors::Moneris::new()),
             ConnectorEnum::Etisalat => Box::new(connectors::Etisalat::new()),
+            ConnectorEnum::Eron => Box::new(payout_connectors::EronPayouts::<T>::new()),
             ConnectorEnum::Nuvei => Box::new(connectors::Nuvei::new()),
             ConnectorEnum::Airwallex => Box::new(connectors::Airwallex::new()),
             ConnectorEnum::Bambora => Box::new(connectors::Bambora::new()),
@@ -257,6 +258,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
 
     fn convert_connector(connector_name: PayoutConnectorEnum) -> BoxedPayoutConnector<T> {
         match connector_name {
+            PayoutConnectorEnum::Eron => Box::new(payout_connectors::EronPayouts::<T>::new()),
             PayoutConnectorEnum::Nuvei => Box::new(payout_connectors::NuveiPayouts::<T>::new()),
             PayoutConnectorEnum::Checkout => {
                 Box::new(payout_connectors::CheckoutPayouts::<T>::new())

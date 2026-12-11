@@ -686,6 +686,44 @@ impl ForeignTryFrom<grpc_api_types::payouts::TrustlyBankTransferPayout>
     }
 }
 
+impl ForeignTryFrom<grpc_api_types::payouts::TesBankTransferPayout>
+    for payouts::payout_method_data::TesBankTransfer
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        tes: grpc_api_types::payouts::TesBankTransferPayout,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            bank_account_number: tes.bank_account_number.ok_or_else(|| {
+                error_stack::report!(IntegrationError::MissingRequiredField {
+                    field_name: "payout_method_data.tes.bank_account_number",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "TES requires a Chilean bank account number".into()
+                        ),
+                        ..Default::default()
+                    },
+                })
+            })?,
+            bank_code: tes.bank_code,
+            bank_account_type: tes
+                .bank_account_type
+                .map(common_enums::BankType::foreign_try_from)
+                .transpose()
+                .change_context(IntegrationError::InvalidDataFormat {
+                    field_name: "payout_method_data.tes.bank_account_type",
+                    context: IntegrationErrorContext {
+                        additional_context: Some("Invalid TES bank account type".into()),
+                        ..Default::default()
+                    },
+                })?,
+            account_holder_name: tes.account_holder_name,
+            tax_id: tes.tax_id,
+        })
+    }
+}
+
 impl ForeignTryFrom<grpc_api_types::payouts::PixBankTransferPayout>
     for payouts::payout_method_data::PixBankTransfer
 {
@@ -1370,6 +1408,11 @@ impl ForeignTryFrom<grpc_api_types::payouts::PayoutMethod>
             grpc_api_types::payouts::payout_method::PayoutMethodData::Sepa(sepa) => {
                 Ok(Self::Bank(payouts::payout_method_data::Bank::Sepa(
                     payouts::payout_method_data::SepaBankTransfer::foreign_try_from(sepa)?,
+                )))
+            }
+            grpc_api_types::payouts::payout_method::PayoutMethodData::Tes(tes) => {
+                Ok(Self::Bank(payouts::payout_method_data::Bank::Tes(
+                    payouts::payout_method_data::TesBankTransfer::foreign_try_from(tes)?,
                 )))
             }
             grpc_api_types::payouts::payout_method::PayoutMethodData::Pix(pix) => {

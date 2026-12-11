@@ -20,7 +20,7 @@ use domain_types::{
 };
 use interfaces::connector_types::GetPaymentMethodAccountDetailsV2;
 
-use crate::{authenticator_connectors::Netcetera, connectors::*};
+use crate::{authenticator_connectors::Netcetera, connectors::*, payout_connectors::EronPayouts};
 use common_utils::{request::Request, CustomResult};
 use domain_types::{
     connector_flow::{
@@ -315,6 +315,7 @@ default_impl_verify_webhook_source_v2!(
         Worldpayraft,
         Travelhub,
         D24,
+        EronPayouts,
         Revpay,
         Betterpayment,
         Reddot,
@@ -515,6 +516,7 @@ default_impl_recharge_v2!(
     Worldpayvantiv,
     Worldpayraft,
     D24,
+    EronPayouts,
     Worldpayxml,
     Xendit,
     Zift,
@@ -806,6 +808,7 @@ default_impl_create_payment_method_v2!(
     Worldpayvantiv,
     Worldpayraft,
     D24,
+    EronPayouts,
     Worldpayxml,
     Xendit,
     Zift,
@@ -932,6 +935,7 @@ default_impl_get_payment_method_v2!(
     Worldpayvantiv,
     Worldpayraft,
     D24,
+    EronPayouts,
     Worldpayxml,
     Xendit,
     Zift,
@@ -1059,6 +1063,7 @@ default_impl_get_payment_method_account_details_v2!(
     Worldpayvantiv,
     Worldpayraft,
     D24,
+    EronPayouts,
     Worldpayxml,
     Xendit,
     Zift,
@@ -1171,6 +1176,7 @@ default_impl_payment_method_eligibility_v2!(
         Worldpay,
         Worldpayraft,
         D24,
+        EronPayouts,
         Worldpayxml,
         Xendit,
         Zift,
@@ -1374,6 +1380,7 @@ default_impl_refresh_payment_method_v2!(
     Worldpayvantiv,
     Worldpayraft,
     D24,
+    EronPayouts,
     Worldpayxml,
     Xendit,
     Zift,

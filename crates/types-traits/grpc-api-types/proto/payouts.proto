@@ -221,6 +221,16 @@ message PixBankTransferPayout {
   optional SecretString account_holder_name = 8;
 }
 
+// Chilean electronic bank transfer; distinct from Brazilian TED and PIX.
+message TesBankTransferPayout {
+  SecretString bank_account_number = 1;
+  optional string bank_code = 2;
+  optional BankType bank_account_type = 3;
+  optional SecretString account_holder_name = 4;
+  // Chilean beneficiary ID / RUN / RUT.
+  optional SecretString tax_id = 5;
+}
+
 message PixKeyBankTransferPayout {
   // The PIX key (e.g., CPF, CNPJ, Email, Phone, or Random Key)
   SecretString pix_key = 1;
@@ -414,6 +424,8 @@ message PayoutMethod {
 
     // GIFT CARDS
     GiftCardPayoutData gift_card = 22;
+    // BANK TRANSFER METHODS
+    TesBankTransferPayout tes = 23;
   }
 }
 

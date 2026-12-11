@@ -223,6 +223,30 @@ pub enum PayoutFundsTransferType {
 }
 
 impl<T: PaymentMethodDataTypes> PayoutTransferRequest<T> {
+    pub fn get_customer(&self) -> Result<&PayoutCustomer, Error> {
+        self.customer
+            .as_ref()
+            .ok_or_else(missing_field_err("customer"))
+    }
+
+    pub fn get_merchant_payout_id(&self) -> Result<&str, Error> {
+        self.merchant_payout_id
+            .as_deref()
+            .ok_or_else(missing_field_err("merchant_payout_id"))
+    }
+
+    pub fn get_webhook_url(&self) -> Result<&str, Error> {
+        self.webhook_url
+            .as_deref()
+            .ok_or_else(missing_field_err("webhook_url"))
+    }
+
+    pub fn get_payout_method_data(&self) -> Result<&PayoutMethodData<T>, Error> {
+        self.payout_method_data
+            .as_ref()
+            .ok_or_else(missing_field_err("payout_method_data"))
+    }
+
     pub fn get_billing(&self) -> Result<&Address, Error> {
         self.address
             .as_ref()
@@ -435,6 +459,14 @@ pub struct PayoutGetRequest {
     /// that need the debtor account to perform a status enquiry.
     pub source_bank_data: Option<Bank>,
     pub payout_method_type: Option<common_enums::PaymentMethodType>,
+}
+
+impl PayoutGetRequest {
+    pub fn get_merchant_payout_id(&self) -> Result<&str, Error> {
+        self.merchant_payout_id
+            .as_deref()
+            .ok_or_else(missing_field_err("merchant_payout_id"))
+    }
 }
 
 #[derive(Debug, Clone)]

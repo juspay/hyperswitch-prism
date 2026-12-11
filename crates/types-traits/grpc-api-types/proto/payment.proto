@@ -890,6 +890,7 @@ enum Connector {
   KGP = 159;
   FIRE = 160;
   IPAY = 161;
+  ERON = 162;
 }
 
 // Payment method types
@@ -1048,6 +1049,7 @@ enum PaymentMethodType {
   TAMARA_BNPL = 143;
   BOOST_WALLET = 144; // BOOST is already the connector enum value.
   ALI_PAY_PLUS_WALLET = 145; // Alipay+ cross-border wallet payment method.
+  TES = 146; // Chilean electronic bank transfer payout.
 }
 
 // Product type enumeration
@@ -5585,6 +5587,14 @@ message IatapayConfig {
   optional string base_url = 50;
 }
 
+// Eron Cashouts v3 credentials: login, passphrase and payload-signature secret.
+message EronConfig {
+  SecretString api_key = 1;
+  SecretString passphrase = 2;
+  SecretString api_secret = 3;
+  optional string base_url = 50;
+}
+
 message NuveiConfig {
   SecretString merchant_id = 1;
   SecretString merchant_site_id = 2;
@@ -6771,6 +6781,7 @@ message ConnectorSpecificConfig {
     FireConfig fire = 172;
     // IPAY = 159
     IpayConfig ipay = 173;
+    EronConfig eron = 174;
   }
 }
 
