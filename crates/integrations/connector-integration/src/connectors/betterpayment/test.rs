@@ -495,6 +495,7 @@ fn authorize_request() -> PaymentsAuthorizeData<DefaultPCIHolder> {
         enable_avs_check: None,
         enable_account_name_verification: None,
         payment_expiry: None,
+        connector_location_id: None,
     }
 }
 

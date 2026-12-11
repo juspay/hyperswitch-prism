@@ -4321,6 +4321,7 @@ pub struct AuthorizationRequest {
     /// Payment-request expiry, in Unix epoch seconds, for connectors that support
     /// an expiry on the payment request (e.g. Fire).
     pub payment_expiry: Option<u64>,
+    pub connector_location_id: Option<String>,
 }
 
 /// Intermediate setup recurring request that accepts both CardDetails and ProxyCardDetails.
@@ -4458,6 +4459,7 @@ impl From<grpc_payment_types::PaymentServiceAuthorizeRequest> for AuthorizationR
             enable_avs_check: req.enable_avs_check,
             enable_account_name_verification: req.enable_account_name_verification,
             payment_expiry: req.payment_expiry,
+            connector_location_id: req.connector_location_id,
         }
     }
 }
@@ -4542,6 +4544,7 @@ impl From<grpc_payment_types::PaymentServiceProxyAuthorizeRequest> for Authoriza
             enable_avs_check: req.enable_avs_check,
             enable_account_name_verification: None,
             payment_expiry: None,
+            connector_location_id: None,
         }
     }
 }
@@ -6237,6 +6240,7 @@ impl<
             enable_avs_check: value.enable_avs_check,
             enable_account_name_verification: value.enable_account_name_verification,
             payment_expiry: value.payment_expiry,
+            connector_location_id: value.connector_location_id,
             tokenization,
             mit_category: value.mit_category,
             domain_data: value
@@ -13576,6 +13580,9 @@ impl ForeignTryFrom<MerchantAuthenticationServiceCreateClientAuthenticationToken
                     locale: auth_ctx.locale,
                     permissions,
                     native_app_identifier: auth_ctx.native_app_identifier,
+                    connector_customer_id: None,
+                    connector_location_id: None,
+                    payment_expiry: None,
                 })
             }
             Some(DomainContext::Payment(payment_ctx)) => {
@@ -13604,6 +13611,10 @@ impl ForeignTryFrom<MerchantAuthenticationServiceCreateClientAuthenticationToken
                     }
                 };
 
+                let connector_customer_id = payment_ctx
+                    .customer
+                    .as_ref()
+                    .and_then(|customer| customer.connector_customer_id.clone());
                 let customer = payment_ctx
                     .customer
                     .map(CustomerInfo::foreign_try_from)
@@ -13625,6 +13636,9 @@ impl ForeignTryFrom<MerchantAuthenticationServiceCreateClientAuthenticationToken
                     country_codes: vec![],
                     locale: None,
                     native_app_identifier: None,
+                    connector_customer_id,
+                    connector_location_id: payment_ctx.connector_location_id,
+                    payment_expiry: payment_ctx.payment_expiry,
                 })
             }
             _ => Err(report!(IntegrationError::InvalidDataFormat {
@@ -18720,6 +18734,7 @@ ConnectorSpecificClientAuthenticationResponse::Cybersource(cybersource_data) => 
                 connector: Some(
                     grpc_api_types::payments::connector_specific_client_authentication_response::Connector::Revolut(
                         grpc_api_types::payments::RevolutClientAuthenticationResponse {
+                            customer_id: revolut_data.customer_id,
                             order_id: revolut_data.order_id,
                             token: Some(revolut_data.token),
                         },
@@ -22848,6 +22863,7 @@ pub fn tokenized_authorize_to_base(
         enable_avs_check: v.enable_avs_check,
         enable_account_name_verification: None,
         payment_expiry: None,
+        connector_location_id: None,
         risk_assessment_data: None,
     }
 }
@@ -23054,6 +23070,7 @@ pub fn proxied_authorize_to_base(
         enable_avs_check: v.enable_avs_check,
         enable_account_name_verification: None,
         payment_expiry: None,
+        connector_location_id: None,
         risk_assessment_data: None,
         purpose_of_payment: None,
     })
