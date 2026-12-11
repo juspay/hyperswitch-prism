@@ -821,10 +821,7 @@ pub struct ApplePayDecryptedToken {
     pub transaction_amount: OrderAmount,
     // Required by PayPal for customer-initiated payments.
     // This is the deviceManufacturerIdentifier from Apple's decrypted token.
-    // UCS domain_types does not currently carry this field through the gRPC layer,
-    // so we use the well-known Apple Pay identifier. A future improvement would
-    // thread the real value from ApplePayDecryptedData.
-    pub device_manufacturer_id: String,
+    pub device_manufacturer_id: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1430,13 +1427,12 @@ fn build_paypal_apple_pay_source<
                 currency_code: currency,
                 value: amount_value,
             },
-            // TODO(#1149): Hardcoded fallback — `deviceManufacturerIdentifier` from Apple's
-            // decrypted token is not currently propagated through the UCS proto / domain_types.
-            // This works in sandbox but will cause failures in production where PayPal validates
-            // the field. Fix requires adding the field to `ApplePayDecryptedData` in
-            // payment_methods.proto, domain_types, and the HS decryption path.
-            // See: https://github.com/juspay/hyperswitch-prism/issues/1149
-            device_manufacturer_id: "040010030273".to_string(),
+            // The identifier from Apple's decrypted token. Callers that do not send it keep
+            // the value from PayPal's sample request, which the sandbox accepts.
+            device_manufacturer_id: apple_pay_decrypted_data
+                .device_manufacturer_identifier
+                .clone()
+                .unwrap_or_else(|| Secret::new("040010030273".to_string())),
         },
     }))
 }
