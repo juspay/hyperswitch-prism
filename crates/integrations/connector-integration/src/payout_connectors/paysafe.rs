@@ -7,7 +7,8 @@ use common_enums::CurrencyUnit;
 use common_utils::{errors::CustomResult, events, ext_traits::ByteSliceExt};
 use domain_types::{
     connector_flow::{
-        PayoutCreateRecipient, PayoutEligibility, PayoutTransfer, ServerAuthenticationToken,
+        PayoutCreateRecipient, PayoutEligibility, PayoutGet, PayoutTransfer,
+        ServerAuthenticationToken,
     },
     connector_types::{
         ServerAuthenticationTokenRequestData, ServerAuthenticationTokenResponseData,
@@ -17,7 +18,8 @@ use domain_types::{
     payment_method_data::PaymentMethodDataTypes,
     payouts::payouts_types::{
         PayoutCreateRecipientRequest, PayoutCreateRecipientResponse, PayoutEligibilityRequest,
-        PayoutEligibilityResponse, PayoutFlowData, PayoutTransferRequest, PayoutTransferResponse,
+        PayoutEligibilityResponse, PayoutFlowData, PayoutGetRequest, PayoutGetResponse,
+        PayoutTransferRequest, PayoutTransferResponse,
     },
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
@@ -30,8 +32,8 @@ use interfaces::{
     api::ConnectorCommon,
     connector_integration_v2::ConnectorIntegrationV2,
     connector_types::{
-        PayoutCreateRecipientV2, PayoutEligibilityV2, PayoutServiceTrait, PayoutTransferV2,
-        ServerAuthentication,
+        PayoutCreateRecipientV2, PayoutEligibilityV2, PayoutGetV2, PayoutServiceTrait,
+        PayoutTransferV2, ServerAuthentication,
     },
 };
 use serde::Serialize;
@@ -44,8 +46,8 @@ use crate::{
     types::ResponseRouterData,
 };
 use transformers::{
-    PaysafePaymentHandleRequest, PaysafePaymentHandleResponse, PaysafeStandaloneCreditRequest,
-    PaysafeStandaloneCreditResponse,
+    PaysafePaymentHandleRequest, PaysafePaymentHandleResponse, PaysafePayoutGetResponse,
+    PaysafeStandaloneCreditRequest, PaysafeStandaloneCreditResponse,
 };
 
 pub(crate) mod headers {
@@ -68,6 +70,11 @@ macros::create_all_prerequisites!(
             request_body: PaysafeStandaloneCreditRequest,
             response_body: PaysafeStandaloneCreditResponse,
             router_data: RouterDataV2<PayoutTransfer, PayoutFlowData, PayoutTransferRequest<T>, PayoutTransferResponse>,
+        ),
+        (
+            flow: PayoutGet,
+            response_body: PaysafePayoutGetResponse,
+            router_data: RouterDataV2<PayoutGet, PayoutFlowData, PayoutGetRequest, PayoutGetResponse>,
         )
     ],
     amount_converters: [],
@@ -302,7 +309,55 @@ macros::macro_connector_implementation!(
     }
 );
 
-// ===== PAYOUT STUB FLOWS (not supported by Paysafe) =====
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> PayoutGetV2
+    for PaysafePayouts<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: PaysafePayouts,
+    curl_response: PaysafePayoutGetResponse,
+    flow_name: PayoutGet,
+    resource_common_data: PayoutFlowData,
+    flow_request: PayoutGetRequest,
+    flow_response: PayoutGetResponse,
+    http_method: Get,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<PayoutGet, PayoutFlowData, PayoutGetRequest, PayoutGetResponse>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<PayoutGet, PayoutFlowData, PayoutGetRequest, PayoutGetResponse>,
+        ) -> CustomResult<String, IntegrationError> {
+            // This must be Transfer's standalone-credit ID, not CreateRecipient's handle ID.
+            let credit_id = req.request.connector_payout_id.as_deref()
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| IntegrationError::MissingConnectorTransactionID {
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "Paysafe payout sync requires the standalone-credit ID returned by PayoutTransfer".to_string(),
+                        ),
+                        ..Default::default()
+                    },
+                })?;
+            Ok(format!(
+                "{}v1/standalonecredits/{}",
+                self.base_url(&req.resource_common_data.connectors),
+                urlencoding::encode(credit_id),
+            ))
+        }
+    }
+);
+
+// ===== PAYOUT STUB FLOWS =====
 
 macros::macro_connector_payout_implementation!(
     connector: PaysafePayouts,
@@ -313,8 +368,7 @@ macros::macro_connector_payout_implementation!(
         PayoutVoid,
         PayoutStage,
         PayoutCreateLink,
-        PayoutEnrollDisburseAccount,
-        PayoutGet
+        PayoutEnrollDisburseAccount
     ]
 );
 

@@ -5454,6 +5454,8 @@ message PaysafePaymentMethodDetails {
   map<string, PaysafeRedirectAccountId> pay_safe_card = 6;
   // Neteller wallet processing accounts, keyed by currency.
   map<string, PaysafeRedirectAccountId> neteller = 7;
+  // Skrill 1-Tap processing accounts, keyed by currency.
+  map<string, PaysafeRedirectAccountId> skrill_one_tap = 8;
 }
 
 message LoonioConfig {

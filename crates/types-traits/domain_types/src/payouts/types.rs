@@ -1112,6 +1112,86 @@ impl ForeignTryFrom<grpc_api_types::payouts::Venmo> for payouts::payout_method_d
     }
 }
 
+fn wallet_recipient_identifier(
+    value: Option<Secret<String>>,
+    field_name: &'static str,
+) -> Result<Secret<String>, IntegrationError> {
+    let value = value.ok_or(IntegrationError::MissingRequiredField {
+        field_name,
+        context: IntegrationErrorContext::default(),
+    })?;
+    let identifier = value.peek();
+    if identifier.trim().is_empty() {
+        return Err(IntegrationError::InvalidDataFormat {
+            field_name,
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "Wallet recipient identifier must be non-blank.".to_owned(),
+                ),
+                ..Default::default()
+            },
+        });
+    }
+    Ok(value)
+}
+
+fn wallet_recipient_email(
+    value: Option<Secret<String>>,
+    field_name: &'static str,
+) -> Result<common_utils::Email, IntegrationError> {
+    wallet_recipient_identifier(value, field_name)?
+        .peek()
+        .parse()
+        .map_err(|_| IntegrationError::InvalidDataFormat {
+            field_name,
+            context: IntegrationErrorContext {
+                additional_context: Some("Invalid wallet recipient email.".to_owned()),
+                ..Default::default()
+            },
+        })
+}
+
+impl ForeignTryFrom<grpc_api_types::payouts::Skrill> for payouts::payout_method_data::Skrill {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        value: grpc_api_types::payouts::Skrill,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            email: wallet_recipient_email(value.email, "payout_method_data.skrill.email")?,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payouts::SkrillOneTap>
+    for payouts::payout_method_data::SkrillOneTap
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        value: grpc_api_types::payouts::SkrillOneTap,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            consumer_id: wallet_recipient_identifier(
+                value.consumer_id,
+                "payout_method_data.skrill_one_tap.consumer_id",
+            )?,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payouts::Neteller> for payouts::payout_method_data::Neteller {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        value: grpc_api_types::payouts::Neteller,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            email: wallet_recipient_email(value.email, "payout_method_data.neteller.email")?,
+        })
+    }
+}
+
 impl ForeignTryFrom<grpc_api_types::payouts::Mifinity> for payouts::payout_method_data::Mifinity {
     type Error = IntegrationError;
     fn foreign_try_from(
@@ -1435,6 +1515,21 @@ impl ForeignTryFrom<grpc_api_types::payouts::PayoutMethod>
             grpc_api_types::payouts::payout_method::PayoutMethodData::Venmo(venmo) => {
                 Ok(Self::Wallet(payouts::payout_method_data::Wallet::Venmo(
                     payouts::payout_method_data::Venmo::foreign_try_from(venmo)?,
+                )))
+            }
+            grpc_api_types::payouts::payout_method::PayoutMethodData::Skrill(value) => {
+                Ok(Self::Wallet(payouts::payout_method_data::Wallet::Skrill(
+                    payouts::payout_method_data::Skrill::foreign_try_from(value)?,
+                )))
+            }
+            grpc_api_types::payouts::payout_method::PayoutMethodData::SkrillOneTap(value) => Ok(
+                Self::Wallet(payouts::payout_method_data::Wallet::SkrillOneTap(
+                    payouts::payout_method_data::SkrillOneTap::foreign_try_from(value)?,
+                )),
+            ),
+            grpc_api_types::payouts::payout_method::PayoutMethodData::Neteller(value) => {
+                Ok(Self::Wallet(payouts::payout_method_data::Wallet::Neteller(
+                    payouts::payout_method_data::Neteller::foreign_try_from(value)?,
                 )))
             }
             grpc_api_types::payouts::payout_method::PayoutMethodData::Mifinity(mifinity) => {
