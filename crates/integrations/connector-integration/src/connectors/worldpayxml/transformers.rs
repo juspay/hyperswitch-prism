@@ -27,6 +27,7 @@ use domain_types::{
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError},
     payment_method_data::{
         Card, GpayTokenizationData, PaymentMethodData, PaymentMethodDataTypes, WalletData,
+        WalletProxyData,
     },
     router_data::{
         AdditionalPaymentMethodConnectorResponse, ConnectorResponseData, ConnectorSpecificConfig,
@@ -795,6 +796,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     .map(utils::normalize_cardholder_name);
 
                 get_worldpayxml_wallet_payment_method(wallet_data, customer_name)?
+            }
+            PaymentMethodData::WalletProxy(wallet_proxy) => {
+                get_worldpayxml_wallet_proxy_payment_method(wallet_proxy)
             }
             _ => {
                 return Err(IntegrationError::NotSupported {

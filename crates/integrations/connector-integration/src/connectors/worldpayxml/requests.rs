@@ -301,7 +301,8 @@ pub enum WorldpayxmlEmvcoTokenType {
 pub struct WorldpayxmlEmvcoTokenData {
     #[serde(rename = "@type")]
     pub token_type: WorldpayxmlEmvcoTokenType,
-    pub token_number: cards::CardNumber,
+    /// The DPAN, or a vault placeholder for a vault-held wallet.
+    pub token_number: Secret<String>,
     pub expiry_date: WorldpayxmlExpiryDate,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card_holder_name: Option<Secret<String>>,
