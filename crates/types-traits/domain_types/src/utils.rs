@@ -421,7 +421,12 @@ pub fn get_card_issuer(
 static CARD_REGEX: LazyLock<Vec<(CardIssuer, core::result::Result<Regex, regex::Error>)>> =
     LazyLock::new(|| {
         vec![
-            (CardIssuer::Master, Regex::new(r"\A5[1-5][0-9]{14}\z")),
+            (
+                CardIssuer::Master,
+                Regex::new(
+                    r"\A(?:5[1-5][0-9]{2}|222[1-9]|22[3-9][0-9]|2[3-6][0-9]{2}|27[01][0-9]|2720)[0-9]{12}\z",
+                ),
+            ),
             (
                 CardIssuer::AmericanExpress,
                 Regex::new(r"\A3[47][0-9]{13}\z"),

@@ -703,6 +703,10 @@ impl TryFrom<(&AuthenticationData, &CardNetwork)> for requests::JpmorganAuthenti
     }
 }
 
+fn parse_card_network(network: &str) -> Option<CardNetwork> {
+    serde_json::from_value(network.to_ascii_uppercase().into()).ok()
+}
+
 fn resolve_card_network(supplied: Option<&CardNetwork>, number: &str) -> Option<CardNetwork> {
     supplied.cloned().or_else(|| {
         let issuer = get_card_issuer(number).ok()?;
@@ -766,16 +770,12 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganCard<T> {
 
     fn network_token_authentication(
         token: &domain_types::payment_method_data::NetworkTokenData,
+        network: Option<&CardNetwork>,
         cryptogram: &Secret<String>,
         data: Option<&AuthenticationData>,
         auth_type: common_enums::AuthenticationType,
     ) -> Result<requests::JpmorganAuthentication, Error> {
-        if let Some(mut proof) = Self::card_authentication(
-            data,
-            auth_type,
-            token.card_network.as_ref(),
-            token.token_number.peek(),
-        )? {
+        if let Some(mut proof) = Self::card_authentication(data, auth_type, network)? {
             if cryptogram.peek().trim().is_empty() {
                 return Err(Self::invalid_wallet_field("network_token.token_cryptogram").into());
             }
@@ -787,19 +787,17 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganCard<T> {
                 return Err(Self::invalid_wallet_field("network_token.eci").into())
             }
             Some(eci) => eci.clone(),
-            None => {
-                match resolve_card_network(token.card_network.as_ref(), token.token_number.peek()) {
-                    Some(CardNetwork::Visa) => "7".to_owned(),
-                    Some(CardNetwork::Mastercard) => "5".to_owned(),
-                    _ => {
-                        return Err(IntegrationError::MissingRequiredField {
-                            field_name: "network_token.eci",
-                            context: Self::wallet_field_context("network_token.eci"),
-                        }
-                        .into())
+            None => match network {
+                Some(CardNetwork::Visa) => "7".to_owned(),
+                Some(CardNetwork::Mastercard) => "5".to_owned(),
+                _ => {
+                    return Err(IntegrationError::MissingRequiredField {
+                        field_name: "network_token.eci",
+                        context: Self::wallet_field_context("network_token.eci"),
                     }
+                    .into())
                 }
-            }
+            },
         };
         Self::wallet_authentication(cryptogram, &Some(eci), None)
     }
@@ -808,7 +806,6 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganCard<T> {
         authentication_data: Option<&AuthenticationData>,
         auth_type: common_enums::AuthenticationType,
         card_network: Option<&CardNetwork>,
-        card_number: &str,
     ) -> Result<Option<requests::JpmorganAuthentication>, Error> {
         let Some(data) = authentication_data else {
             return if auth_type == common_enums::AuthenticationType::ThreeDs {
@@ -821,9 +818,8 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganCard<T> {
                 Ok(None)
             };
         };
-        let network = resolve_card_network(card_network, card_number)
-            .ok_or_else(utils::missing_field_err("card.card_network"))?;
-        requests::JpmorganAuthentication::try_from((data, &network)).map(Some)
+        let network = card_network.ok_or_else(utils::missing_field_err("card.card_network"))?;
+        requests::JpmorganAuthentication::try_from((data, network)).map(Some)
     }
 
     fn validate_apple_pay_storage(payment_method: &PaymentMethodData<T>) -> Result<(), Error> {
@@ -875,7 +871,7 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganCard<T> {
 
     fn from_google_pay(
         data: &GooglePayDecryptedData,
-        wallet_network: &str,
+        network: Option<&CardNetwork>,
         payment_channel: Option<&common_enums::PaymentChannel>,
         external_3ds: Option<&AuthenticationData>,
     ) -> Result<Self, Error> {
@@ -896,16 +892,9 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganCard<T> {
                 }
                 let authentication = external_3ds
                     .map(|proof| {
-                        let supplied = serde_json::from_value::<CardNetwork>(
-                            wallet_network.to_ascii_uppercase().into(),
-                        )
-                        .ok();
-                        let network = resolve_card_network(
-                            supplied.as_ref(),
-                            data.application_primary_account_number.peek(),
-                        )
-                        .ok_or_else(missing_field_err("google_pay.info.card_network"))?;
-                        requests::JpmorganAuthentication::try_from((proof, &network))
+                        let network = network
+                            .ok_or_else(missing_field_err("google_pay.info.card_network"))?;
+                        requests::JpmorganAuthentication::try_from((proof, network))
                     })
                     .transpose()?;
                 (requests::JpmorganAccountNumberType::Pan, authentication)
@@ -944,6 +933,14 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganCard<T> {
             cvv: None,
         })
     }
+}
+
+fn amount_final_override(
+    network: Option<CardNetwork>,
+    capture_method: requests::CapMethod,
+) -> Option<bool> {
+    (network == Some(CardNetwork::Mastercard) && capture_method == requests::CapMethod::Manual)
+        .then_some(false)
 }
 
 impl<T: PaymentMethodDataTypes> requests::JpmorganPaymentsRequest<T> {
@@ -1015,12 +1012,14 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganPaymentsRequest<T> {
             PaymentsResponseData,
         >,
         wallet_card: requests::JpmorganCard<T>,
+        network: Option<CardNetwork>,
     ) -> Result<Self, Error> {
         let auth = JpmorganAuthType::try_from(&router_data.connector_config)?;
         let (account_on_file, recurring) = Self::prepare_cit(&router_data.request)?;
         let (retail_addenda, ship_to) = authorize_level2_data(router_data);
+        let capture_method = map_capture_method(router_data.request.capture_method)?;
         let request = Self {
-            capture_method: map_capture_method(router_data.request.capture_method)?,
+            capture_method,
             amount: JpmorganAmountConvertor::convert(&router_data.request.money)?,
             currency: router_data.request.currency,
             merchant: requests::JpmorganMerchant::try_from(&auth)?,
@@ -1045,7 +1044,7 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganPaymentsRequest<T> {
             ),
             initiator_type: Some(requests::JpmorganInitiatorType::Cardholder),
             account_on_file: Some(account_on_file),
-            is_amount_final: Some(true),
+            is_amount_final: amount_final_override(network, capture_method).or(Some(true)),
             retail_addenda,
             ship_to,
             recurring,
@@ -1106,11 +1105,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         }
         match &router_data.request.payment_method_data {
             PaymentMethodData::Card(card_data) => {
+                let network = resolve_card_network(
+                    card_data.card_network.as_ref(),
+                    card_data.card_number.peek(),
+                );
                 let authentication = requests::JpmorganCard::<T>::card_authentication(
                     router_data.request.authentication_data.as_ref(),
                     router_data.resource_common_data.auth_type,
-                    card_data.card_network.as_ref(),
-                    card_data.card_number.peek(),
+                    network.as_ref(),
                 )?;
                 let capture_method = map_capture_method(router_data.request.capture_method)?;
 
@@ -1192,7 +1194,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     ),
                     initiator_type: Some(requests::JpmorganInitiatorType::Cardholder),
                     account_on_file: Some(account_on_file),
-                    is_amount_final: Some(true),
+                    is_amount_final: amount_final_override(network, capture_method).or(Some(true)),
                     recurring,
                     retail_addenda,
                     ship_to,
@@ -1205,11 +1207,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             PaymentMethodData::CardWithNoCvc(card_data) => {
                 let capture_method = map_capture_method(router_data.request.capture_method)?;
 
+                let network = resolve_card_network(
+                    card_data.card_network.as_ref(),
+                    card_data.card_number.peek(),
+                );
                 let authentication = requests::JpmorganCard::<T>::card_authentication(
                     router_data.request.authentication_data.as_ref(),
                     router_data.resource_common_data.auth_type,
-                    card_data.card_network.as_ref(),
-                    card_data.card_number.peek(),
+                    network.as_ref(),
                 )?;
 
                 let auth = JpmorganAuthType::try_from(&router_data.connector_config)?;
@@ -1292,7 +1297,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     ),
                     initiator_type: Some(requests::JpmorganInitiatorType::Cardholder),
                     account_on_file: Some(account_on_file),
-                    is_amount_final: Some(true),
+                    is_amount_final: amount_final_override(network, capture_method).or(Some(true)),
                     recurring,
                     partial_authorization_support: Some(map_partial_authorization_support(
                         router_data.request.enable_partial_authorization,
@@ -1317,9 +1322,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         ),
                     }
                 })?;
+                let network = resolve_card_network(
+                    token_data.card_network.as_ref(),
+                    token_data.token_number.peek(),
+                );
                 let authentication =
                     Some(requests::JpmorganCard::<T>::network_token_authentication(
                         token_data,
+                        network.as_ref(),
                         cryptogram,
                         router_data.request.authentication_data.as_ref(),
                         router_data.resource_common_data.auth_type,
@@ -1403,7 +1413,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     ),
                     initiator_type: Some(requests::JpmorganInitiatorType::Cardholder),
                     account_on_file: Some(account_on_file),
-                    is_amount_final: Some(true),
+                    is_amount_final: amount_final_override(network, capture_method).or(Some(true)),
                     recurring,
                     partial_authorization_support: Some(map_partial_authorization_support(
                         router_data.request.enable_partial_authorization,
@@ -1547,6 +1557,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             router_data.request.payment_channel.as_ref(),
                             router_data.request.authentication_data.as_ref(),
                         )?,
+                        resolve_card_network(
+                            parse_card_network(&apple_pay_data.payment_method.network).as_ref(),
+                            data.application_primary_account_number.peek(),
+                        ),
                     ),
                     ApplePayPaymentData::Encrypted(_) => Err(IntegrationError::NotImplemented(
                         "Encrypted Apple Pay payments".to_owned(),
@@ -1560,6 +1574,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     .into()),
                 },
                 WalletData::GooglePay(google_pay_data) => {
+                    let supplied = parse_card_network(&google_pay_data.info.card_network);
                     match &google_pay_data.tokenization_data {
                         domain_types::payment_method_data::GpayTokenizationData::Encrypted(
                             encrypted_data,
@@ -1669,7 +1684,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 account_on_file: (router_data.request.is_stored_credential
                                     == Some(true))
                                 .then_some(requests::JpmorganAccountOnFile::Stored),
-                                is_amount_final: None,
+                                is_amount_final: amount_final_override(supplied, capture_method),
                                 retail_addenda,
                                 ship_to,
                                 recurring: None,
@@ -1682,15 +1697,22 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         }
                         domain_types::payment_method_data::GpayTokenizationData::Decrypted(
                             data,
-                        ) => Self::from_decrypted_wallet(
-                            router_data,
-                            requests::JpmorganCard::from_google_pay(
-                                data,
-                                &google_pay_data.info.card_network,
-                                router_data.request.payment_channel.as_ref(),
-                                router_data.request.authentication_data.as_ref(),
-                            )?,
-                        ),
+                        ) => {
+                            let network = resolve_card_network(
+                                supplied.as_ref(),
+                                data.application_primary_account_number.peek(),
+                            );
+                            Self::from_decrypted_wallet(
+                                router_data,
+                                requests::JpmorganCard::from_google_pay(
+                                    data,
+                                    network.as_ref(),
+                                    router_data.request.payment_channel.as_ref(),
+                                    router_data.request.authentication_data.as_ref(),
+                                )?,
+                                network,
+                            )
+                        }
                     }
                 }
                 _ => Err(IntegrationError::NotImplemented(
@@ -2126,8 +2148,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 authentication: requests::JpmorganCard::<T>::card_authentication(
                     request.authentication_data.as_ref(),
                     router_data.resource_common_data.auth_type,
-                    card.card_network.as_ref(),
-                    card.card_number.peek(),
+                    resolve_card_network(card.card_network.as_ref(), card.card_number.peek())
+                        .as_ref(),
                 )?,
                 merchant_sales_channel_name:
                     map_payment_channel_to_jpmorgan_merchant_sales_channel_name(
@@ -2146,8 +2168,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 authentication: requests::JpmorganCard::<T>::card_authentication(
                     request.authentication_data.as_ref(),
                     router_data.resource_common_data.auth_type,
-                    card.card_network.as_ref(),
-                    card.card_number.peek(),
+                    resolve_card_network(card.card_network.as_ref(), card.card_number.peek())
+                        .as_ref(),
                 )?,
                 merchant_sales_channel_name:
                     map_payment_channel_to_jpmorgan_merchant_sales_channel_name(
@@ -2175,7 +2197,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     domain_types::payment_method_data::GpayTokenizationData::Decrypted(data) => {
                         requests::JpmorganCard::from_google_pay(
                             data,
-                            &wallet.info.card_network,
+                            resolve_card_network(
+                                parse_card_network(&wallet.info.card_network).as_ref(),
+                                data.application_primary_account_number.peek(),
+                            )
+                            .as_ref(),
                             request.payment_channel.as_ref(),
                             request.authentication_data.as_ref(),
                         )?
@@ -2338,7 +2364,9 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganRepeatPaymentRequest<T> {
         }
     }
 
-    fn mit_card(request: &RepeatPaymentData<T>) -> Result<requests::JpmorganMitCard<T>, Error> {
+    fn mit_card(
+        request: &RepeatPaymentData<T>,
+    ) -> Result<(requests::JpmorganMitCard<T>, Option<CardNetwork>), Error> {
         let (number, expiry, provider, network) = match &request.payment_method_data {
             PaymentMethodData::CardDetailsForNetworkTransactionId(card) => Ok((
                 requests::JpmorganMitAccountNumber::Card(card.card_number.clone()),
@@ -2447,7 +2475,7 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganRepeatPaymentRequest<T> {
                     requests::JpmorganMitAccountNumber::SafetechToken(Secret::new(token)),
                     build_jpmorgan_expiry(month.peek(), expand_expiry_year_to_four_digits(year).peek())?,
                     None,
-                    None,
+                    details.card_network.as_deref().and_then(parse_card_network),
                 ))
             }
             PaymentMethodData::Card(_)
@@ -2489,19 +2517,22 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganRepeatPaymentRequest<T> {
             .filter(|request_sca_exemption| *request_sca_exemption)
             .and_then(|_| build_mit_authentication(request.mit_category.as_ref()));
 
-        Ok(requests::JpmorganMitCard {
-            authentication,
-            account_number: number,
-            account_number_type,
-            expiry,
-            wallet_provider: provider,
-            original_network_transaction_id: ntid,
-            original_transaction_link_id: tlid,
-            merchant_sales_channel_name:
-                map_payment_channel_to_jpmorgan_merchant_sales_channel_name(
-                    request.payment_channel.as_ref(),
-                ),
-        })
+        Ok((
+            requests::JpmorganMitCard {
+                authentication,
+                account_number: number,
+                account_number_type,
+                expiry,
+                wallet_provider: provider,
+                original_network_transaction_id: ntid,
+                original_transaction_link_id: tlid,
+                merchant_sales_channel_name:
+                    map_payment_channel_to_jpmorgan_merchant_sales_channel_name(
+                        request.payment_channel.as_ref(),
+                    ),
+            },
+            network,
+        ))
     }
 }
 
@@ -2568,9 +2599,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 context: Default::default(),
             })?;
 
-        let payment_method_type = requests::JpmorganRepeatPaymentMethodType {
-            card: Self::mit_card(request)?,
-        };
+        let (card, network) = Self::mit_card(request)?;
+        let payment_method_type = requests::JpmorganRepeatPaymentMethodType { card };
         let recurring = Self::mit_recurring(request)?;
 
         Ok(Self {
@@ -2599,7 +2629,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             ),
             initiator_type: requests::JpmorganInitiatorType::Merchant,
             account_on_file: requests::JpmorganAccountOnFile::Stored,
-            is_amount_final: true,
+            is_amount_final: amount_final_override(network, capture_method).unwrap_or(true),
             statement_descriptor: get_statement_descriptor(
                 router_data.request.billing_descriptor.as_ref(),
             ),
