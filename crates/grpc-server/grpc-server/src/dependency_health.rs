@@ -6,18 +6,18 @@ use std::{
 use common_utils::events::EventConfig;
 use domain_types::types::ProxyConfig;
 use grpc_api_types::dependency_health::DependencyFailureReason;
+use reqwest::Url;
 use tokio::sync::Mutex;
 use ucs_env::configs::Config;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const REPORT_TTL: Duration = Duration::from_secs(5);
 const PRIMARY_PROXY: &str = "primary";
-// Match the Hyperswitch outbound health check target.
-const PROXY_PROBE_URL: &str = "https://api.stripe.com/healthcheck";
 
 struct Checks {
     events: EventConfig,
     proxy: ProxyConfig,
+    proxy_probe_url: String,
     latest_report: Arc<Mutex<Option<CachedReport>>>,
 }
 
@@ -29,6 +29,7 @@ impl DependencyHealth {
         Self(Arc::new(Checks {
             events: config.events.clone(),
             proxy: config.proxy.clone(),
+            proxy_probe_url: config.health.proxy_probe_url.clone(),
             latest_report: Arc::new(Mutex::new(None)),
         }))
     }
@@ -46,8 +47,10 @@ impl DependencyHealth {
         let checks = Arc::clone(&self.0);
         // Keep the refresh and its lock alive if the caller disconnects.
         tokio::spawn(async move {
-            let (kafka_events, proxy_egress) =
-                tokio::join!(check_kafka(&checks), check_proxy(&checks.proxy));
+            let (kafka_events, proxy_egress) = tokio::join!(
+                check_kafka(&checks),
+                check_proxy(&checks.proxy, &checks.proxy_probe_url),
+            );
             let report = HealthReport {
                 kafka_events,
                 proxy_egress,
@@ -164,9 +167,16 @@ async fn check_kafka(checks: &Arc<Checks>) -> ProbeResult<()> {
     ProbeResult::Unhealthy(DependencyFailureReason::PublisherUnavailable)
 }
 
-async fn check_proxy(proxy: &ProxyConfig) -> ProbeResult<u16> {
+async fn check_proxy(proxy: &ProxyConfig, probe_url: &str) -> ProbeResult<u16> {
     if proxy.effective_https_url(PRIMARY_PROXY).is_none() {
         return ProbeResult::NotConfigured;
+    }
+
+    let Ok(probe_url) = Url::parse(probe_url) else {
+        return ProbeResult::Unhealthy(DependencyFailureReason::ProxyRequestFailed);
+    };
+    if probe_url.scheme() != "https" {
+        return ProbeResult::Unhealthy(DependencyFailureReason::ProxyRequestFailed);
     }
 
     // Use the connector client's shared pool for the primary proxy.
@@ -183,12 +193,7 @@ async fn check_proxy(proxy: &ProxyConfig) -> ProbeResult<u16> {
     };
 
     // An HTTPS response establishes reachability even when the destination reports an error.
-    match client
-        .get(PROXY_PROBE_URL)
-        .timeout(PROBE_TIMEOUT)
-        .send()
-        .await
-    {
+    match client.get(probe_url).timeout(PROBE_TIMEOUT).send().await {
         Ok(response) => ProbeResult::Healthy(response.status().as_u16()),
         Err(error) if error.is_timeout() => {
             ProbeResult::Unhealthy(DependencyFailureReason::TimedOut)
