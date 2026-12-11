@@ -69,6 +69,7 @@ build_info = { git = "https://github.com/juspay/framework-libs-rs", rev = "3cdcc
 toml = "0.8"
 
 [features]
+aws_kms = ["external-services/aws_kms"]
 default = []
 kafka = ["tracing-kafka"]
 otel = ["dep:opentelemetry", "dep:opentelemetry-otlp", "dep:opentelemetry_sdk"]
