@@ -100,6 +100,7 @@ pub enum Bank {
     Trustly(TrustlyBankTransfer),
     Payshap(PayshapBankTransfer),
     PayshapProxy(PayshapProxyBankTransfer),
+    LocalBankTransfer(LocalBankTransferPayout),
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug)]
@@ -264,6 +265,28 @@ pub struct PayshapProxyBankTransfer {
 
     /// Shap ID.
     pub shap_id: Option<Secret<String>>,
+}
+
+#[derive(Default, Eq, PartialEq, Clone, Debug)]
+pub struct LocalBankTransferPayout {
+    /// The country where the beneficiary's bank account is held.
+    pub bank_country_code: Option<common_enums::CountryAlpha2>,
+    /// The destination bank's country-specific routing code.
+    pub bank_code: Option<String>,
+    /// The beneficiary's bank account number or destination-specific account key.
+    pub bank_account_number: Option<Secret<String>>,
+    /// The beneficiary's bank branch identifier, when required by the destination.
+    pub bank_branch: Option<Secret<String>>,
+    /// The beneficiary's bank account type, when required by the destination.
+    pub bank_account_type: Option<common_enums::BankType>,
+    /// The beneficiary account holder's first or full name.
+    pub account_holder_name: Option<Secret<String>>,
+    /// The beneficiary account holder's surname, when required by the destination.
+    pub beneficiary_lastname: Option<Secret<String>>,
+    /// The beneficiary's identity document number, when required by the destination.
+    pub document_id: Option<Secret<String>>,
+    /// The identity document type required by the destination country.
+    pub document_type: Option<String>,
 }
 
 #[derive(Eq, PartialEq, Clone, Debug)]

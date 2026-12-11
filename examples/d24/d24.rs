@@ -25,6 +25,12 @@ fn build_client() -> ConnectorClient {
                 api_secret: Some(hyperswitch_masking::Secret::new(
                     "YOUR_API_SECRET".to_string(),
                 )), // Authentication credential
+                validator_login: Some(hyperswitch_masking::Secret::new(
+                    "YOUR_VALIDATOR_LOGIN".to_string(),
+                )), // Authentication credential
+                validator_signature: Some(hyperswitch_masking::Secret::new(
+                    "YOUR_VALIDATOR_SIGNATURE".to_string(),
+                )), // Authentication credential
                 base_url: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
                 ..Default::default()
             })),

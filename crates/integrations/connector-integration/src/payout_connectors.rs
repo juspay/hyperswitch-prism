@@ -1,3 +1,6 @@
+pub mod d24;
+pub use self::d24::D24Payouts;
+
 pub mod itaubank;
 pub use self::itaubank::ItaubankPayouts;
 

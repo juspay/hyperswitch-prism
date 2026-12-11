@@ -6242,12 +6242,16 @@ message TravelhubConfig {
 }
 
 message D24Config {
-  // Directa24 API Key -- sent verbatim in the X-Login header
+  // Directa24 API Key (also used as the Cashouts login for payout operations).
   SecretString api_key = 1;
-  // Directa24 read-only API Key -- X-Login on read-only GET endpoints
+  // Directa24 read-only API Key; used as the Cashouts passphrase for payout operations.
   SecretString key1 = 2;
-  // Directa24 API Signature -- HMAC key only, never transmitted
+  // Directa24 API Signature (also used as the Cashouts payload-signature key).
   SecretString api_secret = 3;
+  // Directa24 v5 account validator login.
+  optional SecretString validator_login = 4;
+  // Directa24 v5 account validator HMAC key.
+  optional SecretString validator_signature = 5;
   optional string base_url = 50;
 }
 
