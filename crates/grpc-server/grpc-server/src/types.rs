@@ -220,3 +220,140 @@ impl ForeignTryFrom<&grpc_api_types::payments::ProxyCardDetailsForNetworkTransac
         }))
     }
 }
+
+/// Vault tokens keyed by the placeholder names in a vault-held wallet's connector request. A proxy
+/// vault (VGS) swaps each `{{$field}}` for its alias; the Hyperswitch vault reads the single
+/// retrieval token from `card_number` (injector `HyperswitchVaultProxyRequest::try_from_injector_request`).
+/// Both wallets serialize to the same placeholder keys, so the vault contract does not depend on
+/// the wallet.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+enum WalletProxyTokenData {
+    ApplePay(WalletProxyApplePayTokenData),
+    GooglePay(WalletProxyGooglePayTokenData),
+}
+
+#[derive(Debug, serde::Serialize)]
+struct WalletProxyApplePayTokenData {
+    card_number: Secret<String>,
+    application_primary_account_number: Secret<String>,
+    #[serde(rename = "expiry_month")]
+    application_expiration_month: Secret<String>,
+    #[serde(rename = "expiry_year")]
+    application_expiration_year: Secret<String>,
+    #[serde(rename = "cryptogram")]
+    online_payment_cryptogram: Secret<String>,
+    #[serde(rename = "eci", skip_serializing_if = "Option::is_none")]
+    eci_indicator: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device_manufacturer_identifier: Option<Secret<String>>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct WalletProxyGooglePayTokenData {
+    card_number: Secret<String>,
+    application_primary_account_number: Secret<String>,
+    #[serde(rename = "expiry_month")]
+    card_exp_month: Secret<String>,
+    #[serde(rename = "expiry_year")]
+    card_exp_year: Secret<String>,
+    cryptogram: Secret<String>,
+    #[serde(rename = "eci", skip_serializing_if = "Option::is_none")]
+    eci_indicator: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    auth_method: Option<Secret<String>>,
+}
+
+impl ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails> for InjectorTokenData {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        details: &grpc_api_types::payments::WalletProxyDetails,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let required_token =
+            |token: Option<&Secret<String>>,
+             field_name: &'static str|
+             -> Result<Secret<String>, error_stack::Report<IntegrationError>> {
+                token
+                    .filter(|token| !token.peek().is_empty())
+                    .cloned()
+                    .ok_or_else(|| {
+                        error_stack::report!(IntegrationError::MissingRequiredField {
+                            field_name,
+                            context: Default::default(),
+                        })
+                    })
+            };
+        let optional_token = |token: Option<&Secret<String>>| {
+            token.filter(|token| !token.peek().is_empty()).cloned()
+        };
+        let token_data = match details.wallet.as_ref() {
+            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::ApplePay(apple_pay)) => {
+                let application_primary_account_number = required_token(
+                    apple_pay.application_primary_account_number.as_ref(),
+                    "wallet_proxy.apple_pay.application_primary_account_number",
+                )?;
+                WalletProxyTokenData::ApplePay(WalletProxyApplePayTokenData {
+                    card_number: application_primary_account_number.clone(),
+                    application_primary_account_number,
+                    application_expiration_month: required_token(
+                        apple_pay.application_expiration_month.as_ref(),
+                        "wallet_proxy.apple_pay.application_expiration_month",
+                    )?,
+                    application_expiration_year: required_token(
+                        apple_pay.application_expiration_year.as_ref(),
+                        "wallet_proxy.apple_pay.application_expiration_year",
+                    )?,
+                    online_payment_cryptogram: required_token(
+                        apple_pay.online_payment_cryptogram.as_ref(),
+                        "wallet_proxy.apple_pay.online_payment_cryptogram",
+                    )?,
+                    eci_indicator: optional_token(apple_pay.eci_indicator.as_ref()),
+                    device_manufacturer_identifier: optional_token(
+                        apple_pay.device_manufacturer_identifier.as_ref(),
+                    ),
+                })
+            }
+            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(google_pay)) => {
+                let application_primary_account_number = required_token(
+                    google_pay.application_primary_account_number.as_ref(),
+                    "wallet_proxy.google_pay.application_primary_account_number",
+                )?;
+                WalletProxyTokenData::GooglePay(WalletProxyGooglePayTokenData {
+                    card_number: application_primary_account_number.clone(),
+                    application_primary_account_number,
+                    card_exp_month: required_token(
+                        google_pay.card_exp_month.as_ref(),
+                        "wallet_proxy.google_pay.card_exp_month",
+                    )?,
+                    card_exp_year: required_token(
+                        google_pay.card_exp_year.as_ref(),
+                        "wallet_proxy.google_pay.card_exp_year",
+                    )?,
+                    cryptogram: required_token(
+                        google_pay.cryptogram.as_ref(),
+                        "wallet_proxy.google_pay.cryptogram",
+                    )?,
+                    eci_indicator: optional_token(google_pay.eci_indicator.as_ref()),
+                    auth_method: optional_token(google_pay.auth_method.as_ref()),
+                })
+            }
+            None => Err(error_stack::report!(
+                IntegrationError::MissingRequiredField {
+                    field_name: "wallet_proxy.wallet",
+                    context: Default::default(),
+                }
+            ))?,
+        };
+
+        let token_json = serde_json::to_value(token_data).change_context(
+            IntegrationError::RequestEncodingFailed {
+                context: Default::default(),
+            },
+        )?;
+
+        Ok(Self(injector::TokenData {
+            specific_token_data: common_utils::SecretSerdeValue::new(token_json),
+        }))
+    }
+}

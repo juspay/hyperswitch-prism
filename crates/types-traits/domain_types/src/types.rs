@@ -2087,6 +2087,7 @@ impl<
                 // ============================================================================
                 grpc_api_types::payments::payment_method::PaymentMethod::Card(_) |
                 grpc_api_types::payments::payment_method::PaymentMethod::CardProxy(_) |
+                grpc_api_types::payments::payment_method::PaymentMethod::WalletProxy(_) |
                 grpc_api_types::payments::payment_method::PaymentMethod::CardWithNoCvc(_) => {
                     Err(report!(IntegrationError::NotImplemented(("UNSUPPORTED_PAYMENT_METHOD: This flow should never be hit for card or cardproxy types. Please check payment method dispatch/branching logic.").into(), Default::default())))
                 }
@@ -3769,6 +3770,16 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::ProxyCardDetailsForNetworkTransactionId(_) => {
                     Ok(Some(PaymentMethodType::Card))
                 }
+                grpc_api_types::payments::payment_method::PaymentMethod::WalletProxy(wallet_proxy) => {
+                    match wallet_proxy.wallet {
+                        Some(grpc_api_types::payments::wallet_proxy_details::Wallet::ApplePay(_)) => Ok(Some(PaymentMethodType::ApplePay)),
+                        Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(_)) => Ok(Some(PaymentMethodType::GooglePay)),
+                        None => Err(report!(IntegrationError::MissingRequiredField {
+                            field_name: "payment_method.wallet_proxy.wallet",
+                            context: IntegrationErrorContext::default(),
+                        })),
+                    }
+                }
                 grpc_api_types::payments::payment_method::PaymentMethod::CardWithNoCvc(_) => {
                     Ok(Some(PaymentMethodType::Card))
                 }
@@ -4042,6 +4053,9 @@ pub enum PaymentMethodDataAction {
     /// A vault-aliased card for an MIT: alias + expiry, no CVC. Must run under
     /// `VaultTokenHolder` with injector token data, like `CardProxy`.
     CardProxyForNti(grpc_api_types::payments::ProxyCardDetailsForNetworkTransactionId),
+    /// An Apple Pay / Google Pay network token held by the external vault: DPAN, cryptogram and
+    /// ECI are vault tokens. Must run under `VaultTokenHolder` with injector token data.
+    WalletProxy(grpc_api_types::payments::WalletProxyDetails),
     CardWithNoCvc(grpc_api_types::payments::CardDetailsWithNoCvc),
     Default,
 }
@@ -4056,6 +4070,9 @@ impl From<grpc_api_types::payments::payment_method::PaymentMethod> for PaymentMe
             grpc_api_types::payments::payment_method::PaymentMethod::ProxyCardDetailsForNetworkTransactionId(
                 proxy_card,
             ) => Self::CardProxyForNti(proxy_card),
+            grpc_api_types::payments::payment_method::PaymentMethod::WalletProxy(wallet_proxy) => {
+                Self::WalletProxy(wallet_proxy)
+            }
             grpc_api_types::payments::payment_method::PaymentMethod::CardWithNoCvc(card) => {
                 Self::CardWithNoCvc(card)
             }
@@ -4112,6 +4129,12 @@ impl PaymentMethodDataAction {
             PaymentMethodDataAction::CardProxy(_) => {
                 Err(report!(IntegrationError::NotImplemented(
                     ("CardProxy not supported in this flow; use the proxy endpoint").into(),
+                    Default::default()
+                )))
+            }
+            PaymentMethodDataAction::WalletProxy(_) => {
+                Err(report!(IntegrationError::NotImplemented(
+                    ("WalletProxy not supported in this flow; use the proxy endpoint").into(),
                     Default::default()
                 )))
             }
@@ -4866,6 +4889,72 @@ impl ForeignTryFrom<grpc_api_types::payments::ProxyCardDetails>
             card_holder_name: card.card_holder_name,
             co_badged_card_data: None,
         })
+    }
+}
+
+/// A vault-held Apple Pay / Google Pay wallet: the DPAN, expiry, cryptogram and ECI become vault
+/// placeholders; their tokens travel only in the injector token data, never in the connector
+/// request.
+impl ForeignTryFrom<grpc_api_types::payments::WalletProxyDetails>
+    for payment_method_data::WalletProxyData
+{
+    type Error = IntegrationError;
+    fn foreign_try_from(
+        details: grpc_api_types::payments::WalletProxyDetails,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let to_card_network = |card_network: Option<i32>| {
+            card_network.and_then(|card_network| {
+                grpc_api_types::payments::CardNetwork::try_from(card_network)
+                    .inspect_err(|error| {
+                        tracing::warn!(
+                            ?error,
+                            "unrecognized wallet proxy card network; omitting it"
+                        )
+                    })
+                    .ok()
+                    .and_then(|card_network| {
+                        CardNetwork::foreign_try_from(card_network)
+                            .inspect_err(|error| {
+                                tracing::warn!(
+                                    ?error,
+                                    "unsupported wallet proxy card network; omitting it"
+                                )
+                            })
+                            .ok()
+                    })
+            })
+        };
+        let has_token =
+            |token: Option<&Secret<String>>| token.is_some_and(|token| !token.peek().is_empty());
+        match details.wallet {
+            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::ApplePay(apple_pay)) => {
+                Ok(Self::ApplePay(
+                    payment_method_data::WalletProxyApplePay::new(
+                        has_token(apple_pay.eci_indicator.as_ref()),
+                        has_token(apple_pay.device_manufacturer_identifier.as_ref()),
+                        apple_pay
+                            .transaction_identifier
+                            .filter(|transaction_identifier| !transaction_identifier.is_empty()),
+                        to_card_network(apple_pay.card_network),
+                        apple_pay.last4,
+                    ),
+                ))
+            }
+            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(google_pay)) => {
+                Ok(Self::GooglePay(
+                    payment_method_data::WalletProxyGooglePay::new(
+                        has_token(google_pay.eci_indicator.as_ref()),
+                        has_token(google_pay.auth_method.as_ref()),
+                        to_card_network(google_pay.card_network),
+                        google_pay.last4,
+                    ),
+                ))
+            }
+            None => Err(report!(IntegrationError::MissingRequiredField {
+                field_name: "payment_method.wallet_proxy.wallet",
+                context: IntegrationErrorContext::default(),
+            })),
+        }
     }
 }
 
@@ -8842,6 +8931,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::CardProxy(_)),
             } => Ok(Self::Card),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::WalletProxy(_)),
+            } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::CardWithNoCvc(_)),

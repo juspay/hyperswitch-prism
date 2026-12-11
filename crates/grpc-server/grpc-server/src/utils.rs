@@ -1117,6 +1117,19 @@ macro_rules! implement_connector_operation {
                         ),
                     )))?
                 }
+                // ── Vaulted wallet proxy → authorize only ────────────────────────────
+                Some(domain_types::types::PaymentMethodDataAction::WalletProxy(_)) => {
+                    Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                        domain_types::errors::IntegrationError::NotImplemented(
+                            concat!(
+                                $log_prefix,
+                                ": vaulted wallet proxy is only supported on the authorize flow"
+                            )
+                            .to_string(),
+                            Default::default(),
+                        ),
+                    )))?
+                }
 
                 // ── No payment method data → try secondary families (e.g. FRM) first,
                 // then the primary family at DefaultPCIHolder, in one resolution. Only

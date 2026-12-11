@@ -46,6 +46,7 @@ fn payment_method_data_label<T: PaymentMethodDataTypes>(
         PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
             "card_details_for_network_transaction_id"
         }
+        PaymentMethodData::WalletProxy(_) => "wallet_proxy",
         PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
             "decrypted_wallet_token_details_for_network_transaction_id"
         }

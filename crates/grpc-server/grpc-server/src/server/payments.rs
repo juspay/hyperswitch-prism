@@ -949,6 +949,51 @@ impl PaymentService for Payments {
                         ))
                         .await?
                     }
+                    // Apple Pay / Google Pay held by the external vault: the connector request
+                    // carries placeholders that only the vault proxy can fill, so the vault
+                    // metadata is mandatory.
+                    PaymentMethodDataAction::WalletProxy(wallet_proxy_details) => {
+                        if metadata.get(common_utils::consts::X_EXTERNAL_VAULT_METADATA).is_none() {
+                            return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                                IntegrationError::MissingRequiredField {
+                                    field_name: common_utils::consts::X_EXTERNAL_VAULT_METADATA,
+                                    context: domain_types::errors::IntegrationErrorContext {
+                                        suggested_action: Some(
+                                            "Send the external vault proxy configuration in the x-external-vault-metadata header; a vaulted wallet cannot be substituted without it".to_string(),
+                                        ),
+                                        ..Default::default()
+                                    },
+                                },
+                            )));
+                        }
+                        let token_data = <crate::types::InjectorTokenData as ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails>>::foreign_try_from(&wallet_proxy_details)
+                            .map_err(|err| {
+                                tracing::error!("PAYMENT_AUTHORIZE_FLOW: failed to build wallet proxy injector token data - error: {:?}", err);
+                                invalid_payment_method(&err)
+                            })?
+                            .0;
+                        let payment_method_data = payment_method_data::PaymentMethodData::WalletProxy(
+                            payment_method_data::WalletProxyData::foreign_try_from(wallet_proxy_details)
+                                .map_err(|err| {
+                                    tracing::error!("PAYMENT_AUTHORIZE_FLOW: failed to convert wallet proxy details - error: {:?}", err);
+                                    invalid_payment_method(&err)
+                                })?,
+                        );
+                        tracing::info!("INJECTOR: processing vaulted wallet authorization through injector");
+                        Box::pin(self.process_authorization_internal::<VaultTokenHolder>(
+                            &config,
+                            payload,
+                            metadata_payload.connector.clone(),
+                            metadata_payload.connector_config.clone(),
+                            metadata,
+                            &metadata_payload,
+                            &service_name,
+                            &metadata_payload.request_id,
+                            Some(token_data),
+                            payment_method_data,
+                        ))
+                        .await?
+                    }
                     PaymentMethodDataAction::Card(card_details) => {
                         tracing::info!("REGULAR: Processing regular payment authorization (no injector)");
                         let payment_method_data = payment_method_data::PaymentMethodData::Card(payment_method_data::Card::<DefaultPCIHolder>::foreign_try_from(card_details).map_err(|err| {
@@ -1758,6 +1803,15 @@ impl PaymentService for Payments {
                             ),
                         )));
                     }
+                    PaymentMethodDataAction::WalletProxy(_) => {
+                        tracing::error!("SETUP_MANDATE_FLOW: vaulted wallet proxy is not supported by this flow");
+                        return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                            IntegrationError::NotImplemented(
+                                "vaulted wallet proxy is only supported on the authorize flow".to_string(),
+                                Default::default(),
+                            ),
+                        )));
+                    }
                     PaymentMethodDataAction::Default => {
                         let payment_method_data = payment_method_data::PaymentMethodData::convert_to_domain_model_for_non_card_payment_methods(proto_payload.payment_method.clone().ok_or(ucs_env::error::GrpcError::from(IntegrationError::MissingRequiredField { field_name: "payment_method", context: domain_types::errors::IntegrationErrorContext::default() }))?)
                             .map_err(|err| {
@@ -2238,6 +2292,15 @@ impl PaymentMethodService for PaymentMethod {
                                     return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
                                         IntegrationError::NotImplemented(
                                             "vault-aliased card with a network transaction id is only supported on the repeat payment flow".to_string(),
+                                            Default::default(),
+                                        ),
+                                    )));
+                                }
+                                PaymentMethodDataAction::WalletProxy(_) => {
+                                    tracing::error!("PAYMENT_METHOD_TOKENIZE_FLOW: vaulted wallet proxy is not supported by this flow");
+                                    return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                                        IntegrationError::NotImplemented(
+                                            "vaulted wallet proxy is only supported on the authorize flow".to_string(),
                                             Default::default(),
                                         ),
                                     )));
@@ -3805,6 +3868,15 @@ impl RecurringPaymentService for RecurringPayments {
                                         ..Default::default()
                                     },
                                 },
+                            )));
+                        }
+
+                        Some(PaymentMethodDataAction::WalletProxy(_)) => {
+                            return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                                IntegrationError::NotImplemented(
+                                    "vaulted wallet proxy is only supported on the authorize flow".to_string(),
+                                    Default::default(),
+                                ),
                             )));
                         }
 

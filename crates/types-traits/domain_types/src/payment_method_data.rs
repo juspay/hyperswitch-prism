@@ -508,6 +508,7 @@ pub enum PaymentMethodData<T: PaymentMethodDataTypes> {
     DecryptedWalletTokenDetailsForNetworkTransactionId(
         DecryptedWalletTokenDetailsForNetworkTransactionId,
     ),
+    WalletProxy(WalletProxyData),
     CardRedirect(CardRedirectData),
     Wallet(WalletData),
     PayLater(PayLaterData),
@@ -1818,6 +1819,158 @@ pub struct DecryptedWalletTokenDetailsForNetworkTransactionId {
 pub enum TokenSource {
     GooglePay,
     ApplePay,
+}
+
+/// Apple Pay / Google Pay held in an external vault. The token fields are vault placeholders (the
+/// field names `/v2/proxy` fills; a proxy vault swaps them for its aliases). The Hyperswitch vault
+/// holds the expiry as MM and YYYY.
+#[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub enum WalletProxyData {
+    ApplePay(WalletProxyApplePay),
+    GooglePay(WalletProxyGooglePay),
+}
+
+impl WalletProxyData {
+    pub const DPAN_PLACEHOLDER: &'static str = "{{$application_primary_account_number}}";
+    pub const EXPIRY_MONTH_PLACEHOLDER: &'static str = "{{$expiry_month}}";
+    pub const EXPIRY_YEAR_PLACEHOLDER: &'static str = "{{$expiry_year}}";
+    pub const CRYPTOGRAM_PLACEHOLDER: &'static str = "{{$cryptogram}}";
+    pub const ECI_PLACEHOLDER: &'static str = "{{$eci}}";
+    pub const DEVICE_MANUFACTURER_IDENTIFIER_PLACEHOLDER: &'static str =
+        "{{$device_manufacturer_identifier}}";
+    /// Filled as Google Pay's value, `PAN_ONLY` or `CRYPTOGRAM_3DS`.
+    pub const AUTH_METHOD_PLACEHOLDER: &'static str = "{{$auth_method}}";
+
+    fn placeholder(placeholder: &str) -> Secret<String> {
+        Secret::new(placeholder.to_string())
+    }
+
+    pub fn get_application_primary_account_number(&self) -> &Secret<String> {
+        match self {
+            Self::ApplePay(apple_pay) => &apple_pay.application_primary_account_number,
+            Self::GooglePay(google_pay) => &google_pay.application_primary_account_number,
+        }
+    }
+
+    pub fn get_expiry_month(&self) -> &Secret<String> {
+        match self {
+            Self::ApplePay(apple_pay) => &apple_pay.application_expiration_month,
+            Self::GooglePay(google_pay) => &google_pay.card_exp_month,
+        }
+    }
+
+    pub fn get_expiry_year(&self) -> &Secret<String> {
+        match self {
+            Self::ApplePay(apple_pay) => &apple_pay.application_expiration_year,
+            Self::GooglePay(google_pay) => &google_pay.card_exp_year,
+        }
+    }
+
+    pub fn get_cryptogram(&self) -> &Secret<String> {
+        match self {
+            Self::ApplePay(apple_pay) => &apple_pay.online_payment_cryptogram,
+            Self::GooglePay(google_pay) => &google_pay.cryptogram,
+        }
+    }
+
+    /// `None` when the wallet carries no ECI token; the request then carries no ECI.
+    pub fn get_eci_indicator(&self) -> Option<&Secret<String>> {
+        match self {
+            Self::ApplePay(apple_pay) => apple_pay.eci_indicator.as_ref(),
+            Self::GooglePay(google_pay) => google_pay.eci_indicator.as_ref(),
+        }
+    }
+}
+
+/// Apple Pay held in an external vault; mirrors the decrypted Apple Pay payment data.
+#[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub struct WalletProxyApplePay {
+    pub application_primary_account_number: Secret<String>,
+    pub application_expiration_month: Secret<String>,
+    pub application_expiration_year: Secret<String>,
+    pub online_payment_cryptogram: Secret<String>,
+    /// `None` when the wallet carries no ECI token
+    pub eci_indicator: Option<Secret<String>>,
+    /// `None` when no device manufacturer identifier token was sent
+    pub device_manufacturer_identifier: Option<Secret<String>>,
+    /// A plain value, not a vault placeholder
+    pub transaction_identifier: Option<String>,
+    pub card_network: Option<CardNetwork>,
+    pub last4: Option<String>,
+}
+
+impl WalletProxyApplePay {
+    pub fn new(
+        has_eci_indicator: bool,
+        has_device_manufacturer_identifier: bool,
+        transaction_identifier: Option<String>,
+        card_network: Option<CardNetwork>,
+        last4: Option<String>,
+    ) -> Self {
+        Self {
+            application_primary_account_number: WalletProxyData::placeholder(
+                WalletProxyData::DPAN_PLACEHOLDER,
+            ),
+            application_expiration_month: WalletProxyData::placeholder(
+                WalletProxyData::EXPIRY_MONTH_PLACEHOLDER,
+            ),
+            application_expiration_year: WalletProxyData::placeholder(
+                WalletProxyData::EXPIRY_YEAR_PLACEHOLDER,
+            ),
+            online_payment_cryptogram: WalletProxyData::placeholder(
+                WalletProxyData::CRYPTOGRAM_PLACEHOLDER,
+            ),
+            eci_indicator: has_eci_indicator
+                .then(|| WalletProxyData::placeholder(WalletProxyData::ECI_PLACEHOLDER)),
+            device_manufacturer_identifier: has_device_manufacturer_identifier.then(|| {
+                WalletProxyData::placeholder(
+                    WalletProxyData::DEVICE_MANUFACTURER_IDENTIFIER_PLACEHOLDER,
+                )
+            }),
+            transaction_identifier,
+            card_network,
+            last4,
+        }
+    }
+}
+
+/// Google Pay held in an external vault; mirrors the decrypted Google Pay payment data.
+#[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub struct WalletProxyGooglePay {
+    pub application_primary_account_number: Secret<String>,
+    pub card_exp_month: Secret<String>,
+    pub card_exp_year: Secret<String>,
+    pub cryptogram: Secret<String>,
+    /// `None` when the wallet carries no ECI token
+    pub eci_indicator: Option<Secret<String>>,
+    /// `None` when no auth method token was sent
+    pub auth_method: Option<Secret<String>>,
+    pub card_network: Option<CardNetwork>,
+    pub last4: Option<String>,
+}
+
+impl WalletProxyGooglePay {
+    pub fn new(
+        has_eci_indicator: bool,
+        has_auth_method: bool,
+        card_network: Option<CardNetwork>,
+        last4: Option<String>,
+    ) -> Self {
+        Self {
+            application_primary_account_number: WalletProxyData::placeholder(
+                WalletProxyData::DPAN_PLACEHOLDER,
+            ),
+            card_exp_month: WalletProxyData::placeholder(WalletProxyData::EXPIRY_MONTH_PLACEHOLDER),
+            card_exp_year: WalletProxyData::placeholder(WalletProxyData::EXPIRY_YEAR_PLACEHOLDER),
+            cryptogram: WalletProxyData::placeholder(WalletProxyData::CRYPTOGRAM_PLACEHOLDER),
+            eci_indicator: has_eci_indicator
+                .then(|| WalletProxyData::placeholder(WalletProxyData::ECI_PLACEHOLDER)),
+            auth_method: has_auth_method
+                .then(|| WalletProxyData::placeholder(WalletProxyData::AUTH_METHOD_PLACEHOLDER)),
+            card_network,
+            last4,
+        }
+    }
 }
 
 impl DecryptedWalletTokenDetailsForNetworkTransactionId {

@@ -667,3 +667,38 @@ mod sender_party {
         assert_eq!(missing_field(&error), "sender_details.address");
     }
 }
+
+mod wallet_proxy {
+    use domain_types::payment_method_data::{
+        WalletProxyApplePay, WalletProxyData, WalletProxyGooglePay,
+    };
+
+    use super::super::transformers::get_worldpayxml_wallet_proxy_payment_method;
+
+    /// The payment method element as it appears inside `paymentDetails`.
+    fn payment_method_xml(wallet_proxy: &WalletProxyData) -> String {
+        quick_xml::se::to_string(&get_worldpayxml_wallet_proxy_payment_method(wallet_proxy))
+            .expect("payment method serializes")
+    }
+
+    /// The vault fills these placeholders in element text and the expiry date attributes.
+    #[test]
+    fn vault_google_pay_is_an_emvco_token_of_placeholders() {
+        let xml = payment_method_xml(&WalletProxyData::GooglePay(WalletProxyGooglePay::new(
+            true, true, None, None,
+        )));
+        assert_eq!(
+            xml,
+            r#"<EMVCO_TOKEN-SSL type="GOOGLEPAY"><tokenNumber>{{$application_primary_account_number}}</tokenNumber><expiryDate><date month="{{$expiry_month}}" year="{{$expiry_year}}"/></expiryDate><cryptogram>{{$cryptogram}}</cryptogram><eciIndicator>{{$eci}}</eciIndicator></EMVCO_TOKEN-SSL>"#
+        );
+    }
+
+    #[test]
+    fn vault_apple_pay_without_eci_leaves_out_eci_indicator() {
+        let xml = payment_method_xml(&WalletProxyData::ApplePay(WalletProxyApplePay::new(
+            false, true, None, None, None,
+        )));
+        assert!(xml.contains(r#"<EMVCO_TOKEN-SSL type="APPLEPAY">"#));
+        assert!(!xml.contains("eciIndicator"));
+    }
+}
