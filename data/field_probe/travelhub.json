@@ -59,7 +59,9 @@
           },
           "capture_method": "AUTOMATIC",
           "address": {
-            "billing_address": {}
+            "billing_address": {
+              "country_alpha2_code": "US"
+            }
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return"
@@ -108,7 +110,9 @@
           },
           "capture_method": "AUTOMATIC",
           "address": {
-            "billing_address": {}
+            "billing_address": {
+              "country_alpha2_code": "US"
+            }
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return"
@@ -195,7 +199,9 @@
           },
           "capture_method": "AUTOMATIC",
           "address": {
-            "billing_address": {}
+            "billing_address": {
+              "country_alpha2_code": "US"
+            }
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return"
@@ -284,16 +290,59 @@
         "error": "Selected payment method is not supported by travelhub. Travelhub currently supports card and Apple Pay payments"
       },
       "GooglePay": {
-        "status": "not_supported",
-        "error": "Selected payment method is not supported by travelhub. Travelhub currently supports card and Apple Pay payments"
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Selected payment method through Travelhub. TravelHub Google Pay requires a decrypted token; encrypted Google Pay tokens are not supported"
       },
       "GooglePayDecrypted": {
-        "status": "not_supported",
-        "error": "Selected payment method is not supported by travelhub. Travelhub currently supports card and Apple Pay payments"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "google_pay_sdk": {
+              "type": "CARD",
+              "description": "Visa 1111",
+              "info": {
+                "card_network": "VISA",
+                "card_details": "1111"
+              },
+              "tokenization_data": {
+                "decrypted_data": {
+                  "card_exp_month": "03",
+                  "card_exp_year": "2030",
+                  "application_primary_account_number": "4111111111111111",
+                  "cryptogram": "AAAAAA==",
+                  "eci_indicator": "05"
+                }
+              }
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {
+              "country_alpha2_code": "US"
+            }
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://preprod.travel.worldline-solutions.com/travelhub/tpa/api/v1/authorize",
+          "method": "Post",
+          "headers": {
+            "authorization": "Basic cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"merchantId\":\"probe_key\",\"orderId\":\"probe_txn_001\",\"amount\":1000,\"currency\":\"USD\",\"capture\":true,\"payment\":{\"paymentMethod\":{\"code\":\"320\"},\"googlePay\":{\"card\":{\"authMethod\":\"CRYPTOGRAM_3DS\",\"pan\":\"4111111111111111\",\"expirationMonth\":3,\"expirationYear\":2030,\"cryptogram\":\"AAAAAA==\",\"eciIndicator\":\"05\"}},\"billingAddress\":{\"country\":\"US\"}}}"
+        }
       },
       "GooglePayThirdPartySdk": {
-        "status": "not_supported",
-        "error": "Selected payment method is not supported by travelhub. Travelhub currently supports card and Apple Pay payments"
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Selected payment method through Travelhub"
       },
       "Ideal": {
         "status": "not_supported",
@@ -726,7 +775,9 @@
             "card_network": "VISA"
           },
           "address": {
-            "billing_address": {}
+            "billing_address": {
+              "country_alpha2_code": "US"
+            }
           },
           "capture_method": "AUTOMATIC",
           "auth_type": "NO_THREE_DS",
