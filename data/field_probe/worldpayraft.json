@@ -585,7 +585,8 @@
           "amount_to_capture": {
             "minor_amount": 1000,
             "currency": "USD"
-          }
+          },
+          "connector_feature_data": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"
         },
         "sample": {
           "url": "https://ws-cert.vantiv.com/merchant/servicing/apitransactions/NativeRaftApi/v1/credit/completion",
@@ -896,7 +897,8 @@
               "card_holder_name": "John Doe",
               "card_network": "VISA"
             }
-          }
+          },
+          "connector_feature_data": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"
         },
         "sample": {
           "url": "https://ws-cert.vantiv.com/merchant/servicing/apitransactions/NativeRaftApi/v1/credit/refund",
@@ -934,7 +936,8 @@
               "card_network": "VISA"
             }
           },
-          "capture_method": "MANUAL"
+          "capture_method": "MANUAL",
+          "connector_feature_data": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"}}"
         },
         "sample": {
           "url": "https://ws-cert.vantiv.com/merchant/servicing/apitransactions/NativeRaftApi/v1/credit/completion",
@@ -1043,7 +1046,8 @@
           "amount": {
             "minor_amount": 1000,
             "currency": "USD"
-          }
+          },
+          "connector_feature_data": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"
         },
         "sample": {
           "url": "https://ws-cert.vantiv.com/merchant/servicing/apitransactions/NativeRaftApi/v1/credit/authorization",

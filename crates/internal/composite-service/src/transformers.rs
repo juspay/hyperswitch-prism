@@ -176,6 +176,8 @@ impl
             // customer and store-for-later intent the Authorize does.
             customer: item.customer.clone(),
             setup_future_usage: item.setup_future_usage,
+            return_url: item.return_url.clone(),
+            description: item.description.clone(),
         }
     }
 }
@@ -1474,6 +1476,7 @@ impl
             billing_document_data: item.billing_document_data.clone(),
             shipping_document_data: item.shipping_document_data.clone(),
             domain_data: item.domain_data.clone(),
+            device_data_handling: item.device_data_handling,
         }
     }
 }

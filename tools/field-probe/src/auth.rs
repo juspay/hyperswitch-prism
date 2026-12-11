@@ -952,5 +952,10 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             base_url: None,
             secondary_base_url: None,
         },
+        ConnectorEnum::Ipay => ConnectorSpecificConfig::Ipay {
+            username: u(),
+            password: p(),
+            base_url: None,
+        },
     }
 }

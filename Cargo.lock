@@ -1434,10 +1434,10 @@ dependencies = [
 [[package]]
 name = "common_enums"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.01.1#eb0b3e812778189522ef20591f68dabf4f3f0cae"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
 dependencies = [
  "hyperswitch_masking",
- "router_derive 0.1.0 (git+https://github.com/juspay/hyperswitch?tag=2026.12.01.1)",
+ "router_derive 0.1.0 (git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1)",
  "serde",
  "serde_json",
  "smithy",
@@ -1450,7 +1450,7 @@ dependencies = [
 [[package]]
 name = "common_utils"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.01.1#eb0b3e812778189522ef20591f68dabf4f3f0cae"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
@@ -4341,7 +4341,7 @@ dependencies = [
 [[package]]
 name = "injector"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.01.1#eb0b3e812778189522ef20591f68dabf4f3f0cae"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6769,7 +6769,7 @@ dependencies = [
 [[package]]
 name = "router_derive"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.01.1#eb0b3e812778189522ef20591f68dabf4f3f0cae"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
 dependencies = [
  "indexmap 2.13.0",
  "proc-macro2",
@@ -6782,7 +6782,7 @@ dependencies = [
 [[package]]
 name = "router_env"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.01.1#eb0b3e812778189522ef20591f68dabf4f3f0cae"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
 dependencies = [
  "actix-web",
  "cargo_metadata 0.18.1",
@@ -7516,7 +7516,7 @@ checksum = "b7c388c1b5e93756d0c740965c41e8822f866621d41acbdf6336a6a168f8840c"
 [[package]]
 name = "smithy"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.01.1#eb0b3e812778189522ef20591f68dabf4f3f0cae"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7527,7 +7527,7 @@ dependencies = [
 [[package]]
 name = "smithy-core"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.01.1#eb0b3e812778189522ef20591f68dabf4f3f0cae"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
 dependencies = [
  "proc-macro2",
  "serde",

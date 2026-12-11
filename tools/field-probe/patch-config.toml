@@ -94,7 +94,7 @@ type = "string"
 value = "probe_network_txn_001"
 
 ["incremental_authorization.additional_amount"]
-aliases = ["additional_amount"]
+aliases = ["additional_amount", "additional_money"]
 type = "usd_money"
 # The base request's new total is $11; increase the previous $10 by $1.
 value = "100"
