@@ -373,7 +373,7 @@ pub(super) fn get_worldpayxml_info_3d_secure(
 pub(super) fn get_worldpayxml_payment_method<T>(
     payment_method_data: &PaymentMethodData<T>,
     card: &Card<T>,
-    billing_address: Option<&requests::WorldpayxmlBillingAddress>,
+    resource_common_data: &PaymentFlowData,
 ) -> Result<requests::WorldpayxmlPaymentMethod, Report<IntegrationError>>
 where
     T: PaymentMethodDataTypes,
@@ -382,12 +382,9 @@ where
         PaymentMethodData::Card(_) => {
             let formatted_year = utils::pad_expiry_year_to_four_digits(&card.card_exp_year);
 
-            let card_holder_name = utils::build_card_holder_name(
-                &card.card_holder_name,
-                billing_address.and_then(|b| b.address.first_name.clone()),
-                billing_address.and_then(|b| b.address.last_name.clone()),
-            )
-            .map(utils::normalize_cardholder_name);
+            let card_holder_name = resource_common_data
+                .get_card_holder_name(card.card_holder_name.as_ref())
+                .map(utils::normalize_cardholder_name)?;
 
             let card_data = requests::WorldpayxmlCard {
                 card_number: Secret::new(card.card_number.peek().to_string()),
@@ -397,7 +394,7 @@ where
                         year: formatted_year,
                     },
                 },
-                card_holder_name,
+                card_holder_name: Some(card_holder_name),
                 cvc: Some(card.card_cvc.clone()),
             };
 
@@ -757,11 +754,10 @@ pub(crate) fn handle_pre_authenticate_response<
 
     let bin = match &data.request.payment_method_data {
         Some(PaymentMethodData::Card(card)) => {
-            let _card_holder_name = card
-                .card_holder_name
-                .clone()
-                .or_else(|| data.resource_common_data.get_optional_billing_full_name())
-                .ok_or(utils::response_handling_fail(
+            let _card_holder_name = data
+                .resource_common_data
+                .get_card_holder_name(card.card_holder_name.as_ref())
+                .change_context(utils::response_handling_fail(
                     res.status_code,
                     "worldpayxml: card_holder_name or billing full name is required for device data collection.",
                 ))?;
