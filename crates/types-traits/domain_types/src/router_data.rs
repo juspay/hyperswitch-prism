@@ -769,6 +769,34 @@ pub enum ConnectorSpecificConfig {
         developer_id: Secret<String>,
         base_url: Option<String>,
     },
+    /// TSYS Sierra (Global Payments Gen2, EIS 1080).
+    ///
+    /// Sierra has no API key: the terminal is identified by the numbers carried
+    /// inside each positional record. `merchant_number` comes from
+    /// `connector_account_details` (HeaderKey `api_key`); the rest arrive from
+    /// the merchant connector account metadata.
+    TsysSierra {
+        merchant_number: Secret<String>,
+        /// 24-character GenKey from Gen2 terminal authentication (G3v049).
+        /// Present once the terminal has been activated; the connector then
+        /// sends the group on every authorization.
+        gen_key: Option<Secret<String>>,
+        bin: Option<String>,
+        store_number: Option<String>,
+        terminal_number: Option<String>,
+        developer_id: Option<String>,
+        application_id: Option<String>,
+        merchant_category_code: Option<String>,
+        merchant_name: Option<String>,
+        merchant_city: Option<String>,
+        merchant_state: Option<String>,
+        merchant_zip: Option<String>,
+        time_zone_differential: Option<String>,
+        device_code: Option<String>,
+        industry_code: Option<String>,
+        requested_aci: Option<String>,
+        base_url: Option<String>,
+    },
     TsysTransit {
         device_id: Secret<String>,
         transaction_key: Secret<String>,
@@ -1256,6 +1284,7 @@ fn connector_patch_key(variant: &str) -> String {
         "AbsaSanlam" => "absa_sanlam",
         "GotymeSanlam" => "gotyme_sanlam",
         "TsysTransit" => "tsys_transit",
+        "TsysSierra" => "tsys_sierra",
         "PinelabsOnline" => "pinelabs_online",
         "TwocTwopPaco" => "twoc_twop_paco",
         "GlobalpaymentsHeartland" => "globalpayments_heartland",
@@ -1514,6 +1543,7 @@ impl ConnectorSpecificConfig {
                 transaction_key,
                 developer_id
             },
+            TsysSierra { merchant_number },
             Wellsfargo {
                 api_key,
                 merchant_account,
@@ -2092,6 +2122,7 @@ impl ConnectorSpecificConfig {
                     transaction_key,
                     developer_id
                 },
+                TsysSierra { merchant_number },
                 Wellsfargo {
                     api_key,
                     merchant_account,
@@ -3191,6 +3222,25 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                     base_url: globalpayments_realex.base_url,
                 })
             }
+            AuthType::TsysSierra(tsys_sierra) => Ok(Self::TsysSierra {
+                merchant_number: tsys_sierra.merchant_number.ok_or_else(err)?,
+                gen_key: tsys_sierra.gen_key,
+                bin: tsys_sierra.bin,
+                store_number: tsys_sierra.store_number,
+                terminal_number: tsys_sierra.terminal_number,
+                developer_id: tsys_sierra.developer_id,
+                application_id: tsys_sierra.application_id,
+                merchant_category_code: tsys_sierra.merchant_category_code,
+                merchant_name: tsys_sierra.merchant_name,
+                merchant_city: tsys_sierra.merchant_city,
+                merchant_state: tsys_sierra.merchant_state,
+                merchant_zip: tsys_sierra.merchant_zip,
+                time_zone_differential: tsys_sierra.time_zone_differential,
+                device_code: tsys_sierra.device_code,
+                industry_code: tsys_sierra.industry_code,
+                requested_aci: tsys_sierra.requested_aci,
+                base_url: tsys_sierra.base_url,
+            }),
             AuthType::TsysTransit(tsys_transit) => Ok(Self::TsysTransit {
                 device_id: tsys_transit.device_id.ok_or_else(err)?,
                 transaction_key: tsys_transit.transaction_key.ok_or_else(err)?,
@@ -4785,6 +4835,31 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         merchant_street_address: None,
                         customer_service_phone_number: None,
                         merchant_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                // Sierra carries no API key; the merchant number is the only
+                // credential, and every other field arrives from the merchant
+                // connector account metadata via the typed config header.
+                ConnectorEnum::TsysSierra => match auth {
+                    ConnectorAuthType::HeaderKey { api_key } => Ok(Self::TsysSierra {
+                        merchant_number: api_key.clone(),
+                        gen_key: None,
+                        bin: None,
+                        store_number: None,
+                        terminal_number: None,
+                        developer_id: None,
+                        application_id: None,
+                        merchant_category_code: None,
+                        merchant_name: None,
+                        merchant_city: None,
+                        merchant_state: None,
+                        merchant_zip: None,
+                        time_zone_differential: None,
+                        device_code: None,
+                        industry_code: None,
+                        requested_aci: None,
+                        base_url: None,
                     }),
                     _ => Err(err().into()),
                 },

@@ -5943,6 +5943,57 @@ message GlobalpaymentsRealexConfig {
   optional string base_url = 50;
 }
 
+// TSYS Sierra (Global Payments Gen2, EIS 1080) connector configuration.
+//
+// Sierra has no API key or auth header. The terminal identifies itself by the
+// numbers carried inside each positional ASCII record, so the merchant number
+// arrives from `connector_account_details` (HeaderKey.api_key) and every
+// remaining field from the merchant connector account metadata.
+//
+// Byte offsets in the comments refer to the EIS 1080 authorization record.
+message TsysSierraConfig {
+  // 12-digit merchant number. Bytes 10-21.
+  SecretString merchant_number = 1;
+
+  // 24-character GenKey returned by Gen2 terminal authentication (transaction
+  // code TA). Global Payments require it in G3v049 on every request once the
+  // terminal has been authenticated, so when this is set the connector appends
+  // the group to each authorization. Obtain it once at onboarding and store it;
+  // re-running TA issues a new key and invalidates the previous one.
+  optional SecretString gen_key = 2;
+
+  // ---- from merchant connector account metadata ----
+
+  // 6-digit acquirer BIN. Bytes 4-9.
+  optional string bin = 3;
+  // 4-digit store number. Bytes 22-25.
+  optional string store_number = 4;
+  // 4-digit terminal number. Bytes 26-29.
+  optional string terminal_number = 5;
+  // 6-character developer ID, assigned at certification. First half of G3v020.
+  optional string developer_id = 6;
+  // 4-character version / application ID. Second half of G3v020.
+  optional string application_id = 7;
+  // 4-digit merchant category code. Bytes 52-55.
+  optional string merchant_category_code = 8;
+  // Card acceptor data, bytes 65 onward. Padded in the record to 25 / 13 / 2.
+  optional string merchant_name = 9;
+  optional string merchant_city = 10;
+  optional string merchant_state = 11;
+  // Merchant postal code. Left-justified, space-filled to 9 in bytes 38-46.
+  optional string merchant_zip = 12;
+  // Time zone differential, 3 digits - "107" Arizona, "705" EST. Bytes 49-51.
+  optional string time_zone_differential = 13;
+  // Single-character device code, "Q" = third-party developer. Byte 30.
+  optional string device_code = 14;
+  // Single-character industry code, "D" = direct marketing. Byte 31.
+  optional string industry_code = 15;
+  // Requested authorization characteristics indicator. Byte 56. Defaults to "Y".
+  optional string requested_aci = 16;
+
+  optional string base_url = 50;
+}
+
 message TsysTransitConfig {
   SecretString device_id = 1;
   SecretString transaction_key = 2;
@@ -6690,6 +6741,7 @@ message ConnectorSpecificConfig {
     HyperswitchConfig hyperswitch = 132;
     // TSYS_TRANSIT = 127
     TsysTransitConfig tsys_transit = 133;
+    TsysSierraConfig tsys_sierra = 174;
     // KOUNT = 128
     KountConfig kount = 134;
     // AFFIRM = 135

@@ -264,6 +264,8 @@ pub use self::maya::Maya;
 
 pub mod tsys_transit;
 pub use self::tsys_transit::TsysTransit;
+pub mod tsys_sierra;
+pub use self::tsys_sierra::TsysSierra;
 pub mod twoc_twop_paco;
 pub use self::twoc_twop_paco::TwocTwopPaco;
 

@@ -186,6 +186,7 @@ easebuzz.base_url = "https://pay.easebuzz.in"
 easebuzz.secondary_base_url = "https://dashboard.easebuzz.in"
 axisbank.base_url = "https://upisdk.axisbank.co.in/api/b2/"
 tsys_transit.base_url = "https://gateway.transit-pass.com/servlets/TransNox_API_Server"
+tsys_sierra.base_url = "https://ssl2h.tsysacquiring.net:443"
 globalpayments_realex.base_url = "https://api.realexpayments.com/"
 # 3DS2 lives on a different host, a different protocol (JSON, not XML) and a different
 # auth scheme (`Authorization: securehash`) from the XML gateway above. See the 3DS2

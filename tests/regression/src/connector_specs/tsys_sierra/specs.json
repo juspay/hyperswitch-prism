@@ -1,0 +1,6 @@
+{
+  "connector": "tsys_sierra",
+  "supported_suites": [
+    "PaymentService/Authorize"
+  ]
+}

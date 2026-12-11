@@ -131,6 +131,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Axisbank => Box::new(connectors::Axisbank::new()),
             ConnectorEnum::Maya => Box::new(connectors::Maya::new()),
             ConnectorEnum::TsysTransit => Box::new(connectors::TsysTransit::new()),
+            ConnectorEnum::TsysSierra => Box::new(connectors::TsysSierra::new()),
             ConnectorEnum::TwocTwopPaco => Box::new(connectors::TwocTwopPaco::new()),
             ConnectorEnum::Juspay => Box::new(connectors::Juspay::<T>::new()),
             ConnectorEnum::Glomopay => Box::new(connectors::Glomopay::<T>::new()),
