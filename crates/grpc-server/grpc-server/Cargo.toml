@@ -75,6 +75,7 @@ build_info = { git = "https://github.com/juspay/framework-libs-rs", rev = "3cdcc
     "framework-libs-members-env",
 ] }
 uuid = { workspace = true }
+url = "2.5.0"
 chrono = "0.4.31"
 # Déjà record/replay (optional). deja-core carries the graph/envelope types; prost-reflect
 # decodes captured gRPC messages to proto3-JSON via the emitted FILE_DESCRIPTOR_SET.

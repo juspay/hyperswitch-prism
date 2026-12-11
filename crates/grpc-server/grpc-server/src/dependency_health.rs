@@ -6,9 +6,9 @@ use std::{
 use common_utils::events::EventConfig;
 use domain_types::types::ProxyConfig;
 use grpc_api_types::dependency_health::DependencyFailureReason;
-use reqwest::Url;
 use tokio::sync::Mutex;
 use ucs_env::configs::Config;
+use url::Url;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const REPORT_TTL: Duration = Duration::from_secs(5);
