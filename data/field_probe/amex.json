@@ -1,0 +1,856 @@
+{
+  "connector": "amex",
+  "flows": {
+    "authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: authenticate flow for amex"
+      }
+    },
+    "authorize": {
+      "Ach": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "AchBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Affirm": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Afterpay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Alfamart": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "AliPayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "AmazonPayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG requires a decrypted Apple Pay token (Hyperswitch/merchant decryption)"
+      },
+      "ApplePayDecrypted": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "apple_pay_sdk": {
+              "payment_data": {
+                "decrypted_data": {
+                  "application_primary_account_number": "4111111111111111",
+                  "application_expiration_month": "03",
+                  "application_expiration_year": "2030",
+                  "payment_data": {
+                    "online_payment_cryptogram": "AAAAAA==",
+                    "eci_indicator": "05"
+                  },
+                  "merchant_token_identifier": "probe_merchant_token_id",
+                  "device_manufacturer_identifier": "040010030273"
+                }
+              },
+              "payment_method": {
+                "display_name": "Visa 1111",
+                "network": "Visa",
+                "type": "debit"
+              },
+              "transaction_identifier": "probe_txn_id"
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://qwww318.americanexpress.com/IPPayments/inter/CardAuthorization.do",
+          "method": "Post",
+          "headers": {
+            "accept": "*/*",
+            "accept-language": "en-us",
+            "cache-control": "no-cache",
+            "connection": "Keep-Alive",
+            "content-type": "text/plain",
+            "country": "840",
+            "merchnbr": "1234567890",
+            "message": "XML GCAG",
+            "origin": "PROBE_ORIGIN",
+            "region": "USA",
+            "rtind": "050",
+            "user-agent": "Hyperswitch-UCS/1.0",
+            "via": "HyperSwitch"
+          },
+          "body": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==<?xml version=\"1.0\" encoding=\"UTF-8\"?><CardTransaction><MsgTypId>1100</MsgTypId><CardNbr>4111111111111111</CardNbr><TransProcCd>004000</TransProcCd><TransAmt>1000</TransAmt><MerSysTraceAudNbr>TXN001</MerSysTraceAudNbr><TransTs>261210113434</TransTs><CardExprDt>3003</CardExprDt><AcqInstCtryCd>840</AcqInstCtryCd><PointOfServiceData><CardDataInpCpblCd>1</CardDataInpCpblCd><CMAuthnCpblCd>1</CMAuthnCpblCd><CardCptrCpblCd>0</CardCptrCpblCd><OprEnvirCd>5</OprEnvirCd><CMPresentCd>5</CMPresentCd><CardPresentCd>Z</CardPresentCd><CardDataInpModeCd>5</CardDataInpModeCd><CMAuthnMthdCd>0</CMAuthnMthdCd><CMAuthnEnttyCd>0</CMAuthnEnttyCd><CardDataOpCpblCd>0</CardDataOpCpblCd><TrmnlOpCpblCd>0</TrmnlOpCpblCd><PINCptrCpblCd>0</PINCptrCpblCd></PointOfServiceData><MerCtgyCd>5999</MerCtgyCd><CardAcceptorIdentification><MerId>1234567890</MerId></CardAcceptorIdentification><TransCurrCd>840</TransCurrCd><SecureAuthenticationSafeKey><ScndIdCd>TKN</ScndIdCd><ElecComrceInd>20</ElecComrceInd><TokenDataBlockA>00000000</TokenDataBlockA></SecureAuthenticationSafeKey></CardTransaction>"
+        }
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Bacs": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "BacsBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "BancontactCard": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "BcaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Becs": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "BillDeskRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Bizum": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Blik": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Bluecode": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "BniVaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Boleto": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "BriVaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Card": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://qwww318.americanexpress.com/IPPayments/inter/CardAuthorization.do",
+          "method": "Post",
+          "headers": {
+            "accept": "*/*",
+            "accept-language": "en-us",
+            "cache-control": "no-cache",
+            "connection": "Keep-Alive",
+            "content-type": "text/plain",
+            "country": "840",
+            "merchnbr": "1234567890",
+            "message": "XML GCAG",
+            "origin": "PROBE_ORIGIN",
+            "region": "USA",
+            "rtind": "050",
+            "user-agent": "Hyperswitch-UCS/1.0",
+            "via": "HyperSwitch"
+          },
+          "body": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==<?xml version=\"1.0\" encoding=\"UTF-8\"?><CardTransaction><MsgTypId>1100</MsgTypId><CardNbr>4111111111111111</CardNbr><TransProcCd>004000</TransProcCd><TransAmt>1000</TransAmt><MerSysTraceAudNbr>TXN001</MerSysTraceAudNbr><TransTs>261210113434</TransTs><CardExprDt>3003</CardExprDt><AcqInstCtryCd>840</AcqInstCtryCd><PointOfServiceData><CardDataInpCpblCd>1</CardDataInpCpblCd><CMAuthnCpblCd>1</CMAuthnCpblCd><CardCptrCpblCd>0</CardCptrCpblCd><OprEnvirCd>5</OprEnvirCd><CMPresentCd>5</CMPresentCd><CardPresentCd>1</CardPresentCd><CardDataInpModeCd>1</CardDataInpModeCd><CMAuthnMthdCd>0</CMAuthnMthdCd><CMAuthnEnttyCd>0</CMAuthnEnttyCd><CardDataOpCpblCd>0</CardDataOpCpblCd><TrmnlOpCpblCd>0</TrmnlOpCpblCd><PINCptrCpblCd>0</PINCptrCpblCd></PointOfServiceData><MerCtgyCd>5999</MerCtgyCd><CardAcceptorIdentification><MerId>1234567890</MerId></CardAcceptorIdentification><TransCurrCd>840</TransCurrCd><CardId>737</CardId></CardTransaction>"
+        }
+      },
+      "CashappQr": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "CashfreeRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "CimbVaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "ClassicReward": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Crypto": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Dana": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "DanamonVaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "DuitNow": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "EVoucher": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "EaseBuzzRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Efecty": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Eft": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Eps": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "FamilyMart": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "GCash": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Giropay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Givex": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "GoPay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG requires a decrypted Google Pay token (Hyperswitch/merchant decryption)"
+      },
+      "GooglePayDecrypted": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "google_pay_sdk": {
+              "type": "CARD",
+              "description": "Visa 1111",
+              "info": {
+                "card_network": "VISA",
+                "card_details": "1111"
+              },
+              "tokenization_data": {
+                "decrypted_data": {
+                  "card_exp_month": "03",
+                  "card_exp_year": "2030",
+                  "application_primary_account_number": "4111111111111111",
+                  "cryptogram": "AAAAAA==",
+                  "eci_indicator": "05"
+                }
+              }
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://qwww318.americanexpress.com/IPPayments/inter/CardAuthorization.do",
+          "method": "Post",
+          "headers": {
+            "accept": "*/*",
+            "accept-language": "en-us",
+            "cache-control": "no-cache",
+            "connection": "Keep-Alive",
+            "content-type": "text/plain",
+            "country": "840",
+            "merchnbr": "1234567890",
+            "message": "XML GCAG",
+            "origin": "PROBE_ORIGIN",
+            "region": "USA",
+            "rtind": "050",
+            "user-agent": "Hyperswitch-UCS/1.0",
+            "via": "HyperSwitch"
+          },
+          "body": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==<?xml version=\"1.0\" encoding=\"UTF-8\"?><CardTransaction><MsgTypId>1100</MsgTypId><CardNbr>4111111111111111</CardNbr><TransProcCd>004000</TransProcCd><TransAmt>1000</TransAmt><MerSysTraceAudNbr>TXN001</MerSysTraceAudNbr><TransTs>261210113434</TransTs><CardExprDt>3003</CardExprDt><AcqInstCtryCd>840</AcqInstCtryCd><PointOfServiceData><CardDataInpCpblCd>1</CardDataInpCpblCd><CMAuthnCpblCd>1</CMAuthnCpblCd><CardCptrCpblCd>0</CardCptrCpblCd><OprEnvirCd>5</OprEnvirCd><CMPresentCd>5</CMPresentCd><CardPresentCd>Z</CardPresentCd><CardDataInpModeCd>5</CardDataInpModeCd><CMAuthnMthdCd>0</CMAuthnMthdCd><CMAuthnEnttyCd>0</CMAuthnEnttyCd><CardDataOpCpblCd>0</CardDataOpCpblCd><TrmnlOpCpblCd>0</TrmnlOpCpblCd><PINCptrCpblCd>0</PINCptrCpblCd></PointOfServiceData><MerCtgyCd>5999</MerCtgyCd><CardAcceptorIdentification><MerId>1234567890</MerId></CardAcceptorIdentification><TransCurrCd>840</TransCurrCd><SecureAuthenticationSafeKey><ScndIdCd>TKN</ScndIdCd><ElecComrceInd>20</ElecComrceInd><TokenDataBlockA>00000000</TokenDataBlockA></SecureAuthenticationSafeKey></CardTransaction>"
+        }
+      },
+      "GooglePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Ideal": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Indomaret": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "IndonesianBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "InstantBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "InstantBankTransferFinland": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "InstantBankTransferPoland": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Interac": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "KakaoPay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Klarna": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Lawson": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "LazyPayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "LocalBankRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "LocalBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "MandiriVaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "MbWay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Mifinity": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "MiniStop": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "MobilePayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Momo": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "MultibancoBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Netbanking": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "OnlineBankingCzechRepublic": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "OnlineBankingFinland": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "OnlineBankingFpx": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "OnlineBankingPoland": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "OnlineBankingSlovakia": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "OnlineBankingThailand": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "OpenBanking": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "OpenBankingPis": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "OpenBankingUk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Oxxo": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "PagoEfectivo": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "PayEasy": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "PaySafeCard": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "PayURedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "PaypalRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "PaypalSdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Paysera": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Paze": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "PermataBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "PhonePeRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Pix": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Przelewy24": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Pse": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "RedCompra": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "RedPagos": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "RevolutPay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "SamsungPay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Satispay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Seicomart": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Sepa": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "SepaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "SepaGuaranteedDebit": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "SevenEleven": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Skrill": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Sofort": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Swish": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "TouchNGo": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Trustly": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Twint": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "UpiCollect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "UpiIntent": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "UpiQr": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Vipps": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "WeChatPayQr": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Webpay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      },
+      "Wero": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      }
+    },
+    "capture": {
+      "default": {
+        "status": "error",
+        "error": "Invalid connector configuration: amex: missing connector_metadata from the original authorization"
+      }
+    },
+    "create_client_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: client_authentication_token flow for amex"
+      }
+    },
+    "create_order": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_order flow for amex"
+      }
+    },
+    "create_server_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_authentication_token flow for amex"
+      }
+    },
+    "create_server_session_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_session_authentication_token flow for amex"
+      }
+    },
+    "customer_create": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_connector_customer flow for amex"
+      }
+    },
+    "customer_get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: get_connector_customer flow for amex"
+      }
+    },
+    "dispute_accept": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: accept_dispute flow for amex"
+      }
+    },
+    "dispute_defend": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: defend_dispute flow for amex"
+      }
+    },
+    "dispute_get": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "dispute_submit_evidence": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: submit_evidence flow for amex"
+      }
+    },
+    "eligibility": {
+      "default": {
+        "status": "not_supported",
+        "error": "eligibility flow not supported by amex connector"
+      }
+    },
+    "get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_sync flow for amex"
+      }
+    },
+    "handle_event": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "incremental_authorization": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: incremental_authorization flow for amex"
+      }
+    },
+    "parse_event": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "payment_method_eligibility": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "post_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: post_authenticate flow for amex"
+      }
+    },
+    "pre_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: pre_authenticate flow for amex"
+      }
+    },
+    "proxy_authorize": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_proxy_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "card_proxy": {
+            "card_number": "4111111111111111",
+            "card_exp_month": "03",
+            "card_exp_year": "2030",
+            "card_cvc": "123",
+            "card_holder_name": "John Doe",
+            "card_network": "VISA"
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://qwww318.americanexpress.com/IPPayments/inter/CardAuthorization.do",
+          "method": "Post",
+          "headers": {
+            "accept": "*/*",
+            "accept-language": "en-us",
+            "cache-control": "no-cache",
+            "connection": "Keep-Alive",
+            "content-type": "text/plain",
+            "country": "840",
+            "merchnbr": "1234567890",
+            "message": "XML GCAG",
+            "origin": "PROBE_ORIGIN",
+            "region": "USA",
+            "rtind": "050",
+            "user-agent": "Hyperswitch-UCS/1.0",
+            "via": "HyperSwitch"
+          },
+          "body": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==<?xml version=\"1.0\" encoding=\"UTF-8\"?><CardTransaction><MsgTypId>1100</MsgTypId><CardNbr>{{$card_number}}</CardNbr><TransProcCd>004000</TransProcCd><TransAmt>1000</TransAmt><MerSysTraceAudNbr>TXN001</MerSysTraceAudNbr><TransTs>261210113434</TransTs><CardExprDt>3003</CardExprDt><AcqInstCtryCd>840</AcqInstCtryCd><PointOfServiceData><CardDataInpCpblCd>1</CardDataInpCpblCd><CMAuthnCpblCd>1</CMAuthnCpblCd><CardCptrCpblCd>0</CardCptrCpblCd><OprEnvirCd>5</OprEnvirCd><CMPresentCd>5</CMPresentCd><CardPresentCd>1</CardPresentCd><CardDataInpModeCd>1</CardDataInpModeCd><CMAuthnMthdCd>0</CMAuthnMthdCd><CMAuthnEnttyCd>0</CMAuthnEnttyCd><CardDataOpCpblCd>0</CardDataOpCpblCd><TrmnlOpCpblCd>0</TrmnlOpCpblCd><PINCptrCpblCd>0</PINCptrCpblCd></PointOfServiceData><MerCtgyCd>5999</MerCtgyCd><CardAcceptorIdentification><MerId>1234567890</MerId></CardAcceptorIdentification><TransCurrCd>840</TransCurrCd><CardId>{{$card_cvc}}</CardId></CardTransaction>"
+        }
+      }
+    },
+    "proxy_setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for amex"
+      }
+    },
+    "recurring_charge": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: repeat_payment flow for amex"
+      }
+    },
+    "recurring_revoke": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: mandate_revoke flow for amex"
+      }
+    },
+    "refresh": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "refund": {
+      "default": {
+        "status": "error",
+        "error": "Invalid connector configuration: amex: missing connector_metadata from the original authorization"
+      }
+    },
+    "refund_get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: refund_sync flow for amex"
+      }
+    },
+    "reverse": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: void_post_capture flow for amex"
+      }
+    },
+    "setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for amex"
+      }
+    },
+    "token_authorize": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Amex GCAG supports card, Apple Pay and Google Pay payments only"
+      }
+    },
+    "token_setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for amex"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for amex"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for amex"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for amex"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for amex"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for amex"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for amex"
+      }
+    },
+    "verify_redirect": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "void": {
+      "default": {
+        "status": "error",
+        "error": "Invalid connector configuration: amex: missing connector_metadata from the original authorization"
+      }
+    }
+  }
+}

@@ -957,5 +957,17 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             password: p(),
             base_url: None,
         },
+        ConnectorEnum::Amex => ConnectorSpecificConfig::Amex {
+            origin: "PROBE_ORIGIN".to_string(),
+            merchant_id: "1234567890".to_string(),
+            routing_indicator: "050".to_string(),
+            country: "840".to_string(),
+            region: "USA".to_string(),
+            merchant_category_code: "5999".to_string(),
+            message_reason_code: None,
+            acquirer_institution_id: None,
+            base_url: None,
+        },
+
     }
 }

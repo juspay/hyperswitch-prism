@@ -359,3 +359,6 @@ pub use self::kgp::Kgp;
 
 pub mod ipay;
 pub use self::ipay::Ipay;
+
+pub mod amex;
+pub use self::amex::Amex;

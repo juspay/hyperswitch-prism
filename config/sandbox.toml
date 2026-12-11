@@ -36,6 +36,7 @@ bypass_urls = ["localhost", "local"]
 fire.base_url = "https://api-preprod.fire.com"
 fire.secondary_base_url = "https://preprod.securebankpay.com"
 ipay.base_url = "https://ecclients-sandbox.btrl.ro"
+amex.base_url = "https://qwww318.americanexpress.com"
 revpay.base_url = "https://stg-mpg.revpay-sandbox.com.my"
 betterpayment.base_url = "https://testapi.betterpayment.de"
 ecommpay.base_url = "https://api.ecommpay.com/"

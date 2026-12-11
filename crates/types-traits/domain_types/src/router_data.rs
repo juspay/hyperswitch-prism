@@ -1236,6 +1236,24 @@ pub enum ConnectorSpecificConfig {
         password: Secret<String>,
         base_url: Option<String>,
     },
+    /// American Express Payment Gateway (MPGS-family). HTTP Basic auth:
+    /// `Authorization: Basic base64("merchant.<merchant_id>:<shared_secret>")`.
+    /// `merchant_id` is the gateway merchant id (used as `merchant.<id>` for
+    /// the Basic-auth userid and in the `/merchant/{merchantId}/...` URL
+    /// path); `shared_secret` is the API password.
+    /// American Express GCAG XML. TLS server-cert auth only — no secret key.
+    /// All fields are non-secret identifiers assigned by Amex at certification.
+    Amex {
+        origin: String,
+        merchant_id: String,
+        routing_indicator: String,
+        country: String,
+        region: String,
+        merchant_category_code: String,
+        message_reason_code: Option<String>,
+        acquirer_institution_id: Option<String>,
+        base_url: Option<String>,
+    },
 }
 
 /// Config-patch key for a `ConnectorSpecificConfig` variant.
@@ -1716,6 +1734,14 @@ impl ConnectorSpecificConfig {
             },
             Kgp { api_key },
             Ipay { username, password },
+            Amex {
+                origin,
+                merchant_id,
+                routing_indicator,
+                country,
+                region,
+                merchant_category_code
+            },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
             Paydotcom { api_key },
@@ -2295,6 +2321,14 @@ impl ConnectorSpecificConfig {
                 },
                 Kgp { api_key },
                 Ipay { username, password },
+                Amex {
+                    origin,
+                    merchant_id,
+                    routing_indicator,
+                    country,
+                    region,
+                    merchant_category_code
+                },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
                 Paydotcom { api_key },
@@ -3176,6 +3210,17 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 username: ipay.username.ok_or_else(err)?,
                 password: ipay.password.ok_or_else(err)?,
                 base_url: ipay.base_url,
+            }),
+            AuthType::Amex(amex) => Ok(Self::Amex {
+                origin: amex.origin.ok_or_else(err)?,
+                merchant_id: amex.merchant_id.ok_or_else(err)?,
+                routing_indicator: amex.routing_indicator.ok_or_else(err)?,
+                country: amex.country.ok_or_else(err)?,
+                region: amex.region.ok_or_else(err)?,
+                merchant_category_code: amex.merchant_category_code.ok_or_else(err)?,
+                message_reason_code: amex.message_reason_code,
+                acquirer_institution_id: amex.acquirer_institution_id,
+                base_url: amex.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4731,6 +4776,10 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
+                // Amex GCAG uses a multi-field, non-secret config bundle that the
+                // legacy key/secret `ConnectorAuthType` shapes cannot express.
+                // Only the proto `ConnectorSpecificConfig` path (above) is supported.
+                ConnectorEnum::Amex => Err(err().into()),
                 ConnectorEnum::PinelabsOnline => match auth {
                     ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::PinelabsOnline {
                         client_id: api_key.clone(),
