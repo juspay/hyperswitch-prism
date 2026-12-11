@@ -669,7 +669,9 @@ mod sender_party {
 }
 
 mod wallet_proxy {
-    use domain_types::payment_method_data::{WalletProxyData, WalletProxyNetworkToken};
+    use domain_types::payment_method_data::{
+        WalletProxyApplePay, WalletProxyData, WalletProxyGooglePay,
+    };
 
     use super::super::transformers::get_worldpayxml_wallet_proxy_payment_method;
 
@@ -682,8 +684,8 @@ mod wallet_proxy {
     /// The vault fills these placeholders in element text and the expiry date attributes.
     #[test]
     fn vault_google_pay_is_an_emvco_token_of_placeholders() {
-        let xml = payment_method_xml(&WalletProxyData::GooglePay(WalletProxyNetworkToken::new(
-            true, false, true, None, None, None,
+        let xml = payment_method_xml(&WalletProxyData::GooglePay(WalletProxyGooglePay::new(
+            true, true, None, None,
         )));
         assert_eq!(
             xml,
@@ -693,8 +695,8 @@ mod wallet_proxy {
 
     #[test]
     fn vault_apple_pay_without_eci_leaves_out_eci_indicator() {
-        let xml = payment_method_xml(&WalletProxyData::ApplePay(WalletProxyNetworkToken::new(
-            false, true, false, None, None, None,
+        let xml = payment_method_xml(&WalletProxyData::ApplePay(WalletProxyApplePay::new(
+            false, true, None, None, None,
         )));
         assert!(xml.contains(r#"<EMVCO_TOKEN-SSL type="APPLEPAY">"#));
         assert!(!xml.contains("eciIndicator"));

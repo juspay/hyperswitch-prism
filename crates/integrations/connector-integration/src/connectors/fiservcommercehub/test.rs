@@ -346,12 +346,10 @@ fn authorize_serializes_external_3ds_data_with_documented_key() {
 /// are vault placeholders, which the vault proxy fills before it encrypts the block.
 #[test]
 fn vault_wallet_source_is_an_encrypted_decrypted_wallet_of_placeholders() {
-    use domain_types::payment_method_data::{WalletProxyData, WalletProxyNetworkToken};
+    use domain_types::payment_method_data::{WalletProxyApplePay, WalletProxyData};
 
     let source = build_vault_wallet_source(
-        &WalletProxyData::ApplePay(WalletProxyNetworkToken::new(
-            true, true, false, None, None, None,
-        )),
+        &WalletProxyData::ApplePay(WalletProxyApplePay::new(true, true, None, None, None)),
         "key-id".to_string(),
     );
     assert_eq!(

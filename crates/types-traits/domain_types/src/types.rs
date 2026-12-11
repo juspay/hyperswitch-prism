@@ -4929,27 +4929,24 @@ impl ForeignTryFrom<grpc_api_types::payments::WalletProxyDetails>
         match details.wallet {
             Some(grpc_api_types::payments::wallet_proxy_details::Wallet::ApplePay(apple_pay)) => {
                 Ok(Self::ApplePay(
-                    payment_method_data::WalletProxyNetworkToken::new(
+                    payment_method_data::WalletProxyApplePay::new(
                         has_token(apple_pay.eci_indicator.as_ref()),
                         has_token(apple_pay.device_manufacturer_identifier.as_ref()),
-                        false,
-                        to_card_network(apple_pay.card_network),
-                        apple_pay.last4,
                         apple_pay
                             .transaction_identifier
                             .filter(|transaction_identifier| !transaction_identifier.is_empty()),
+                        to_card_network(apple_pay.card_network),
+                        apple_pay.last4,
                     ),
                 ))
             }
             Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(google_pay)) => {
                 Ok(Self::GooglePay(
-                    payment_method_data::WalletProxyNetworkToken::new(
+                    payment_method_data::WalletProxyGooglePay::new(
                         has_token(google_pay.eci_indicator.as_ref()),
-                        false,
                         has_token(google_pay.auth_method.as_ref()),
                         to_card_network(google_pay.card_network),
                         google_pay.last4,
-                        None,
                     ),
                 ))
             }

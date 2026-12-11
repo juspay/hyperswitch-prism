@@ -215,14 +215,15 @@ pub enum FiservWalletAccountType {
 /// XID of at most 40 characters, which rejects Apple's 64-character identifier.
 impl From<&WalletProxyData> for DecryptedWalletDetails {
     fn from(wallet_proxy: &WalletProxyData) -> Self {
-        let network_token = wallet_proxy.get_network_token();
         Self {
             card: DecryptedWalletCardData {
-                card_data: network_token.application_primary_account_number.clone(),
-                expiration_month: network_token.expiry_month.clone(),
-                expiration_year: network_token.expiry_year.clone(),
+                card_data: wallet_proxy
+                    .get_application_primary_account_number()
+                    .clone(),
+                expiration_month: wallet_proxy.get_expiry_month().clone(),
+                expiration_year: wallet_proxy.get_expiry_year().clone(),
             },
-            cavv: network_token.cryptogram.clone(),
+            cavv: wallet_proxy.get_cryptogram().clone(),
             wallet_type: match wallet_proxy {
                 WalletProxyData::ApplePay(_) => FiservDecryptedWalletType::ApplePay,
                 WalletProxyData::GooglePay(_) => FiservDecryptedWalletType::GooglePay,
@@ -766,7 +767,8 @@ impl<F, Req, Res> TryFrom<ResponseRouterData<FiservErrorResponse, Self>>
 mod wallet_proxy_tests {
     use domain_types::{
         payment_method_data::{
-            DefaultPCIHolder, VaultTokenHolder, WalletProxyData, WalletProxyNetworkToken,
+            DefaultPCIHolder, VaultTokenHolder, WalletProxyApplePay, WalletProxyData,
+            WalletProxyGooglePay,
         },
         router_data::ConnectorSpecificConfig,
     };
@@ -787,13 +789,12 @@ mod wallet_proxy_tests {
     /// `/v2/proxy`.
     #[test]
     fn vault_apple_pay_is_a_plain_decrypted_wallet_source() {
-        let wallet_proxy = WalletProxyData::ApplePay(WalletProxyNetworkToken::new(
+        let wallet_proxy = WalletProxyData::ApplePay(WalletProxyApplePay::new(
             false,
             false,
-            false,
-            None,
-            None,
             Some("38eabb9325370e4e9067faceb86b1dd64100d4615c90adc7142d529018e3f776".to_string()),
+            None,
+            None,
         ));
         let expected = serde_json::json!({
             "sourceType": "DecryptedWallet",
@@ -811,9 +812,8 @@ mod wallet_proxy_tests {
 
     #[test]
     fn vault_google_pay_sets_google_pay_wallet_type() {
-        let wallet_proxy = WalletProxyData::GooglePay(WalletProxyNetworkToken::new(
-            true, false, true, None, None, None,
-        ));
+        let wallet_proxy =
+            WalletProxyData::GooglePay(WalletProxyGooglePay::new(true, true, None, None));
         let expected = serde_json::json!({
             "sourceType": "DecryptedWallet",
             "card": {

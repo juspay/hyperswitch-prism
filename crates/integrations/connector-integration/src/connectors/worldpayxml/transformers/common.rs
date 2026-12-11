@@ -604,22 +604,25 @@ pub(super) fn get_worldpayxml_wallet_payment_method(
 pub(crate) fn get_worldpayxml_wallet_proxy_payment_method(
     wallet_proxy: &WalletProxyData,
 ) -> requests::WorldpayxmlPaymentMethod {
-    let network_token = wallet_proxy.get_network_token();
     requests::WorldpayxmlPaymentMethod::EmvcoToken(requests::WorldpayxmlEmvcoTokenData {
         token_type: match wallet_proxy {
             WalletProxyData::ApplePay(_) => requests::WorldpayxmlEmvcoTokenType::Applepay,
             WalletProxyData::GooglePay(_) => requests::WorldpayxmlEmvcoTokenType::Googlepay,
         },
-        token_number: network_token.application_primary_account_number.clone(),
+        token_number: wallet_proxy
+            .get_application_primary_account_number()
+            .clone(),
         expiry_date: requests::WorldpayxmlExpiryDate {
             date: requests::WorldpayxmlDate {
-                month: network_token.expiry_month.clone(),
-                year: network_token.expiry_year.clone(),
+                month: wallet_proxy.get_expiry_month().clone(),
+                year: wallet_proxy.get_expiry_year().clone(),
             },
         },
         card_holder_name: None,
-        cryptogram: Some(network_token.cryptogram.clone()),
-        eci_indicator: network_token.eci.as_ref().map(|eci| eci.peek().clone()),
+        cryptogram: Some(wallet_proxy.get_cryptogram().clone()),
+        eci_indicator: wallet_proxy
+            .get_eci_indicator()
+            .map(|eci| eci.peek().clone()),
     })
 }
 

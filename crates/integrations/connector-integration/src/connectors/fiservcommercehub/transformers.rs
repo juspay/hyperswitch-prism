@@ -688,13 +688,12 @@ pub(super) fn build_vault_wallet_source(
     wallet_proxy: &WalletProxyData,
     key_id: String,
 ) -> FiservcommercehubSourceData {
-    let network_token = wallet_proxy.get_network_token();
-    let cavv = network_token.cryptogram.peek();
-    let card_data = network_token.application_primary_account_number.peek();
-    let expiration_month = network_token.expiry_month.peek();
+    let cavv = wallet_proxy.get_cryptogram().peek();
+    let card_data = wallet_proxy.get_application_primary_account_number().peek();
+    let expiration_month = wallet_proxy.get_expiry_month().peek();
     // The vault proxy expands the year to 4 digits, so its length is known before it does.
-    let expiration_year = vault_field(network_token.expiry_year.peek()).map_or_else(
-        || network_token.expiry_year.peek().clone(),
+    let expiration_year = vault_field(wallet_proxy.get_expiry_year().peek()).map_or_else(
+        || wallet_proxy.get_expiry_year().peek().clone(),
         |field| format!("{{{{{field} | exp_year_4}}}}"),
     );
     let encryption_block_fields = format!(
