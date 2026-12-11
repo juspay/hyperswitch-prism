@@ -757,7 +757,7 @@ jobs:
 
       - name: Download connector test credentials
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: ./.github/actions/download-connector-credentials
+        uses: $/.github/actions/download-connector-credentials
         with:
           aws-access-key-id: ${{ secrets.CONNECTOR_CREDS_AWS_ACCESS_KEY_ID }}
           aws-region: ${{ secrets.CONNECTOR_CREDS_AWS_REGION }}
@@ -1070,7 +1070,7 @@ jobs:
   sdk-test:
     name: SDK Tests (${{ matrix.name }})
     needs: [sdk-build]
-    if: needs.sdk-build.result == 'success'
+    if: ${{ !cancelled() && needs.sdk-build.result == 'success' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name != github.repository &&
@@ -1195,7 +1195,7 @@ jobs:
 
       - name: Download connector test credentials
         if: matrix.name != 'Mock' && env.RUN_LIVE_SDK_TESTS == 'true'
-        uses: ./.github/actions/download-connector-credentials
+        uses: $/.github/actions/download-connector-credentials
         with:
           aws-access-key-id: ${{ secrets.CONNECTOR_CREDS_AWS_ACCESS_KEY_ID }}
           aws-region: ${{ secrets.CONNECTOR_CREDS_AWS_REGION }}
