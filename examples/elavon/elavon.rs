@@ -17,6 +17,7 @@ use std::str::FromStr;
 pub const SUPPORTED_FLOWS: &[&str] = &[
     "authorize",
     "capture",
+    "create_server_authentication_token",
     "get",
     "incremental_authorization",
     "proxy_authorize",
@@ -103,6 +104,13 @@ pub fn build_capture_request(connector_transaction_id: &str) -> PaymentServiceCa
             minor_amount: 1000,
             currency: Currency::Usd.into(),
         }),
+        ..Default::default()
+    }
+}
+
+pub fn build_create_server_authentication_token_request(
+) -> MerchantAuthenticationServiceCreateServerAuthenticationTokenRequest {
+    MerchantAuthenticationServiceCreateServerAuthenticationTokenRequest {
         ..Default::default()
     }
 }
@@ -542,6 +550,22 @@ pub async fn process_capture(
     Ok(format!("status: {:?}", response.status()))
 }
 
+// Flow: MerchantAuthenticationService.CreateServerAuthenticationToken
+#[allow(dead_code)]
+pub async fn process_create_server_authentication_token(
+    client: &ConnectorClient,
+    _merchant_transaction_id: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let response = client
+        .create_server_authentication_token(
+            build_create_server_authentication_token_request(),
+            &HashMap::new(),
+            None,
+        )
+        .await?;
+    Ok(format!("status: {:?}", response.status()))
+}
+
 // Flow: PaymentService.Get
 #[allow(dead_code)]
 pub async fn process_get(
@@ -690,6 +714,9 @@ async fn main() {
         "process_get_payment" => process_get_payment(&client, "order_001").await,
         "process_authorize" => process_authorize(&client, "txn_001").await,
         "process_capture" => process_capture(&client, "txn_001").await,
+        "process_create_server_authentication_token" => {
+            process_create_server_authentication_token(&client, "txn_001").await
+        }
         "process_get" => process_get(&client, "txn_001").await,
         "process_incremental_authorization" => {
             process_incremental_authorization(&client, "txn_001").await
@@ -702,7 +729,7 @@ async fn main() {
         "process_setup_recurring" => process_setup_recurring(&client, "txn_001").await,
         "process_void" => process_void(&client, "txn_001").await,
         _ => {
-            eprintln!("Unknown flow: {}. Available: process_checkout_autocapture, process_checkout_card, process_refund, process_void_payment, process_get_payment, process_authorize, process_capture, process_get, process_incremental_authorization, process_proxy_authorize, process_proxy_setup_recurring, process_recurring_charge, process_refund_get, process_reverse, process_setup_recurring, process_void", flow);
+            eprintln!("Unknown flow: {}. Available: process_checkout_autocapture, process_checkout_card, process_refund, process_void_payment, process_get_payment, process_authorize, process_capture, process_create_server_authentication_token, process_get, process_incremental_authorization, process_proxy_authorize, process_proxy_setup_recurring, process_recurring_charge, process_refund_get, process_reverse, process_setup_recurring, process_void", flow);
             return;
         }
     };

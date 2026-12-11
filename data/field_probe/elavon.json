@@ -556,8 +556,17 @@
     },
     "create_server_authentication_token": {
       "default": {
-        "status": "not_supported",
-        "error": "server_authentication_token flow not supported by elavon connector"
+        "status": "supported",
+        "proto_request": {},
+        "sample": {
+          "url": "https://api.demo.convergepay.com/VirtualMerchantDemo/processxml.do",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "via": "HyperSwitch"
+          },
+          "body": "xmldata=%3Ctxn%3E%3Cssl_transaction_type%3EEFSTOKEN%3C%2Fssl_transaction_type%3E%3Cssl_account_id%3Eprobe_merchant%3C%2Fssl_account_id%3E%3Cssl_user_id%3Eprobe_user%3C%2Fssl_user_id%3E%3Cssl_pin%3Eprobe_pin%3C%2Fssl_pin%3E%3Cssl_vendor_id%2F%3E%3C%2Ftxn%3E"
+        }
       }
     },
     "create_server_session_authentication_token": {
@@ -673,14 +682,14 @@
     },
     "post_authenticate": {
       "default": {
-        "status": "not_supported",
-        "error": "post_authenticate flow not supported by elavon connector"
+        "status": "error",
+        "error": "Stuck on field: redirect_response — Missing required field: redirect_response"
       }
     },
     "pre_authenticate": {
       "default": {
-        "status": "not_supported",
-        "error": "pre_authenticate flow not supported by elavon connector"
+        "status": "error",
+        "error": "Stuck on field: continue_redirection_url — Missing required field: continue_redirection_url"
       }
     },
     "proxy_authorize": {
