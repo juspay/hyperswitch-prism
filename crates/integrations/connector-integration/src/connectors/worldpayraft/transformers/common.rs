@@ -834,39 +834,53 @@ impl WorldpayraftConnectorMetadata {
     }
 
     pub(super) fn from_authorize_response<T: PaymentMethodDataTypes>(
-        request: &PaymentsAuthorizeData<T>,
+        request: &WorldpayraftAuthorizationData<'_, T>,
         brand_data: &WorldpayraftBrandSpecificData,
         trace: Option<&WorldpayraftResponseTraceNumbers>,
     ) -> Self {
-        let mut metadata =
-            Self::try_from(request.connector_feature_data.as_ref()).unwrap_or_default();
-        let wallet = match &request.payment_method_data {
+        let mut metadata = Self::try_from(request.connector_feature_data).unwrap_or_default();
+        let wallet = match request.payment_method_data {
             PaymentMethodData::Wallet(wallet) => WorldpayraftWalletData::try_from(wallet).ok(),
             _ => None,
         };
-        let network = WorldpayraftCardNetwork::from(&request.payment_method_data).0;
-        let kind = WorldpayraftPaymentKind::for_authorize(
-            request,
-            request.is_stored_credential.unwrap_or(false),
-        );
-        let pos = if let Some(wallet) = &wallet {
-            WorldpayraftPosData::for_wallet(wallet)
-        } else if is_debit_card(&request.payment_method_data) {
-            WorldpayraftPosData::for_debit(request.is_auto_capture())
+        let network = WorldpayraftCardNetwork::from(request.payment_method_data).0;
+        let kind = request.kind;
+        let mut pos = if let Some(wallet) = &wallet {
+            if kind == WorldpayraftPaymentKind::InitialStoredCredential {
+                WorldpayraftPosData::for_initial_wallet_cof(
+                    wallet,
+                    request.money.amount(),
+                    request.mit_category,
+                    kind,
+                )
+            } else {
+                WorldpayraftPosData::for_wallet(wallet)
+            }
+        } else if is_debit_card(request.payment_method_data) {
+            WorldpayraftPosData::for_debit(request.auto_capture)
         } else {
             WorldpayraftPosData::for_credit(
                 request.money.amount(),
                 network.as_ref(),
-                request.mit_category.as_ref(),
+                request.mit_category,
                 kind,
                 request.request_incremental_authorization == Some(true),
                 matches!(
-                    &request.payment_method_data,
+                    request.payment_method_data,
                     PaymentMethodData::NetworkToken(_)
                 ),
             )
         };
-        metadata.transaction_type = Some(if is_debit_card(&request.payment_method_data) {
+        if let PaymentMethodData::NetworkToken(token) = request.payment_method_data {
+            if kind != WorldpayraftPaymentKind::Mit {
+                pos.ecommerce_data = token.eci.as_ref().map(|eci| WorldpayraftEcommerceData {
+                    ecommerce_indicator: WorldpayraftEcommerceIndicator::Cryptogram(eci.clone()),
+                    three_ds_secure_program_protocol: None,
+                    three_ds_secure_directory_server_transaction_id: None,
+                });
+            }
+        }
+        metadata.transaction_type = Some(if is_debit_card(request.payment_method_data) {
             WorldpayraftTransactionType::Debit
         } else {
             WorldpayraftTransactionType::Credit
