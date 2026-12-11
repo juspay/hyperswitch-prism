@@ -57,6 +57,7 @@ jobs:
       connector: ${{ steps.filter.outputs.connector }}
       any-rust: ${{ steps.filter.outputs.any-rust }}
       sdk: ${{ steps.filter.outputs.sdk }}
+      sdk-rust: ${{ steps.filter.outputs.sdk-rust }}
       proto: ${{ steps.filter.outputs.proto }}
       docs-trigger: ${{ steps.filter.outputs.docs-trigger }}
       stripe: ${{ steps.filter.outputs.stripe }}
@@ -101,8 +102,6 @@ jobs:
               - 'tools/**'
               - 'tests/support/**'
               - 'sdk/codegen/**'
-              - 'sdk/**/*.rs'
-              - 'sdk/**/Cargo.toml'
               # The regression framework includes Rust, scenario data, its
               # browser worker, and runner scripts. Any change here must run
               # the test job; narrower filters below decide certification scope.
@@ -113,6 +112,9 @@ jobs:
             sdk:
               - 'sdk/**'
               - 'crates/ffi/**'
+            sdk-rust:
+              - 'sdk/**/*.rs'
+              - 'sdk/**/Cargo.toml'
             proto:
               - 'crates/types-traits/grpc-api-types/proto/**'
             docs-trigger:
@@ -375,7 +377,11 @@ jobs:
   clippy:
     name: Clippy check
     needs: changes
-    if: "!github.event.pull_request.draft && (needs.changes.outputs.any-rust == 'true' || needs.changes.outputs.proto == 'true')"
+    if: >-
+      !github.event.pull_request.draft &&
+      (needs.changes.outputs.any-rust == 'true' ||
+       needs.changes.outputs.proto == 'true' ||
+       needs.changes.outputs.sdk-rust == 'true')
     runs-on: >-
       ${{ github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name != github.repository &&
