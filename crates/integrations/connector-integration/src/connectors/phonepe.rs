@@ -115,7 +115,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
         let base64_body = &webhook_request.response;
-        let api_path = request.uri.as_deref().unwrap_or("");
         let key_index = request
             .headers
             .get("x-verify")
@@ -126,7 +125,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             Secret::new(String::from_utf8_lossy(&connector_webhook_secret.secret).to_string());
 
         let expected_checksum =
-            phonepe::compute_phonepe_webhook_checksum(base64_body, api_path, &salt_key, key_index)?;
+            phonepe::compute_phonepe_webhook_checksum(base64_body, &salt_key, key_index)?;
 
         Ok(expected_checksum.into_bytes())
     }
@@ -170,23 +169,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             };
 
         let base64_body = &webhook_request.response;
-        let api_path = request.uri.as_deref().unwrap_or("");
         let salt_key =
             Secret::new(String::from_utf8_lossy(&connector_webhook_secret.secret).to_string());
 
         // Compute expected checksum
-        let expected_checksum = match phonepe::compute_phonepe_webhook_checksum(
-            base64_body,
-            api_path,
-            &salt_key,
-            key_index,
-        ) {
-            Ok(checksum) => checksum,
-            Err(e) => {
-                tracing::warn!("PhonePe webhook: failed to compute checksum: {}", e);
-                return Ok(false);
-            }
-        };
+        let expected_checksum =
+            match phonepe::compute_phonepe_webhook_checksum(base64_body, &salt_key, key_index) {
+                Ok(checksum) => checksum,
+                Err(e) => {
+                    tracing::warn!("PhonePe webhook: failed to compute checksum: {}", e);
+                    return Ok(false);
+                }
+            };
 
         // Constant-time comparison to prevent timing attacks on webhook signature.
         #[allow(deprecated)] // ring 0.17 renamed the module; function is still sound
@@ -202,9 +196,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         request: RequestDetails,
     ) -> Result<EventType, error_stack::Report<WebhookError>> {
         let payload = phonepe::decode_phonepe_webhook_payload(&request.body)?;
-        Ok(phonepe::map_phonepe_webhook_state_to_event_type(
-            &payload.state,
-        ))
+        Ok(payload.event_type())
     }
 
     fn process_payment_webhook(
@@ -216,11 +208,21 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<WebhookDetailsResponse, error_stack::Report<WebhookError>> {
         let payload = phonepe::decode_phonepe_webhook_payload(&request.body)?;
 
-        let status = phonepe::map_phonepe_webhook_state_to_attempt_status(&payload.state);
+        let status = payload.attempt_status();
 
+        // On failure, the granular `responseCode` is the error code and the envelope
+        // `message` is the human-readable description.
         let (error_code, error_message, error_reason) = if status == enums::AttemptStatus::Failure {
-            let code = payload.response_code.clone();
-            let message = code.clone();
+            let code = payload
+                .data
+                .response_code
+                .clone()
+                .or_else(|| payload.code.clone());
+            let message = if payload.message.trim().is_empty() {
+                code.clone()
+            } else {
+                Some(payload.message.clone())
+            };
             (code.clone(), message, code)
         } else {
             (None, None, None)
@@ -231,11 +233,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             amount: None,
             connector_returned_payment_method_details: None,
             resource_id: Some(ResponseId::ConnectorTransactionId(
-                payload.transaction_id.clone(),
+                payload.data.transaction_id.clone(),
             )),
             status,
-            connector_response_reference_id: Some(payload.merchant_transaction_id.clone()),
-            connector_request_reference_id: Some(payload.merchant_transaction_id),
+            connector_response_reference_id: Some(payload.data.merchant_transaction_id.clone()),
+            connector_request_reference_id: Some(payload.data.merchant_transaction_id),
             mandate_reference: None,
             error_code,
             error_message,
@@ -885,6 +887,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+static PHONEPE_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
+    display_name: "PhonePe",
+    description: "PhonePe is an Indian digital payments and financial services company. Its Payment Gateway supports UPI, cards, net banking and wallets, and posts a server-to-server callback when a payment reaches a terminal state.",
+    connector_type: domain_types::types::PaymentConnectorCategory::PaymentGateway,
+};
+
+/// PhonePe documents a payment callback for this API version; it documents no refund
+/// callback, so refunds are not listed here.
+static PHONEPE_SUPPORTED_WEBHOOK_FLOWS: &[enums::EventClass] = &[enums::EventClass::Payments];
+
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     ConnectorSpecifications for Phonepe<T>
 {
@@ -895,11 +907,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
-        None // TODO: Add webhook support
+        Some(PHONEPE_SUPPORTED_WEBHOOK_FLOWS)
     }
 
     fn get_connector_about(&self) -> Option<&'static ConnectorInfo> {
-        None // TODO: Add connector info
+        Some(&PHONEPE_CONNECTOR_INFO)
     }
 }
 
