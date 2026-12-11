@@ -331,6 +331,7 @@ fn generate_probe_function(f: &mut fs::File, flow: &FlowInfo) {
     )
     .unwrap();
     writeln!(f, "        run_probe(").unwrap();
+    writeln!(f, "            connector,").unwrap();
     writeln!(f, "            \"{}\",", flow.key).unwrap();
     writeln!(f, "            req,").unwrap();
     writeln!(f, "            |req| {{").unwrap();
@@ -395,6 +396,7 @@ fn generate_authorize_probe(f: &mut fs::File) {
     )
     .unwrap();
     writeln!(f, "        run_probe(").unwrap();
+    writeln!(f, "            connector,").unwrap();
     writeln!(f, "            \"authorize\",").unwrap();
     writeln!(f, "            req,").unwrap();
     writeln!(f, "            |req| {{").unwrap();
@@ -440,6 +442,7 @@ fn generate_tokenize_probe(f: &mut fs::File) {
     )
     .unwrap();
     writeln!(f, "        run_probe(").unwrap();
+    writeln!(f, "            connector,").unwrap();
     writeln!(f, "            \"tokenize\",").unwrap();
     writeln!(f, "            req,").unwrap();
     writeln!(f, "            |req| {{").unwrap();

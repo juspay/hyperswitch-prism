@@ -19,6 +19,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.10.1
+
+### Bug Fixes
+
+- **connector:** [REVPAY] passing country_code from card_info when billing addr not available ([#3042](https://github.com/juspay/connector-service/pull/3042)) ([`84daefa`](https://github.com/juspay/connector-service/commit/84daefa1eff30e4b943b426e1c22bfce43f7c434))
+
+**Full Changelog:** [`2026.12.10.0...2026.12.10.1`](https://github.com/juspay/connector-service/compare/2026.12.10.0...2026.12.10.1)
+
+- - -
+
+## 2026.12.10.0
+
+### Features
+
+- **connector:** Tesouro connector enhancemnet ([#3027](https://github.com/juspay/connector-service/pull/3027)) ([`90784e7`](https://github.com/juspay/connector-service/commit/90784e7ba19104a73aa5e07c28d01e6ec3945eda))
+- **vaultProxy:** [Proxy] Payload changes for supporting encryption flow for vault proxy ([#2991](https://github.com/juspay/connector-service/pull/2991)) ([`317f081`](https://github.com/juspay/connector-service/commit/317f081a05d7a61fdcdeed8379c7f6109f5e47b4))
+
+### Bug Fixes
+
+- **connectors:** Validate callback configuration for PayHere and Globalpay ([#3031](https://github.com/juspay/connector-service/pull/3031)) ([`3848e52`](https://github.com/juspay/connector-service/commit/3848e52aa5a1f7c684a9f89333912c305c4e82e1))
+
+**Full Changelog:** [`2026.12.09.0...2026.12.10.0`](https://github.com/juspay/connector-service/compare/2026.12.09.0...2026.12.10.0)
+
+- - -
+
+## 2026.12.09.0
+
+### Bug Fixes
+
+- [TRAVELHUB] populating proper connector message in the resp ([#3024](https://github.com/juspay/connector-service/pull/3024)) ([`e95bc1a`](https://github.com/juspay/connector-service/commit/e95bc1a8fd06332c34edfac4a2e7606157aaae6a))
+
+### Refactors
+
+- **connector:** Split transformers into per-flow modules for 81 connectors ([#2994](https://github.com/juspay/connector-service/pull/2994)) ([`4c25790`](https://github.com/juspay/connector-service/commit/4c25790e7f198423a1267188bf61927cce51ac0c))
+
+### Testing
+
+- **e2e:** Expand Stripe card payment coverage ([#3021](https://github.com/juspay/connector-service/pull/3021)) ([`ce62c64`](https://github.com/juspay/connector-service/commit/ce62c64a212e83796c2e24c6eceb32525f6e8a90))
+
+**Full Changelog:** [`2026.12.08.0...2026.12.09.0`](https://github.com/juspay/connector-service/compare/2026.12.08.0...2026.12.09.0)
+
+- - -
+
 ## 2026.12.08.0
 
 ### Features

@@ -20,7 +20,7 @@ export const exampleConnector = {
     submitSelector: 'button[type="submit"]',
   },
   overrides: {
-    "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm":
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-confirm":
       {
         requests: {
           createPayment: {
@@ -68,7 +68,7 @@ export const exampleExcludedConnector = {
   id: "example-excluded",
   baseConnectorAccount: cardCreditConnectorAccount,
   exclude: {
-    "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm":
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-confirm":
       {
         reason: "Example connector does not support this documented behavior",
       },
