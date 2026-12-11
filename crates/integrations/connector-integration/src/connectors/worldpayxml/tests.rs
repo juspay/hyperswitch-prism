@@ -683,7 +683,7 @@ mod wallet_proxy {
     #[test]
     fn vault_google_pay_is_an_emvco_token_of_placeholders() {
         let xml = payment_method_xml(&WalletProxyData::GooglePay(WalletProxyNetworkToken::new(
-            true, None, None, None,
+            true, false, true, None, None, None,
         )));
         assert_eq!(
             xml,
@@ -694,7 +694,7 @@ mod wallet_proxy {
     #[test]
     fn vault_apple_pay_without_eci_leaves_out_eci_indicator() {
         let xml = payment_method_xml(&WalletProxyData::ApplePay(WalletProxyNetworkToken::new(
-            false, None, None, None,
+            false, true, false, None, None, None,
         )));
         assert!(xml.contains(r#"<EMVCO_TOKEN-SSL type="APPLEPAY">"#));
         assert!(!xml.contains("eciIndicator"));

@@ -361,6 +361,8 @@ message WalletProxyNetworkTokenDetails {
   optional CardNetwork card_network = 6;
   optional string last4 = 7;
   optional string transaction_identifier = 8;           // Apple Pay transaction identifier (plain, not a vault token); absent for Google Pay
+  optional SecretString device_manufacturer_identifier = 9;  // Apple Pay: vault token for the device manufacturer identifier; absent when not sent and for Google Pay
+  optional SecretString auth_method = 10;                // Google Pay: vault token for the auth method (PAN_ONLY or CRYPTOGRAM_3DS); absent when not sent and for Apple Pay
 }
 
 message CardNumberType {

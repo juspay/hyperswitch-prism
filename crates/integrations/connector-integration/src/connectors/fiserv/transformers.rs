@@ -789,6 +789,8 @@ mod wallet_proxy_tests {
     fn vault_apple_pay_is_a_plain_decrypted_wallet_source() {
         let wallet_proxy = WalletProxyData::ApplePay(WalletProxyNetworkToken::new(
             false,
+            false,
+            false,
             None,
             None,
             Some("38eabb9325370e4e9067faceb86b1dd64100d4615c90adc7142d529018e3f776".to_string()),
@@ -809,8 +811,9 @@ mod wallet_proxy_tests {
 
     #[test]
     fn vault_google_pay_sets_google_pay_wallet_type() {
-        let wallet_proxy =
-            WalletProxyData::GooglePay(WalletProxyNetworkToken::new(true, None, None, None));
+        let wallet_proxy = WalletProxyData::GooglePay(WalletProxyNetworkToken::new(
+            true, false, true, None, None, None,
+        ));
         let expected = serde_json::json!({
             "sourceType": "DecryptedWallet",
             "card": {

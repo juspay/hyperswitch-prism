@@ -1846,6 +1846,10 @@ pub struct WalletProxyNetworkToken {
     pub cryptogram: Secret<String>,
     /// `None` when the wallet carries no ECI token; the request then carries no ECI.
     pub eci: Option<Secret<String>>,
+    /// Apple Pay device manufacturer identifier placeholder; `None` when no token was sent.
+    pub device_manufacturer_identifier: Option<Secret<String>>,
+    /// Google Pay authentication method placeholder; `None` when no token was sent.
+    pub auth_method: Option<Secret<String>>,
     pub card_network: Option<CardNetwork>,
     pub last4: Option<String>,
     /// The wallet's transaction identifier (Apple Pay); a plain value, not a vault placeholder.
@@ -1858,9 +1862,15 @@ impl WalletProxyNetworkToken {
     pub const EXPIRY_YEAR_PLACEHOLDER: &'static str = "{{$expiry_year}}";
     pub const CRYPTOGRAM_PLACEHOLDER: &'static str = "{{$cryptogram}}";
     pub const ECI_PLACEHOLDER: &'static str = "{{$eci}}";
+    pub const DEVICE_MANUFACTURER_IDENTIFIER_PLACEHOLDER: &'static str =
+        "{{$device_manufacturer_identifier}}";
+    /// Filled as Google Pay's value, `PAN_ONLY` or `CRYPTOGRAM_3DS`.
+    pub const AUTH_METHOD_PLACEHOLDER: &'static str = "{{$auth_method}}";
 
     pub fn new(
         has_eci: bool,
+        has_device_manufacturer_identifier: bool,
+        has_auth_method: bool,
         card_network: Option<CardNetwork>,
         last4: Option<String>,
         transaction_identifier: Option<String>,
@@ -1871,6 +1881,10 @@ impl WalletProxyNetworkToken {
             expiry_year: Secret::new(Self::EXPIRY_YEAR_PLACEHOLDER.to_string()),
             cryptogram: Secret::new(Self::CRYPTOGRAM_PLACEHOLDER.to_string()),
             eci: has_eci.then(|| Secret::new(Self::ECI_PLACEHOLDER.to_string())),
+            device_manufacturer_identifier: has_device_manufacturer_identifier
+                .then(|| Secret::new(Self::DEVICE_MANUFACTURER_IDENTIFIER_PLACEHOLDER.to_string())),
+            auth_method: has_auth_method
+                .then(|| Secret::new(Self::AUTH_METHOD_PLACEHOLDER.to_string())),
             card_network,
             last4,
             transaction_identifier,

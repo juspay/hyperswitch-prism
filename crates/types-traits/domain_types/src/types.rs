@@ -4912,12 +4912,13 @@ impl ForeignTryFrom<grpc_api_types::payments::WalletProxyDetails>
                         .ok()
                         .and_then(|cn| CardNetwork::foreign_try_from(cn).ok())
                 });
-                let has_eci = details
-                    .eci
-                    .as_ref()
-                    .is_some_and(|eci| !eci.peek().is_empty());
+                let has_token = |token: Option<&Secret<String>>| {
+                    token.is_some_and(|token| !token.peek().is_empty())
+                };
                 Ok(payment_method_data::WalletProxyNetworkToken::new(
-                    has_eci,
+                    has_token(details.eci.as_ref()),
+                    has_token(details.device_manufacturer_identifier.as_ref()),
+                    has_token(details.auth_method.as_ref()),
                     card_network,
                     details.last4,
                     details

@@ -233,6 +233,10 @@ struct WalletProxyTokenData {
     cryptogram: Secret<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     eci: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device_manufacturer_identifier: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    auth_method: Option<Secret<String>>,
 }
 
 impl ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails> for InjectorTokenData {
@@ -294,6 +298,16 @@ impl ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails> for InjectorT
                 .eci
                 .clone()
                 .filter(|eci| !eci.peek().is_empty()),
+            device_manufacturer_identifier: network_token
+                .device_manufacturer_identifier
+                .clone()
+                .filter(|device_manufacturer_identifier| {
+                    !device_manufacturer_identifier.peek().is_empty()
+                }),
+            auth_method: network_token
+                .auth_method
+                .clone()
+                .filter(|auth_method| !auth_method.peek().is_empty()),
         };
 
         let token_json = serde_json::to_value(token_data).change_context(

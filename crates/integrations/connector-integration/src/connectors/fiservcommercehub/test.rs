@@ -349,7 +349,9 @@ fn vault_wallet_source_is_an_encrypted_decrypted_wallet_of_placeholders() {
     use domain_types::payment_method_data::{WalletProxyData, WalletProxyNetworkToken};
 
     let source = build_vault_wallet_source(
-        &WalletProxyData::ApplePay(WalletProxyNetworkToken::new(true, None, None, None)),
+        &WalletProxyData::ApplePay(WalletProxyNetworkToken::new(
+            true, true, false, None, None, None,
+        )),
         "key-id".to_string(),
     );
     assert_eq!(
