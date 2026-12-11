@@ -114,7 +114,7 @@ jobs:
           ref: ${{ needs.bump-version.outputs.sha || github.sha }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24.22.1"
 
@@ -150,7 +150,7 @@ jobs:
           ref: ${{ needs.bump-version.outputs.sha || github.sha }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24.22.1"
 
@@ -222,7 +222,7 @@ jobs:
       # publishing. Kept in step with the publish job so the dry-run exercises
       # the same npm.
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24.22.1"
           registry-url: "https://registry.npmjs.org"
@@ -327,7 +327,7 @@ jobs:
       # publishing; registry-url writes the .npmrc that scopes the OIDC exchange
       # to registry.npmjs.org.
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24.22.1"
           registry-url: "https://registry.npmjs.org"

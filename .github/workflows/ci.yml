@@ -484,7 +484,7 @@ jobs:
           distribution: "temurin"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
@@ -750,7 +750,7 @@ jobs:
 
       - name: Install nextest
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.10
+        uses: taiki-e/install-action@v2.90.12
         with:
           tool: nextest
           checksum: true
@@ -864,7 +864,7 @@ jobs:
 
       - name: Set up Node for browser worker checks
         if: ${{ env.RUN_TESTS == 'true' && (needs.changes.outputs.connector == 'true' || needs.changes.outputs.rust-core == 'true' || needs.changes.outputs.proto == 'true' || needs.changes.outputs.certification-inputs == 'true') }}
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24.22.1"
 
@@ -1149,7 +1149,7 @@ jobs:
 
       - name: Setup Node.js
         if: matrix.node
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
