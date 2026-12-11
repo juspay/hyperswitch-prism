@@ -2028,7 +2028,6 @@ impl TryFrom<BankOfAmericaWebhookEventType> for domain_types::connector_types::E
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-
 pub struct BankOfAmericaWebhookBody {
     pub event_type: BankOfAmericaWebhookEventType,
     pub payload: Option<BankOfAmericaWebhookPayload>,
