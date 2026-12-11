@@ -224,17 +224,42 @@ impl ForeignTryFrom<&grpc_api_types::payments::ProxyCardDetailsForNetworkTransac
 /// Vault tokens keyed by the placeholder names in a vault-held wallet's connector request. A proxy
 /// vault (VGS) swaps each `{{$field}}` for its alias; the Hyperswitch vault reads the single
 /// retrieval token from `card_number` (injector `HyperswitchVaultProxyRequest::try_from_injector_request`).
+/// Both wallets serialize to the same placeholder keys, so the vault contract does not depend on
+/// the wallet.
 #[derive(Debug, serde::Serialize)]
-struct WalletProxyTokenData {
+#[serde(untagged)]
+enum WalletProxyTokenData {
+    ApplePay(WalletProxyApplePayTokenData),
+    GooglePay(WalletProxyGooglePayTokenData),
+}
+
+#[derive(Debug, serde::Serialize)]
+struct WalletProxyApplePayTokenData {
     card_number: Secret<String>,
     application_primary_account_number: Secret<String>,
-    expiry_month: Secret<String>,
-    expiry_year: Secret<String>,
-    cryptogram: Secret<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    eci: Option<Secret<String>>,
+    #[serde(rename = "expiry_month")]
+    application_expiration_month: Secret<String>,
+    #[serde(rename = "expiry_year")]
+    application_expiration_year: Secret<String>,
+    #[serde(rename = "cryptogram")]
+    online_payment_cryptogram: Secret<String>,
+    #[serde(rename = "eci", skip_serializing_if = "Option::is_none")]
+    eci_indicator: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     device_manufacturer_identifier: Option<Secret<String>>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct WalletProxyGooglePayTokenData {
+    card_number: Secret<String>,
+    application_primary_account_number: Secret<String>,
+    #[serde(rename = "expiry_month")]
+    card_exp_month: Secret<String>,
+    #[serde(rename = "expiry_year")]
+    card_exp_year: Secret<String>,
+    cryptogram: Secret<String>,
+    #[serde(rename = "eci", skip_serializing_if = "Option::is_none")]
+    eci_indicator: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     auth_method: Option<Secret<String>>,
 }
@@ -268,41 +293,40 @@ impl ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails> for InjectorT
                     apple_pay.application_primary_account_number.as_ref(),
                     "wallet_proxy.apple_pay.application_primary_account_number",
                 )?;
-                WalletProxyTokenData {
+                WalletProxyTokenData::ApplePay(WalletProxyApplePayTokenData {
                     card_number: application_primary_account_number.clone(),
                     application_primary_account_number,
-                    expiry_month: required_token(
+                    application_expiration_month: required_token(
                         apple_pay.application_expiration_month.as_ref(),
                         "wallet_proxy.apple_pay.application_expiration_month",
                     )?,
-                    expiry_year: required_token(
+                    application_expiration_year: required_token(
                         apple_pay.application_expiration_year.as_ref(),
                         "wallet_proxy.apple_pay.application_expiration_year",
                     )?,
-                    cryptogram: required_token(
+                    online_payment_cryptogram: required_token(
                         apple_pay.online_payment_cryptogram.as_ref(),
                         "wallet_proxy.apple_pay.online_payment_cryptogram",
                     )?,
-                    eci: optional_token(apple_pay.eci_indicator.as_ref()),
+                    eci_indicator: optional_token(apple_pay.eci_indicator.as_ref()),
                     device_manufacturer_identifier: optional_token(
                         apple_pay.device_manufacturer_identifier.as_ref(),
                     ),
-                    auth_method: None,
-                }
+                })
             }
             Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(google_pay)) => {
                 let application_primary_account_number = required_token(
                     google_pay.application_primary_account_number.as_ref(),
                     "wallet_proxy.google_pay.application_primary_account_number",
                 )?;
-                WalletProxyTokenData {
+                WalletProxyTokenData::GooglePay(WalletProxyGooglePayTokenData {
                     card_number: application_primary_account_number.clone(),
                     application_primary_account_number,
-                    expiry_month: required_token(
+                    card_exp_month: required_token(
                         google_pay.card_exp_month.as_ref(),
                         "wallet_proxy.google_pay.card_exp_month",
                     )?,
-                    expiry_year: required_token(
+                    card_exp_year: required_token(
                         google_pay.card_exp_year.as_ref(),
                         "wallet_proxy.google_pay.card_exp_year",
                     )?,
@@ -310,10 +334,9 @@ impl ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails> for InjectorT
                         google_pay.cryptogram.as_ref(),
                         "wallet_proxy.google_pay.cryptogram",
                     )?,
-                    eci: optional_token(google_pay.eci_indicator.as_ref()),
-                    device_manufacturer_identifier: None,
+                    eci_indicator: optional_token(google_pay.eci_indicator.as_ref()),
                     auth_method: optional_token(google_pay.auth_method.as_ref()),
-                }
+                })
             }
             None => Err(error_stack::report!(
                 IntegrationError::MissingRequiredField {
