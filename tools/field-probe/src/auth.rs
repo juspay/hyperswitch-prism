@@ -7,7 +7,7 @@ use domain_types::{
     router_data::{
         ConnectorSpecificConfig, PaysafeAchAccountId, PaysafeApplePayAccountId,
         PaysafeCardAccountId, PaysafeInteracAccountId, PaysafePaymentMethodDetails,
-        PaysafeRedirectAccountId,
+        PaysafeRedirectAccountId, RapidconnectPaymentChannel,
     },
 };
 use hyperswitch_masking::Secret;
@@ -955,6 +955,24 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
         ConnectorEnum::Ipay => ConnectorSpecificConfig::Ipay {
             username: u(),
             password: p(),
+            base_url: None,
+        },
+        ConnectorEnum::Rapidconnect => ConnectorSpecificConfig::Rapidconnect {
+            group_id: id(),
+            terminal_id: id(),
+            tpp_id: id(),
+            payment_channel: RapidconnectPaymentChannel::Ecommerce {
+                merchant_id: id(),
+                datawire_id: id(),
+                merchant_website_url: "www.example.com".to_string(),
+            },
+            customer_service_phone_number: None,
+            merchant_category_code: None,
+            merchant_name: None,
+            merchant_street_address: None,
+            merchant_city: None,
+            merchant_state: None,
+            merchant_postal_code: None,
             base_url: None,
         },
     }

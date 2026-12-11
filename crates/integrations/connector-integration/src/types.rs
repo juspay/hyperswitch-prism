@@ -170,6 +170,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Fire => Box::new(connectors::Fire::<T>::new()),
             ConnectorEnum::Kgp => Box::new(connectors::Kgp::<T>::new()),
             ConnectorEnum::Ipay => Box::new(connectors::Ipay::<T>::new()),
+            ConnectorEnum::Rapidconnect => Box::new(connectors::Rapidconnect::<T>::new()),
         }
     }
 }

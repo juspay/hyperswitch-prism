@@ -66,6 +66,7 @@ message CompositeAuthorizeRequest {
   optional PaymentExperience payment_experience = 28; // Preferred payment experience
   optional string description = 29; // Additional description for the payment
   optional PaymentChannel payment_channel = 30; // Describes the channel through which the payment was initiated
+  optional ClientPlatform client_platform = 74; // The platform the customer paid on, from the client's X-Client-Platform header
   // Mandate Setup Details
   optional SetupMandateDetails setup_mandate_details = 31; // Setup mandate details for the authorization
   // Statement Descriptor
@@ -510,6 +511,22 @@ message CompositeVoidRequest {
 
   // Deprecated: use split_settlement instead. Legacy split payment configuration.
   optional SplitPaymentsDetails split_payments = 15 [deprecated = true];
+
+  // Original payment details, forwarded to the connector request.
+  // Network transaction id the original payment returned.
+  optional string network_transaction_id = 16;
+  // Network transaction link id the original payment returned.
+  optional string network_transaction_link_id = 17;
+  // Payment method details saved from the original authorization.
+  optional AdditionalPaymentData additional_payment_data = 18;
+  // Future usage the original payment set up.
+  optional FutureUsage setup_future_usage = 19;
+  // Customer acceptance given on the original payment.
+  optional CustomerAcceptance customer_acceptance = 20;
+  // MIT category the original payment declared, for card-on-file schedule indicators.
+  optional MitCategory mit_category = 21;
+  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
+  optional bool original_payment_off_session = 22;
 }
 
 // Response message for composite void flow.
@@ -581,6 +598,25 @@ message CompositeCaptureRequest {
   // flight details. Populated by the caller (for example, Euler Txns from booking
   // data) and forwarded to PaymentServiceCaptureRequest for connector processing.
   optional DomainData domain_data = 21;
+
+  // Total amount authorized for the payment, including incremental authorizations.
+  optional Money payment_amount = 22;
+
+  // Original payment details, forwarded to the connector request.
+  // Network transaction id the original payment returned.
+  optional string network_transaction_id = 23;
+  // Network transaction link id the original payment returned.
+  optional string network_transaction_link_id = 24;
+  // Payment method details saved from the original authorization.
+  optional AdditionalPaymentData additional_payment_data = 25;
+  // Future usage the original payment set up.
+  optional FutureUsage setup_future_usage = 26;
+  // Customer acceptance given on the original payment.
+  optional CustomerAcceptance customer_acceptance = 27;
+  // MIT category the original payment declared, for card-on-file schedule indicators.
+  optional MitCategory mit_category = 28;
+  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
+  optional bool original_payment_off_session = 29;
 }
 
 // Response message for composite capture flow.

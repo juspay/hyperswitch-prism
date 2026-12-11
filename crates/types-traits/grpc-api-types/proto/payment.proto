@@ -890,6 +890,7 @@ enum Connector {
   KGP = 159;
   FIRE = 160;
   IPAY = 161;
+  RAPIDCONNECT = 162;
 }
 
 // Payment method types
@@ -1944,6 +1945,9 @@ message AdditionalCardInfo {
 
   // Card network (e.g. Visa, Mastercard)
   optional string card_network = 15;
+
+  // AVS and CVV results from the connector, as JSON bytes (same shape the connector returned).
+  optional bytes payment_checks = 16;
 }
 
 // Apple Pay additional data for recurring payments.
@@ -2696,6 +2700,8 @@ message PaymentServiceAuthorizeRequest {
   optional PaymentExperience payment_experience = 27;
   optional string description = 28;
   optional PaymentChannel payment_channel = 29;
+  // The platform the customer paid on (web, iOS or Android app), from the client's X-Client-Platform header.
+  optional ClientPlatform client_platform = 66;
 
   // Environment Configuration
   optional bool test_mode = 30;
@@ -3144,6 +3150,22 @@ message PaymentServiceVoidRequest {
 
   // Original payment method, for connectors that require it again on void (e.g. Worldpay RAFT).
   optional PaymentMethod payment_method = 14;
+
+  // Network transaction id returned on the original authorization.
+  optional string network_transaction_id = 15;
+  // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
+  optional string network_transaction_link_id = 16;
+  // Payment method details saved from the original authorization (auth code, payment checks).
+  optional AdditionalPaymentData additional_payment_data = 17;
+  // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
+  optional FutureUsage setup_future_usage = 18;
+  // Customer acceptance given on the original payment.
+  optional CustomerAcceptance customer_acceptance = 19;
+
+  // MIT category the original payment declared, for card-on-file schedule indicators.
+  optional MitCategory mit_category = 20;
+  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
+  optional bool original_payment_off_session = 21;
 }
 
 // Response message for a payment void operation
@@ -3235,6 +3257,22 @@ message PaymentServiceReverseRequest {
 
   // State Information
   optional ConnectorState state = 13;
+
+  // Network transaction id returned on the original authorization.
+  optional string network_transaction_id = 14;
+  // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
+  optional string network_transaction_link_id = 15;
+  // Payment method details saved from the original authorization (auth code, payment checks).
+  optional AdditionalPaymentData additional_payment_data = 16;
+  // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
+  optional FutureUsage setup_future_usage = 17;
+  // Customer acceptance given on the original payment.
+  optional CustomerAcceptance customer_acceptance = 18;
+
+  // MIT category the original payment declared, for card-on-file schedule indicators.
+  optional MitCategory mit_category = 19;
+  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
+  optional bool original_payment_off_session = 20;
 }
 
 // Response message for reversing a captured payment if not yet settled (similar
@@ -3475,6 +3513,26 @@ message PaymentServiceCaptureRequest {
   // flight details. Populated by the caller (for example, Euler Txns from booking
   // data) and forwarded by the composite capture flow to the connector.
   optional DomainData domain_data = 20;
+
+  // Total amount authorized for the payment, including any incremental authorizations.
+  // For connectors that must send the authorized amount again on capture (e.g. Rapid Connect TotalAuthAmt).
+  optional Money payment_amount = 21;
+
+  // Network transaction id returned on the original authorization.
+  optional string network_transaction_id = 22;
+  // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
+  optional string network_transaction_link_id = 23;
+  // Payment method details saved from the original authorization (auth code, payment checks).
+  optional AdditionalPaymentData additional_payment_data = 24;
+  // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
+  optional FutureUsage setup_future_usage = 25;
+  // Customer acceptance given on the original payment.
+  optional CustomerAcceptance customer_acceptance = 26;
+
+  // MIT category the original payment declared, for card-on-file schedule indicators.
+  optional MitCategory mit_category = 27;
+  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
+  optional bool original_payment_off_session = 28;
 }
 
 // Response message for a payment capture operation
@@ -3910,6 +3968,8 @@ message PaymentServiceSetupRecurringRequest {
       26; // Preferred payment experience
   optional PaymentChannel payment_channel =
       27; // Describes the channel through which the payment was initiated
+  // The platform the customer paid on (web, iOS or Android app), from the client's X-Client-Platform header.
+  optional ClientPlatform client_platform = 48;
 
   // Billing Descriptor
   optional BillingDescriptor billing_descriptor =
@@ -6402,6 +6462,49 @@ message IpayConfig {
   optional string base_url = 50;
 }
 
+message RapidconnectConfig {
+  // Fiserv Group ID, sent as GroupID and in the Datawire Auth.
+  SecretString group_id = 1;
+  // Terminal ID, sent as TermID.
+  SecretString terminal_id = 2;
+  // Third party processor ID, sent as TPPID.
+  SecretString tpp_id = 3;
+  // How the terminal takes payments; exactly one must be set.
+  oneof payment_channel {
+    RapidconnectEcommerceConfig ecommerce = 4;
+    // Not implemented yet.
+    RapidconnectMotoConfig moto = 5;
+  }
+  // Optional overrides of Fiserv's merchant record, sent per transaction when set; invalid values are rejected.
+  // Sent as CustSvcPhoneNumber: digits only, 1-10.
+  optional SecretString customer_service_phone_number = 6;
+  // Sent as MerchCatCode: exactly 4 digits.
+  optional string merchant_category_code = 7;
+  // Sent as MerchName: 1-38 characters.
+  optional string merchant_name = 8;
+  // Sent as MerchAddr: 1-30 characters.
+  optional SecretString merchant_street_address = 9;
+  // Sent as MerchCity: 1-20 characters.
+  optional string merchant_city = 10;
+  // Sent as MerchState: exactly 2 letters or digits.
+  optional string merchant_state = 11;
+  // Sent as MerchPostalCode: 1-9 letters, digits or spaces.
+  optional string merchant_postal_code = 12;
+  optional string base_url = 50;
+}
+
+message RapidconnectEcommerceConfig {
+  // Ecommerce Merchant ID, sent as MerchID.
+  SecretString merchant_id = 1;
+  // Ecommerce Datawire ID, sent as DID.
+  SecretString datawire_id = 2;
+  // Required. Website of the merchant, sent as EcommURL: 1-32 characters, at most 13 for Visa and Discover.
+  optional string merchant_website_url = 3;
+}
+
+// Mail order / telephone order channel; carries no identifiers.
+message RapidconnectMotoConfig {}
+
 // ConnectorSpecificConfig message with oneof containing all connector
 // configurations. Comment above each field (e.g. "// PAYPAL = 62") is the
 // Connector enum value from this file;
@@ -6772,8 +6875,10 @@ message ConnectorSpecificConfig {
     KgpConfig kgp = 171;
     // FIRE = 160
     FireConfig fire = 172;
-    // IPAY = 159
+    // IPAY = 173
     IpayConfig ipay = 173;
+    // RAPIDCONNECT = 174
+    RapidconnectConfig rapidconnect = 174;
   }
 }
 

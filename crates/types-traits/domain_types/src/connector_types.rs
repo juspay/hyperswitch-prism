@@ -185,6 +185,7 @@ pub enum ConnectorEnum {
     Fire,
     Kgp,
     Ipay,
+    Rapidconnect,
 }
 
 // snake case for enum variants
@@ -1580,6 +1581,16 @@ pub struct PaymentVoidData {
     pub metadata: Option<SecretSerdeValue>,
     pub merchant_order_id: Option<String>,
     pub split_payments: Option<SplitPaymentsDetails>,
+    // The original payment this follow-up settles or reverses.
+    pub network_transaction_id: Option<String>,
+    pub network_transaction_link_id: Option<String>,
+    /// Payment method details saved from the original authorization (auth code, payment checks).
+    pub additional_payment_data: Option<AdditionalPaymentData>,
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    pub mit_category: Option<common_enums::MitCategory>,
+    /// The off_session the original payment was sent with (a merchant-initiated charge on a stored credential).
+    pub original_payment_off_session: Option<bool>,
 }
 
 impl PaymentVoidData {
@@ -1693,6 +1704,16 @@ pub struct PaymentsCancelPostCaptureData {
     pub payment_method_data: Option<PaymentMethodData<DefaultPCIHolder>>,
     /// Capture method of the original payment being reversed.
     pub capture_method: Option<common_enums::CaptureMethod>,
+    // The original payment this follow-up settles or reverses.
+    pub network_transaction_id: Option<String>,
+    pub network_transaction_link_id: Option<String>,
+    /// Payment method details saved from the original authorization (auth code, payment checks).
+    pub additional_payment_data: Option<AdditionalPaymentData>,
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    pub mit_category: Option<common_enums::MitCategory>,
+    /// The off_session the original payment was sent with (a merchant-initiated charge on a stored credential).
+    pub original_payment_off_session: Option<bool>,
 }
 
 impl PaymentsCancelPostCaptureData {
@@ -1777,6 +1798,8 @@ pub struct PaymentsAuthorizeData<T: PaymentMethodDataTypes> {
     pub connector_feature_data: Option<SecretSerdeValue>,
     pub connector_testing_data: Option<SecretSerdeValue>,
     pub payment_channel: Option<PaymentChannel>,
+    /// The platform the customer paid on (web or a mobile app), from the client's X-Client-Platform header.
+    pub client_platform: Option<common_enums::ClientPlatform>,
     pub enable_partial_authorization: Option<bool>,
     pub locale: Option<String>,
     pub redirect_response: Option<ContinueRedirectionResponse>,
@@ -3947,6 +3970,8 @@ pub struct PaymentsCaptureData {
     pub payment_method_data:
         Option<payment_method_data::PaymentMethodData<payment_method_data::DefaultPCIHolder>>,
     pub capture_money: Money,
+    /// Total amount authorized for the payment, including incremental authorizations.
+    pub payment_money: Option<Money>,
     pub currency: Currency,
     pub connector_transaction_id: ResponseId,
     pub multiple_capture_data: Option<MultipleCaptureRequestData>,
@@ -3970,6 +3995,16 @@ pub struct PaymentsCaptureData {
     pub split_settlement: Option<Box<SplitSettlement>>,
     /// Merchant-supplied settlement quote for this operation.
     pub currency_conversion_data: Option<CurrencyConversionData>,
+    // The original payment this follow-up settles or reverses.
+    pub network_transaction_id: Option<String>,
+    pub network_transaction_link_id: Option<String>,
+    /// Payment method details saved from the original authorization (auth code, payment checks).
+    pub additional_payment_data: Option<AdditionalPaymentData>,
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    pub mit_category: Option<common_enums::MitCategory>,
+    /// The off_session the original payment was sent with (a merchant-initiated charge on a stored credential).
+    pub original_payment_off_session: Option<bool>,
 }
 
 impl Default for PaymentsCaptureData {
@@ -3981,6 +4016,14 @@ impl Default for PaymentsCaptureData {
                 MinorUnit::default(),
                 Default::default(),
             ),
+            payment_money: Default::default(),
+            network_transaction_id: Default::default(),
+            network_transaction_link_id: Default::default(),
+            additional_payment_data: Default::default(),
+            setup_future_usage: Default::default(),
+            customer_acceptance: Default::default(),
+            mit_category: Default::default(),
+            original_payment_off_session: Default::default(),
             currency: Default::default(),
             connector_transaction_id: Default::default(),
             multiple_capture_data: Default::default(),
@@ -4066,6 +4109,8 @@ pub struct SetupMandateRequestData<T: PaymentMethodDataTypes> {
     pub customer_id: Option<CustomerId>,
     pub integrity_object: Option<SetupMandateIntegrityObject>,
     pub payment_channel: Option<PaymentChannel>,
+    /// The platform the customer paid on (web or a mobile app), from the client's X-Client-Platform header.
+    pub client_platform: Option<common_enums::ClientPlatform>,
     pub enable_partial_authorization: Option<bool>,
     /// Opt in to account name verification for supported connectors.
     pub enable_account_name_verification: Option<bool>,
@@ -6785,6 +6830,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Fire(_) => Ok(Self::Payment(ConnectorEnum::Fire)),
             AuthType::Kgp(_) => Ok(Self::Payment(ConnectorEnum::Kgp)),
             AuthType::Ipay(_) => Ok(Self::Payment(ConnectorEnum::Ipay)),
+            AuthType::Rapidconnect(_) => Ok(Self::Payment(ConnectorEnum::Rapidconnect)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),
             AuthType::TsysTransit(_) => Ok(Self::Payment(ConnectorEnum::TsysTransit)),
             AuthType::GlobalpaymentsRealex(_) => {

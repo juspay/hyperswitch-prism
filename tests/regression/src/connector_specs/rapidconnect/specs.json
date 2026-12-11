@@ -1,0 +1,12 @@
+{
+  "connector": "rapidconnect",
+  "supported_suites": [
+    "PaymentService/Authorize",
+    "PaymentService/Capture",
+    "PaymentService/Void",
+    "PaymentService/Reverse",
+    "PaymentService/Refund",
+    "PaymentService/SetupRecurring",
+    "RecurringPaymentService/Charge"
+  ]
+}

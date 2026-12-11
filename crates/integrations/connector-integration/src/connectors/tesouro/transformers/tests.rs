@@ -96,6 +96,13 @@ fn void_data() -> PaymentVoidData {
         metadata: None,
         merchant_order_id: None,
         split_payments: None,
+        network_transaction_id: None,
+        network_transaction_link_id: None,
+        additional_payment_data: None,
+        setup_future_usage: None,
+        customer_acceptance: None,
+        mit_category: None,
+        original_payment_off_session: None,
     }
 }
 
@@ -258,6 +265,7 @@ fn authorize_data(capture_method: CaptureMethod) -> PaymentsAuthorizeData<Defaul
         setup_mandate_details: None,
         connector_feature_data: None,
         connector_testing_data: None,
+        client_platform: None,
         payment_channel: None,
         enable_partial_authorization: None,
         locale: None,
@@ -807,6 +815,7 @@ fn setup_data() -> SetupMandateRequestData<DefaultPCIHolder> {
         shipping_cost: None,
         customer_id: None,
         integrity_object: None,
+        client_platform: None,
         payment_channel: None,
         enable_partial_authorization: None,
         enable_account_name_verification: None,

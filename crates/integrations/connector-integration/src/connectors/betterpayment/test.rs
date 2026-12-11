@@ -473,6 +473,7 @@ fn authorize_request() -> PaymentsAuthorizeData<DefaultPCIHolder> {
         setup_mandate_details: None,
         connector_feature_data: None,
         connector_testing_data: None,
+        client_platform: None,
         payment_channel: None,
         enable_partial_authorization: None,
         locale: None,

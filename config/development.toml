@@ -66,6 +66,7 @@ psync = "GW_TXN_SYNC"
 connectors_with_webhook_source_verification_call = "paypal, truelayer, fire"
 
 [connectors]
+rapidconnect.base_url = "https://stg.dw.us.fdcnet.biz/rc"
 # fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host
 fire.base_url = "https://api-preprod.fire.com"
 fire.secondary_base_url = "https://preprod.securebankpay.com"

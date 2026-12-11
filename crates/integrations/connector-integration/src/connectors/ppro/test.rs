@@ -1641,6 +1641,7 @@ mod satispay_request_tests {
                 threeds_method_comp_ind: None,
                 tokenization: None,
                 mit_category: None,
+                client_platform: None,
                 payment_channel: None,
                 domain_data: None,
                 risk_assessment_data: None,
