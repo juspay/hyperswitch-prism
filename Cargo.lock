@@ -1458,7 +1458,7 @@ dependencies = [
  "blake3",
  "bytes",
  "common_enums",
- "error-stack 0.4.1",
+ "error-stack",
  "globset",
  "hex",
  "http 0.2.12",
@@ -1581,7 +1581,7 @@ dependencies = [
  "cpf_cnpj",
  "domain_types",
  "encoding_rs",
- "error-stack 0.4.1",
+ "error-stack",
  "grpc-api-types",
  "hex",
  "html-escape",
@@ -1622,7 +1622,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "domain_types",
- "error-stack 0.4.1",
+ "error-stack",
  "hyperswitch_masking",
  "once_cell",
  "rdkafka",
@@ -2103,7 +2103,7 @@ dependencies = [
  "config_patch_derive",
  "cpf_cnpj",
  "deja",
- "error-stack 0.4.1",
+ "error-stack",
  "grpc-api-types",
  "http 1.4.0",
  "hyperswitch_masking",
@@ -2209,16 +2209,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "error-stack"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe413319145d1063f080f27556fd30b1d70b01e2ba10c2a6e40d4be982ffc5d1"
-dependencies = [
- "anyhow",
- "rustc_version",
-]
-
-[[package]]
 name = "external-services"
 version = "0.1.0"
 dependencies = [
@@ -2231,7 +2221,7 @@ dependencies = [
  "connector_request_kafka",
  "deja",
  "domain_types",
- "error-stack 0.4.1",
+ "error-stack",
  "hex",
  "http 1.4.0",
  "http-body 1.0.1",
@@ -2254,7 +2244,6 @@ dependencies = [
  "serde",
  "serde_derive",
  "serde_json",
- "serde_yaml",
  "strum 0.26.3",
  "thiserror 1.0.69",
  "tokio",
@@ -2314,7 +2303,7 @@ dependencies = [
  "config",
  "connector-integration",
  "domain_types",
- "error-stack 0.4.1",
+ "error-stack",
  "external-services",
  "grpc-api-types",
  "http 1.4.0",
@@ -2322,7 +2311,6 @@ dependencies = [
  "interfaces",
  "paste",
  "prost 0.14.3",
- "prost-build",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -3601,7 +3589,6 @@ version = "0.1.0"
 dependencies = [
  "axum 0.8.8",
  "bytes",
- "error-stack 0.5.0",
  "g2h",
  "heck 0.5.0",
  "http 1.4.0",
@@ -3638,7 +3625,7 @@ dependencies = [
  "deja",
  "deja-core",
  "domain_types",
- "error-stack 0.4.1",
+ "error-stack",
  "external-services",
  "gethostname 0.5.0",
  "grpc-api-types",
@@ -4346,7 +4333,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "common_utils",
- "error-stack 0.4.1",
+ "error-stack",
  "hyperswitch_masking",
  "nom 7.1.3",
  "reqwest 0.13.5",
@@ -4444,7 +4431,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "domain_types",
- "error-stack 0.4.1",
+ "error-stack",
  "hyperswitch_masking",
  "mime",
  "reqwest 0.12.28",
@@ -6787,7 +6774,7 @@ dependencies = [
  "actix-web",
  "cargo_metadata 0.18.1",
  "config",
- "error-stack 0.4.1",
+ "error-stack",
  "gethostname 0.4.3",
  "opentelemetry 0.27.1",
  "opentelemetry-aws",
@@ -7288,18 +7275,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
-]
-
-[[package]]
-name = "serde_yaml"
-version = "0.8.26"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "578a7433b776b56a35785ed5ce9a7e777ac0598aac5a6dd1b4b18a307c7fc71b"
-dependencies = [
- "indexmap 1.9.3",
- "ryu",
- "serde",
- "yaml-rust",
 ]
 
 [[package]]
@@ -8658,7 +8633,7 @@ name = "ucs_cards"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "error-stack 0.4.1",
+ "error-stack",
  "hyperswitch_masking",
  "prost 0.14.3",
  "regex",
@@ -8691,7 +8666,7 @@ dependencies = [
  "config_patch_derive",
  "constant_time_eq",
  "deja",
- "error-stack 0.4.1",
+ "error-stack",
  "futures",
  "hex",
  "http 1.4.0",
@@ -8706,7 +8681,6 @@ dependencies = [
  "rand 0.8.8",
  "rdkafka",
  "regex",
- "reqwest 0.12.28",
  "ring",
  "rust_decimal",
  "semver",
@@ -8735,11 +8709,10 @@ dependencies = [
  "build_info",
  "config",
  "config_patch_derive",
- "connector-integration",
  "deja",
  "deja-core",
  "domain_types",
- "error-stack 0.4.1",
+ "error-stack",
  "external-services",
  "grpc-api-types",
  "http 1.4.0",
@@ -8776,7 +8749,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.21.7",
  "domain_types",
- "error-stack 0.4.1",
+ "error-stack",
  "grpc-api-types",
  "http 1.4.0",
  "hyperswitch_masking",
@@ -8859,7 +8832,6 @@ dependencies = [
  "cargo_metadata 0.19.2",
  "clap 4.6.0",
  "uniffi_bindgen",
- "uniffi_build",
  "uniffi_core",
  "uniffi_macros",
  "uniffi_pipeline",
@@ -8896,17 +8868,6 @@ dependencies = [
  "uniffi_meta",
  "uniffi_pipeline",
  "uniffi_udl",
-]
-
-[[package]]
-name = "uniffi_build"
-version = "0.29.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "025a05cba02ee22b6624ac3d257e59c7395319ea8fe1aae33a7cdb4e2a3016cc"
-dependencies = [
- "anyhow",
- "camino",
- "uniffi_bindgen",
 ]
 
 [[package]]
@@ -9846,15 +9807,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05f360fc0b24296329c78fda852a1e9ae82de9cf7b27dae4b7f62f118f77b9ed"
 dependencies = [
  "tap",
-]
-
-[[package]]
-name = "yaml-rust"
-version = "0.4.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56c1936c4cc7a1c9ab21a1ebb602eb942ba868cbd44a99cb7cdc5892335e1c85"
-dependencies = [
- "linked-hash-map",
 ]
 
 [[package]]

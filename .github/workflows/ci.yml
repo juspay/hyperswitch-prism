@@ -101,6 +101,8 @@ jobs:
               - 'tools/**'
               - 'tests/support/**'
               - 'sdk/codegen/**'
+              - 'sdk/**/*.rs'
+              - 'sdk/**/Cargo.toml'
               # The regression framework includes Rust, scenario data, its
               # browser worker, and runner scripts. Any change here must run
               # the test job; narrower filters below decide certification scope.
@@ -404,6 +406,7 @@ jobs:
 
       - name: Run Clippy
         env:
+          CARGO_BUILD_WARNINGS: deny
           RUSTFLAGS: "-D warnings"
         run: cargo +stable clippy --all-features --all-targets --profile release-fast
 

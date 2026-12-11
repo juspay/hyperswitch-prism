@@ -12,3 +12,6 @@ name = "uniffi-bindgen"
 
 [dependencies]
 uniffi = { version = "0.29", features = ["cli"] }
+
+[lints]
+workspace = true
