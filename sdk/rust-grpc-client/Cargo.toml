@@ -5,3 +5,6 @@ edition = "2021"
 
 [dependencies]
 grpc-api-types = { path = "../../crates/types-traits/grpc-api-types" }
+
+[lints]
+workspace = true
