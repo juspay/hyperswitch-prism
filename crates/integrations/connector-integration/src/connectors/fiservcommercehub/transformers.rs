@@ -153,15 +153,14 @@ fn block_field_length(value: &str) -> String {
 
 fn encrypt_card_data<T: PaymentMethodDataTypes>(
     card: &domain_types::payment_method_data::Card<T>,
+    resource_common_data: &PaymentFlowData,
     key_id: String,
     public_key_der: &[u8],
 ) -> Result<EncryptedCardData, error_stack::Report<errors::IntegrationError>> {
     let card_data = card.card_number.peek().to_string();
-    let name_on_card = card
-        .card_holder_name
-        .as_ref()
-        .map(|n| n.peek().clone())
-        .ok_or(errors::IntegrationError::MissingRequiredField {
+    let name_on_card = resource_common_data
+        .get_card_holder_name(card.card_holder_name.as_ref())
+        .change_context(errors::IntegrationError::MissingRequiredField {
             field_name: "card_holder_name",
             context: errors::IntegrationErrorContext {
                 additional_context: Some(
@@ -169,7 +168,9 @@ fn encrypt_card_data<T: PaymentMethodDataTypes>(
                 ),
                 ..Default::default()
             },
-        })?;
+        })?
+        .peek()
+        .clone();
     let expiration_month = card.card_exp_month.peek().to_string();
     // The vault proxy expands a vault year to 4 digits, so its length is known before it does.
     let (expiration_year, expiration_year_len) = match vault_field(card.card_exp_year.peek()) {
@@ -399,12 +400,13 @@ fn encrypt_decrypted_wallet_data(
 
 fn encrypt_card_data_no_cvc(
     card: &CardWithNoCvc,
+    resource_common_data: &PaymentFlowData,
     key_id: String,
     public_key_der: &[u8],
 ) -> Result<EncryptedCardData, error_stack::Report<errors::IntegrationError>> {
     let card_data = card.card_number.get_card_no();
-    let name_on_card = card
-        .get_cardholder_name()
+    let name_on_card = resource_common_data
+        .get_card_holder_name(card.card_holder_name.as_ref())
         .change_context(errors::IntegrationError::MissingRequiredField {
             field_name: "card_holder_name",
             context: errors::IntegrationErrorContext {
@@ -461,6 +463,7 @@ fn encrypt_network_mit_card<T: PaymentMethodDataTypes>(
     card_exp_month: &Secret<String>,
     card_exp_year: &Secret<String>,
     card_holder_name: Option<&Secret<String>>,
+    resource_common_data: &PaymentFlowData,
     key_id: String,
     public_key_der: &[u8],
 ) -> Result<EncryptedCardData, error_stack::Report<errors::IntegrationError>> {
@@ -474,7 +477,12 @@ fn encrypt_network_mit_card<T: PaymentMethodDataTypes>(
         card_holder_name: card_holder_name.cloned(),
         ..Default::default()
     };
-    encrypt_card_data_no_cvc(&card_without_cvc, key_id, public_key_der)
+    encrypt_card_data_no_cvc(
+        &card_without_cvc,
+        resource_common_data,
+        key_id,
+        public_key_der,
+    )
 }
 
 /// Builds a `DecryptedWallet` source payload from hyperswitch's in-memory wallet data.
@@ -1470,11 +1478,17 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         &card.card_exp_month,
                         &card.card_exp_year,
                         card.card_holder_name.as_ref(),
+                        &router_data.resource_common_data,
                         key_id,
                         &public_key_der,
                     )?
                 } else {
-                    encrypt_card_data(card, key_id, &public_key_der)?
+                    encrypt_card_data(
+                        card,
+                        &router_data.resource_common_data,
+                        key_id,
+                        &public_key_der,
+                    )?
                 };
 
                 (
@@ -1485,7 +1499,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )
             }
             PaymentMethodData::CardWithNoCvc(card) => {
-                let encrypted_card = encrypt_card_data_no_cvc(card, key_id, &public_key_der)?;
+                let encrypted_card = encrypt_card_data_no_cvc(
+                    card,
+                    &router_data.resource_common_data,
+                    key_id,
+                    &public_key_der,
+                )?;
                 let (stored_credentials, network_details) = card_stored_credentials(
                     router_data.request.mandate_id.as_ref(),
                     router_data.request.is_customer_initiated_mandate_payment(),
@@ -1507,6 +1526,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     &card.card_exp_month,
                     &card.card_exp_year,
                     card.card_holder_name.as_ref(),
+                    &router_data.resource_common_data,
                     key_id,
                     &public_key_der,
                 )?;
@@ -3241,6 +3261,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     &card.card_exp_month,
                     &card.card_exp_year,
                     card.card_holder_name.as_ref(),
+                    &router_data.resource_common_data,
                     key_id.to_string(),
                     &public_key_der,
                 )?;
@@ -3528,7 +3549,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let (source, wallet_eci) = match &router_data.request.payment_method_data {
             PaymentMethodData::Card(card) => {
-                let encrypted_card = encrypt_card_data(card, key_id, &public_key_der)?;
+                let encrypted_card = encrypt_card_data(
+                    card,
+                    &router_data.resource_common_data,
+                    key_id,
+                    &public_key_der,
+                )?;
 
                 (
                     FiservcommercehubSourceData::PaymentCard(FiservcommercehubPaymentCardSource {
@@ -4023,10 +4049,10 @@ fn encrypt_three_ds_card_source<T: PaymentMethodDataTypes>(
             // 3DS requests carry no vault proxy steps, so a vault alias would reach CommerceHub
             // unencrypted; reject it as the network-MIT path does.
             card.card_number.try_card_number("fiservcommercehub")?;
-            encrypt_card_data(card, key_id, &public_key)?
+            encrypt_card_data(card, resource, key_id, &public_key)?
         }
         PaymentMethodData::CardWithNoCvc(card) => {
-            encrypt_card_data_no_cvc(card, key_id, &public_key)?
+            encrypt_card_data_no_cvc(card, resource, key_id, &public_key)?
         }
         _ => {
             return Err(error_stack::Report::new(
