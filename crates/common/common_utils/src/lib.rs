@@ -287,3 +287,35 @@ pub mod date_time {
         }
     }
 }
+
+/// Proves the shared `vault-transform-proto` library links and its generated
+/// types are usable from UCS, including that a `key` field resolves to the same
+/// `hyperswitch_masking::Secret<String>` this crate uses (the proto maps its
+/// `SecretString` onto that type at codegen, so key material is never a bare
+/// `String`). This is the first consumer of the library in UCS.
+#[cfg(test)]
+mod vault_transform_proto_integration {
+    use hyperswitch_masking::Secret;
+    use vault_transform_proto::{
+        proxy_transform_instruction::Instruction, EncryptStep, ProxyEncoding, ProxyEncryptScheme,
+        ProxyTransformInstruction, ProxyTransformation,
+    };
+
+    #[test]
+    fn generated_types_link_and_key_is_secret() {
+        let key: Secret<String> = Secret::new("public-key".to_owned());
+        let transformation = ProxyTransformation {
+            steps: vec![ProxyTransformInstruction {
+                instruction: Some(Instruction::Encrypt(EncryptStep {
+                    field: "/source/encryptionData/encryptionBlock".to_owned(),
+                    scheme: ProxyEncryptScheme::RsaOaepSha256 as i32,
+                    key: Some(key),
+                    encoding: ProxyEncoding::Base64 as i32,
+                })),
+            }],
+        };
+
+        assert_eq!(transformation.steps.len(), 1);
+        assert_eq!(ProxyEncryptScheme::RsaOaepSha256 as i32, 1);
+    }
+}

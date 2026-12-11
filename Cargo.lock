@@ -8728,6 +8728,7 @@ dependencies = [
  "url",
  "utoipa",
  "uuid",
+ "vault-transform-proto",
 ]
 
 [[package]]
@@ -9122,6 +9123,16 @@ dependencies = [
  "sval_json",
  "sval_ref",
  "sval_serde",
+]
+
+[[package]]
+name = "vault-transform-proto"
+version = "0.1.0"
+source = "git+https://github.com/AmitsinghTanwar007/vault-transform?rev=c25800b046a90ce48185ffc34780a1aa73305273#c25800b046a90ce48185ffc34780a1aa73305273"
+dependencies = [
+ "hyperswitch_masking",
+ "prost 0.14.3",
+ "prost-build",
 ]
 
 [[package]]
