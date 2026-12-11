@@ -2,6 +2,7 @@ use axum::{extract::Request, http};
 use common_utils::consts;
 use external_services::shared_metrics as metrics;
 use grpc_api_types::{
+    dependency_health::dependency_health_service_server::DependencyHealthServiceServer,
     frm::fraud_and_risk_management_service_server,
     health_check::health_server,
     payments::{
@@ -25,8 +26,8 @@ use tower_http::{request_id::MakeRequestUuid, trace as tower_trace};
 use ucs_env::{configs, error::ConfigurationError, logger};
 
 use crate::{
-    config_overrides::RequestExtensionsLayer, http::config_middleware::HttpRequestExtensionsLayer,
-    utils,
+    config_overrides::RequestExtensionsLayer, dependency_health::DependencyHealth,
+    http::config_middleware::HttpRequestExtensionsLayer, utils,
 };
 
 type SanityLayer<S> = crate::sanity_layer::SanityLayer<S>;
@@ -312,6 +313,11 @@ impl Service {
             .layer(propagate_request_id_layer)
             .layer(config_override_layer);
 
+        // Use startup configuration for dependency probes outside the payment middleware.
+        let router = router.merge(crate::http::router::dependency_health_router(
+            DependencyHealth::from_config(&base_config),
+        ));
+
         let listener = tokio::net::TcpListener::bind(socket).await?;
 
         axum::serve(listener, router.into_make_service())
@@ -394,6 +400,9 @@ impl Service {
             .layer(metrics_layer)
             .add_service(reflection_service)
             .add_service(health_server::HealthServer::new(self.health_check_service))
+            .add_service(DependencyHealthServiceServer::new(
+                DependencyHealth::from_config(&base_config),
+            ))
             .add_service(payment_service_server::PaymentServiceServer::new(
                 self.payments_service.clone(),
             ))
