@@ -77,7 +77,7 @@ pub fn build_connector_config(
             })),
         }),
         "bankofamerica" => Ok(ConnectorSpecificConfig {
-            config: Some(connector_specific_config::Config::BankOfAmerica(
+            config: Some(connector_specific_config::Config::Bankofamerica(
                 BankOfAmericaConfig {
                     api_key: Some(Secret::new(get_val(creds, "api_key")?)),
                     merchant_account: Some(Secret::new(get_val(creds, "merchant_account")?)),
