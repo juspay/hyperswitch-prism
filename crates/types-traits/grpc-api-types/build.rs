@@ -148,6 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &[
             "proto/services.proto",
             "proto/health_check.proto",
+            "proto/internal/dependency_health.proto",
             "proto/common_types.proto",
             "proto/domain.proto",
             "proto/payment.proto",

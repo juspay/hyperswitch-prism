@@ -38,6 +38,9 @@ enabled = false
 # collection_interval_secs = 3
 # export_timeout_secs = 10
 
+[health]
+proxy_probe_url = "https://api.stripe.com/healthcheck"
+
 [proxy]
 idle_pool_connection_timeout = 90
 connector_request_timeout = 30
