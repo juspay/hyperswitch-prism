@@ -1,5 +1,7 @@
 use super::*;
 use base64::Engine;
+use common_utils::ext_traits::OptionExt;
+use hyperswitch_masking::PeekInterface;
 
 pub const FLUID_DATA_DESCRIPTOR: &str = "RklEPUNPTU1PTi5BUFBMRS5JTkFQUC5QQVlNRU5U";
 pub const FLUID_DATA_DESCRIPTOR_FOR_SAMSUNG_PAY: &str = "FID=COMMON.SAMSUNG.INAPP.PAYMENT";
@@ -524,34 +526,24 @@ pub fn get_commerce_indicator_for_authentication_result(
 pub fn get_samsung_pay_fluid_data_value(
     samsung_pay_token_data: &payment_method_data::SamsungPayTokenData,
 ) -> Result<SamsungPayFluidDataValue, error_stack::Report<IntegrationError>> {
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(samsung_pay_token_data.data.clone().expose())
+    let samsung_pay_header = josekit::jwt::decode_header(samsung_pay_token_data.data.peek())
         .change_context(IntegrationError::RequestEncodingFailed {
             context: Default::default(),
         })
-        .attach_printable("Failed to decode samsung pay token data")?;
+        .attach_printable("Failed to decode samsung pay header")?;
 
-    let samsung_pay_header: Value = serde_json::from_slice(&decoded).change_context(
-        IntegrationError::RequestEncodingFailed {
-            context: Default::default(),
-        },
-    )?;
+    let samsung_pay_kid_optional = samsung_pay_header.claim("kid").and_then(|kid| kid.as_str());
 
-    let kid_str = samsung_pay_header
-        .get("publicKeyHash")
-        .and_then(|v| v.as_str())
-        .ok_or(IntegrationError::MissingRequiredField {
-            field_name: "samsung pay public_key_hash",
+    let public_key_hash = samsung_pay_kid_optional
+        .get_required_value("samsung pay public_key_hash")
+        .change_context(IntegrationError::RequestEncodingFailed {
             context: Default::default(),
         })?;
 
     Ok(SamsungPayFluidDataValue {
-        public_key_hash: Secret::new(kid_str.to_string()),
+        public_key_hash: Secret::new(public_key_hash.to_string()),
         version: samsung_pay_token_data.version.clone(),
-        data: Secret::new(
-            base64::engine::general_purpose::STANDARD
-                .encode(samsung_pay_token_data.data.clone().expose()),
-        ),
+        data: Secret::new(BASE64_ENGINE.encode(samsung_pay_token_data.data.peek())),
     })
 }
 
