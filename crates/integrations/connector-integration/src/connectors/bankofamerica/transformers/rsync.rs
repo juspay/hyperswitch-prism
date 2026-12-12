@@ -49,14 +49,29 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaRsyncResponse, Self>>
                     }
                 };
                 if utils::is_refund_failure(refund_status) {
-                    Err(get_error_response(
-                        &item.response.error_information,
-                        &None,
-                        &None,
-                        None,
-                        item.http_code,
-                        item.response.id.clone(),
-                    ))
+                    if status == BankofamericaRefundStatus::Voided {
+                        Err(get_error_response(
+                            &Some(BankOfAmericaErrorInformation {
+                                message: Some(REFUND_VOIDED.to_string()),
+                                reason: Some(REFUND_VOIDED.to_string()),
+                                details: None,
+                            }),
+                            &None,
+                            &None,
+                            None,
+                            item.http_code,
+                            item.response.id.clone(),
+                        ))
+                    } else {
+                        Err(get_error_response(
+                            &item.response.error_information,
+                            &None,
+                            &None,
+                            None,
+                            item.http_code,
+                            item.response.id.clone(),
+                        ))
+                    }
                 } else {
                     Ok(RefundsResponseData {
                         connector_refund_id: item.response.id.clone(),
@@ -66,14 +81,15 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaRsyncResponse, Self>>
                     })
                 }
             }
-            None => Err(get_error_response(
-                &item.response.error_information,
-                &None,
-                &None,
-                None,
-                item.http_code,
-                item.response.id.clone(),
-            )),
+            None => Ok(RefundsResponseData {
+                connector_refund_id: item.response.id.clone(),
+                refund_status: match &item.router_data.response {
+                    Ok(response) => response.refund_status,
+                    Err(_) => common_enums::RefundStatus::Pending,
+                },
+                status_code: item.http_code,
+                acquirer_reference_number: None,
+            }),
         };
 
         Ok(Self {
