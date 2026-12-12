@@ -355,6 +355,8 @@ fun proxySetupRecurring(txnId: String, config: ConnectorConfig = _defaultConfig)
         }
         addressBuilder.apply {
             billingAddressBuilder.apply {
+                line1Builder.value = "123 Main St"
+                zipCodeBuilder.value = "98101"
             }
         }
         customerAcceptanceBuilder.apply {
@@ -435,6 +437,8 @@ fun setupRecurring(txnId: String, config: ConnectorConfig = _defaultConfig) {
         }
         addressBuilder.apply {  // Address Information.
             billingAddressBuilder.apply {
+                line1Builder.value = "123 Main St"
+                zipCodeBuilder.value = "98101"
             }
         }
         authType = AuthenticationType.NO_THREE_DS  // Type of authentication to be used.

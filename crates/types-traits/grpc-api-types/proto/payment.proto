@@ -1186,7 +1186,10 @@ message CartesBancairesParams {
   string cb_exemption = 2;
 
   // Cartes Bancaires risk score assigned during 3DS authentication.
-  int32 cb_score = 3;
+  optional int32 cb_score = 3;
+
+  // EMV 3DS transStatusReason from the authentication result.
+  optional string transaction_status_reason = 5;
 }
 
 // Network-level parameters for 3DS processing

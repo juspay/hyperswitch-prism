@@ -21,6 +21,7 @@ pub enum IncomingWebhookEvent {
     PaymentIntentProcessing,
     PaymentIntentPartiallyFunded,
     PaymentIntentCancelled,
+    PaymentIntentExpired,
     PaymentIntentCancelFailure,
     PaymentIntentAuthorizationSuccess,
     PaymentIntentAuthorizationFailure,
