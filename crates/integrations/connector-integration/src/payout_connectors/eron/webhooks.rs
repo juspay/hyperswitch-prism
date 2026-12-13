@@ -31,7 +31,7 @@ impl TryFrom<&RequestDetails> for EronNotification {
         // Serde rejects duplicate known fields, including percent-encoded names.
         let notification: Self = serde_urlencoded::from_bytes(&request.body)
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
-        super::utils::validate_external_id(&notification.external_id)
+        super::common::validate_external_id(&notification.external_id)
             .change_context(WebhookError::WebhookReferenceIdNotFound)?;
         Ok(notification)
     }

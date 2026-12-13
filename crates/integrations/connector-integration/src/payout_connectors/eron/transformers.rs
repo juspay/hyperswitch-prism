@@ -1,7 +1,7 @@
 use std::fmt::Debug;
 
 use super::{
-    utils::{self, context, invalid, missing, unsupported},
+    common::{self, context, invalid, missing, unsupported},
     EronPayoutsRouterData,
 };
 use crate::{types::ResponseRouterData, utils::validation::parse_positive_u64};
@@ -136,8 +136,8 @@ impl TryFrom<&TesBankTransfer> for EronBeneficiary {
             .bank_code
             .as_deref()
             .ok_or_else(|| missing("payout_method_data.tes.bank_code"))?;
-        utils::validate_bank_code(code)?;
-        utils::validate_bank_account(&tes.bank_account_number)?;
+        common::validate_bank_code(code)?;
+        common::validate_bank_account(&tes.bank_account_number)?;
         let account_type = EronAccountType::try_from(
             tes.bank_account_type
                 .ok_or_else(|| missing("payout_method_data.tes.bank_account_type"))?,
@@ -146,12 +146,12 @@ impl TryFrom<&TesBankTransfer> for EronBeneficiary {
             .tax_id
             .as_ref()
             .ok_or_else(|| missing("payout_method_data.tes.tax_id"))?;
-        let document = utils::normalize_document_id(document)?;
+        let document = common::normalize_document_id(document)?;
         let name = tes
             .account_holder_name
             .as_ref()
             .ok_or_else(|| missing("payout_method_data.tes.account_holder_name"))?;
-        utils::validate_beneficiary_name(name)?;
+        common::validate_beneficiary_name(name)?;
         Ok(Self {
             account: tes.bank_account_number.clone(),
             bank_code: code.into(),
@@ -201,11 +201,11 @@ impl<T: PaymentMethodDataTypes> TryFrom<(&PayoutTransferRequest<T>, &EronAuth)>
     fn try_from(
         (request, auth): (&PayoutTransferRequest<T>, &EronAuth),
     ) -> Result<Self, Self::Error> {
-        utils::validate_transfer_request(request)?;
+        common::validate_transfer_request(request)?;
         let external_id = request.get_merchant_payout_id()?;
-        utils::validate_external_id(external_id)?;
+        common::validate_external_id(external_id)?;
         let webhook = request.get_webhook_url()?;
-        utils::validate_notification_url(webhook)?;
+        common::validate_notification_url(webhook)?;
         let beneficiary = EronBeneficiary::try_from(request.get_payout_method_data()?)?;
         Ok(Self {
             login: auth.login.clone(),
@@ -257,7 +257,7 @@ impl TryFrom<(&PayoutGetRequest, &EronAuth)> for EronGetRequest {
             }
             None => {
                 let id = request.get_merchant_payout_id()?;
-                utils::validate_external_id(id)?;
+                common::validate_external_id(id)?;
                 (None, Some(id.to_owned()))
             }
         };

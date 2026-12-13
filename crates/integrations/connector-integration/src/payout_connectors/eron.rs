@@ -1,7 +1,7 @@
+mod common;
 #[cfg(test)]
 mod tests;
 pub mod transformers;
-mod utils;
 mod webhooks;
 
 use std::fmt::Debug;
@@ -35,11 +35,11 @@ use interfaces::{
 use serde::Serialize;
 
 use crate::{connectors::macros, types::ResponseRouterData};
+use common::context;
 use transformers::{
     EronAuth, EronError, EronErrorResponse, EronGetRequest, EronGetResponse, EronSubmissionError,
     EronTransferRequest, EronTransferResponse,
 };
-use utils::context;
 
 macros::create_all_prerequisites!(
     connector_name: EronPayouts,
