@@ -105,8 +105,13 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaSetupMandatesResponse, Self>>
                             connector_mandate_request_reference_id: None,
                             mandate_metadata: None,
                         });
-                let mut mandate_status =
-                    map_boa_attempt_status((info_response.status.clone(), false));
+                let mut mandate_status = map_boa_attempt_status((
+                    info_response
+                        .status
+                        .clone()
+                        .unwrap_or(BankofamericaPaymentStatus::StatusNotReceived),
+                    false,
+                ));
                 if matches!(mandate_status, common_enums::AttemptStatus::Authorized) {
                     mandate_status = common_enums::AttemptStatus::Charged
                 }

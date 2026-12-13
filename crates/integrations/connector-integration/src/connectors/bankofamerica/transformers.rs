@@ -736,11 +736,21 @@ impl<F> TryFrom<ResponseRouterData<BankofamericaPaymentsResponseForCapture, Self
     ) -> Result<Self, Self::Error> {
         match item.response {
             BankofamericaPaymentsResponseForCapture::ClientReferenceInformation(info_response) => {
-                let status = map_boa_attempt_status((info_response.status.clone(), true));
+                let status = map_boa_attempt_status((
+                    info_response
+                        .status
+                        .clone()
+                        .unwrap_or(BankofamericaPaymentStatus::StatusNotReceived),
+                    true,
+                ));
                 let response = get_payment_response((&info_response, status, item.http_code))
                     .map_err(|err| *err);
                 Ok(Self {
                     response,
+                    resource_common_data: PaymentFlowData {
+                        status,
+                        ..item.router_data.resource_common_data
+                    },
                     ..item.router_data
                 })
             }
@@ -975,8 +985,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         | Some(common_enums::CaptureMethod::SequentialAutomatic)
                         | None
                 );
-                let status =
-                    map_boa_attempt_status((info_response.status.clone(), is_auto_capture));
+                let status = map_boa_attempt_status((
+                    info_response
+                        .status
+                        .clone()
+                        .unwrap_or(BankofamericaPaymentStatus::StatusNotReceived),
+                    is_auto_capture,
+                ));
                 let response = get_payment_response((&info_response, status, item.http_code))
                     .map_err(|err| *err);
                 Ok(Self {
@@ -1318,7 +1333,10 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
         match response {
             BankofamericaPaymentsResponse::ClientReferenceInformation(info_response) => {
                 let status = map_boa_attempt_status((
-                    info_response.status.clone(),
+                    info_response
+                        .status
+                        .clone()
+                        .unwrap_or(BankofamericaPaymentStatus::StatusNotReceived),
                     router_data.request.is_auto_capture(),
                 ));
                 let response =
@@ -1513,21 +1531,13 @@ impl<F> TryFrom<ResponseRouterData<BankofamericaPaymentsResponse, Self>>
     ) -> Result<Self, Self::Error> {
         match item.response {
             BankofamericaPaymentsResponse::ClientReferenceInformation(info_response) => {
-                let void_status = match info_response.status {
-                    BankofamericaPaymentStatus::Voided
-                    | BankofamericaPaymentStatus::Reversed
-                    | BankofamericaPaymentStatus::Cancelled => {
-                        common_enums::PostCaptureVoidStatus::Succeeded
-                    }
-                    BankofamericaPaymentStatus::Pending
-                    | BankofamericaPaymentStatus::PendingReview
-                    | BankofamericaPaymentStatus::Challenge
-                    | BankofamericaPaymentStatus::Accepted => {
-                        common_enums::PostCaptureVoidStatus::Pending
-                    }
-                    _ => common_enums::PostCaptureVoidStatus::Failed,
-                };
-                let response = if void_status.is_post_capture_void_failure() {
+                let post_capture_void_status = map_boa_void_pc_status(
+                    info_response
+                        .status
+                        .clone()
+                        .unwrap_or(BankofamericaPaymentStatus::StatusNotReceived),
+                );
+                let response = if post_capture_void_status.is_post_capture_void_failure() {
                     Err(get_error_response(
                         &info_response.error_information,
                         &info_response.processor_information,
@@ -1538,7 +1548,7 @@ impl<F> TryFrom<ResponseRouterData<BankofamericaPaymentsResponse, Self>>
                     ))
                 } else {
                     Ok(PaymentsResponseData::PostCaptureVoidResponse {
-                        post_capture_void_status: void_status,
+                        post_capture_void_status,
                         connector_reference_id: Some(
                             info_response
                                 .client_reference_information

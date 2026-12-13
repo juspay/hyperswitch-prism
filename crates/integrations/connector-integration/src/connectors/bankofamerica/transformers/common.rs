@@ -719,7 +719,7 @@ pub enum BankofamericaRefundStatus {
 #[serde(rename_all = "camelCase")]
 pub struct BankOfAmericaClientReferenceResponse {
     pub(crate) id: String,
-    pub(super) status: BankofamericaPaymentStatus,
+    pub(super) status: Option<BankofamericaPaymentStatus>,
     pub(crate) client_reference_information: ClientReferenceInformation,
     pub(super) processor_information: Option<ClientProcessorInformation>,
     processing_information: Option<ProcessingInformationResponse>,
@@ -756,6 +756,12 @@ pub enum BankofamericaPaymentStatus {
     PendingReview,
     Accepted,
     Cancelled,
+    StatusNotReceived,
+    PartialAuthorized,
+    /// Any status this connector does not list. It parses instead of failing the
+    /// whole payment / sync response, and is never mapped to a terminal status.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1090,19 +1096,11 @@ pub fn map_boa_attempt_status(
     (status, auto_capture): (BankofamericaPaymentStatus, bool),
 ) -> common_enums::AttemptStatus {
     match status {
-        BankofamericaPaymentStatus::Authorized
-        | BankofamericaPaymentStatus::AuthorizedPendingReview => {
+        BankofamericaPaymentStatus::Authorized => {
             if auto_capture {
                 common_enums::AttemptStatus::Charged
             } else {
                 common_enums::AttemptStatus::Authorized
-            }
-        }
-        BankofamericaPaymentStatus::Pending => {
-            if auto_capture {
-                common_enums::AttemptStatus::Charged
-            } else {
-                common_enums::AttemptStatus::Pending
             }
         }
         BankofamericaPaymentStatus::Succeeded | BankofamericaPaymentStatus::Transmitted => {
@@ -1121,8 +1119,41 @@ pub fn map_boa_attempt_status(
             common_enums::AttemptStatus::AuthenticationPending
         }
         BankofamericaPaymentStatus::PendingReview
+        | BankofamericaPaymentStatus::StatusNotReceived
         | BankofamericaPaymentStatus::Challenge
-        | BankofamericaPaymentStatus::Accepted => common_enums::AttemptStatus::Pending,
+        | BankofamericaPaymentStatus::Accepted
+        | BankofamericaPaymentStatus::Pending
+        | BankofamericaPaymentStatus::AuthorizedPendingReview
+        | BankofamericaPaymentStatus::PartialAuthorized
+        | BankofamericaPaymentStatus::Unknown => common_enums::AttemptStatus::Pending,
+    }
+}
+
+pub fn map_boa_void_pc_status(
+    status: BankofamericaPaymentStatus,
+) -> common_enums::PostCaptureVoidStatus {
+    match status {
+        BankofamericaPaymentStatus::Voided
+        | BankofamericaPaymentStatus::Reversed
+        | BankofamericaPaymentStatus::Cancelled => common_enums::PostCaptureVoidStatus::Succeeded,
+        BankofamericaPaymentStatus::Failed
+        | BankofamericaPaymentStatus::Declined
+        | BankofamericaPaymentStatus::AuthorizedRiskDeclined
+        | BankofamericaPaymentStatus::Rejected
+        | BankofamericaPaymentStatus::InvalidRequest
+        | BankofamericaPaymentStatus::ServerError => common_enums::PostCaptureVoidStatus::Failed,
+        BankofamericaPaymentStatus::Authorized
+        | BankofamericaPaymentStatus::Succeeded
+        | BankofamericaPaymentStatus::Transmitted
+        | BankofamericaPaymentStatus::Pending
+        | BankofamericaPaymentStatus::Challenge
+        | BankofamericaPaymentStatus::AuthorizedPendingReview
+        | BankofamericaPaymentStatus::PendingAuthentication
+        | BankofamericaPaymentStatus::PendingReview
+        | BankofamericaPaymentStatus::Accepted
+        | BankofamericaPaymentStatus::StatusNotReceived
+        | BankofamericaPaymentStatus::PartialAuthorized
+        | BankofamericaPaymentStatus::Unknown => common_enums::PostCaptureVoidStatus::Pending,
     }
 }
 
@@ -1849,7 +1880,10 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
         match response {
             BankofamericaPaymentsResponse::ClientReferenceInformation(info_response) => {
                 let status = map_boa_attempt_status((
-                    info_response.status.clone(),
+                    info_response
+                        .status
+                        .clone()
+                        .unwrap_or(BankofamericaPaymentStatus::StatusNotReceived),
                     router_data.request.is_auto_capture(),
                 ));
                 let response =
