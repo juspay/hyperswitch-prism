@@ -25,6 +25,9 @@ type = "grpc"
 host = "0.0.0.0"
 port = 8080
 
+[health]
+proxy_probe_url = "https://api.stripe.com/healthcheck"
+
 [proxy]
 idle_pool_connection_timeout = 90
 connector_request_timeout = 30
