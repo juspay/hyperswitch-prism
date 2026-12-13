@@ -379,6 +379,8 @@ impl From<EronSubmissionError> for ErrorResponse {
             )
         {
             error.attempt_status = Some(FlowStatus::Payout(PayoutStatus::Failure));
+        } else {
+            error.attempt_status = Some(FlowStatus::Payout(PayoutStatus::Pending));
         }
         // Duplicate 511, unknown codes and processing errors 537/703 remain
         // inconclusive. Never generate a fresh external_id to bypass a duplicate.

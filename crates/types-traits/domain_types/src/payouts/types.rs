@@ -1596,6 +1596,9 @@ impl ForeignTryFrom<grpc_api_types::payouts::SourceBankData> for payouts::payout
             grpc_api_types::payouts::source_bank_data::SourceBankData::Ted(ted) => Ok(Self::Ted(
                 payouts::payout_method_data::TedBankTransfer::foreign_try_from(ted)?,
             )),
+            grpc_api_types::payouts::source_bank_data::SourceBankData::Tes(tes) => Ok(Self::Tes(
+                payouts::payout_method_data::TesBankTransfer::foreign_try_from(tes)?,
+            )),
         }
     }
 }

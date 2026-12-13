@@ -504,11 +504,15 @@ fn only_definitive_submission_declines_mark_funds_movement_failed() {
         ("300", 412, Some(FlowStatus::Payout(PayoutStatus::Failure))),
         ("502", 400, Some(FlowStatus::Payout(PayoutStatus::Failure))),
         ("504", 400, Some(FlowStatus::Payout(PayoutStatus::Failure))),
-        ("511", 400, None),
-        ("537", 400, None),
-        ("703", 500, None),
-        ("unknown", 400, None),
-        ("502", 502, None),
+        ("511", 400, Some(FlowStatus::Payout(PayoutStatus::Pending))),
+        ("537", 400, Some(FlowStatus::Payout(PayoutStatus::Pending))),
+        ("703", 500, Some(FlowStatus::Payout(PayoutStatus::Pending))),
+        (
+            "unknown",
+            400,
+            Some(FlowStatus::Payout(PayoutStatus::Pending)),
+        ),
+        ("502", 502, Some(FlowStatus::Payout(PayoutStatus::Pending))),
     ] {
         let res = || response(status, json!({"code": code, "message": "provider error"}));
         let get_error = if status >= 500 {
@@ -548,6 +552,17 @@ fn only_definitive_submission_declines_mark_funds_movement_failed() {
         }
         .expect("submission error");
         assert_eq!(error.attempt_status, expected, "submission code {code}");
+        let mut data = transfer();
+        data.response = Err(error);
+        let wire = domain_types::payouts::types::generate_payout_transfer_response(data)
+            .expect("normalize submission outcome");
+        let expected_wire = if expected == Some(FlowStatus::Payout(PayoutStatus::Failure)) {
+            grpc_api_types::payouts::payout_enums::PayoutStatus::Failed
+        } else {
+            grpc_api_types::payouts::payout_enums::PayoutStatus::Pending
+        };
+        assert_eq!(wire.payout_status(), expected_wire);
+        assert_eq!(wire.status_code, u32::from(status));
     }
 }
 
@@ -885,4 +900,64 @@ fn invalid_status_conversion_preserves_the_provider_http_status() {
         .additional_context()
         .expect("context")
         .contains("unknown or inconsistent"));
+}
+
+#[test]
+fn tes_source_bank_data_maps_to_domain_without_losing_details() {
+    let expected = tes();
+    let proto = grpc_api_types::payouts::SourceBankData {
+        source_bank_data: Some(
+            grpc_api_types::payouts::source_bank_data::SourceBankData::Tes(
+                grpc_api_types::payouts::TesBankTransferPayout {
+                    bank_account_number: Some(expected.bank_account_number.clone()),
+                    bank_code: expected.bank_code.clone(),
+                    bank_account_type: Some(grpc_api_types::payments::BankType::Checking.into()),
+                    account_holder_name: expected.account_holder_name.clone(),
+                    tax_id: expected.tax_id.clone(),
+                },
+            ),
+        ),
+    };
+    assert_eq!(
+        Bank::foreign_try_from(proto).expect("TES source bank data"),
+        Bank::Tes(expected)
+    );
+}
+
+#[test]
+fn webhook_reference_preserves_the_payout_id_used_for_transfer_and_get() {
+    let transfer_request = connector()
+        .build_request_v2(&transfer())
+        .expect("transfer request")
+        .expect("outbound transfer");
+    let transfer_body: Value =
+        serde_json::from_slice(&body(&transfer_request)).expect("transfer JSON");
+    let payout_id = transfer_body
+        .get("external_id")
+        .and_then(Value::as_str)
+        .expect("transfer external ID");
+    assert_eq!(payout_id, "payout_123");
+    assert_ne!(payout_id, common().connector_request_reference_id);
+
+    let get_request = connector()
+        .build_request_v2(&get(None))
+        .expect("Get request")
+        .expect("outbound Get");
+    let get_body: Value = serde_json::from_slice(&body(&get_request)).expect("Get JSON");
+    let get_payout_id = get_body
+        .get("external_id")
+        .and_then(Value::as_str)
+        .expect("Get external ID");
+    assert_eq!(get_payout_id, payout_id);
+
+    let reference = connector()
+        .get_webhook_event_reference(notification(payout_id))
+        .expect("webhook reference")
+        .expect("payout reference");
+    assert!(matches!(
+        reference,
+        domain_types::connector_types::WebhookResourceReference::Payout(reference)
+            if reference.merchant_payout_id.as_deref() == Some(payout_id)
+                && reference.connector_payout_id.is_none()
+    ));
 }

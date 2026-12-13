@@ -441,6 +441,7 @@ message SourceBankData {
     PayshapProxyBankTransferPayout payshap_proxy = 8;
     TrustlyBankTransferPayout trustly = 9;
     TedBankTransferPayout ted = 10;
+    TesBankTransferPayout tes = 11;
  }
 }
 // ============================================================================
