@@ -1,0 +1,698 @@
+{
+  "connector": "eron",
+  "flows": {
+    "authenticate": {
+      "default": {
+        "status": "not_supported",
+        "error": "authenticate flow not supported by eron connector"
+      }
+    },
+    "authorize": {
+      "Ach": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "AchBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Affirm": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Afterpay": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Alfamart": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "AliPayRedirect": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "AmazonPayRedirect": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "ApplePay": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Bacs": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "BacsBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "BancontactCard": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "BcaBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Becs": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "BillDeskRedirect": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Bizum": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Blik": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Bluecode": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "BniVaBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Boleto": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "BriVaBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Card": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "CashappQr": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "CashfreeRedirect": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "CimbVaBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "ClassicReward": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Crypto": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Dana": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "DanamonVaBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "DuitNow": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "EVoucher": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "EaseBuzzRedirect": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Efecty": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Eft": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Eps": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "FamilyMart": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "GCash": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Giropay": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Givex": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "GoPay": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "GooglePay": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "GooglePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Ideal": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Indomaret": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "IndonesianBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "InstantBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "InstantBankTransferFinland": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "InstantBankTransferPoland": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Interac": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "KakaoPay": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Klarna": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Lawson": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "LazyPayRedirect": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "LocalBankRedirect": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "LocalBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "MandiriVaBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "MbWay": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Mifinity": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "MiniStop": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "MobilePayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Momo": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "MultibancoBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Netbanking": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "OnlineBankingCzechRepublic": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "OnlineBankingFinland": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "OnlineBankingFpx": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "OnlineBankingPoland": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "OnlineBankingSlovakia": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "OnlineBankingThailand": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "OpenBanking": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "OpenBankingPis": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "OpenBankingUk": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Oxxo": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "PagoEfectivo": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "PayEasy": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "PaySafeCard": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "PayURedirect": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "PaypalRedirect": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "PaypalSdk": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Paysera": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Paze": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "PermataBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "PhonePeRedirect": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Pix": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Przelewy24": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Pse": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "RedCompra": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "RedPagos": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "RevolutPay": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "SamsungPay": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Satispay": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Seicomart": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Sepa": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "SepaBankTransfer": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "SepaGuaranteedDebit": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "SevenEleven": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Skrill": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Sofort": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Swish": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "TouchNGo": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Trustly": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Twint": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "UpiCollect": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "UpiIntent": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "UpiQr": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Vipps": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "WeChatPayQr": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Webpay": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      },
+      "Wero": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      }
+    },
+    "capture": {
+      "default": {
+        "status": "not_supported",
+        "error": "capture flow not supported by eron connector"
+      }
+    },
+    "create_client_authentication_token": {
+      "default": {
+        "status": "not_supported",
+        "error": "client_authentication_token flow not supported by eron connector"
+      }
+    },
+    "create_order": {
+      "default": {
+        "status": "not_supported",
+        "error": "create_order flow not supported by eron connector"
+      }
+    },
+    "create_server_authentication_token": {
+      "default": {
+        "status": "not_supported",
+        "error": "server_authentication_token flow not supported by eron connector"
+      }
+    },
+    "create_server_session_authentication_token": {
+      "default": {
+        "status": "not_supported",
+        "error": "server_session_authentication_token flow not supported by eron connector"
+      }
+    },
+    "customer_create": {
+      "default": {
+        "status": "not_supported",
+        "error": "create_connector_customer flow not supported by eron connector"
+      }
+    },
+    "customer_get": {
+      "default": {
+        "status": "not_supported",
+        "error": "get_connector_customer flow not supported by eron connector"
+      }
+    },
+    "dispute_accept": {
+      "default": {
+        "status": "not_supported",
+        "error": "accept_dispute flow not supported by eron connector"
+      }
+    },
+    "dispute_defend": {
+      "default": {
+        "status": "not_supported",
+        "error": "defend_dispute flow not supported by eron connector"
+      }
+    },
+    "dispute_get": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "dispute_submit_evidence": {
+      "default": {
+        "status": "not_supported",
+        "error": "submit_evidence flow not supported by eron connector"
+      }
+    },
+    "eligibility": {
+      "default": {
+        "status": "not_supported",
+        "error": "eligibility flow not supported by eron connector"
+      }
+    },
+    "get": {
+      "default": {
+        "status": "not_supported",
+        "error": "payment_sync flow not supported by eron connector"
+      }
+    },
+    "handle_event": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_event_id": "probe_event_001",
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{}"
+        }
+      }
+    },
+    "incremental_authorization": {
+      "default": {
+        "status": "not_supported",
+        "error": "incremental_authorization flow not supported by eron connector"
+      }
+    },
+    "parse_event": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{}"
+        }
+      }
+    },
+    "payment_method_eligibility": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "post_authenticate": {
+      "default": {
+        "status": "not_supported",
+        "error": "post_authenticate flow not supported by eron connector"
+      }
+    },
+    "pre_authenticate": {
+      "default": {
+        "status": "not_supported",
+        "error": "pre_authenticate flow not supported by eron connector"
+      }
+    },
+    "proxy_authorize": {
+      "default": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      }
+    },
+    "proxy_setup_recurring": {
+      "default": {
+        "status": "not_supported",
+        "error": "setup_mandate flow not supported by eron connector"
+      }
+    },
+    "recurring_charge": {
+      "default": {
+        "status": "not_supported",
+        "error": "repeat_payment flow not supported by eron connector"
+      }
+    },
+    "recurring_revoke": {
+      "default": {
+        "status": "not_supported",
+        "error": "mandate_revoke flow not supported by eron connector"
+      }
+    },
+    "refresh": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "refund": {
+      "default": {
+        "status": "not_supported",
+        "error": "refund flow not supported by eron connector"
+      }
+    },
+    "refund_get": {
+      "default": {
+        "status": "not_supported",
+        "error": "refund_sync flow not supported by eron connector"
+      }
+    },
+    "reverse": {
+      "default": {
+        "status": "not_supported",
+        "error": "void_post_capture flow not supported by eron connector"
+      }
+    },
+    "setup_recurring": {
+      "default": {
+        "status": "not_supported",
+        "error": "setup_mandate flow not supported by eron connector"
+      }
+    },
+    "token_authorize": {
+      "default": {
+        "status": "not_supported",
+        "error": "authorize flow not supported by eron connector"
+      }
+    },
+    "token_setup_recurring": {
+      "default": {
+        "status": "not_supported",
+        "error": "setup_mandate flow not supported by eron connector"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by eron connector"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by eron connector"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by eron connector"
+      },
+      "Card": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by eron connector"
+      },
+      "GooglePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by eron connector"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by eron connector"
+      }
+    },
+    "verify_redirect": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "void": {
+      "default": {
+        "status": "not_supported",
+        "error": "void flow not supported by eron connector"
+      }
+    }
+  }
+}
