@@ -17,6 +17,10 @@ pub mod health_check {
     tonic::include_proto!("grpc.health.v1");
 }
 
+pub mod dependency_health {
+    tonic::include_proto!("ucs.health.v1");
+}
+
 pub mod payouts {
     pub use super::types::*;
 }

@@ -3684,6 +3684,7 @@ dependencies = [
  "ucs_common_utils",
  "ucs_env",
  "ucs_interface_common",
+ "url",
  "uuid",
 ]
 
@@ -8702,6 +8703,7 @@ dependencies = [
  "nanoid",
  "once_cell",
  "openssl",
+ "opentelemetry 0.32.0",
  "quick-xml",
  "rand 0.8.8",
  "rdkafka",

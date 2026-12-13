@@ -4,6 +4,16 @@ use axum::{
 };
 
 use super::{handlers, state::AppState};
+use crate::dependency_health::DependencyHealth;
+
+pub(crate) fn dependency_health_router(health: DependencyHealth) -> Router {
+    Router::new()
+        .route(
+            "/health/dependencies",
+            get(handlers::health::check_dependencies),
+        )
+        .with_state(health)
+}
 
 pub fn create_router(state: AppState) -> Router {
     Router::new()
