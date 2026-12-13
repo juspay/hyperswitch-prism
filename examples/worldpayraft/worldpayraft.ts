@@ -56,7 +56,8 @@ function _buildCaptureRequest(connectorTransactionId: string): types.IPaymentSer
         "amountToCapture": {  // Capture Details.
             "minorAmount": 1000,
             "currency": Currency.USD
-        }
+        },
+        "connectorFeatureData": {"value": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"}  // Connector-specific metadata for the transaction.
     };
 }
 
@@ -140,6 +141,8 @@ function _buildProxySetupRecurringRequest(): types.IPaymentServiceProxySetupRecu
         },
         "address": {
             "billingAddress": {
+                "line1": {"value": "123 Main St"},
+                "zipCode": {"value": "98101"}
             }
         },
         "customerAcceptance": {
@@ -189,7 +192,8 @@ function _buildRefundRequest(connectorTransactionId: string): types.IPaymentServ
                 "cardHolderName": {"value": "John Doe"},  // Cardholder Information.
                 "cardNetwork": CardNetwork.VISA
             }
-        }
+        },
+        "connectorFeatureData": {"value": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"}  // Connector-specific metadata for the transaction.
     };
 }
 
@@ -209,7 +213,8 @@ function _buildReverseRequest(connectorTransactionId: string): types.IPaymentSer
                 "cardNetwork": CardNetwork.VISA
             }
         },
-        "captureMethod": CaptureMethod.MANUAL  // Original payment's capture method, not the reversal's disposition. Worldpay RAFT reverses MANUAL completions and AUTOMATIC purchases at different endpoints.
+        "captureMethod": CaptureMethod.MANUAL,  // Original payment's capture method, not the reversal's disposition. Worldpay RAFT reverses MANUAL completions and AUTOMATIC purchases at different endpoints.
+        "connectorFeatureData": {"value": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"}}"}  // Connector-specific metadata for the transaction.
     };
 }
 
@@ -231,6 +236,8 @@ function _buildSetupRecurringRequest(): types.IPaymentServiceSetupRecurringReque
         },
         "address": {  // Address Information.
             "billingAddress": {
+                "line1": {"value": "123 Main St"},
+                "zipCode": {"value": "98101"}
             }
         },
         "authType": AuthenticationType.NO_THREE_DS,  // Type of authentication to be used.
@@ -252,7 +259,8 @@ function _buildVoidRequest(connectorTransactionId: string): types.IPaymentServic
         "amount": {  // Amount Information.
             "minorAmount": 1000,
             "currency": Currency.USD
-        }
+        },
+        "connectorFeatureData": {"value": "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"}  // Connector-specific metadata for the transaction.
     };
 }
 

@@ -406,7 +406,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/elavon/elavon.py) · [TypeScript](../../examples/elavon/elavon.ts#L413) · [Kotlin](../../examples/elavon/elavon.kt#L365) · [Rust](../../examples/elavon/elavon.rs)
+**Examples:** [Python](../../examples/elavon/elavon.py) · [TypeScript](../../examples/elavon/elavon.ts#L413) · [Kotlin](../../examples/elavon/elavon.kt#L363) · [Rust](../../examples/elavon/elavon.rs)
 
 #### PaymentService.Reverse
 
@@ -417,7 +417,7 @@ Reverse a captured payment in full. Initiates a complete refund when you need to
 | **Request** | `PaymentServiceReverseRequest` |
 | **Response** | `PaymentServiceReverseResponse` |
 
-**Examples:** [Python](../../examples/elavon/elavon.py) · [TypeScript](../../examples/elavon/elavon.ts#L431) · [Kotlin](../../examples/elavon/elavon.kt#L387) · [Rust](../../examples/elavon/elavon.rs)
+**Examples:** [Python](../../examples/elavon/elavon.py) · [TypeScript](../../examples/elavon/elavon.ts#L431) · [Kotlin](../../examples/elavon/elavon.kt#L385) · [Rust](../../examples/elavon/elavon.rs)
 
 #### PaymentService.SetupRecurring
 
@@ -428,7 +428,7 @@ Configure a payment method for recurring billing. Sets up the mandate and paymen
 | **Request** | `PaymentServiceSetupRecurringRequest` |
 | **Response** | `PaymentServiceSetupRecurringResponse` |
 
-**Examples:** [Python](../../examples/elavon/elavon.py) · [TypeScript](../../examples/elavon/elavon.ts#L440) · [Kotlin](../../examples/elavon/elavon.kt#L395) · [Rust](../../examples/elavon/elavon.rs)
+**Examples:** [Python](../../examples/elavon/elavon.py) · [TypeScript](../../examples/elavon/elavon.ts#L440) · [Kotlin](../../examples/elavon/elavon.kt#L393) · [Rust](../../examples/elavon/elavon.rs)
 
 #### PaymentService.Void
 
@@ -439,7 +439,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/elavon/elavon.py) · [TypeScript](../../examples/elavon/elavon.ts) · [Kotlin](../../examples/elavon/elavon.kt#L434) · [Rust](../../examples/elavon/elavon.rs)
+**Examples:** [Python](../../examples/elavon/elavon.py) · [TypeScript](../../examples/elavon/elavon.ts) · [Kotlin](../../examples/elavon/elavon.kt#L432) · [Rust](../../examples/elavon/elavon.rs)
 
 ### Refunds
 
@@ -452,7 +452,7 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/elavon/elavon.py) · [TypeScript](../../examples/elavon/elavon.ts#L422) · [Kotlin](../../examples/elavon/elavon.kt#L375) · [Rust](../../examples/elavon/elavon.rs)
+**Examples:** [Python](../../examples/elavon/elavon.py) · [TypeScript](../../examples/elavon/elavon.ts#L422) · [Kotlin](../../examples/elavon/elavon.kt#L373) · [Rust](../../examples/elavon/elavon.rs)
 
 ### Mandates
 
