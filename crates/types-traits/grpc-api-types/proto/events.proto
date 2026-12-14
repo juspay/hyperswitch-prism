@@ -13,7 +13,7 @@ package types;
 // All protos in this workspace share `package types`, so moving a message
 // between files does not change its generated Rust path.
 
-import "logging_options.proto";
+import "log_masking.proto";
 import "payment.proto";
 import "payouts.proto";
 

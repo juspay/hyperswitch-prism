@@ -47,7 +47,7 @@ syntax = "proto3";
 
 package types;
 
-import "logging_options.proto";
+import "log_masking.proto";
 import "google/protobuf/empty.proto";
 import "common_types.proto";
 import "domain.proto";
