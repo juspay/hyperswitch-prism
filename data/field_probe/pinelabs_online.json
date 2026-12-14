@@ -10,91 +10,91 @@
     "authorize": {
       "Ach": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
       },
       "AchBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "Affirm": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
       },
       "Afterpay": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
       },
       "Alfamart": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "AliPayRedirect": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "AmazonPayRedirect": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "ApplePay": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "ApplePayDecrypted": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "ApplePayThirdPartySdk": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Bacs": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
       },
       "BacsBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "BancontactCard": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "BcaBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "Becs": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
       },
       "BillDeskRedirect": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Bizum": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "Blik": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "Bluecode": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "BniVaBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "Boleto": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "BriVaBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "Card": {
         "status": "error",
@@ -102,19 +102,19 @@
       },
       "CashappQr": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "CashfreeRedirect": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "CimbVaBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "ClassicReward": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(12) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(13) is not supported by PinelabsOnline"
       },
       "Crypto": {
         "status": "not_implemented",
@@ -122,11 +122,11 @@
       },
       "Dana": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "DanamonVaBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "DuitNow": {
         "status": "not_implemented",
@@ -134,35 +134,35 @@
       },
       "EVoucher": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(12) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(13) is not supported by PinelabsOnline"
       },
       "EaseBuzzRedirect": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Efecty": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "Eft": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "Eps": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "FamilyMart": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "GCash": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Giropay": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "Givex": {
         "status": "not_implemented",
@@ -170,87 +170,87 @@
       },
       "GoPay": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "GooglePay": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "GooglePayDecrypted": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "GooglePayThirdPartySdk": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Ideal": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "Indomaret": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "IndonesianBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "InstantBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "InstantBankTransferFinland": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "InstantBankTransferPoland": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "Interac": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "KakaoPay": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Klarna": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
       },
       "Lawson": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "LazyPayRedirect": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "LocalBankRedirect": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "LocalBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "MandiriVaBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "MbWay": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Mifinity": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "MiniStop": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "MobilePayRedirect": {
         "status": "not_implemented",
@@ -258,43 +258,43 @@
       },
       "Momo": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "MultibancoBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "Netbanking": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "OnlineBankingCzechRepublic": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "OnlineBankingFinland": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "OnlineBankingFpx": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "OnlineBankingPoland": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "OnlineBankingSlovakia": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "OnlineBankingThailand": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "OpenBanking": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "OpenBankingPis": {
         "status": "not_implemented",
@@ -302,35 +302,35 @@
       },
       "OpenBankingUk": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "Oxxo": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "PagoEfectivo": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "PayEasy": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "PaySafeCard": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(17) is not supported by PinelabsOnline"
       },
       "PayURedirect": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "PaypalRedirect": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "PaypalSdk": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Paysera": {
         "status": "not_implemented",
@@ -342,87 +342,87 @@
       },
       "PermataBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "PhonePeRedirect": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Pix": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "Przelewy24": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "Pse": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "RedCompra": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "RedPagos": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "RevolutPay": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "SamsungPay": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Satispay": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Seicomart": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "Sepa": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
       },
       "SepaBankTransfer": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "SepaGuaranteedDebit": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(9) is not supported by PinelabsOnline"
       },
       "SevenEleven": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(15) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(16) is not supported by PinelabsOnline"
       },
       "Skrill": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Sofort": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "Swish": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "TouchNGo": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Trustly": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(7) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(8) is not supported by PinelabsOnline"
       },
       "Twint": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "UpiCollect": {
         "status": "error",
@@ -438,19 +438,19 @@
       },
       "Vipps": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "WeChatPayQr": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       },
       "Webpay": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(4) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
       },
       "Wero": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(5) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(6) is not supported by PinelabsOnline"
       }
     },
     "capture": {
@@ -628,7 +628,7 @@
     "token_authorize": {
       "default": {
         "status": "not_supported",
-        "error": "Payment method not supported for PineLabs Online: Discriminant(17) is not supported by PinelabsOnline"
+        "error": "Payment method not supported for PineLabs Online: Discriminant(18) is not supported by PinelabsOnline"
       }
     },
     "token_setup_recurring": {

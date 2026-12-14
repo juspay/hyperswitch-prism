@@ -661,6 +661,7 @@ pub(super) fn invoice_currency_from_payment_method<
         PaymentMethodData::Card(_)
         | PaymentMethodData::CardWithNoCvc(_)
         | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+        | PaymentMethodData::WalletProxy(_)
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
         | PaymentMethodData::CardRedirect(_)
         | PaymentMethodData::Wallet(_)
