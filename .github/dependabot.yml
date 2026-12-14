@@ -5,7 +5,6 @@ updates:
     labels:
       - "dependencies"
       - "github_actions"
-      - "S-test-ready"
       - "deja-art"
     schedule:
       interval: weekly
