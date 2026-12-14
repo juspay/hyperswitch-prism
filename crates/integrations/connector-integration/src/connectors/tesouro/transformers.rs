@@ -21,7 +21,8 @@ use domain_types::{
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::{
         ApplePayPaymentData, ApplePayWalletData, Card, GooglePayWalletData, GpayTokenizationData,
-        PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, TokenSource, WalletData,
+        NetworkTokenData, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, TokenSource,
+        WalletData,
     },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
@@ -162,16 +163,15 @@ pub struct TesouroAcquirerTokenDetails {
     pub wallet_type: Option<TesouroWalletType>,
 }
 
-/// Network-token pass-through details used for wallet (Apple Pay / Google Pay)
-/// CIT and verifyAccount flows. Mirrors the reference connector shape.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TesouroNetworkTokenPassThroughDetails {
     pub cryptogram: Secret<String>,
     pub expiration_month: Secret<String>,
     pub expiration_year: Secret<String>,
-    pub token_value: cards::CardNumber,
-    pub wallet_type: TesouroWalletType,
+    pub token_value: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wallet_type: Option<TesouroWalletType>,
     pub ecommerce_indicator: Option<String>,
 }
 
@@ -349,7 +349,7 @@ fn get_apple_pay_payment_method<T: PaymentMethodDataTypes>(
         Some(apple_pay_data.application_expiration_year.clone()),
     )?;
     let network_token_details = TesouroNetworkTokenPassThroughDetails {
-        cryptogram: required_wallet_cryptogram(Some(
+        cryptogram: required_network_token_cryptogram(Some(
             apple_pay_data
                 .payment_data
                 .online_payment_cryptogram
@@ -357,8 +357,11 @@ fn get_apple_pay_payment_method<T: PaymentMethodDataTypes>(
         ))?,
         expiration_month,
         expiration_year,
-        token_value: apple_pay_data.application_primary_account_number.clone(),
-        wallet_type: TesouroWalletType::ApplePay,
+        token_value: apple_pay_data
+            .application_primary_account_number
+            .get_card_no()
+            .into(),
+        wallet_type: Some(TesouroWalletType::ApplePay),
         ecommerce_indicator: apple_pay_data.payment_data.eci_indicator.clone(),
     };
 
@@ -389,11 +392,14 @@ fn get_google_pay_payment_method<T: PaymentMethodDataTypes>(
         Some(google_pay_data.card_exp_year.clone()),
     )?;
     let network_token_details = TesouroNetworkTokenPassThroughDetails {
-        cryptogram: required_wallet_cryptogram(google_pay_data.cryptogram.clone())?,
+        cryptogram: required_network_token_cryptogram(google_pay_data.cryptogram.clone())?,
         expiration_month,
         expiration_year,
-        token_value: google_pay_data.application_primary_account_number.clone(),
-        wallet_type: TesouroWalletType::GooglePay,
+        token_value: google_pay_data
+            .application_primary_account_number
+            .get_card_no()
+            .into(),
+        wallet_type: Some(TesouroWalletType::GooglePay),
         ecommerce_indicator: google_pay_data.eci_indicator.clone(),
     };
 
@@ -553,11 +559,17 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             PaymentMethodData::Wallet(WalletData::GooglePay(google_pay)) => {
                 get_google_pay_payment_method(google_pay)?
             }
+            PaymentMethodData::NetworkToken(token) => {
+                TesouroPaymentMethodDetails::NetworkTokenPassThroughDetails(token.try_into()?)
+            }
             _ => {
                 return Err(IntegrationError::NotImplemented(
-                    "Only Card, Apple Pay and Google Pay payment methods are supported for Tesouro SetupMandate"
+                    "Only Card, Apple Pay, Google Pay and NetworkToken payment methods are supported for Tesouro SetupMandate"
                         .to_string(),
-                    Default::default(),
+                    integration_ctx(
+                        "Tesouro account verification requires card or network-token credentials",
+                        "Supply card details, a decrypted wallet, or a network token with a fresh cryptogram",
+                    ),
                 )
                 .into())
             }
@@ -655,7 +667,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         if !auto_capture && router_data.request.capture_method != Some(CaptureMethod::Manual) {
             return Err(IntegrationError::CaptureMethodNotSupported {
                 context: integration_ctx(
-                    "Tesouro supports automatic or single manual capture for cards and wallets",
+                    "Tesouro supports automatic or single manual capture for cards, wallets and network tokens",
                     "Use Automatic or Manual; Scheduled and ManualMultiple are not implemented",
                 ),
             }
@@ -693,11 +705,17 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             PaymentMethodData::Wallet(WalletData::GooglePay(google_pay)) => {
                 get_google_pay_payment_method(google_pay)?
             }
+            PaymentMethodData::NetworkToken(token) => {
+                TesouroPaymentMethodDetails::NetworkTokenPassThroughDetails(token.try_into()?)
+            }
             _ => {
                 return Err(IntegrationError::NotImplemented(
-                    "Only Card, Apple Pay and Google Pay payment methods are supported for Tesouro Authorize"
+                    "Only Card, Apple Pay, Google Pay and NetworkToken payment methods are supported for Tesouro Authorize"
                         .to_string(),
-                    Default::default(),
+                    integration_ctx(
+                        "Tesouro authorization requires card or network-token credentials",
+                        "Supply card details, a decrypted wallet, or a network token with a fresh cryptogram",
+                    ),
                 )
                 .into())
             }
@@ -2972,19 +2990,42 @@ fn mandate_wallet_type(reference: &MandateReferenceId) -> Option<TesouroWalletTy
     }
 }
 
-fn required_wallet_cryptogram(cryptogram: Option<Secret<String>>) -> Result<Secret<String>, Error> {
+fn required_network_token_cryptogram(
+    cryptogram: Option<Secret<String>>,
+) -> Result<Secret<String>, Error> {
     cryptogram
         .filter(|value| !value.peek().trim().is_empty())
         .ok_or_else(|| {
             IntegrationError::MissingRequiredField {
-                field_name: "wallet.cryptogram",
+                field_name: "cryptogram",
                 context: integration_ctx(
-                    "Tesouro wallet authorization and verification require a fresh network-token cryptogram",
-                    "Supply decrypted Apple Pay or Google Pay CRYPTOGRAM_3DS data; Google Pay PAN_ONLY is not supported by this mapping",
+                    "Tesouro network-token authorization and verification require a fresh cryptogram",
+                    "Supply a token-provider cryptogram with the network token, or decrypted Apple Pay or Google Pay CRYPTOGRAM_3DS data",
                 ),
             }
             .into()
         })
+}
+
+impl TryFrom<&NetworkTokenData> for TesouroNetworkTokenPassThroughDetails {
+    type Error = Error;
+
+    fn try_from(token: &NetworkTokenData) -> Result<Self, Self::Error> {
+        let cryptogram = required_network_token_cryptogram(token.get_cryptogram())?;
+        let (expiration_month, expiration_year) = normalize_expiry(
+            Some(token.get_network_token_expiry_month()),
+            Some(token.get_network_token_expiry_year()),
+        )?;
+
+        Ok(Self {
+            cryptogram,
+            expiration_month,
+            expiration_year,
+            token_value: token.token_number.get_card_no().into(),
+            wallet_type: None,
+            ecommerce_indicator: token.eci.clone(),
+        })
+    }
 }
 
 fn get_recurring_network_token<T: PaymentMethodDataTypes>(

@@ -832,6 +832,7 @@ fn setup_data() -> SetupMandateRequestData<DefaultPCIHolder> {
         additional_connector_details: None,
         customer: None,
         order_category: None,
+        enable_avs_check: None,
     }
 }
 
