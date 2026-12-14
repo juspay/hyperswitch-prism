@@ -23,7 +23,6 @@ use domain_types::{
     router_response_types::RedirectForm,
     utils,
 };
-use error_stack::ResultExt;
 use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
@@ -830,9 +829,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // return, and HS would never receive the redirect-sync that starts
         // PSync. Failing locally is the only honest outcome.
         //
-        // Bank transfer: sent when present. The customer can pay from the
-        // `payment_info` instructions alone (Embedded Checkout), so a missing
-        // return URL is not a reason to refuse the deposit.
+        // Bank transfer: sent when present. The customer pays from the
+        // instructions on Eron's page, so a missing return URL is not a reason
+        // to refuse the deposit.
         let return_url = if payment_method.requires_return_url() {
             Some(request.get_router_return_url()?)
         } else {
@@ -931,7 +930,6 @@ pub struct EronPaymentsResponse {
 ///   and name) and `reference` is typed string but emitted as an integer, so
 ///   both are kept as raw JSON. They are `Secret`: the payer's CPF and name and
 ///   the CLABE must not reach the logs or the masked typed connector response.
-///   Serializing them into `connector_metadata` still writes the plain JSON.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EronPaymentInfo {
     #[serde(rename = "type")]
@@ -957,17 +955,6 @@ pub enum EronPaymentInfoType {
     BankTransfer,
     #[serde(other)]
     Unknown,
-}
-
-/// Serialized into `connector_metadata` (gRPC `connector_feature_data`) when a
-/// ONE_SHOT deposit carries `payment_info`, so the caller can render the
-/// bank-transfer instructions itself — Eron's recommended "Embedded
-/// Checkout" — instead of, or as well as, redirecting to `redirect_url`.
-#[derive(Debug, Serialize)]
-pub struct EronDepositInstructionsMetadata<'a> {
-    pub checkout_type: Option<EronCheckoutType>,
-    pub iframe: Option<bool>,
-    pub payment_info: &'a EronPaymentInfo,
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
@@ -996,26 +983,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             None => (AttemptStatus::Pending, None),
         };
 
-        // ONE_SHOT bank-transfer deposits carry the instructions (CLABE,
-        // beneficiary, Pix QR code, exact amount, expiry) in `payment_info`.
-        // They are surfaced as connector metadata; responses without
-        // `payment_info` (HOSTED, WebPay) keep `connector_metadata: None`.
-        let connector_metadata = response
-            .payment_info
-            .as_ref()
-            .map(|payment_info| {
-                serde_json::to_value(EronDepositInstructionsMetadata {
-                    checkout_type: response.checkout_type,
-                    iframe: response.iframe,
-                    payment_info,
-                })
-                .change_context(crate::utils::response_handling_fail(
-                    item.http_code,
-                    "eron: failed to serialize the deposit payment_info into connector_metadata",
-                ))
-            })
-            .transpose()?;
-
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
@@ -1025,7 +992,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 resource_id: ResponseId::ConnectorTransactionId(deposit_id),
                 redirection_data: redirection_data.map(Box::new),
                 mandate_reference: None,
-                connector_metadata,
+                // `payment_info` (CLABE, Pix QR code, expiry) is not in a shape the
+                // caller's next-action readers accept, and the customer already gets
+                // those instructions on Eron's `redirect_url` page.
+                connector_metadata: None,
                 network_txn_id: None,
                 network_txn_link_id: None,
                 connector_response_reference_id: response.merchant_invoice_id.clone(),
