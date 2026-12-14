@@ -1,4 +1,9 @@
-use crate::{connectors::fiserv::FiservRouterData, types::ResponseRouterData};
+use crate::{
+    connectors::{
+        fiserv::FiservRouterData, fiservcommercehub::transformers::FISERV_VAULT_ECI_MODIFIER,
+    },
+    types::ResponseRouterData,
+};
 use common_enums::enums;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
@@ -288,7 +293,7 @@ pub struct GooglePayToken {
 #[serde(rename_all = "camelCase")]
 pub struct TransactionInteraction {
     pub origin: TransactionInteractionOrigin,
-    pub eci_indicator: TransactionInteractionEciIndicator,
+    pub eci_indicator: Option<TransactionInteractionEciIndicator>,
     pub pos_condition_code: TransactionInteractionPosConditionCode,
 }
 
@@ -304,6 +309,10 @@ pub enum TransactionInteractionOrigin {
 pub enum TransactionInteractionEciIndicator {
     #[default]
     ChannelEncrypted,
+    /// A vault-held wallet's ECI placeholder; the vault proxy fills it with Fiserv's value for
+    /// the ECI it holds.
+    #[serde(untagged)]
+    VaultMapped(Secret<String>),
 }
 
 #[derive(Default, Debug, Serialize)]
@@ -438,7 +447,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             //Payment is being made in online mode, card not present
                             origin: TransactionInteractionOrigin::Ecom,
                             // transaction encryption such as SSL/TLS, but authentication was not performed
-                            eci_indicator: TransactionInteractionEciIndicator::ChannelEncrypted,
+                            eci_indicator: Some(
+                                TransactionInteractionEciIndicator::ChannelEncrypted,
+                            ),
                             //card not present in online transaction
                             pos_condition_code:
                                 TransactionInteractionPosConditionCode::CardNotPresentEcom,
@@ -453,9 +464,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             &wallet_proxy,
                         )),
                         transaction_details,
-                        // The wallet cryptogram carries the authentication; the card-not-present
-                        // ECI classification does not apply.
-                        transaction_interaction: None,
+                        transaction_interaction: Some(TransactionInteraction {
+                            origin: TransactionInteractionOrigin::Ecom,
+                            // The ECI is in the encrypted wallet payload, so only the vault has
+                            // it; the vault proxy writes Fiserv's value for it.
+                            eci_indicator: wallet_proxy
+                                .get_eci_indicator_with_modifier(FISERV_VAULT_ECI_MODIFIER)
+                                .map(TransactionInteractionEciIndicator::VaultMapped),
+                            pos_condition_code:
+                                TransactionInteractionPosConditionCode::CardNotPresentEcom,
+                        }),
                     },
                 ))
             }
@@ -777,7 +795,45 @@ mod wallet_proxy_tests {
     use super::{
         vault_proxy_transformation, DecryptedWalletDetails, ProxyEncoding, ProxyMessagePart,
         ProxySerializeFormat, ProxySignScheme, ProxyTransformInstruction, Source,
+        TransactionInteraction, TransactionInteractionEciIndicator, TransactionInteractionOrigin,
+        TransactionInteractionPosConditionCode, FISERV_VAULT_ECI_MODIFIER,
     };
+
+    fn vault_wallet_interaction_json(wallet_proxy: &WalletProxyData) -> serde_json::Value {
+        let interaction = TransactionInteraction {
+            origin: TransactionInteractionOrigin::Ecom,
+            eci_indicator: wallet_proxy
+                .get_eci_indicator_with_modifier(FISERV_VAULT_ECI_MODIFIER)
+                .map(TransactionInteractionEciIndicator::VaultMapped),
+            pos_condition_code: TransactionInteractionPosConditionCode::CardNotPresentEcom,
+        };
+        serde_json::to_value(&interaction).expect("serialize transaction interaction")
+    }
+
+    /// The vault proxy maps the ECI it holds through this exact placeholder.
+    #[test]
+    fn vault_wallet_eci_is_a_mapped_vault_placeholder() {
+        let wallet_proxy =
+            WalletProxyData::GooglePay(WalletProxyGooglePay::new(true, true, None, None));
+        let expected = serde_json::json!({
+            "origin": "ECOM",
+            "eciIndicator": format!("{{{{$eci | {FISERV_VAULT_ECI_MODIFIER}}}}}"),
+            "posConditionCode": "CARD_NOT_PRESENT_ECOM"
+        });
+        assert_eq!(vault_wallet_interaction_json(&wallet_proxy), expected);
+    }
+
+    #[test]
+    fn vault_wallet_without_eci_still_sends_ecom_origin() {
+        let wallet_proxy =
+            WalletProxyData::ApplePay(WalletProxyApplePay::new(false, false, None, None, None));
+        let expected = serde_json::json!({
+            "origin": "ECOM",
+            "eciIndicator": null,
+            "posConditionCode": "CARD_NOT_PRESENT_ECOM"
+        });
+        assert_eq!(vault_wallet_interaction_json(&wallet_proxy), expected);
+    }
 
     fn source_json(wallet_proxy: &WalletProxyData) -> serde_json::Value {
         let source =

@@ -1126,7 +1126,12 @@ macro_rules! implement_connector_operation {
                                 ": vaulted wallet proxy is only supported on the authorize flow"
                             )
                             .to_string(),
-                            Default::default(),
+                            domain_types::errors::IntegrationErrorContext {
+                                suggested_action: Some(
+                                    "Send wallet_proxy on the authorize flow only".to_string(),
+                                ),
+                                ..Default::default()
+                            },
                         ),
                     )))?
                 }

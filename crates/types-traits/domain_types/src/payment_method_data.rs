@@ -1880,6 +1880,17 @@ impl WalletProxyData {
             Self::GooglePay(google_pay) => google_pay.eci_indicator.as_ref(),
         }
     }
+
+    /// The ECI placeholder with a vault proxy modifier, e.g. `{{$eci | map(05:SECURE_ECOM)}}`, for
+    /// a connector that takes its own code for the ECI only the vault holds. `None` when the
+    /// wallet carries no ECI token.
+    pub fn get_eci_indicator_with_modifier(&self, modifier: &str) -> Option<Secret<String>> {
+        self.get_eci_indicator().and_then(|eci| {
+            eci.peek()
+                .strip_suffix("}}")
+                .map(|placeholder| Secret::new(format!("{placeholder} | {modifier}}}}}")))
+        })
+    }
 }
 
 /// Apple Pay held in an external vault; mirrors the decrypted Apple Pay payment data.

@@ -1808,7 +1808,15 @@ impl PaymentService for Payments {
                         return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
                             IntegrationError::NotImplemented(
                                 "vaulted wallet proxy is only supported on the authorize flow".to_string(),
-                                Default::default(),
+                                domain_types::errors::IntegrationErrorContext {
+                                    additional_context: Some(
+                                        "wallet_proxy is not supported on the setup mandate flow".to_string(),
+                                    ),
+                                    suggested_action: Some(
+                                        "Send wallet_proxy on the authorize flow only".to_string(),
+                                    ),
+                                    ..Default::default()
+                                },
                             ),
                         )));
                     }
@@ -2301,7 +2309,15 @@ impl PaymentMethodService for PaymentMethod {
                                     return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
                                         IntegrationError::NotImplemented(
                                             "vaulted wallet proxy is only supported on the authorize flow".to_string(),
-                                            Default::default(),
+                                            domain_types::errors::IntegrationErrorContext {
+                                                additional_context: Some(
+                                                    "wallet_proxy is not supported on the payment method tokenize flow".to_string(),
+                                                ),
+                                                suggested_action: Some(
+                                                    "Send wallet_proxy on the authorize flow only".to_string(),
+                                                ),
+                                                ..Default::default()
+                                            },
                                         ),
                                     )));
                                 }
@@ -3582,11 +3598,19 @@ struct RepeatPaymentFlowContext<'a> {
 fn invalid_payment_method(
     err: &error_stack::Report<IntegrationError>,
 ) -> ucs_env::error::GrpcError {
+    let source = err.current_context();
+    // `IntegrationError` is `AsRef<str>` (its variant name), so pass the rendered message.
+    let source_message = source.to_string();
+    let source_context = source.integration_context();
     ucs_env::error::GrpcError::from(IntegrationError::InvalidDataFormat {
         field_name: "payment_method",
         context: domain_types::errors::IntegrationErrorContext {
-            additional_context: Some(err.current_context().to_string()),
-            ..Default::default()
+            additional_context: Some(domain_types::errors::combine_error_message_with_context(
+                &source_message,
+                source_context.additional_context.as_deref(),
+            )),
+            suggested_action: source_context.suggested_action.clone(),
+            doc_url: source_context.doc_url.clone(),
         },
     })
 }
@@ -3875,7 +3899,15 @@ impl RecurringPaymentService for RecurringPayments {
                             return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
                                 IntegrationError::NotImplemented(
                                     "vaulted wallet proxy is only supported on the authorize flow".to_string(),
-                                    Default::default(),
+                                    domain_types::errors::IntegrationErrorContext {
+                                        additional_context: Some(
+                                            "wallet_proxy is not supported on the repeat payment flow".to_string(),
+                                        ),
+                                        suggested_action: Some(
+                                            "Send wallet_proxy on the authorize flow only".to_string(),
+                                        ),
+                                        ..Default::default()
+                                    },
                                 ),
                             )));
                         }

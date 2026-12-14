@@ -682,8 +682,9 @@ fn build_decrypted_wallet_source(
 /// The block holds vault placeholders in Fiserv's order (cavv, card.cardData,
 /// card.expirationMonth, card.expirationYear) and the field lengths are placeholders the vault
 /// proxy computes from the values it substitutes. The vault proxy then encrypts the block with
-/// the MUPK (see `vault_proxy_transformation`). The ECI is not part of a `DecryptedWallet` block,
-/// and the Apple Pay transaction identifier is not an `xid`, so neither is sent.
+/// the MUPK (see `vault_proxy_transformation`). The ECI is not part of a `DecryptedWallet` block;
+/// it goes in `transactionInteraction` (see `FISERV_VAULT_ECI_MODIFIER`). The Apple Pay
+/// transaction identifier is not an `xid`, so it is not sent.
 pub(super) fn build_vault_wallet_source(
     wallet_proxy: &WalletProxyData,
     key_id: String,
@@ -1094,7 +1095,16 @@ pub enum FiservcommercehubEciIndicator {
     ChannelEncrypted,
     NonSecureEcom,
     AmexPaymentToken,
+    #[serde(untagged)]
+    VaultMapped(Secret<String>),
 }
+
+/// The vault proxy modifier that writes the network ECI it holds as Fiserv's `eciIndicator`,
+/// mirroring `FiservcommercehubEciIndicator::try_from`: Visa/Amex/Discover 5/6/7, Mastercard
+/// 2/1/0. The proxy writes an ECI outside the table as `null`, and Fiserv applies its default.
+pub(crate) const FISERV_VAULT_ECI_MODIFIER: &str = "map(05:SECURE_ECOM,5:SECURE_ECOM,\
+02:SECURE_ECOM,2:SECURE_ECOM,06:NON_AUTH_ECOM,6:NON_AUTH_ECOM,01:NON_AUTH_ECOM,1:NON_AUTH_ECOM,\
+07:CHANNEL_ENCRYPTED,7:CHANNEL_ENCRYPTED,00:CHANNEL_ENCRYPTED,0:CHANNEL_ENCRYPTED)";
 
 impl TryFrom<&str> for FiservcommercehubEciIndicator {
     type Error = error_stack::Report<errors::IntegrationError>;
@@ -1654,6 +1664,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let origin = FiservcommercehubOrigin::from(router_data.request.payment_channel.as_ref());
 
+        // A vault-held wallet's ECI is never seen here; the vault proxy maps the one it holds.
+        let vault_wallet_eci = match &router_data.request.payment_method_data {
+            PaymentMethodData::WalletProxy(wallet_proxy) => wallet_proxy
+                .get_eci_indicator_with_modifier(FISERV_VAULT_ECI_MODIFIER)
+                .map(FiservcommercehubEciIndicator::VaultMapped),
+            _ => None,
+        };
+
         let eci_indicator = router_data
             .request
             .authentication_data
@@ -1661,7 +1679,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .and_then(|auth_data| auth_data.eci.as_deref())
             .or(wallet_eci.as_deref())
             .map(FiservcommercehubEciIndicator::try_from)
-            .transpose()?;
+            .transpose()?
+            .or(vault_wallet_eci);
 
         let additional_data_3ds =
             build_additional_data_3ds(router_data.request.authentication_data.as_ref());

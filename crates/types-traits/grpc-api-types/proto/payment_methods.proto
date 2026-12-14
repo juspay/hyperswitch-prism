@@ -361,6 +361,9 @@ message WalletProxyApplePayDetails {
   optional SecretString eci_indicator = 5;                  // Vault token for the ECI; absent when the wallet has none
   optional SecretString device_manufacturer_identifier = 6; // Vault token for the device manufacturer identifier; absent when not sent
   optional string transaction_identifier = 7;               // Apple Pay transaction identifier (plain, not a vault token)
+  // Plain display values, not vault tokens. Hyperswitch sets them from the token's unencrypted
+  // `paymentMethod` (network, and the last 4 characters of displayName) so a connector that needs the
+  // card brand or last digits can send them; no connector reads them yet.
   optional CardNetwork card_network = 8;
   optional string last4 = 9;
 }
@@ -373,6 +376,9 @@ message WalletProxyGooglePayDetails {
   SecretString cryptogram = 4;                           // Required. Vault token for the one-time cryptogram
   optional SecretString eci_indicator = 5;               // Vault token for the ECI; absent when the wallet has none
   optional SecretString auth_method = 6;                 // Vault token for the auth method (PAN_ONLY or CRYPTOGRAM_3DS); absent when not sent
+  // Plain display values, not vault tokens. Hyperswitch sets them from the token's unencrypted `info`
+  // (card_network and card_details) so a connector that needs the card brand or last digits can send
+  // them; no connector reads them yet.
   optional CardNetwork card_network = 7;
   optional string last4 = 8;
 }

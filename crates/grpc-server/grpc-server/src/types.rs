@@ -1,6 +1,9 @@
 //! gRPC ↔ domain type conversions for the gRPC server layer.
 
-use domain_types::{errors::IntegrationError, utils::ForeignTryFrom};
+use domain_types::{
+    errors::{IntegrationError, IntegrationErrorContext},
+    utils::ForeignTryFrom,
+};
 use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 
@@ -70,7 +73,7 @@ impl ForeignTryFrom<&grpc_api_types::payouts::CardProxyPayout> for InjectorToken
         };
         let card_json = serde_json::to_value(card_data).change_context(
             IntegrationError::RequestEncodingFailed {
-                context: domain_types::errors::IntegrationErrorContext {
+                context: IntegrationErrorContext {
                     additional_context: Some(
                         "Failed to serialize CardProxy aliases for vault injection".to_owned(),
                     ),
@@ -175,7 +178,7 @@ impl ForeignTryFrom<&grpc_api_types::payments::ProxyCardDetailsForNetworkTransac
                 .ok_or_else(|| {
                     error_stack::report!(IntegrationError::MissingRequiredField {
                         field_name,
-                        context: domain_types::errors::IntegrationErrorContext {
+                        context: IntegrationErrorContext {
                             suggested_action: Some(format!(
                                 "{field_name} is required for a vault-aliased card MIT with a network transaction id"
                             )),
@@ -280,7 +283,16 @@ impl ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails> for InjectorT
                     .ok_or_else(|| {
                         error_stack::report!(IntegrationError::MissingRequiredField {
                             field_name,
-                            context: Default::default(),
+                            context: IntegrationErrorContext {
+                                additional_context: Some(
+                                    "The value is absent or empty, so the vault proxy has no token to substitute"
+                                        .to_string(),
+                                ),
+                                suggested_action: Some(format!(
+                                    "Send the vault token for {field_name} in the wallet proxy details"
+                                )),
+                                ..Default::default()
+                            },
                         })
                     })
             };
@@ -341,16 +353,28 @@ impl ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails> for InjectorT
             None => Err(error_stack::report!(
                 IntegrationError::MissingRequiredField {
                     field_name: "wallet_proxy.wallet",
-                    context: Default::default(),
+                    context: IntegrationErrorContext {
+                        additional_context: Some("No wallet is set in wallet_proxy".to_string()),
+                        suggested_action: Some(
+                            "Set wallet_proxy.apple_pay or wallet_proxy.google_pay".to_string(),
+                        ),
+                        ..Default::default()
+                    },
                 }
             ))?,
         };
 
-        let token_json = serde_json::to_value(token_data).change_context(
-            IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
-            },
-        )?;
+        let token_json = serde_json::to_value(token_data).map_err(|err| {
+            error_stack::Report::new(err).change_context(IntegrationError::RequestEncodingFailed {
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "Failed to serialize the wallet proxy token data into injector token data"
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })
+        })?;
 
         Ok(Self(injector::TokenData {
             specific_token_data: common_utils::SecretSerdeValue::new(token_json),
