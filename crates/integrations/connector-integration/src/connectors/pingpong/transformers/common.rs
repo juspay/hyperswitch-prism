@@ -118,8 +118,8 @@ pub(crate) fn is_accepted_api_code(code: Option<&str>) -> bool {
 ///
 /// Values are pre-stringified. `None` means "skip this key entirely", which is
 /// how the vendor's reference implementation treats null and blank values.
-pub(crate) struct CanonicalParam {
-    pub(crate) key: &'static str,
+pub(crate) struct CanonicalParam<'a> {
+    pub(crate) key: &'a str,
     pub(crate) value: Option<String>,
 }
 
@@ -128,8 +128,8 @@ pub(crate) struct CanonicalParam {
 ///
 /// Deliberately does NOT sort a pre-sorted list silently: the sort is the
 /// contract, and doing it here means no caller can forget it.
-pub(crate) fn build_canonical_string(params: Vec<CanonicalParam>) -> String {
-    let mut pairs: Vec<(&'static str, String)> = params
+pub(crate) fn build_canonical_string(params: Vec<CanonicalParam<'_>>) -> String {
+    let mut pairs: Vec<(&str, String)> = params
         .into_iter()
         .filter_map(|p| {
             let v = p.value?;
@@ -417,4 +417,67 @@ pub(crate) mod order_terminal {
     pub(crate) const IOS_SDK: &str = "04";
     /// Android SDK.
     pub(crate) const ANDROID_SDK: &str = "05";
+}
+
+/// Verify the original envelope before decoding bizContent or mapping status.
+/// In particular, a string-encoded bizContent must be signed byte-for-byte,
+/// not parsed and re-serialized first.
+pub(crate) fn verify_api_response(
+    body: &[u8],
+    config: &ConnectorSpecificConfig,
+    http_code: u16,
+) -> CustomResult<(), ConnectorError> {
+    let failure = || ConnectorError::response_handling_failed(http_code);
+    let auth = PingpongAuthType::try_from(config).change_context(failure())?;
+    let envelope: serde_json::Value = serde_json::from_slice(body).change_context(failure())?;
+    let fields = envelope.as_object().ok_or_else(failure)?;
+    let received = fields
+        .get("sign")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(failure)?;
+    if fields.get("signType").and_then(serde_json::Value::as_str) != Some(SIGN_TYPE_SHA256) {
+        return Err(failure().into());
+    }
+    for (key, expected) in [
+        ("accId", auth.acc_id.peek()),
+        ("clientId", auth.client_id.peek()),
+    ] {
+        if let Some(value) = fields.get(key) {
+            if value.as_str() != Some(expected.as_str()) {
+                return Err(failure().into());
+            }
+        }
+    }
+    let mut params = Vec::new();
+    for (key, value) in fields {
+        if key == "sign" {
+            continue;
+        }
+        let value = match value {
+            serde_json::Value::Null => None,
+            serde_json::Value::String(value) => Some(value.clone()),
+            value => Some(serde_json::to_string(value).change_context(failure())?),
+        };
+        params.push(CanonicalParam { key, value });
+    }
+    let canonical = build_canonical_string(params);
+    let expected = sign_canonical(auth.secret_salt.peek(), &canonical);
+    if !constant_time_hex_eq(&expected, received) {
+        return Err(failure().into());
+    }
+    Ok(())
+}
+
+/// Compare hex digests without early exit on a differing byte.
+pub(super) fn constant_time_hex_eq(expected: &str, received: &str) -> bool {
+    if expected.len() != received.len() {
+        return false;
+    }
+    expected
+        .bytes()
+        .zip(received.bytes())
+        .fold(0u8, |diff, (e, r)| {
+            diff | (e.to_ascii_uppercase() ^ r.to_ascii_uppercase())
+        })
+        == 0
 }

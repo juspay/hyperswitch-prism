@@ -91,6 +91,16 @@ macros::create_all_prerequisites!(
     ],
     amount_converters: [],
     member_functions: {
+        pub fn preprocess_response_bytes<F, FCD, Req, Res>(
+            &self,
+            req: &RouterDataV2<F, FCD, Req, Res>,
+            response: bytes::Bytes,
+            status_code: u16,
+        ) -> CustomResult<bytes::Bytes, errors::ConnectorError> {
+            pingpong::verify_api_response(&response, &req.connector_config, status_code)?;
+            Ok(response)
+        }
+
         pub fn build_headers<F, FCD, Req, Res>(
             &self,
             req: &RouterDataV2<F, FCD, Req, Res>,
@@ -169,8 +179,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         &self,
         res: Response,
         event_builder: Option<&mut events::Event>,
-        _connector_config: &ConnectorSpecificConfig,
+        connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+        pingpong::verify_api_response(&res.response, connector_config, res.status_code)?;
         // Outer envelope: {code, description, sign, signType, accId, clientId, bizContent}.
         // bizContent may be a JSON string OR an object; parse it loosely so either
         // encoding still yields the inner error detail when present.
@@ -185,16 +196,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         with_error_response_body!(event_builder, response);
 
         // Shared by every flow (Authorize, PSync, Capture, Void, Refund, RSync).
-        // Only classify a terminal attempt_status for codes the vendor documents
-        // as final; otherwise leave None so the framework does not force a
-        // CHARGED payment to FAILURE on a transient query error (see flywire/noon).
-        let attempt_status: Option<FlowStatus> = match response.code.as_deref() {
-            Some(pingpong::response_code::INTERNAL_ERROR)
-            | Some(pingpong::response_code::NO_PAYMENT_CHANNEL) => {
-                Some(FlowStatus::Payment(common_enums::AttemptStatus::Failure))
-            }
-            _ => None,
-        };
+        // An API error supplies no payment state, including on a query.
+        // Preserve the existing state instead of inferring a terminal failure.
+        let attempt_status: Option<FlowStatus> = None;
 
         let (code, message) = response.error_code_and_message();
 
@@ -262,6 +266,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentsAuthorizeData<T>,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -295,6 +300,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentsSyncData,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -334,6 +340,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentsCaptureData,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -373,6 +380,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentVoidData,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -412,6 +420,7 @@ macros::macro_connector_implementation!(
     flow_request: RefundsData,
     flow_response: RefundsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -451,6 +460,7 @@ macros::macro_connector_implementation!(
     flow_request: RefundSyncData,
     flow_response: RefundsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {

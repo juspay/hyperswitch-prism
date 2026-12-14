@@ -40,8 +40,8 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use serde::Deserialize;
 
 use super::common::{
-    build_canonical_string, CanonicalParam, PingpongOperationStatus, PingpongPaymentStatus,
-    PingpongResponseEnvelope,
+    build_canonical_string, constant_time_hex_eq, CanonicalParam, PingpongOperationStatus,
+    PingpongPaymentStatus, PingpongResponseEnvelope,
 };
 
 /// `bizContent.notifyType` discriminants (verified against vendor docs).
@@ -407,19 +407,4 @@ pub(crate) fn verify_webhook_source(
     let expected = super::common::sign_canonical(&salt, &canonical);
 
     Ok(constant_time_hex_eq(&expected, received_sign.peek()))
-}
-
-/// Case-insensitive, constant-time hex comparison. Length differences leak
-/// only the length, never the digest.
-fn constant_time_hex_eq(expected: &str, received: &str) -> bool {
-    if expected.len() != received.len() {
-        return false;
-    }
-    let mut diff: u8 = 0;
-    for (e, r) in expected.bytes().zip(received.bytes()) {
-        // to_ascii_uppercase on both sides makes the comparison
-        // case-insensitive; XOR accumulates so no early exit exists.
-        diff |= e.to_ascii_uppercase() ^ r.to_ascii_uppercase();
-    }
-    diff == 0
 }

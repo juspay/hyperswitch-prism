@@ -437,7 +437,10 @@ mod common {
             "bizContent": {"notifyType": "RECHARGE", "status": "SUCCESS"},
         }))
         .unwrap();
-        assert_eq!(envelope.acc_id.as_ref().map(|s| s.peek().as_str()), Some("A1"));
+        assert_eq!(
+            envelope.acc_id.as_ref().map(|s| s.peek().as_str()),
+            Some("A1")
+        );
         assert_eq!(
             envelope.client_id.as_ref().map(|s| s.peek().as_str()),
             Some("C1")
@@ -634,7 +637,8 @@ mod psync {
             )),
         };
         assert!(envelope.is_accepted());
-        let (_, response) = map_payment_envelope(&envelope, 200).unwrap();
+        let (_, response) =
+            map_payment_envelope(&envelope, 200, common_enums::AttemptStatus::Pending).unwrap();
         match response {
             Err(err) => {
                 assert_eq!(
@@ -667,7 +671,8 @@ mod psync {
                 .into(),
             )),
         };
-        let (_, response) = map_payment_envelope(&envelope, 200).unwrap();
+        let (_, response) =
+            map_payment_envelope(&envelope, 200, common_enums::AttemptStatus::Pending).unwrap();
         let Err(err) = response else {
             panic!("expected error response");
         };
@@ -1076,4 +1081,114 @@ fn typed_amount_and_currency_preserve_gateway_decimal_strings() {
         serde_json::json!({"amount": "12.34", "currency": "invalid"})
     )
     .is_err());
+}
+
+#[test]
+fn rejected_query_preserves_existing_payment_status() {
+    use super::authorize::map_payment_envelope;
+    use super::common::PingpongResponseEnvelope;
+    use common_enums::AttemptStatus;
+    let envelope: PingpongResponseEnvelope = serde_json::from_value(serde_json::json!({
+        "code": "500000", "description": "Temporary query error"
+    }))
+    .unwrap();
+    for previous in [AttemptStatus::Charged, AttemptStatus::Authorized] {
+        let (status, response) = map_payment_envelope(&envelope, 200, previous).unwrap();
+        assert_eq!(status, previous);
+        assert!(response.unwrap_err().attempt_status.is_none());
+    }
+}
+
+mod api_signatures {
+    use super::super::common::verify_api_response;
+    use domain_types::router_data::ConnectorSpecificConfig;
+
+    fn config() -> ConnectorSpecificConfig {
+        ConnectorSpecificConfig::Pingpong {
+            acc_id: "A1".to_string().into(),
+            client_id: "C1".to_string().into(),
+            secret_salt: "S1".to_string().into(),
+            base_url: None,
+        }
+    }
+    const OBJECT: &str = r#"{"accId":"A1","clientId":"C1","signType":"SHA256","code":"000000","description":"ok","bizContent":{"transactionId":"TX1","status":"SUCCESS"},"sign":"F748AB61C6D84E7182A83D73C34819AD9739143C96767A30E92E06AA4142F2A5"}"#;
+    const STRING: &str = r#"{"accId":"A1","clientId":"C1","signType":"SHA256","code":"000000","description":"ok","bizContent":"{ \"transactionId\": \"TX1\", \"status\": \"SUCCESS\" }","sign":"B2ACAF5BA1AD886A2C762BCB5966EA8553ECFB881DB5E982A4A817E0B16106B6"}"#;
+    const ERROR: &str = r#"{"accId":"A1","clientId":"C1","signType":"SHA256","code":"500000","description":"ok","sign":"CC24003D0C32D841D2823A02C015F1E6BE2BE1FDBCB19BD51D4F5D3C46BF8EA5"}"#;
+
+    #[test]
+    fn verifies_independent_vectors_and_preserves_string_encoded_bytes() {
+        // SHA256 known answers generated independently from this Rust implementation.
+        for body in [OBJECT, STRING, ERROR] {
+            verify_api_response(body.as_bytes(), &config(), 200).unwrap();
+            let mut value: serde_json::Value = serde_json::from_str(body).unwrap();
+            let lower = value["sign"].as_str().unwrap().to_ascii_lowercase();
+            value["sign"] = lower.into();
+            verify_api_response(&serde_json::to_vec(&value).unwrap(), &config(), 200).unwrap();
+        }
+    }
+
+    #[test]
+    fn rejects_tampered_unsigned_and_unsupported_signature_responses() {
+        for (field, replacement) in [
+            (
+                "bizContent",
+                serde_json::json!({"transactionId": "TX1", "status": "FAILED"}),
+            ),
+            ("description", serde_json::json!("tampered")),
+            ("code", serde_json::json!("500000")),
+            ("accId", serde_json::json!("another-account")),
+            ("clientId", serde_json::json!("another-client")),
+            ("sign", serde_json::json!("invalid")),
+            ("signType", serde_json::json!("MD5")),
+        ] {
+            let mut value: serde_json::Value = serde_json::from_str(OBJECT).unwrap();
+            value[field] = replacement;
+            assert!(
+                verify_api_response(&serde_json::to_vec(&value).unwrap(), &config(), 200).is_err(),
+                "{field}"
+            );
+        }
+        for field in ["sign", "signType"] {
+            let mut value: serde_json::Value = serde_json::from_str(OBJECT).unwrap();
+            value.as_object_mut().unwrap().remove(field);
+            assert!(
+                verify_api_response(&serde_json::to_vec(&value).unwrap(), &config(), 200).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn http_errors_are_verified_and_do_not_supply_a_payment_status() {
+        use crate::connectors::pingpong::Pingpong;
+        use domain_types::{
+            payment_method_data::DefaultPCIHolder, router_response_types::Response,
+        };
+        use interfaces::api::ConnectorCommon;
+        let connector = Pingpong::<DefaultPCIHolder>::new();
+        let response = connector
+            .build_error_response(
+                Response {
+                    headers: None,
+                    response: ERROR.as_bytes().to_vec().into(),
+                    status_code: 500,
+                },
+                None,
+                &config(),
+            )
+            .unwrap();
+        assert_eq!(response.code, "500000");
+        assert!(response.attempt_status.is_none());
+        let invalid = ERROR.replace("ok", "tampered");
+        assert!(connector
+            .build_error_response(
+                Response {
+                    headers: None,
+                    response: invalid.into_bytes().into(),
+                    status_code: 500,
+                },
+                None,
+                &config()
+            )
+            .is_err());
+    }
 }

@@ -17,7 +17,7 @@ pub(crate) mod webhooks;
 
 pub use authorize::*;
 pub use capture::{PingpongCaptureRequest, PingpongCaptureResponse, CAPTURE_PATH};
-pub(crate) use common::response_code;
+pub(crate) use common::verify_api_response;
 pub use common::{
     FlexibleBizContent, PingpongAuthType, PingpongOperationStatus, PingpongPaymentStatus,
     PingpongRequestEnvelope, PingpongResponseEnvelope,

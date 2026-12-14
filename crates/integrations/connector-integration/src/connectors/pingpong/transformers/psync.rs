@@ -171,7 +171,11 @@ impl TryFrom<ResponseRouterData<PingpongPaymentQueryResponse, Self>>
         // Same payment-shaped mapping as Authorize: `payment/query` returns a
         // superset of the `unifiedPay` response, so `status` (not the outer
         // `001000`) decides the attempt.
-        let (status, response) = map_payment_envelope(&envelope, http_code)?;
+        let (status, response) = map_payment_envelope(
+            &envelope,
+            http_code,
+            router_data.resource_common_data.status,
+        )?;
 
         Ok(Self {
             response,
