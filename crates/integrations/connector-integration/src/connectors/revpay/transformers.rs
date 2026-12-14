@@ -447,18 +447,29 @@ fn revpay_funding_exp_date<T: PaymentMethodDataTypes>(
 }
 
 /// `Card_Issuer_Bank_Country_Code` (doc §2.1 field 26): ISO 3166-1 alpha-3,
-/// e.g. `MYS`. Prefers the explicit card issuing country and falls back to
-/// the billing country.
+/// e.g. `MYS`. Prefers the billing-address country and falls back to the
+/// card's `card_issuing_country_alpha2`. A two-letter card country is
+/// normalised to alpha-3; a three-letter one is passed through uppercased.
 fn issuer_country_alpha3(
-    card_issuing_country: Option<&str>,
     billing_country: Option<CountryAlpha2>,
+    card_issuing_country_alpha2: Option<&str>,
 ) -> Option<String> {
-    card_issuing_country
-        .map(str::trim)
-        .filter(|country| country.len() == 3)
-        .map(str::to_uppercase)
+    billing_country
+        .map(|country| CountryAlpha2::from_alpha2_to_alpha3(country).to_string())
         .or_else(|| {
-            billing_country.map(|country| CountryAlpha2::from_alpha2_to_alpha3(country).to_string())
+            card_issuing_country_alpha2
+                .map(str::trim)
+                .filter(|country| !country.is_empty())
+                .and_then(|country| {
+                    let upper = country.to_uppercase();
+                    match upper.len() {
+                        3 => Some(upper),
+                        2 => CountryAlpha2::from_str(&upper)
+                            .ok()
+                            .map(|code| CountryAlpha2::from_alpha2_to_alpha3(code).to_string()),
+                        _ => None,
+                    }
+                })
         })
 }
 
@@ -794,8 +805,8 @@ impl<T: PaymentMethodDataTypes> RevpayPaymentsRequest<T> {
                         funding_exp_date: revpay_funding_exp_date(card_data)?,
                         funding_cvv: card_data.card_cvc.clone(),
                         card_issuer_bank_country_code: issuer_country_alpha3(
-                            card_data.card_issuing_country.as_deref(),
                             item.resource_common_data.get_optional_billing_country(),
+                            card_data.card_issuing_country.as_deref(),
                         ),
                         customer_email,
                         customer_contact,

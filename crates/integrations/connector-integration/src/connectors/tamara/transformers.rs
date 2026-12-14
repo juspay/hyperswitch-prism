@@ -1408,6 +1408,8 @@ pub enum TamaraWebhookEvent {
     OrderAuthorised,
     OrderCanceled,
     OrderCaptured,
+    OrderDeclined,
+    OrderExpired,
     OrderRefunded,
     OrderUpdated,
     #[serde(other)]
@@ -1460,6 +1462,8 @@ impl From<TamaraWebhookEvent> for interfaces::webhooks::IncomingWebhookEvent {
             }
             TamaraWebhookEvent::OrderCanceled => Self::PaymentIntentCancelled,
             TamaraWebhookEvent::OrderCaptured => Self::PaymentIntentCaptureSuccess,
+            TamaraWebhookEvent::OrderDeclined => Self::PaymentIntentFailure,
+            TamaraWebhookEvent::OrderExpired => Self::PaymentIntentExpired,
             TamaraWebhookEvent::OrderRefunded => Self::RefundSuccess,
             TamaraWebhookEvent::OrderUpdated => Self::PaymentIntentProcessing,
             TamaraWebhookEvent::Unknown => Self::EventNotSupported,
@@ -1480,6 +1484,7 @@ impl From<TamaraWebhookEvent> for AttemptStatus {
             TamaraWebhookEvent::OrderAuthorised => Self::Authorized,
             TamaraWebhookEvent::OrderCaptured | TamaraWebhookEvent::OrderRefunded => Self::Charged,
             TamaraWebhookEvent::OrderCanceled => Self::Voided,
+            TamaraWebhookEvent::OrderDeclined | TamaraWebhookEvent::OrderExpired => Self::Failure,
             TamaraWebhookEvent::OrderUpdated | TamaraWebhookEvent::Unknown => Self::Pending,
         }
     }
@@ -1502,6 +1507,8 @@ impl From<TamaraWebhookEvent> for EventType {
             }
             TamaraWebhookEvent::OrderCanceled => Self::PaymentIntentCancelled,
             TamaraWebhookEvent::OrderCaptured => Self::PaymentIntentCaptureSuccess,
+            TamaraWebhookEvent::OrderDeclined => Self::PaymentIntentFailure,
+            TamaraWebhookEvent::OrderExpired => Self::PaymentIntentExpired,
             TamaraWebhookEvent::OrderRefunded => Self::RefundSuccess,
             TamaraWebhookEvent::OrderUpdated => Self::PaymentIntentProcessing,
             TamaraWebhookEvent::Unknown => Self::IncomingWebhookEventUnspecified,
