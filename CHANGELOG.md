@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.14.1
+
+### Bug Fixes
+
+- Treat blank state ISO codes as None ([#3055](https://github.com/juspay/connector-service/pull/3055)) ([`d1772bb`](https://github.com/juspay/connector-service/commit/d1772bbda2574619c387bb28a0413bef689158d9))
+
+**Full Changelog:** [`2026.12.14.0...2026.12.14.1`](https://github.com/juspay/connector-service/compare/2026.12.14.0...2026.12.14.1)
+
+- - -
+
 ## 2026.12.14.0
 
 ### Features
