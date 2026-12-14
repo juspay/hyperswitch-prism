@@ -1373,7 +1373,10 @@ fn authorization_preserves_network_id_mandate_and_error_precedence() {
                     );
                     assert_eq!(incremental_authorization_allowed, Some(true));
                     assert_eq!(
-                        mandate.connector_mandate_request_reference_id.as_deref(),
+                        mandate
+                            .connector_mandate_request_reference_id
+                            .as_ref()
+                            .map(|id| hyperswitch_masking::PeekInterface::peek(id).as_str()),
                         Some("payment-id")
                     );
                     let metadata = mandate.mandate_metadata.expect("metadata").expose();
@@ -1528,7 +1531,10 @@ fn repeated_mit_does_not_replace_original_cit_reference() {
             ..
         } => {
             assert_eq!(
-                reference.connector_mandate_request_reference_id.as_deref(),
+                reference
+                    .connector_mandate_request_reference_id
+                    .as_ref()
+                    .map(|id| hyperswitch_masking::PeekInterface::peek(id).as_str()),
                 Some("original-cit-payment")
             );
             assert_eq!(
@@ -1806,7 +1812,10 @@ fn on_session_charge_uses_cit_and_needs_no_original_purchase_date() {
                 ..
             } => {
                 assert_eq!(
-                    reference.connector_mandate_request_reference_id.as_deref(),
+                    reference
+                        .connector_mandate_request_reference_id
+                        .as_ref()
+                        .map(|id| hyperswitch_masking::PeekInterface::peek(id).as_str()),
                     Some("payment-id")
                 );
                 assert_eq!(
@@ -1987,11 +1996,13 @@ fn wallet_zero_setup_persists_a_mandate_usable_without_the_wallet_payload() {
                     repeat.capture_method = Some(mode);
                     repeat.mandate_reference =
                         MandateReferenceId::ConnectorMandateId(ConnectorMandateReferenceId::new(
-                            reference.connector_mandate_id,
+                            reference.connector_mandate_id.map(ExposeInterface::expose),
                             None,
                             None,
                             reference.mandate_metadata,
-                            reference.connector_mandate_request_reference_id,
+                            reference
+                                .connector_mandate_request_reference_id
+                                .map(ExposeInterface::expose),
                             None,
                             None,
                         ));
@@ -2087,7 +2098,10 @@ fn saved_wallet_cit_and_mit_use_explicit_session_semantics_and_preserve_metadata
                         ..
                     } => {
                         assert_eq!(
-                            reference.connector_mandate_request_reference_id.as_deref(),
+                            reference
+                                .connector_mandate_request_reference_id
+                                .as_ref()
+                                .map(|id| hyperswitch_masking::PeekInterface::peek(id).as_str()),
                             Some(if cit {
                                 "payment-id"
                             } else {

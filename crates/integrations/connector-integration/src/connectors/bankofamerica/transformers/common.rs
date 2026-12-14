@@ -407,7 +407,8 @@ pub(super) fn get_payment_response(
                     .map(|token_info| MandateReference {
                         connector_mandate_id: token_info
                             .payment_instrument
-                            .map(|payment_instrument| payment_instrument.id.expose()),
+                            .map(|payment_instrument| payment_instrument.id.expose())
+                            .map(Into::into),
                         payment_method_id: None,
                         connector_mandate_request_reference_id: None,
                         mandate_metadata: None,

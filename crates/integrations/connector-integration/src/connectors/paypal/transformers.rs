@@ -2850,7 +2850,8 @@ where
                                 | PaymentSourceItemResponse::ApplePay(_) => None,
                             },
                             None => None,
-                        },
+                        }
+                        .map(Into::into),
                         payment_method_id: None,
                         // Surface the PayPal vault customer id (returning-customer flow),
                         // mirroring the reference. Only PayPal sources carry a vault customer;
@@ -2869,7 +2870,8 @@ where
                             | Some(PaymentSourceItemResponse::GooglePay(_))
                             | Some(PaymentSourceItemResponse::ApplePay(_))
                             | None => None,
-                        },
+                        }
+                        .map(Into::into),
                         mandate_metadata: None,
                     })),
                     status_code: item.http_code,
@@ -3629,7 +3631,7 @@ impl<F, T> TryFrom<ResponseRouterData<PaypalSetupMandatesResponse, Self>>
         }
 
         let mandate_reference = Some(Box::new(MandateReference {
-            connector_mandate_id: Some(info_response.id.clone()),
+            connector_mandate_id: Some(info_response.id.clone().into()),
             payment_method_id: None,
             connector_mandate_request_reference_id: None,
             mandate_metadata: None,

@@ -553,9 +553,10 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
 
             let mandate_reference = connector_mandate_id
                 .map(|mandate_id| MandateReference {
-                    connector_mandate_id: Some(mandate_id.expose()),
+                    connector_mandate_id: Some(mandate_id),
                     payment_method_id: None,
-                    connector_mandate_request_reference_id,
+                    connector_mandate_request_reference_id: connector_mandate_request_reference_id
+                        .map(Into::into),
                     mandate_metadata: None,
                 })
                 .unwrap_or(MandateReference {

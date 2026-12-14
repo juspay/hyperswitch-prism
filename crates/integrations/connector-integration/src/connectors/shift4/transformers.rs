@@ -520,8 +520,8 @@ fn shift4_connector_customer(flow_data: &PaymentFlowData) -> Option<Secret<Strin
 
 fn shift4_mandate_reference(credential_id: &Secret<String>) -> Box<MandateReference> {
     Box::new(MandateReference {
-        connector_mandate_id: Some(credential_id.peek().clone()),
-        payment_method_id: Some(credential_id.peek().clone()),
+        connector_mandate_id: Some(credential_id.peek().clone().into()),
+        payment_method_id: Some(credential_id.peek().clone().into()),
         connector_mandate_request_reference_id: None,
         mandate_metadata: None,
     })

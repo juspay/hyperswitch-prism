@@ -995,14 +995,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let mandate_reference = if is_gcash_enrollment {
             Some(MandateReference {
-                connector_mandate_id: Some(item.response.id.clone()),
+                connector_mandate_id: Some(item.response.id.clone().into()),
                 payment_method_id: None,
                 connector_mandate_request_reference_id: None,
                 mandate_metadata: None,
             })
         } else {
             saved_card_id.map(|card_id| MandateReference {
-                connector_mandate_id: Some(card_id),
+                connector_mandate_id: Some(card_id.into()),
                 payment_method_id: None,
                 connector_mandate_request_reference_id: None,
                 mandate_metadata: None,
@@ -1267,7 +1267,7 @@ impl<F, T> TryFrom<ResponseRouterData<DlocalPaymentsResponse, Self>>
         };
 
         let mandate_reference = connector_mandate_id.map(|connector_mandate_id| MandateReference {
-            connector_mandate_id: Some(connector_mandate_id),
+            connector_mandate_id: Some(connector_mandate_id.into()),
             payment_method_id: None,
             connector_mandate_request_reference_id: None,
             mandate_metadata: None,

@@ -291,7 +291,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 resource_id: ResponseId::ConnectorTransactionId(connector_transaction_id),
                 redirection_data: None,
                 mandate_reference: Some(Box::new(MandateReference {
-                    connector_mandate_id: response.source.clone().map(|id| id.expose()),
+                    connector_mandate_id: response
+                        .source
+                        .clone()
+                        .map(|id| id.expose())
+                        .map(Into::into),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,
@@ -430,7 +434,11 @@ impl TryFrom<ResponseRouterData<FinixCaptureResponse, Self>>
                 ),
                 redirection_data: None,
                 mandate_reference: Some(Box::new(MandateReference {
-                    connector_mandate_id: response.source.clone().map(|id| id.expose()),
+                    connector_mandate_id: response
+                        .source
+                        .clone()
+                        .map(|id| id.expose())
+                        .map(Into::into),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,
@@ -967,7 +975,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     .map(|_| id.clone());
 
                 let mandate_reference = Some(Box::new(MandateReference {
-                    connector_mandate_id: Some(id.clone()),
+                    connector_mandate_id: Some(id.clone().into()),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,
@@ -1173,7 +1181,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 resource_id: ResponseId::ConnectorTransactionId(response.id.clone()),
                 redirection_data: None,
                 mandate_reference: Some(Box::new(MandateReference {
-                    connector_mandate_id: response.source.clone().map(|id| id.expose()),
+                    connector_mandate_id: response
+                        .source
+                        .clone()
+                        .map(|id| id.expose())
+                        .map(Into::into),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,

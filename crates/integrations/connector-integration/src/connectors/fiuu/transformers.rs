@@ -1141,7 +1141,7 @@ where
                             .as_ref()
                             .and_then(|extra_p| {
                                 extra_p.token.as_ref().map(|token| MandateReference {
-                                    connector_mandate_id: Some(token.clone().expose()),
+                                    connector_mandate_id: Some(token.clone()),
                                     payment_method_id: None,
                                     connector_mandate_request_reference_id: None,
                                     mandate_metadata: None,

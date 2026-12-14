@@ -1,6 +1,6 @@
 use common_enums;
 use common_utils::consts;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 use super::PproRouterData;
@@ -1501,7 +1501,8 @@ where
                 .request
                 .mandate_id
                 .as_ref()
-                .and_then(|m| m.mandate_id.clone())
+                .and_then(|m| m.mandate_id.as_ref())
+                .map(|id| id.peek().clone())
                 .unwrap_or_else(|| router_data.resource_common_data.payment_id.clone());
 
             Some(PproInstrument {
@@ -1607,7 +1608,7 @@ impl<F, Req> TryFrom<ResponseRouterData<PproAgreementResponse, Self>>
 
         // The agreement ID is stored as the mandate reference (connector_mandate_id)
         let mandate_reference = Some(Box::new(MandateReference {
-            connector_mandate_id: Some(item.response.id.clone()),
+            connector_mandate_id: Some(item.response.id.clone().into()),
             payment_method_id: None,
             connector_mandate_request_reference_id: None,
             mandate_metadata: None,
