@@ -1,6 +1,3 @@
-pub type RefundsResponseRouterData<F, T> =
-    ResponseRouterData<T, RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>>;
-
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     pii::Email,
@@ -33,12 +30,6 @@ use domain_types::{
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 
 use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone)]
-pub struct BillwerkAuthType {
-    pub api_key: Secret<String>,
-    pub public_api_key: Secret<String>,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BillwerkErrorResponse {
@@ -117,69 +108,12 @@ pub struct BillwerkSetupMandateRequest {
 
 pub type BillwerkSetupMandateResponse = BillwerkPaymentsResponse;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum BillwerkPaymentState {
-    Created,
-    Authorized,
-    Pending,
-    Settled,
-    Failed,
-    Cancelled,
-}
-
-#[derive(Debug, Serialize)]
-pub struct BillwerkCustomerObject {
-    handle: Option<common_utils::id_type::CustomerId>,
-    email: Option<Email>,
-    address: Option<Secret<String>>,
-    address2: Option<Secret<String>>,
-    city: Option<Secret<String>>,
-    country: Option<common_enums::CountryAlpha2>,
-    first_name: Option<Secret<String>>,
-    last_name: Option<Secret<String>>,
-}
-
 #[derive(Debug, Serialize)]
 pub struct BillwerkCaptureRequest {
     amount: MinorUnit,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct BillwerkPaymentsResponse {
-    state: BillwerkPaymentState,
-    handle: String,
-    error: Option<String>,
-    error_state: Option<String>,
-    recurring_payment_method: Option<String>,
-}
-
 pub type BillwerkRepeatPaymentResponse = BillwerkPaymentsResponse;
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RefundState {
-    Refunded,
-    Failed,
-    Processing,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct RefundResponse {
-    id: String,
-    state: RefundState,
-}
-
-#[derive(Debug, Serialize)]
-pub struct BillwerkRefundRequest {
-    pub invoice: String,
-    pub amount: MinorUnit,
-    pub text: Option<String>,
-}
-
-pub type BillwerkRefundResponse = RefundResponse;
-
-pub type BillwerkRSyncResponse = RefundResponse;
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
@@ -373,107 +307,6 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<BillwerkTokenResponse
     }
 }
 
-impl<F, T> TryFrom<ResponseRouterData<BillwerkPaymentsResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<BillwerkPaymentsResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let ResponseRouterData {
-            response,
-            router_data,
-            http_code,
-        } = item;
-        let error_response = if response.error.is_some() || response.error_state.is_some() {
-            Some(ErrorResponse {
-                code: response
-                    .error_state
-                    .clone()
-                    .unwrap_or(NO_ERROR_CODE.to_string()),
-                message: response
-                    .error
-                    .clone()
-                    .unwrap_or(NO_ERROR_MESSAGE.to_string()),
-                reason: response.error,
-                status_code: http_code,
-                attempt_status: None,
-                connector_transaction_id: Some(response.handle.clone()),
-                network_advice_code: None,
-                network_decline_code: None,
-                network_error_message: None,
-                typed_connector_response: None,
-                raw_connector_response: None,
-                raw_connector_request: None,
-                typed_connector_request: None,
-            })
-        } else {
-            None
-        };
-        let mandate_reference = response.recurring_payment_method.as_ref().map(|rpm| {
-            Box::new(MandateReference {
-                connector_mandate_id: Some(rpm.clone()),
-                payment_method_id: None,
-                connector_mandate_request_reference_id: None,
-                mandate_metadata: None,
-            })
-        });
-        let payments_response = PaymentsResponseData::TransactionResponse {
-            resource_id: ResponseId::ConnectorTransactionId(response.handle.clone()),
-            redirection_data: None,
-            mandate_reference,
-            connector_metadata: None,
-            network_txn_id: None,
-            network_txn_link_id: None,
-            connector_response_reference_id: Some(response.handle),
-            incremental_authorization_allowed: None,
-            status_code: http_code,
-            splits: None,
-            payment_account_reference: None,
-        };
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status: common_enums::AttemptStatus::from(response.state),
-                ..router_data.resource_common_data
-            },
-            response: error_response.map_or_else(|| Ok(payments_response), Err),
-            ..router_data
-        })
-    }
-}
-
-impl From<BillwerkPaymentState> for common_enums::AttemptStatus {
-    fn from(item: BillwerkPaymentState) -> Self {
-        match item {
-            BillwerkPaymentState::Created | BillwerkPaymentState::Pending => Self::Pending,
-            BillwerkPaymentState::Authorized => Self::Authorized,
-            BillwerkPaymentState::Settled => Self::Charged,
-            BillwerkPaymentState::Failed => Self::Failure,
-            BillwerkPaymentState::Cancelled => Self::Voided,
-        }
-    }
-}
-
-impl TryFrom<&ConnectorSpecificConfig> for BillwerkAuthType {
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        match auth_type {
-            ConnectorSpecificConfig::Billwerk {
-                api_key,
-                public_api_key,
-                ..
-            } => Ok(Self {
-                api_key: api_key.to_owned(),
-                public_api_key: public_api_key.to_owned(),
-            }),
-            _ => Err(IntegrationError::FailedToObtainAuthType {
-                context: Default::default(),
-            }
-            .into()),
-        }
-    }
-}
-
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
         BillwerkRouterData<
@@ -492,71 +325,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             amount: item.router_data.request.capture_money.amount(),
-        })
-    }
-}
-
-impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        BillwerkRouterData<RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>, T>,
-    > for BillwerkRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(
-        item: BillwerkRouterData<
-            RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount: item.router_data.request.refund_money.amount(),
-            invoice: item.router_data.request.connector_transaction_id.clone(),
-            text: item.router_data.request.reason.clone(),
-        })
-    }
-}
-
-impl From<RefundState> for common_enums::RefundStatus {
-    fn from(item: RefundState) -> Self {
-        match item {
-            RefundState::Refunded => Self::Success,
-            RefundState::Failed => Self::Failure,
-            RefundState::Processing => Self::Pending,
-        }
-    }
-}
-
-impl<F> TryFrom<RefundsResponseRouterData<F, RefundResponse>>
-    for RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(item: RefundsResponseRouterData<F, RefundResponse>) -> Result<Self, Self::Error> {
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.id.to_string(),
-                refund_status: common_enums::RefundStatus::from(item.response.state),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-impl TryFrom<ResponseRouterData<RefundResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<RefundResponse, Self>) -> Result<Self, Self::Error> {
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.id.to_string(),
-                refund_status: common_enums::RefundStatus::from(item.response.state),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
         })
     }
 }
@@ -876,3 +644,11 @@ impl TryFrom<ResponseRouterData<BillwerkClientAuthResponse, Self>>
         })
     }
 }
+
+mod common;
+mod refund;
+mod rsync;
+
+pub use common::*;
+pub use refund::*;
+pub use rsync::*;

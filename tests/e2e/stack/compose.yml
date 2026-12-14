@@ -84,8 +84,10 @@ services:
       - /local/config/docker_compose.toml
     ports: !override
       - "127.0.0.1:${HS_PORT:-8080}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      ROUTER__GRPC_CLIENT__UNIFIED_CONNECTOR_SERVICE__BASE_URL: http://ucs:8000
+      ROUTER__GRPC_CLIENT__UNIFIED_CONNECTOR_SERVICE__BASE_URL: ${E2E_UCS_BASE_URL:-http://ucs:8000}
       ROUTER__GRPC_CLIENT__UNIFIED_CONNECTOR_SERVICE__CONNECTION_TIMEOUT: "10"
       ROUTER__GRPC_CLIENT__UNIFIED_CONNECTOR_SERVICE__REQUEST_TIMEOUT: "60"
       ROUTER__GRPC_CLIENT__UNIFIED_CONNECTOR_SERVICE__UCS_ONLY_CONNECTORS: ${E2E_UCS_CONNECTORS:?Start the stack with npm run stack:up}

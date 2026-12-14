@@ -27,21 +27,18 @@ use crate::{types::ResponseRouterData, utils};
 use super::aci_result_codes::{FAILURE_CODES, PENDING_CODES, SUCCESSFUL_CODES};
 use super::AciRouterData;
 
-type Error = error_stack::Report<IntegrationError>;
+mod common;
+mod psync;
+mod refund;
+mod void;
 
-trait GetCaptureMethod {
-    fn get_capture_method(&self) -> Option<common_enums::CaptureMethod>;
-}
+pub use common::*;
+pub use refund::*;
+pub use void::*;
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> GetCaptureMethod
     for PaymentsAuthorizeData<T>
 {
-    fn get_capture_method(&self) -> Option<common_enums::CaptureMethod> {
-        self.capture_method
-    }
-}
-
-impl GetCaptureMethod for PaymentsSyncData {
     fn get_capture_method(&self) -> Option<common_enums::CaptureMethod> {
         self.capture_method
     }
@@ -53,42 +50,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> GetC
     fn get_capture_method(&self) -> Option<common_enums::CaptureMethod> {
         self.capture_method
     }
-}
-
-impl GetCaptureMethod for PaymentVoidData {
-    fn get_capture_method(&self) -> Option<common_enums::CaptureMethod> {
-        None
-    }
-}
-pub struct AciAuthType {
-    pub api_key: Secret<String>,
-    pub entity_id: Secret<String>,
-}
-
-impl TryFrom<&ConnectorSpecificConfig> for AciAuthType {
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(item: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        if let ConnectorSpecificConfig::Aci {
-            api_key, entity_id, ..
-        } = item
-        {
-            Ok(Self {
-                api_key: api_key.to_owned(),
-                entity_id: entity_id.to_owned(),
-            })
-        } else {
-            Err(IntegrationError::FailedToObtainAuthType {
-                context: Default::default(),
-            })?
-        }
-    }
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum AciRecurringType {
-    Initial,
-    Repeated,
 }
 
 #[derive(Debug, Serialize)]
@@ -105,22 +66,6 @@ pub struct AciPaymentsRequest<T: PaymentMethodDataTypes + Debug + Sync + Send + 
     #[serde(rename = "customParameters[3DS2_enrolled]")]
     pub three_ds_two_enrolled: Option<bool>,
     pub recurring_type: Option<AciRecurringType>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TransactionDetails {
-    pub entity_id: Secret<String>,
-    pub amount: StringMajorUnit,
-    pub currency: String,
-    pub payment_type: AciPaymentType,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AciCancelRequest {
-    pub entity_id: Secret<String>,
-    pub payment_type: AciPaymentType,
 }
 
 #[derive(Debug, Serialize)]
@@ -141,18 +86,6 @@ pub struct AciMandateResponse {
     pub result: ResultCode,
     pub build_number: String,
     pub timestamp: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(untagged)]
-pub enum PaymentDetails<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> {
-    #[serde(rename = "card")]
-    AciCard(Box<CardDetails<T>>),
-    BankRedirect(Box<BankRedirectionPMData>),
-    Wallet(Box<WalletPMData>),
-    Klarna,
-    Mandate,
-    AciNetworkToken(Box<AciNetworkTokenData>),
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -442,63 +375,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     }
 }
 
-fn get_aci_payment_brand(
-    card_network: Option<common_enums::CardNetwork>,
-    is_network_token_flow: bool,
-) -> Result<PaymentBrand, Error> {
-    match card_network {
-        Some(common_enums::CardNetwork::Visa) => Ok(PaymentBrand::Visa),
-        Some(common_enums::CardNetwork::Mastercard) => Ok(PaymentBrand::Mastercard),
-        Some(common_enums::CardNetwork::AmericanExpress) => Ok(PaymentBrand::AmericanExpress),
-        Some(common_enums::CardNetwork::JCB) => Ok(PaymentBrand::Jcb),
-        Some(common_enums::CardNetwork::DinersClub) => Ok(PaymentBrand::DinersClub),
-        Some(common_enums::CardNetwork::Discover) => Ok(PaymentBrand::Discover),
-        Some(common_enums::CardNetwork::UnionPay) => Ok(PaymentBrand::UnionPay),
-        Some(common_enums::CardNetwork::Maestro) => Ok(PaymentBrand::Maestro),
-        Some(unsupported_network) => Err(IntegrationError::NotSupported {
-            message: format!("Card network {unsupported_network} is not supported by ACI"),
-            connector: "ACI",
-            context: Default::default(),
-        })?,
-        None => {
-            if is_network_token_flow {
-                Ok(PaymentBrand::Visa)
-            } else {
-                Err(IntegrationError::MissingRequiredField {
-                    field_name: "card.card_network",
-                    context: Default::default(),
-                }
-                .into())
-            }
-        }
-    }
-}
-
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    TryFrom<(Card<T>, Option<Secret<String>>)> for PaymentDetails<T>
-{
-    type Error = Error;
-    fn try_from(
-        (card_data, card_holder_name): (Card<T>, Option<Secret<String>>),
-    ) -> Result<Self, Self::Error> {
-        let card_expiry_year = card_data.get_expiry_year_4_digit();
-
-        let payment_brand = get_aci_payment_brand(card_data.card_network, false).ok();
-
-        Ok(Self::AciCard(Box::new(CardDetails {
-            card_number: card_data.card_number,
-            card_holder: card_holder_name.ok_or(IntegrationError::MissingRequiredField {
-                field_name: "billing_address.first_name",
-                context: Default::default(),
-            })?,
-            card_expiry_month: card_data.card_exp_month.clone(),
-            card_expiry_year,
-            card_cvv: card_data.card_cvc,
-            payment_brand,
-        })))
-    }
-}
-
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<(
         &AciRouterData<
@@ -548,166 +424,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum AciTokenAccountType {
-    Network,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AciNetworkTokenData {
-    #[serde(rename = "tokenAccount.type")]
-    pub token_type: AciTokenAccountType,
-    #[serde(rename = "tokenAccount.number")]
-    pub token_number: cards::NetworkToken,
-    #[serde(rename = "tokenAccount.expiryMonth")]
-    pub token_expiry_month: Secret<String>,
-    #[serde(rename = "tokenAccount.expiryYear")]
-    pub token_expiry_year: Secret<String>,
-    #[serde(rename = "tokenAccount.cryptogram")]
-    pub token_cryptogram: Option<Secret<String>>,
-    #[serde(rename = "paymentBrand")]
-    pub payment_brand: PaymentBrand,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BankRedirectionPMData {
-    payment_brand: PaymentBrand,
-    #[serde(rename = "bankAccount.country")]
-    bank_account_country: Option<common_enums::CountryAlpha2>,
-    #[serde(rename = "bankAccount.bankName")]
-    bank_account_bank_name: Option<common_enums::BankNames>,
-    #[serde(rename = "bankAccount.bic")]
-    bank_account_bic: Option<Secret<String>>,
-    #[serde(rename = "bankAccount.iban")]
-    bank_account_iban: Option<Secret<String>>,
-    #[serde(rename = "billing.country")]
-    billing_country: Option<common_enums::CountryAlpha2>,
-    #[serde(rename = "customer.email")]
-    customer_email: Option<Email>,
-    #[serde(rename = "customer.merchantCustomerId")]
-    merchant_customer_id: Option<Secret<CustomerId>>,
-    merchant_transaction_id: Option<Secret<String>>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WalletPMData {
-    payment_brand: PaymentBrand,
-    #[serde(rename = "virtualAccount.accountId")]
-    account_id: Option<Secret<String>>,
-}
-
-#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum PaymentBrand {
-    Eps,
-    Eft,
-    Ideal,
-    Giropay,
-    Sofortueberweisung,
-    InteracOnline,
-    Przelewy,
-    Trustly,
-    Mbway,
-    #[serde(rename = "ALIPAY")]
-    AliPay,
-    // Card network brands
-    #[serde(rename = "VISA")]
-    Visa,
-    #[serde(rename = "MASTER")]
-    Mastercard,
-    #[serde(rename = "AMEX")]
-    AmericanExpress,
-    #[serde(rename = "JCB")]
-    Jcb,
-    #[serde(rename = "DINERS")]
-    DinersClub,
-    #[serde(rename = "DISCOVER")]
-    Discover,
-    #[serde(rename = "UNIONPAY")]
-    UnionPay,
-    #[serde(rename = "MAESTRO")]
-    Maestro,
-}
-
-#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
-pub struct CardDetails<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> {
-    #[serde(rename = "card.number")]
-    pub card_number: RawCardNumber<T>,
-    #[serde(rename = "card.holder")]
-    pub card_holder: Secret<String>,
-    #[serde(rename = "card.expiryMonth")]
-    pub card_expiry_month: Secret<String>,
-    #[serde(rename = "card.expiryYear")]
-    pub card_expiry_year: Secret<String>,
-    #[serde(rename = "card.cvv")]
-    pub card_cvv: Secret<String>,
-    #[serde(rename = "paymentBrand")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub payment_brand: Option<PaymentBrand>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum InstructionMode {
-    Initial,
-    Repeated,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum InstructionType {
-    Unscheduled,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub enum InstructionSource {
-    #[serde(rename = "CIT")]
-    CardholderInitiatedTransaction,
-    #[serde(rename = "MIT")]
-    MerchantInitiatedTransaction,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Instruction {
-    #[serde(rename = "standingInstruction.mode")]
-    mode: InstructionMode,
-
-    #[serde(rename = "standingInstruction.type")]
-    transaction_type: InstructionType,
-
-    #[serde(rename = "standingInstruction.source")]
-    source: InstructionSource,
-
-    create_registration: Option<bool>,
-}
-
 #[derive(Debug, Clone, Eq, PartialEq, Serialize)]
 pub struct BankDetails {
     #[serde(rename = "bankAccount.holder")]
     pub account_holder: Secret<String>,
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Default, Clone, Eq, PartialEq, Serialize, Deserialize)]
-pub enum AciPaymentType {
-    #[serde(rename = "PA")]
-    Preauthorization,
-    #[default]
-    #[serde(rename = "DB")]
-    Debit,
-    #[serde(rename = "CD")]
-    Credit,
-    #[serde(rename = "CP")]
-    Capture,
-    #[serde(rename = "RV")]
-    Reversal,
-    #[serde(rename = "RF")]
-    Refund,
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -1135,30 +855,6 @@ fn get_recurring_type<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<
         AciRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for AciCancelRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(
-        item: AciRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let auth = AciAuthType::try_from(&item.router_data.connector_config)?;
-        let aci_payment_request = Self {
-            entity_id: auth.entity_id,
-            payment_type: AciPaymentType::Reversal,
-        };
-        Ok(aci_payment_request)
-    }
-}
-
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        AciRouterData<
             RouterDataV2<
                 SetupMandate,
                 PaymentFlowData,
@@ -1325,21 +1021,6 @@ pub struct Parameters {
     pub value: String,
 }
 
-#[derive(Default, Debug, Clone, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ResultCode {
-    pub(super) code: String,
-    pub(super) description: String,
-    pub(super) parameter_errors: Option<Vec<ErrorParameters>>,
-}
-
-#[derive(Default, Debug, Clone, Deserialize, PartialEq, Eq, Serialize)]
-pub struct ErrorParameters {
-    pub(super) name: String,
-    pub(super) value: Option<String>,
-    pub(super) message: String,
-}
-
 impl<F, Req> TryFrom<ResponseRouterData<AciPaymentsResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData>
 where
@@ -1501,51 +1182,6 @@ pub struct AciCaptureResponse {
     short_id: Option<String>,
 }
 
-#[derive(Debug, Default, Clone, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AciCaptureResult {
-    code: String,
-    description: String,
-}
-
-#[derive(Debug, Default, Clone, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct AciCaptureResultDetails {
-    extended_description: String,
-    #[serde(rename = "clearingInstituteName")]
-    clearing_institute_name: Option<String>,
-    connector_tx_i_d1: Option<String>,
-    connector_tx_i_d3: Option<String>,
-    connector_tx_i_d2: Option<String>,
-    acquirer_response: Option<String>,
-}
-
-#[derive(Debug, Default, Clone, Deserialize)]
-pub enum AciStatus {
-    Succeeded,
-    Failed,
-    #[default]
-    Pending,
-}
-
-impl FromStr for AciStatus {
-    type Err = error_stack::Report<ConnectorError>;
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if FAILURE_CODES.contains(&s) {
-            Ok(Self::Failed)
-        } else if PENDING_CODES.contains(&s) {
-            Ok(Self::Pending)
-        } else if SUCCESSFUL_CODES.contains(&s) {
-            Ok(Self::Succeeded)
-        } else {
-            Err(error_stack::Report::from(
-                ConnectorError::unexpected_response_error_http_status_unknown(),
-            )
-            .attach_printable(s.to_owned()))
-        }
-    }
-}
-
 fn map_aci_capture_status(item: AciStatus) -> common_enums::AttemptStatus {
     match item {
         AciStatus::Succeeded => common_enums::AttemptStatus::Charged,
@@ -1596,200 +1232,6 @@ impl<F, T> TryFrom<ResponseRouterData<AciCaptureResponse, Self>>
                 status,
                 ..item.router_data.resource_common_data
             },
-            response,
-            ..item.router_data
-        })
-    }
-}
-
-#[derive(Debug, Default, Clone, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AciVoidResponse {
-    id: String,
-    referenced_id: String,
-    payment_type: AciPaymentType,
-    amount: StringMajorUnit,
-    currency: String,
-    descriptor: String,
-    result: AciCaptureResult,
-    result_details: Option<AciCaptureResultDetails>,
-    build_number: String,
-    timestamp: String,
-    ndc: Secret<String>,
-}
-
-fn map_aci_void_status(item: AciStatus) -> common_enums::AttemptStatus {
-    match item {
-        AciStatus::Succeeded => common_enums::AttemptStatus::Voided,
-        AciStatus::Failed => common_enums::AttemptStatus::VoidFailed,
-        AciStatus::Pending => common_enums::AttemptStatus::VoidInitiated,
-    }
-}
-
-impl<F, T> TryFrom<ResponseRouterData<AciVoidResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(item: ResponseRouterData<AciVoidResponse, Self>) -> Result<Self, Self::Error> {
-        let status = map_aci_void_status(AciStatus::from_str(&item.response.result.code)?);
-        let response = if status == common_enums::AttemptStatus::Failure {
-            Err(ErrorResponse {
-                code: item.response.result.code.clone(),
-                message: item.response.result.description.clone(),
-                reason: Some(item.response.result.description),
-                status_code: item.http_code,
-                attempt_status: Some(FlowStatus::Payment(status)),
-                connector_transaction_id: Some(item.response.id.clone()),
-                ..Default::default()
-            })
-        } else {
-            Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(item.response.referenced_id.clone()),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            })
-        };
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            response,
-            ..item.router_data
-        })
-    }
-}
-
-#[derive(Default, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AciRefundRequest {
-    pub amount: StringMajorUnit,
-    pub currency: String,
-    pub payment_type: AciPaymentType,
-    pub entity_id: Secret<String>,
-}
-
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        AciRouterData<RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>, T>,
-    > for AciRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(
-        item: AciRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let amount = item
-            .connector
-            .amount_converter
-            .convert(&item.router_data.request.refund_money)
-            .change_context(IntegrationError::AmountConversionFailed {
-                context: Default::default(),
-            })?;
-        let currency = item.router_data.request.currency;
-        let payment_type = AciPaymentType::Refund;
-        let auth = AciAuthType::try_from(&item.router_data.connector_config)?;
-
-        Ok(Self {
-            amount,
-            currency: currency.to_string(),
-            payment_type,
-            entity_id: auth.entity_id,
-        })
-    }
-}
-
-#[derive(Debug, Default, Deserialize, Clone)]
-pub enum AciRefundStatus {
-    Succeeded,
-    Failed,
-    #[default]
-    Pending,
-}
-
-impl FromStr for AciRefundStatus {
-    type Err = error_stack::Report<ConnectorError>;
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if FAILURE_CODES.contains(&s) {
-            Ok(Self::Failed)
-        } else if PENDING_CODES.contains(&s) {
-            Ok(Self::Pending)
-        } else if SUCCESSFUL_CODES.contains(&s) {
-            Ok(Self::Succeeded)
-        } else {
-            Err(error_stack::Report::from(
-                ConnectorError::unexpected_response_error_http_status_unknown(),
-            )
-            .attach_printable(s.to_owned()))
-        }
-    }
-}
-
-impl From<AciRefundStatus> for common_enums::RefundStatus {
-    fn from(item: AciRefundStatus) -> Self {
-        match item {
-            AciRefundStatus::Succeeded => Self::Success,
-            AciRefundStatus::Failed => Self::Failure,
-            AciRefundStatus::Pending => Self::Pending,
-        }
-    }
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AciRefundResponse {
-    id: String,
-    ndc: String,
-    timestamp: String,
-    build_number: String,
-    pub(super) result: ResultCode,
-}
-
-impl<F> TryFrom<ResponseRouterData<AciRefundResponse, Self>>
-    for RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<AciRefundResponse, Self>) -> Result<Self, Self::Error> {
-        let refund_status = common_enums::RefundStatus::from(AciRefundStatus::from_str(
-            &item.response.result.code,
-        )?);
-        let response = if refund_status == common_enums::RefundStatus::Failure {
-            Err(ErrorResponse {
-                code: item.response.result.code.clone(),
-                message: item.response.result.description.clone(),
-                reason: Some(item.response.result.description),
-                status_code: item.http_code,
-                attempt_status: None,
-                connector_transaction_id: Some(item.response.id.clone()),
-                network_decline_code: None,
-                network_advice_code: None,
-                network_error_message: None,
-                typed_connector_response: None,
-                raw_connector_response: None,
-                raw_connector_request: None,
-                typed_connector_request: None,
-            })
-        } else {
-            Ok(RefundsResponseData {
-                connector_refund_id: item.response.id,
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            })
-        };
-        Ok(Self {
             response,
             ..item.router_data
         })
