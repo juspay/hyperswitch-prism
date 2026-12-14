@@ -34,7 +34,11 @@ impl TryFrom<ResponseRouterData<FinixPSyncResponse, Self>>
         // Surface the stored Payment Instrument (`source`) as the mandate reference and
         // propagate AVS / network details via `connector_response`.
         let mandate_reference = Some(Box::new(MandateReference {
-            connector_mandate_id: response.source.as_ref().map(|s| s.clone().expose()),
+            connector_mandate_id: response
+                .source
+                .as_ref()
+                .map(|s| s.clone().expose())
+                .map(Into::into),
             payment_method_id: None,
             connector_mandate_request_reference_id: None,
             mandate_metadata: None,

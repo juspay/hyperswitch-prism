@@ -361,7 +361,7 @@ pub fn log_after_initialization<T>(
                     record_json_fields_on_span(vec![("response_body", masked_value.clone())]);
                 }
                 Err(_) => {
-                    current_span.record("response_body", tracing::field::debug(res_ref));
+                    current_span.record("response_body", "<masked serialization error>");
                 }
             }
 

@@ -193,7 +193,7 @@ impl<F> TryFrom<ResponseRouterData<FiuuPaymentResponse, Self>>
                         serde_json::from_str(&extra_p.clone().expose());
                     match mandate_token {
                         Ok(token) => token.token.as_ref().map(|token| MandateReference {
-                            connector_mandate_id: Some(token.clone().expose()),
+                            connector_mandate_id: Some(token.clone()),
                             payment_method_id: None,
                             connector_mandate_request_reference_id: None,
                             mandate_metadata: None,

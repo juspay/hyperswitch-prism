@@ -1203,7 +1203,7 @@ fn connector_mandate_reference<T: PaymentMethodDataTypes>(
         })
         .map(|alias| {
             Box::new(MandateReference {
-                connector_mandate_id: Some(alias),
+                connector_mandate_id: Some(alias.into()),
                 payment_method_id: None,
                 connector_mandate_request_reference_id: None,
                 mandate_metadata: None,
@@ -2151,7 +2151,7 @@ impl TryFrom<ResponseRouterData<DatatransSyncResponse, Self>>
                 .card
                 .as_ref()
                 .and_then(|card| card.alias.as_ref())
-                .map(|alias| alias.peek().clone())
+                .cloned()
                 .or_else(|| {
                     request_mandate.and_then(|mandate| mandate.connector_mandate_id.clone())
                 });

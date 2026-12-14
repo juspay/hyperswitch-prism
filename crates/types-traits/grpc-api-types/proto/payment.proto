@@ -47,6 +47,7 @@ syntax = "proto3";
 
 package types;
 
+import "logging_options.proto";
 import "google/protobuf/empty.proto";
 import "common_types.proto";
 import "domain.proto";
@@ -1334,7 +1335,7 @@ message MandateType {
 // Setup mandate details for payment authorization
 message SetupMandateDetails {
   // A way to update the mandate's payment method details
-  optional string update_mandate_id = 1;
+  optional string update_mandate_id = 1 [(redact_in_logs) = true];
   // Details of customer acceptance
   optional CustomerAcceptance customer_acceptance = 2;
 
@@ -1370,9 +1371,9 @@ message BrowserInformation {
 }
 
 message MandateReferenceDetails {
-  optional string connector_mandate_id = 1;
-  optional string payment_method_id = 2;
-  optional string connector_mandate_request_reference_id = 3;
+  optional string connector_mandate_id = 1 [(redact_in_logs) = true];
+  optional string payment_method_id = 2 [(redact_in_logs) = true];
+  optional string connector_mandate_request_reference_id = 3 [(redact_in_logs) = true];
   optional SecretString mandate_metadata = 4;
 }
 
@@ -1392,9 +1393,9 @@ message MandateReference {
 }
 
 message ConnectorMandateReferenceId {
-  optional string connector_mandate_id = 1;
-  optional string payment_method_id = 2;
-  optional string connector_mandate_request_reference_id = 3;
+  optional string connector_mandate_id = 1 [(redact_in_logs) = true];
+  optional string payment_method_id = 2 [(redact_in_logs) = true];
+  optional string connector_mandate_request_reference_id = 3 [(redact_in_logs) = true];
   optional SecretString mandate_metadata = 4;
   optional string network_transaction_id = 5;
   optional string transaction_link_id = 6;
@@ -4253,8 +4254,8 @@ message RecurringPaymentServiceRevokeRequest {
   optional string merchant_revoke_id = 1;
 
   // Mandate Details
-  string mandate_id = 2;
-  optional string connector_mandate_id = 3;
+  string mandate_id = 2 [(redact_in_logs) = true];
+  optional string connector_mandate_id = 3 [(redact_in_logs) = true];
 }
 
 // Response message for a mandate revoke operation
