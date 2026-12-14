@@ -980,6 +980,9 @@ message CompositeVerifyRedirectResponseRequest {
   // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
   // PaymentServiceAuthorizeRequest for authorization after redirect verification.
   optional uint64 payment_expiry = 68;
+
+  // The platform the customer paid on (web, iOS or Android app), from the client's X-Client-Platform header.
+  optional ClientPlatform client_platform = 69;
 }
 
 // Response message for composite verify redirect response flow.

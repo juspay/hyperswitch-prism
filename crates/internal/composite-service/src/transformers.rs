@@ -1360,7 +1360,7 @@ impl
             payment_experience: request.payment_experience,
             description: request.description.clone(),
             payment_channel: request.payment_channel,
-            client_platform: None,
+            client_platform: request.client_platform,
             test_mode: request.test_mode,
             setup_mandate_details: request.setup_mandate_details.clone(),
             statement_descriptor_name: request.statement_descriptor_name.clone(),
