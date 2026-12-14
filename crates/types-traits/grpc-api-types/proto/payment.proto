@@ -1335,7 +1335,7 @@ message MandateType {
 // Setup mandate details for payment authorization
 message SetupMandateDetails {
   // A way to update the mandate's payment method details
-  optional string update_mandate_id = 1 [(mask_in_logs) = true];
+  optional string update_mandate_id = 1;
   // Details of customer acceptance
   optional CustomerAcceptance customer_acceptance = 2;
 
