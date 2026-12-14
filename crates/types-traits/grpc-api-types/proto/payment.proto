@@ -872,7 +872,7 @@ enum Connector {
   JPMORGAN_ORBITAL = 141;
   TRAVELHUB = 142;
   PAYNEARME = 143;
-  D24 = 144;
+  ERON = 144;
   PAYDOTCOM = 145;
   NSURE = 146;
   GLOBALPAYMENTS_HEARTLAND = 147;
@@ -890,7 +890,8 @@ enum Connector {
   KGP = 159;
   FIRE = 160;
   IPAY = 161;
-  ERON = 162;
+  // Retired payout-only connector value; Eron uses the existing payment value 144.
+  reserved 162;
 }
 
 // Payment method types
@@ -5590,14 +5591,6 @@ message IatapayConfig {
   optional string base_url = 50;
 }
 
-// Eron Cashouts v3 credentials: login, passphrase and payload-signature secret.
-message EronConfig {
-  SecretString api_key = 1;
-  SecretString passphrase = 2;
-  SecretString api_secret = 3;
-  optional string base_url = 50;
-}
-
 message NuveiConfig {
   SecretString merchant_id = 1;
   SecretString merchant_site_id = 2;
@@ -6254,12 +6247,15 @@ message TravelhubConfig {
   optional string base_url = 50;
 }
 
-message D24Config {
-  // Directa24 API Key -- sent verbatim in the X-Login header
+message EronConfig {
+  // Eron API Key -- sent verbatim in the X-Login header
   SecretString api_key = 1;
-  // Directa24 read-only API Key -- X-Login on read-only GET endpoints
+  // Payments: read-only API Key. Payouts: Cashouts password.
+  // For payments this is required (credentials are rejected without it)
+  // but never sent: every Eron call, deposit and refund status included,
+  // sends api_key as X-Login. Kept for wire compatibility.
   SecretString key1 = 2;
-  // Directa24 API Signature -- HMAC key only, never transmitted
+  // Eron API Signature -- HMAC key only, never transmitted
   SecretString api_secret = 3;
   optional string base_url = 50;
 }
@@ -6416,6 +6412,8 @@ message IpayConfig {
 // configurations. Comment above each field (e.g. "// PAYPAL = 62") is the
 // Connector enum value from this file;
 message ConnectorSpecificConfig {
+  // Retired payout-only Eron config tag; Eron payments and payouts use tag 155.
+  reserved 174;
   oneof config {
     // ADYEN = 3
     AdyenConfig adyen = 1;
@@ -6746,8 +6744,8 @@ message ConnectorSpecificConfig {
     TravelhubConfig travelhub = 153;
     // PAYNEARME = 143
     PaynearmeConfig paynearme = 154;
-    // D24 = 144
-    D24Config d24 = 155;
+    // ERON = 144
+    EronConfig eron = 155;
     // PAYDOTCOM = 145
     PaydotcomConfig paydotcom = 156;
     // NSURE = 146
@@ -6784,7 +6782,6 @@ message ConnectorSpecificConfig {
     FireConfig fire = 172;
     // IPAY = 159
     IpayConfig ipay = 173;
-    EronConfig eron = 174;
   }
 }
 

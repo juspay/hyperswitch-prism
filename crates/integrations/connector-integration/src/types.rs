@@ -106,7 +106,6 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Payme => Box::new(connectors::Payme::new()),
             ConnectorEnum::Moneris => Box::new(connectors::Moneris::new()),
             ConnectorEnum::Etisalat => Box::new(connectors::Etisalat::new()),
-            ConnectorEnum::Eron => Box::new(payout_connectors::EronPayouts::<T>::new()),
             ConnectorEnum::Nuvei => Box::new(connectors::Nuvei::new()),
             ConnectorEnum::Airwallex => Box::new(connectors::Airwallex::new()),
             ConnectorEnum::Bambora => Box::new(connectors::Bambora::new()),
@@ -155,7 +154,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Saferpay => Box::new(connectors::Saferpay::<T>::new()),
             ConnectorEnum::Travelhub => Box::new(connectors::Travelhub::<T>::new()),
             ConnectorEnum::Paynearme => Box::new(connectors::Paynearme::<T>::new()),
-            ConnectorEnum::D24 => Box::new(connectors::D24::<T>::new()),
+            ConnectorEnum::Eron => Box::new(connectors::Eron::<T>::new()),
             ConnectorEnum::Paydotcom => Box::new(connectors::Paydotcom::<T>::new()),
             ConnectorEnum::ElavonPg => Box::new(connectors::ElavonPg::<T>::new()),
             ConnectorEnum::GlobalpaymentsRealex => {

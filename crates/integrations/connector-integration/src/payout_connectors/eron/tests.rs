@@ -41,7 +41,7 @@ fn connector() -> &'static EronPayouts<DefaultPCIHolder> {
 fn config() -> ConnectorSpecificConfig {
     ConnectorSpecificConfig::Eron {
         api_key: Secret::new("login".into()),
-        passphrase: Secret::new("passphrase".into()),
+        key1: Secret::new("passphrase".into()),
         api_secret: Secret::new("secret".into()),
         base_url: None,
     }
@@ -615,6 +615,10 @@ fn webhook_checks_signature_but_forces_sync_through_existing_payout_event() {
     let data = crate::types::ConnectorData::<DefaultPCIHolder>::get_connector_by_name(
         &ConnectorEnum::Eron,
     );
+    assert!(!data
+        .connector
+        .verify_webhook_source(request.clone(), None, Some(config()))
+        .expect("shared Eron connector delegates Cashouts verification"));
     let result = crate::webhook_utils::process_webhook_event(
         data,
         request,
@@ -673,7 +677,7 @@ fn eron_auth_dispatch_and_base_url_override_are_registered() {
     let auth_type = grpc_api_types::payments::connector_specific_config::Config::Eron(
         grpc_api_types::payments::EronConfig {
             api_key: Some(Secret::new("login".into())),
-            passphrase: Some(Secret::new("passphrase".into())),
+            key1: Some(Secret::new("passphrase".into())),
             api_secret: Some(Secret::new("secret".into())),
             base_url: Some("https://eron.example".into()),
         },
@@ -683,6 +687,9 @@ fn eron_auth_dispatch_and_base_url_override_are_registered() {
     };
     let domain_config =
         ConnectorSpecificConfig::foreign_try_from(grpc_config).expect("credential conversion");
+    let payout_auth = EronAuth::try_from(&domain_config).expect("payout auth");
+    assert_eq!(payout_auth.pass, Secret::new("passphrase".into()));
+    assert!(crate::connectors::eron::transformers::EronAuthType::try_from(&domain_config).is_ok());
     let patch = domain_config
         .connector_config_override_patch()
         .expect("base URL override");

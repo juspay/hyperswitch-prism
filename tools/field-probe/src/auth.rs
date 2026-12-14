@@ -901,7 +901,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             merchant_id: k(),
             base_url: None,
         },
-        ConnectorEnum::D24 => ConnectorSpecificConfig::D24 {
+        ConnectorEnum::Eron => ConnectorSpecificConfig::Eron {
             api_key: k(),
             key1: k(),
             api_secret: k(),
@@ -955,12 +955,6 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
         ConnectorEnum::Ipay => ConnectorSpecificConfig::Ipay {
             username: u(),
             password: p(),
-            base_url: None,
-        },
-        ConnectorEnum::Eron => ConnectorSpecificConfig::Eron {
-            api_key: k(),
-            passphrase: p(),
-            api_secret: s(),
             base_url: None,
         },
     }

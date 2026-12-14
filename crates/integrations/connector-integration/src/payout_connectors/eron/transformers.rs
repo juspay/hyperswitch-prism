@@ -39,13 +39,13 @@ impl TryFrom<&ConnectorSpecificConfig> for EronAuth {
         match config {
             ConnectorSpecificConfig::Eron {
                 api_key,
-                passphrase,
+                key1,
                 api_secret,
                 ..
             } => {
                 for (value, field) in [
                     (api_key, "eron.api_key"),
-                    (passphrase, "eron.passphrase"),
+                    (key1, "eron.key1"),
                     (api_secret, "eron.api_secret"),
                 ] {
                     if value.peek().trim().is_empty() {
@@ -54,7 +54,7 @@ impl TryFrom<&ConnectorSpecificConfig> for EronAuth {
                 }
                 Ok(Self {
                     login: api_key.clone(),
-                    pass: passphrase.clone(),
+                    pass: key1.clone(),
                     secret: api_secret.clone(),
                 })
             }

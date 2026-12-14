@@ -726,12 +726,6 @@ pub enum ConnectorSpecificConfig {
         tariff_id: Secret<String>,
         base_url: Option<String>,
     },
-    Eron {
-        api_key: Secret<String>,
-        passphrase: Secret<String>,
-        api_secret: Secret<String>,
-        base_url: Option<String>,
-    },
     Nuvei {
         merchant_id: Secret<String>,
         merchant_site_id: Secret<String>,
@@ -1147,7 +1141,7 @@ pub enum ConnectorSpecificConfig {
         key1: Secret<String>,
         base_url: Option<String>,
     },
-    D24 {
+    Eron {
         api_key: Secret<String>,
         key1: Secret<String>,
         api_secret: Secret<String>,
@@ -1479,11 +1473,6 @@ impl ConnectorSpecificConfig {
                 payment_access_key,
                 tariff_id
             },
-            Eron {
-                api_key,
-                passphrase,
-                api_secret
-            },
             Nuvei {
                 merchant_id,
                 merchant_site_id,
@@ -1679,7 +1668,7 @@ impl ConnectorSpecificConfig {
                 password,
                 merchant_id
             },
-            D24 {
+            Eron {
                 api_key,
                 key1,
                 api_secret
@@ -2055,11 +2044,6 @@ impl ConnectorSpecificConfig {
                     payment_access_key,
                     tariff_id
                 },
-                Eron {
-                    api_key,
-                    passphrase,
-                    api_secret
-                },
                 Nuvei {
                     merchant_id,
                     merchant_site_id,
@@ -2263,7 +2247,7 @@ impl ConnectorSpecificConfig {
                     password,
                     merchant_id
                 },
-                D24 {
+                Eron {
                     api_key,
                     key1,
                     api_secret
@@ -2600,12 +2584,6 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 payment_access_key: novalnet.payment_access_key.ok_or_else(err)?,
                 tariff_id: novalnet.tariff_id.ok_or_else(err)?,
                 base_url: novalnet.base_url,
-            }),
-            AuthType::Eron(eron) => Ok(Self::Eron {
-                api_key: eron.api_key.ok_or_else(err)?,
-                passphrase: eron.passphrase.ok_or_else(err)?,
-                api_secret: eron.api_secret.ok_or_else(err)?,
-                base_url: eron.base_url,
             }),
             AuthType::Nuvei(nuvei) => Ok(Self::Nuvei {
                 merchant_id: nuvei.merchant_id.ok_or_else(err)?,
@@ -3099,11 +3077,11 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 key1: paynearme.key1.ok_or_else(err)?,
                 base_url: paynearme.base_url,
             }),
-            AuthType::D24(d24) => Ok(Self::D24 {
-                api_key: d24.api_key.ok_or_else(err)?,
-                key1: d24.key1.ok_or_else(err)?,
-                api_secret: d24.api_secret.ok_or_else(err)?,
-                base_url: d24.base_url,
+            AuthType::Eron(eron) => Ok(Self::Eron {
+                api_key: eron.api_key.ok_or_else(err)?,
+                key1: eron.key1.ok_or_else(err)?,
+                api_secret: eron.api_secret.ok_or_else(err)?,
+                base_url: eron.base_url,
             }),
             AuthType::ElavonPg(elavon_pg) => Ok(Self::ElavonPg {
                 api_key: elavon_pg.api_key.ok_or_else(err)?,
@@ -4035,19 +4013,6 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
-                ConnectorEnum::Eron => match auth {
-                    ConnectorAuthType::SignatureKey {
-                        api_key,
-                        key1,
-                        api_secret,
-                    } => Ok(Self::Eron {
-                        api_key: api_key.clone(),
-                        passphrase: key1.clone(),
-                        api_secret: api_secret.clone(),
-                        base_url: None,
-                    }),
-                    _ => Err(err().into()),
-                },
                 ConnectorEnum::Nuvei => match auth {
                     ConnectorAuthType::SignatureKey {
                         api_key,
@@ -4621,12 +4586,12 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
-                ConnectorEnum::D24 => match auth {
+                ConnectorEnum::Eron => match auth {
                     ConnectorAuthType::SignatureKey {
                         api_key,
                         key1,
                         api_secret,
-                    } => Ok(Self::D24 {
+                    } => Ok(Self::Eron {
                         api_key: api_key.clone(),
                         key1: key1.clone(),
                         api_secret: api_secret.clone(),
@@ -4942,7 +4907,7 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         api_secret,
                     } => Ok(Self::Eron {
                         api_key: api_key.clone(),
-                        passphrase: key1.clone(),
+                        key1: key1.clone(),
                         api_secret: api_secret.clone(),
                         base_url: None,
                     }),

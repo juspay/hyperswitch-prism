@@ -554,6 +554,16 @@ impl PaypalCardStoredCredential {
         }
     }
 
+    /// Customer-present charge that saves the card for later merchant-initiated charges.
+    fn customer_initiated_first() -> Self {
+        Self {
+            payment_initiator: PaypalPaymentInitiator::Customer,
+            payment_type: PaypalStoredPaymentType::Unscheduled,
+            usage: PaypalStoredCredentialUsage::First,
+            previous_network_transaction_reference: None,
+        }
+    }
+
     fn merchant_initiated(
         mit_category: Option<common_enums::MitCategory>,
         previous_network_transaction_reference: Option<PaypalPreviousNetworkTransactionReference>,
@@ -596,6 +606,7 @@ pub enum PaypalStoredPaymentType {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum PaypalStoredCredentialUsage {
+    First,
     Subsequent,
 }
 
@@ -821,10 +832,7 @@ pub struct ApplePayDecryptedToken {
     pub transaction_amount: OrderAmount,
     // Required by PayPal for customer-initiated payments.
     // This is the deviceManufacturerIdentifier from Apple's decrypted token.
-    // UCS domain_types does not currently carry this field through the gRPC layer,
-    // so we use the well-known Apple Pay identifier. A future improvement would
-    // thread the real value from ApplePayDecryptedData.
-    pub device_manufacturer_id: String,
+    pub device_manufacturer_id: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -850,8 +858,6 @@ pub enum GooglePayPaymentMethod {
 
 #[derive(Debug, Serialize)]
 pub struct GooglePayDecryptedToken {
-    pub message_id: String,
-    pub message_expiration: String,
     pub payment_method: GooglePayPaymentMethod,
     pub authentication_method: common_enums::GooglePayAuthMethod,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1430,13 +1436,12 @@ fn build_paypal_apple_pay_source<
                 currency_code: currency,
                 value: amount_value,
             },
-            // TODO(#1149): Hardcoded fallback — `deviceManufacturerIdentifier` from Apple's
-            // decrypted token is not currently propagated through the UCS proto / domain_types.
-            // This works in sandbox but will cause failures in production where PayPal validates
-            // the field. Fix requires adding the field to `ApplePayDecryptedData` in
-            // payment_methods.proto, domain_types, and the HS decryption path.
-            // See: https://github.com/juspay/hyperswitch-prism/issues/1149
-            device_manufacturer_id: "040010030273".to_string(),
+            // The identifier from Apple's decrypted token. Callers that do not send it keep
+            // the value from PayPal's sample request, which the sandbox accepts.
+            device_manufacturer_id: apple_pay_decrypted_data
+                .device_manufacturer_identifier
+                .clone()
+                .unwrap_or_else(|| Secret::new("040010030273".to_string())),
         },
     }))
 }
@@ -1680,14 +1685,22 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 }),
                         }),
                         network_token: None,
-                        // A saved card charged with the customer present (Hyperswitch sends
-                        // the vaulted card through Authorize); a card being saved now is not
-                        // a repeat.
-                        stored_credential: (item.router_data.request.is_stored_credential
-                            == Some(true)
-                            && item.router_data.request.setup_future_usage
-                                != Some(common_enums::FutureUsage::OffSession))
-                        .then(PaypalCardStoredCredential::customer_initiated_repeat),
+                        // A card being saved now is the first of the series; a saved card
+                        // charged with the customer present (Hyperswitch sends the vaulted
+                        // card through Authorize) is a repeat.
+                        stored_credential: match (
+                            item.router_data.request.setup_future_usage,
+                            item.router_data.request.is_stored_credential,
+                        ) {
+                            (Some(common_enums::FutureUsage::OffSession), Some(true)) => None,
+                            (Some(common_enums::FutureUsage::OffSession), _) => {
+                                Some(PaypalCardStoredCredential::customer_initiated_first())
+                            }
+                            (_, Some(true)) => {
+                                Some(PaypalCardStoredCredential::customer_initiated_repeat())
+                            }
+                            _ => None,
+                        },
                     }),
                 )));
 
@@ -1831,11 +1844,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 verification: ThreeDsMethod { method },
                             },
                             decrypted_token: GooglePayDecryptedToken {
-                                message_id: common_utils::fp_utils::generate_uuid_v4(),
-                                // TODO: message_expiration is hardcoded because HS does not currently
-                                // forward this field from the decrypted GPay payload through the gRPC
-                                // interface. Tracked in https://github.com/juspay/hyperswitch/issues/11684
-                                message_expiration: "9999999999999".to_string(),
+                                // `message_id` and `message_expiration` are not in the decrypted
+                                // payload the caller sends; PayPal accepts the token without them.
                                 payment_method: GooglePayPaymentMethod::Card,
                                 authentication_method,
                                 cryptogram: decrypted_data.cryptogram.clone(),
@@ -2970,13 +2980,10 @@ impl TryFrom<ResponseRouterData<PaypalRedirectResponse, Self>>
             },
             response: Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
-                redirection_data: Some(Box::new(RedirectForm::from((
-                    link.ok_or(crate::utils::response_handling_fail_for_connector(
-                        item.http_code,
-                        "paypal",
-                    ))?,
-                    Method::Get,
-                )))),
+                // An order only carries a payer-action link while it is waiting on the payer.
+                // Once the payer finishes (e.g. a wallet 3DS order moves to APPROVED), PayPal
+                // drops the link, so its absence is a valid state, not a malformed response.
+                redirection_data: link.map(|url| Box::new(RedirectForm::from((url, Method::Get)))),
                 mandate_reference: None,
                 connector_metadata: Some(connector_meta),
                 network_txn_id: None,
