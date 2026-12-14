@@ -1462,6 +1462,18 @@ impl PaymentFlowData {
             .and_then(|billing_address| billing_address.get_optional_full_name())
     }
 
+    /// Resolves the cardholder name: the name on the card, else the billing full name.
+    pub fn get_card_holder_name(
+        &self,
+        card_holder_name: Option<&Secret<String>>,
+    ) -> Result<Secret<String>, Error> {
+        card_holder_name
+            .filter(|name| !name.peek().trim().is_empty())
+            .cloned()
+            .or_else(|| self.get_optional_billing_full_name())
+            .ok_or_else(missing_field_err("card.card_holder_name"))
+    }
+
     pub fn set_order_reference_id(mut self, reference_id: Option<String>) -> Self {
         if reference_id.is_some() && self.reference_id.is_none() {
             self.reference_id = reference_id;
