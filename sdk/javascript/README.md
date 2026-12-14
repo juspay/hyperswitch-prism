@@ -451,6 +451,8 @@ const response = await client.authorize(request, {
 });
 ```
 
+`responseTimeoutMs` applies to the current request, even when the client reuses a pool. It bounds the response-header wait and the interval between body chunks; `totalTimeoutMs` still bounds the entire request.
+
 ### Connection Pooling
 
 Create the client once and reuse it:

@@ -155,6 +155,21 @@ export async function execute(
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), totalTimeout);
 
+  const responseTimeout = options.responseTimeoutMs ?? Defaults.RESPONSE_TIMEOUT_MS;
+  // The pool is shared by potentially concurrent calls. Set response timers
+  // on the dispatch, not the connection pool that the first caller created.
+  const requestDispatcher = dispatcher && {
+    dispatch(
+      requestOptions: Dispatcher.DispatchOptions,
+      handler: Dispatcher.DispatchHandlers
+    ) {
+      return dispatcher.dispatch(
+        { ...requestOptions, headersTimeout: responseTimeout, bodyTimeout: responseTimeout },
+        handler
+      );
+    },
+  };
+
   const startTime = Date.now();
 
   try {
@@ -165,7 +180,7 @@ export async function execute(
       redirect: "manual",
       signal: controller.signal,
       // @ts-ignore
-      dispatcher,
+      dispatcher: requestDispatcher,
     });
 
     const responseHeaders: Record<string, string> = {};
