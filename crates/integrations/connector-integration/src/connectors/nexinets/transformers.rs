@@ -452,7 +452,11 @@ fn get_wallet_details<
         | WalletData::PayhereRedirect {}
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
-        | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+        | WalletData::Neteller(_)
+        | WalletData::Paypay(_)
+        | WalletData::Naverpay(_)
+        | WalletData::TruemoneyWallet(_)
+        | WalletData::RabbitLinePay(_) => Err(IntegrationError::NotImplemented(
             utils::get_unimplemented_payment_method_error_message("nexinets"),
             Default::default(),
         ))?,

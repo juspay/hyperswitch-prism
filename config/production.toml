@@ -32,6 +32,7 @@ bypass_hosts = ["localhost", "local"]
 bypass_urls = ["localhost", "local"]
 
 [connectors]
+pingpong.base_url = "https://acquirer-payment.pingpongx.com"
 # fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host
 fire.base_url = "https://api.fire.com"
 fire.secondary_base_url = "https://securebankpay.com"

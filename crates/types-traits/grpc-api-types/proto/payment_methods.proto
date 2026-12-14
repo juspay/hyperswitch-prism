@@ -116,6 +116,10 @@ message PaymentMethod {
     PayhereRedirectWallet payhere_redirect = 189;        // PayHere redirect wallet
     BoostRedirectWallet boost_redirect = 194;            // Axiata Boost
     AliPayPlusRedirectWallet ali_pay_plus_redirect = 195; // Alipay+ hosted checkout
+    PaypayRedirectWallet paypay_redirect = 196;          // PayPay
+    NaverpayRedirectWallet naverpay_redirect = 197;      // Naver Pay
+    TruemoneyRedirectWallet truemoney_wallet_redirect = 198; // TrueMoney Wallet
+    RabbitLinePayRedirectWallet rabbit_line_pay_redirect = 199;    // Rabbit LINE Pay
 
     // --- DEPRECATED REDIRECT WALLETS ---
     RevolutPayWallet revolut_pay = 181;                   // Revolut Pay
@@ -775,6 +779,26 @@ message SkrillRedirectWallet {
 // Neteller Redirect - Digital wallet for online payments
 message NetellerRedirectWallet {
   // Consumer email is sourced from billing details.
+}
+
+// PayPay Redirect - Japanese QR/redirect wallet
+message PaypayRedirectWallet {
+  // Fields will be added as needed for PayPay integration
+}
+
+// Naver Pay Redirect - South Korean wallet
+message NaverpayRedirectWallet {
+  // Fields will be added as needed for Naver Pay integration
+}
+
+// TrueMoney Wallet Redirect - Thai wallet
+message TruemoneyRedirectWallet {
+  // Fields will be added as needed for TrueMoney Wallet integration
+}
+
+// Rabbit LINE Pay Redirect - Thai wallet
+message RabbitLinePayRedirectWallet {
+  // Fields will be added as needed for Rabbit LINE Pay integration
 }
 
 // Paysera Redirect - European digital wallet and payment service

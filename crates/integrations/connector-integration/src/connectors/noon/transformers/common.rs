@@ -446,7 +446,11 @@ pub(crate) fn build_noon_payment_data<
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
-            | WalletData::Neteller(_) => Err(noon_payment_method_not_supported(
+            | WalletData::Neteller(_)
+            | WalletData::Paypay(_)
+            | WalletData::Naverpay(_)
+            | WalletData::TruemoneyWallet(_)
+            | WalletData::RabbitLinePay(_) => Err(noon_payment_method_not_supported(
                 PaymentMethodDataType::from(payment_method_data.clone()),
             )),
         },

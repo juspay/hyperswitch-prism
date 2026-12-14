@@ -1646,6 +1646,10 @@ pub enum PaymentMethodType {
     IndonesianBankTransfer,
     Skrill,
     Neteller,
+    Paypay,
+    Naverpay,
+    TruemoneyWallet,
+    RabbitLinePay,
     Boost,
     Paysera,
     Paymaya,
@@ -1671,6 +1675,10 @@ impl PaymentMethodType {
             Self::KakaoPay => "Kakao Pay".to_string(),
             Self::GoPay => "GoPay".to_string(),
             Self::Gcash => "GCash".to_string(),
+            Self::Paypay => "PayPay".to_string(),
+            Self::Naverpay => "Naver Pay".to_string(),
+            Self::TruemoneyWallet => "TrueMoney Wallet".to_string(),
+            Self::RabbitLinePay => "Rabbit LINE Pay".to_string(),
             _ => format!("{self:?}"),
         }
     }

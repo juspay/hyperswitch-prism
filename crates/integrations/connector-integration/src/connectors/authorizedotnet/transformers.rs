@@ -522,7 +522,11 @@ impl<T: PaymentMethodDataTypes> TryFrom<&WalletData> for PaymentDetails<T> {
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
-            | WalletData::Neteller(_) => {
+            | WalletData::Neteller(_)
+            | WalletData::Paypay(_)
+            | WalletData::Naverpay(_)
+            | WalletData::TruemoneyWallet(_)
+            | WalletData::RabbitLinePay(_) => {
                 Err(error_stack::report!(IntegrationError::NotImplemented(
                     get_unimplemented_payment_method_error_message("authorizedotnet"),
                     Default::default(),
@@ -638,7 +642,11 @@ fn get_decrypted_wallet_card(
         | WalletData::PayhereRedirect {}
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
-        | WalletData::Neteller(_) => Ok(None),
+        | WalletData::Neteller(_)
+        | WalletData::Paypay(_)
+        | WalletData::Naverpay(_)
+        | WalletData::TruemoneyWallet(_)
+        | WalletData::RabbitLinePay(_) => Ok(None),
     }
 }
 

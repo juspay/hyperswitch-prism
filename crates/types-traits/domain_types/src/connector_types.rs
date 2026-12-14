@@ -185,6 +185,7 @@ pub enum ConnectorEnum {
     Fire,
     Kgp,
     Ipay,
+    Pingpong,
 }
 
 // snake case for enum variants
@@ -4690,6 +4691,10 @@ impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for PaymentMethodData
                 }
                 payment_method_data::WalletData::Skrill(_) => Self::Skrill,
                 payment_method_data::WalletData::Neteller(_) => Self::Neteller,
+                payment_method_data::WalletData::Paypay(_) => Self::Paypay,
+                payment_method_data::WalletData::Naverpay(_) => Self::Naverpay,
+                payment_method_data::WalletData::TruemoneyWallet(_) => Self::TruemoneyWallet,
+                payment_method_data::WalletData::RabbitLinePay(_) => Self::RabbitLinePay,
             },
             PaymentMethodData::PayLater(pay_later_data) => match pay_later_data {
                 payment_method_data::PayLaterData::KlarnaRedirect { .. } => Self::KlarnaRedirect,
@@ -6785,6 +6790,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Fire(_) => Ok(Self::Payment(ConnectorEnum::Fire)),
             AuthType::Kgp(_) => Ok(Self::Payment(ConnectorEnum::Kgp)),
             AuthType::Ipay(_) => Ok(Self::Payment(ConnectorEnum::Ipay)),
+            AuthType::Pingpong(_) => Ok(Self::Payment(ConnectorEnum::Pingpong)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),
             AuthType::TsysTransit(_) => Ok(Self::Payment(ConnectorEnum::TsysTransit)),
             AuthType::GlobalpaymentsRealex(_) => {

@@ -957,5 +957,12 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             password: p(),
             base_url: None,
         },
+        ConnectorEnum::Pingpong => ConnectorSpecificConfig::Pingpong {
+            acc_id: id(),
+            client_id: k(),
+            secret_salt: s(),
+            base_url: None,
+        },
+
     }
 }

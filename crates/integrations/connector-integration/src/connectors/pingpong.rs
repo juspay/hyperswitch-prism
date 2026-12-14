@@ -1,0 +1,760 @@
+pub mod transformers;
+
+use std::fmt::Debug;
+
+use common_enums::CurrencyUnit;
+use common_utils::{errors::CustomResult, events, ext_traits::ByteSliceExt};
+use domain_types::{
+    connector_flow::{Authorize, Capture, PSync, RSync, Refund, Void},
+    connector_types::{
+        ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentVoidData,
+        PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData,
+        PaymentsSyncData, RawConnectorStatus, RefundFlowData, RefundSyncData,
+        RefundWebhookDetailsResponse, RefundsData, RefundsResponseData,
+        RequestDetails, ResponseId, WebhookDetailsResponse, WebhookResourceReference,
+    },
+    errors,
+    payment_method_data::PaymentMethodDataTypes,
+    router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
+    router_data_v2::RouterDataV2,
+    router_response_types::Response,
+    types::Connectors,
+};
+use error_stack::ResultExt;
+use hyperswitch_masking::Maskable;
+use interfaces::{
+    api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2, connector_types,
+    decode::BodyDecoding,
+};
+use serde::Serialize;
+use transformers as pingpong;
+
+use crate::{connectors::macros, types::ResponseRouterData, with_error_response_body};
+
+use transformers::{
+    PingpongCaptureRequest, PingpongCaptureResponse, PingpongPaymentQueryRequest,
+    PingpongPaymentQueryResponse, PingpongRefundQueryRequest, PingpongRefundQueryResponse,
+    PingpongRefundRequest, PingpongRefundResponse, PingpongUnifiedPayRequest,
+    PingpongUnifiedPayResponse, PingpongVoidRequest, PingpongVoidResponse,
+};
+
+// =============================================================================
+// PREREQUISITES
+// =============================================================================
+// `create_all_prerequisites!` emits the `Pingpong<T>` connector struct, the
+// `PingpongRouterData` wrapper, and the per-flow `BridgeRequestResponse` impls.
+// It owns the struct - do NOT also hand-declare `pub struct Pingpong<T>`.
+//
+// Per-flow request/response type names must be unique: the macro stamps a
+// `Templating` marker struct per name, so even a shared envelope shape needs a
+// distinct alias per flow (e.g. `PingpongCaptureRequest`).
+macros::create_all_prerequisites!(
+    connector_name: Pingpong,
+    generic_type: T,
+    api: [
+        (
+            flow: Authorize,
+            request_body: PingpongUnifiedPayRequest,
+            response_body: PingpongUnifiedPayResponse,
+            router_data: RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ),
+        (
+            flow: PSync,
+            request_body: PingpongPaymentQueryRequest,
+            response_body: PingpongPaymentQueryResponse,
+            router_data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+        ),
+        (
+            flow: Capture,
+            request_body: PingpongCaptureRequest,
+            response_body: PingpongCaptureResponse,
+            router_data: RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ),
+        (
+            flow: Void,
+            request_body: PingpongVoidRequest,
+            response_body: PingpongVoidResponse,
+            router_data: RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ),
+        (
+            flow: Refund,
+            request_body: PingpongRefundRequest,
+            response_body: PingpongRefundResponse,
+            router_data: RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
+        ),
+        (
+            flow: RSync,
+            request_body: PingpongRefundQueryRequest,
+            response_body: PingpongRefundQueryResponse,
+            router_data: RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+        )
+    ],
+    amount_converters: [],
+    member_functions: {
+        pub fn build_headers<F, FCD, Req, Res>(
+            &self,
+            req: &RouterDataV2<F, FCD, Req, Res>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            // PingPong signs the payload (SignatureKey). There is NO Authorization
+            // header; `get_auth_header` returns empty after resolving credentials so
+            // a missing credential still fails loudly.
+            let mut header = vec![(
+                "Content-Type".to_string(),
+                self.common_get_content_type().to_string().into(),
+            )];
+            let mut auth_header = self.get_auth_header(&req.connector_config)?;
+            header.append(&mut auth_header);
+            Ok(header)
+        }
+
+        pub fn connector_base_url_payments<'a, F, Req, Res>(
+            &self,
+            req: &'a RouterDataV2<F, PaymentFlowData, Req, Res>,
+        ) -> &'a str {
+            req.resource_common_data.connectors.pingpong.base_url.as_ref()
+        }
+
+        pub fn connector_base_url_refunds<'a, F, Req, Res>(
+            &self,
+            req: &'a RouterDataV2<F, RefundFlowData, Req, Res>,
+        ) -> &'a str {
+            req.resource_common_data.connectors.pingpong.base_url.as_ref()
+        }
+    }
+);
+
+// Amounts are decimal major-unit strings ("10.00" / "100.000000"). Endpoint-
+// specific precision (void 2dp, responses 6dp) is handled per-endpoint in the
+// transformers; the wrapper type is StringMajorUnit / Base.
+macros::create_amount_converter_wrapper!(connector_name: Pingpong, amount_type: StringMajorUnit);
+
+// =============================================================================
+// CONNECTOR COMMON IMPLEMENTATION
+// =============================================================================
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> ConnectorCommon
+    for Pingpong<T>
+{
+    fn id(&self) -> &'static str {
+        "pingpong"
+    }
+
+    // Wire amounts are decimal major-unit strings. See the converter above.
+    fn get_currency_unit(&self) -> CurrencyUnit {
+        CurrencyUnit::Base
+    }
+
+    fn common_get_content_type(&self) -> &'static str {
+        "application/json"
+    }
+
+    fn base_url<'a>(&self, connectors: &'a Connectors) -> &'a str {
+        connectors.pingpong.base_url.as_ref()
+    }
+
+    // PingPong signs the payload (SignatureKey); there is NO Authorization header.
+    // Still resolve credentials here so a missing credential fails loudly.
+    fn get_auth_header(
+        &self,
+        auth_type: &ConnectorSpecificConfig,
+    ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+        let _auth = pingpong::PingpongAuthType::try_from(auth_type).change_context(
+            errors::IntegrationError::FailedToObtainAuthType {
+                context: Default::default(),
+            },
+        )?;
+        Ok(vec![])
+    }
+
+    fn build_error_response(
+        &self,
+        res: Response,
+        event_builder: Option<&mut events::Event>,
+        _connector_config: &ConnectorSpecificConfig,
+    ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+        // Outer envelope: {code, description, sign, signType, accId, clientId, bizContent}.
+        // bizContent may be a JSON string OR an object; parse it loosely so either
+        // encoding still yields the inner error detail when present.
+        let response: pingpong::PingpongErrorResponse = res
+            .response
+            .parse_struct("PingpongErrorResponse")
+            .change_context(crate::utils::response_deserialization_fail(
+                res.status_code,
+                "pingpong: error body did not match the documented error shape",
+            ))?;
+
+        with_error_response_body!(event_builder, response);
+
+        // Shared by every flow (Authorize, PSync, Capture, Void, Refund, RSync).
+        // Only classify a terminal attempt_status for codes the vendor documents
+        // as final; otherwise leave None so the framework does not force a
+        // CHARGED payment to FAILURE on a transient query error (see flywire/noon).
+        let attempt_status: Option<FlowStatus> = match response.code.as_deref() {
+            Some(pingpong::response_code::INTERNAL_ERROR)
+            | Some(pingpong::response_code::NO_PAYMENT_CHANNEL) => {
+                Some(FlowStatus::Payment(common_enums::AttemptStatus::Failure))
+            }
+            _ => None,
+        };
+
+        let (code, message) = response.error_code_and_message();
+
+        Ok(ErrorResponse {
+            status_code: res.status_code,
+            code,
+            message,
+            reason: response.reason(),
+            attempt_status,
+            typed_connector_response: macros::serialize_typed_connector_payload(
+                &response,
+                "typed_connector_response",
+            ),
+            ..Default::default()
+        })
+    }
+}
+
+// =============================================================================
+// BODY DECODING IMPLEMENTATION
+// =============================================================================
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> BodyDecoding
+    for Pingpong<T>
+{
+}
+
+// =============================================================================
+// FLOW IMPLEMENTATIONS
+// =============================================================================
+
+// ===== Authorize: POST /v4/payment/unifiedPay =====
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentAuthorizeV2<T> for Pingpong<T>
+{
+}
+
+// ===== PSync: POST /v4/payment/query =====
+// PingPong's query accepts either `transactionId` (connector transaction id)
+// or `merchantTransactionId` (UCS connector_request_reference_id). Both are
+// valid lookup keys, so the reference-id pre-flight must not require the
+// connector transaction id — a merchant-reference-only sync is legal and is
+// what we fall back to when the attempt has not yet been linked to a
+// `transactionId`.
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentSyncV2 for Pingpong<T>
+{
+    fn validate_psync_reference_id(
+        &self,
+        _data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), errors::IntegrationError> {
+        // Defer reference validation to PSync request construction
+        // (`resolve_query_keys`), which rejects the neither-key case.
+        Ok(())
+    }
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Pingpong,
+    curl_request: Json(PingpongUnifiedPayRequest),
+    curl_response: PingpongUnifiedPayResponse,
+    flow_name: Authorize,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsAuthorizeData<T>,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(format!(
+                "{}{}",
+                self.connector_base_url_payments(req),
+                pingpong::UNIFIED_PAY_PATH
+            ))
+        }
+    }
+);
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Pingpong,
+    curl_request: Json(PingpongPaymentQueryRequest),
+    curl_response: PingpongPaymentQueryResponse,
+    flow_name: PSync,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsSyncData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(format!(
+                "{}{}",
+                self.connector_base_url_payments(req),
+                pingpong::PAYMENT_QUERY_PATH
+            ))
+        }
+    }
+);
+
+// ===== Capture: POST /v4/payment/capture =====
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentCapture for Pingpong<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Pingpong,
+    curl_request: Json(PingpongCaptureRequest),
+    curl_response: PingpongCaptureResponse,
+    flow_name: Capture,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsCaptureData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(format!(
+                "{}{}",
+                self.connector_base_url_payments(req),
+                pingpong::CAPTURE_PATH
+            ))
+        }
+    }
+);
+
+// ===== Void: POST /v4/payment/void =====
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentVoidV2 for Pingpong<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Pingpong,
+    curl_request: Json(PingpongVoidRequest),
+    curl_response: PingpongVoidResponse,
+    flow_name: Void,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentVoidData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(format!(
+                "{}{}",
+                self.connector_base_url_payments(req),
+                pingpong::VOID_PATH
+            ))
+        }
+    }
+);
+
+// ===== Refund: POST /v4/payment/refund =====
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> connector_types::RefundV2
+    for Pingpong<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Pingpong,
+    curl_request: Json(PingpongRefundRequest),
+    curl_response: PingpongRefundResponse,
+    flow_name: Refund,
+    resource_common_data: RefundFlowData,
+    flow_request: RefundsData,
+    flow_response: RefundsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(format!(
+                "{}{}",
+                self.connector_base_url_refunds(req),
+                pingpong::REFUND_PATH
+            ))
+        }
+    }
+);
+
+// ===== RSync: POST /v4/refund/query =====
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::RefundSyncV2 for Pingpong<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Pingpong,
+    curl_request: Json(PingpongRefundQueryRequest),
+    curl_response: PingpongRefundQueryResponse,
+    flow_name: RSync,
+    resource_common_data: RefundFlowData,
+    flow_request: RefundSyncData,
+    flow_response: RefundsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(format!(
+                "{}{}",
+                self.connector_base_url_refunds(req),
+                pingpong::REFUND_QUERY_PATH
+            ))
+        }
+    }
+);
+
+// =============================================================================
+// DYNAMICALLY GENERATED IMPLEMENTATIONS
+// =============================================================================
+// `macro_connector_flow_status_impls!` emits both the marker-trait impl and a
+// stub `ConnectorIntegrationV2` impl per flow listed below. Each stub's
+// `get_url` returns `IntegrationError::connector_flow_not_implemented(...)`.
+//
+// To implement a flow:
+//   1. Remove that flow's name from the `not_implemented` list below.
+//   2. Add a manual marker-trait impl. `PaymentSyncV2` is the exception: it has
+//      a required `validate_psync_reference_id` method (usually
+//      `connector_types::validate_psync_connector_transaction_id(data)`).
+//   3. Add a `create_all_prerequisites!` api entry with per-flow unique
+//      request/response type names.
+//   4. Add a `macros::macro_connector_implementation!(...)` block with the
+//      HTTP method and `get_url`/`get_headers`.
+//
+// See crates/integrations/connector-integration/src/connectors/travelhub.rs for
+// a reference implementation that follows this pattern.
+// =============================================================================
+
+// ===== CONNECTOR SERVICE TRAIT IMPLEMENTATION =====
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::ConnectorServiceTrait<T> for Pingpong<T>
+{
+}
+
+// ===== BASE (NON-FLOW) TRAIT IMPLEMENTATIONS =====
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::ValidationTrait for Pingpong<T>
+{
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    interfaces::webhooks::IncomingWebhook for Pingpong<T>
+{
+    // A structurally valid RECHARGE notification. The field-probe
+    // (`get_webhook_sample_body`) uses this to verify webhook handling is real.
+    fn sample_webhook_body(&self) -> &'static [u8] {
+        pingpong::webhooks::SAMPLE_RECHARGE_NOTIFICATION
+    }
+
+    // PingPong signs the notification with the SAME algorithm as every API
+    // response: SHA256(salt + canonicalString(outer fields except `sign`)).
+    // Constant-time, case-insensitive hex comparison (the docs uppercase both
+    // sides; a lowercase-hex sender still verifies). Uses the webhook secret
+    // (the signing salt).
+    fn verify_webhook_source(
+        &self,
+        request: RequestDetails,
+        connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<bool, error_stack::Report<errors::WebhookError>> {
+        pingpong::webhooks::verify_webhook_source(&request, connector_webhook_secret)
+    }
+
+    // Stateless (ParseEvent phase): decode + classify, no secrets.
+    fn get_event_type(
+        &self,
+        request: RequestDetails,
+    ) -> Result<EventType, error_stack::Report<errors::WebhookError>> {
+        let classified = pingpong::webhooks::classify_notification(&request.body)?;
+        Ok(pingpong::webhooks::event_type(&classified.kind))
+    }
+
+    // Stateless (ParseEvent phase): typed resource reference for the caller's
+    // lookup. The default `Ok(None)` is a silent failure — overridden.
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Option<WebhookResourceReference>, error_stack::Report<errors::WebhookError>> {
+        let classified = pingpong::webhooks::classify_notification(&request.body)?;
+        let reference = match &classified.kind {
+            pingpong::webhooks::PingpongNotificationKind::Payment(n) => {
+                Some(pingpong::webhooks::payment_webhook_reference(n))
+            }
+            pingpong::webhooks::PingpongNotificationKind::Refund(n) => {
+                Some(pingpong::webhooks::refund_webhook_reference(n))
+            }
+            // Capture and void notifications describe payment-flow operations;
+            // the parent payment is the lookup key.
+            pingpong::webhooks::PingpongNotificationKind::Capture(n) => {
+                Some(WebhookResourceReference::Payment(PaymentWebhookReference {
+                    connector_transaction_id: n.transaction_id.clone(),
+                    merchant_transaction_id: n.merchant_transaction_id.clone(),
+                    connector_preprocessing_id: None,
+                }))
+            }
+            pingpong::webhooks::PingpongNotificationKind::Void(n) => {
+                Some(WebhookResourceReference::Payment(PaymentWebhookReference {
+                    connector_transaction_id: n.transaction_id.clone(),
+                    merchant_transaction_id: n.merchant_transaction_id.clone(),
+                    connector_preprocessing_id: None,
+                }))
+            }
+        };
+        Ok(reference)
+    }
+
+    // HandleEvent phase: payment-class notifications (RECHARGE, CAPTURE, VOID).
+    fn process_payment_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+        _event_context: Option<EventContext>,
+    ) -> Result<WebhookDetailsResponse, error_stack::Report<errors::WebhookError>> {
+        let classified = pingpong::webhooks::classify_notification(&request.body)?;
+
+        let (resource_id, status, raw_status): (
+            Option<ResponseId>,
+            common_enums::AttemptStatus,
+            Option<String>,
+        ) = match &classified.kind {
+            pingpong::webhooks::PingpongNotificationKind::Payment(n) => (
+                n.transaction_id
+                    .clone()
+                    .map(ResponseId::ConnectorTransactionId),
+                n.attempt_status(),
+                Some(format!("{:?}", n.status)),
+            ),
+            pingpong::webhooks::PingpongNotificationKind::Capture(n) => (
+                n.transaction_id
+                    .clone()
+                    .map(ResponseId::ConnectorTransactionId),
+                n.attempt_status(),
+                Some(format!("{:?}", n.status)),
+            ),
+            pingpong::webhooks::PingpongNotificationKind::Void(n) => (
+                n.transaction_id
+                    .clone()
+                    .map(ResponseId::ConnectorTransactionId),
+                n.attempt_status(),
+                Some(format!("{:?}", n.status)),
+            ),
+            pingpong::webhooks::PingpongNotificationKind::Refund(_) => {
+                // Wrong fan-out: the caller routed a refund notification here.
+                return Err(error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed)
+                    .attach_printable(
+                        "PingPong REFUND notification routed to process_payment_webhook",
+                    ));
+            }
+        };
+
+        Ok(WebhookDetailsResponse {
+            raw_connector_status: raw_status.map(|code| RawConnectorStatus {
+                code: Some(code),
+                message: None,
+                reason: None,
+            }),
+            amount: None,
+            resource_id,
+            status,
+            connector_response_reference_id: None,
+            connector_request_reference_id: None,
+            mandate_reference: None,
+            error_code: None,
+            error_message: None,
+            error_reason: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
+            status_code: 200,
+            response_headers: None,
+            captured_money: None,
+            network_txn_id: None,
+            payment_method_update: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+        })
+    }
+
+    // HandleEvent phase: refund notifications (REFUND).
+    fn process_refund_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<RefundWebhookDetailsResponse, error_stack::Report<errors::WebhookError>> {
+        let classified = pingpong::webhooks::classify_notification(&request.body)?;
+
+        let pingpong::webhooks::PingpongNotificationKind::Refund(n) = &classified.kind else {
+            return Err(error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed)
+                .attach_printable(
+                    "PingPong non-refund notification routed to process_refund_webhook",
+                ));
+        };
+
+        Ok(RefundWebhookDetailsResponse {
+            raw_connector_status: Some(RawConnectorStatus {
+                code: Some(format!("{:?}", n.status)),
+                message: None,
+                reason: None,
+            }),
+            connector_refund_id: n.refund_id.clone().or(n.merchant_refund_id.clone()),
+            merchant_transaction_id: n.merchant_transaction_id.clone(),
+            status: n.refund_status(),
+            connector_response_reference_id: n.merchant_refund_id.clone(),
+            error_code: None,
+            error_message: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
+            status_code: 200,
+            response_headers: None,
+        })
+    }
+
+    // HandleEvent phase: surfaced as `typed_connector_response`.
+    fn get_webhook_resource_object(
+        &self,
+        request: RequestDetails,
+    ) -> Result<
+        Box<dyn hyperswitch_masking::ErasedMaskSerialize>,
+        error_stack::Report<errors::WebhookError>,
+    > {
+        let classified = pingpong::webhooks::classify_notification(&request.body)?;
+        Ok(Box::new(classified.kind))
+    }
+
+    // Ack contract (current vendor docs): 2xx + body `OK`
+    // (`text/plain; charset=UTF-8`); failure = non-2xx or 2xx + `FAIL`.
+    fn get_webhook_api_response(
+        &self,
+        _request: RequestDetails,
+        _error_kind: Option<interfaces::webhooks::IncomingWebhookFlowError>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<interfaces::api::EventAckResponse, error_stack::Report<errors::WebhookError>> {
+        Ok(interfaces::api::EventAckResponse {
+            status_code: 200,
+            headers: vec![(
+                "Content-Type".to_string(),
+                "text/plain; charset=UTF-8".to_string(),
+            )],
+            body: Some(b"OK".to_vec()),
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::VerifyRedirectResponse for Pingpong<T>
+{
+}
+
+// ===== SOURCE VERIFICATION IMPLEMENTATION =====
+// `VerifyRedirectResponse: SourceVerification + BodyDecoding`, so both
+// supertraits must be impl'd. BodyDecoding is above; do not duplicate it.
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    interfaces::verification::SourceVerification for Pingpong<T>
+{
+}
+
+// ===== PAYOUT TRAIT IMPLEMENTATIONS =====
+crate::connectors::macros::macro_connector_payout_implementation!(
+    connector: Pingpong,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize]
+);
+
+// ===== FLOW STATUS IMPLEMENTATIONS =====
+// Authorize, PSync, Capture, Void, Refund and RSync are implemented above and
+// are deliberately absent from this list.
+crate::connectors::macros::macro_connector_flow_status_impls!(
+    connector: Pingpong,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    not_implemented: [
+        Accept,
+        ClientAuthenticationToken,
+        CreateConnectorCustomer,
+        DefendDispute,
+        GetConnectorCustomer,
+        MandateRevoke,
+        Authenticate,
+        IncrementalAuthorization,
+        CreateOrder,
+        PostAuthenticate,
+        PreAuthenticate,
+        PaymentMethodToken,
+        VoidPC,
+        VoidPostRefund,
+        RepeatPayment,
+        ServerAuthenticationToken,
+        ServerSessionAuthenticationToken,
+        SetupMandate,
+        SubmitEvidence
+    ],
+);

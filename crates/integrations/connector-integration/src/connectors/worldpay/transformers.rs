@@ -245,7 +245,11 @@ fn fetch_payment_instrument<
             | WalletDataPaymentMethod::BoostRedirect {}
             | WalletDataPaymentMethod::QwikcilverWalletDirect(_)
             | WalletDataPaymentMethod::Skrill(_)
-            | WalletDataPaymentMethod::Neteller(_) => {
+            | WalletDataPaymentMethod::Neteller(_)
+            | WalletDataPaymentMethod::Paypay(_)
+            | WalletDataPaymentMethod::Naverpay(_)
+            | WalletDataPaymentMethod::TruemoneyWallet(_)
+            | WalletDataPaymentMethod::RabbitLinePay(_) => {
                 Err(error_stack::report!(IntegrationError::NotSupported {
                     message: utils::get_unimplemented_payment_method_error_message("worldpay"),
                     connector: "Worldpay",

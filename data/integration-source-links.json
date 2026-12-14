@@ -940,5 +940,16 @@
     "https://docs.omise.co/errors-api",
     "https://docs.omise.co/api-errors",
     "https://docs.omise.co/api-versioning"
+  ],
+  "PingPong": [
+    "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/integrate/overview/",
+    "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/checkout/api/uniformly/",
+    "https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/guide/sign/",
+    "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/integrate/non-hosted-card/",
+    "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/integrate/non-hosted-apm/",
+    "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/paymentMethods/overview/",
+    "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/integrate/modify/Capture/",
+    "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/checkout/api/modifications/void//",
+    "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/notify/"
   ]
 }

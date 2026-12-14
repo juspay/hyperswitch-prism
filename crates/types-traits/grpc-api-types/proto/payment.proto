@@ -890,6 +890,7 @@ enum Connector {
   KGP = 159;
   FIRE = 160;
   IPAY = 161;
+  PINGPONG = 162;
 }
 
 // Payment method types
@@ -1048,6 +1049,10 @@ enum PaymentMethodType {
   TAMARA_BNPL = 143;
   BOOST_WALLET = 144; // BOOST is already the connector enum value.
   ALI_PAY_PLUS_WALLET = 145; // Alipay+ cross-border wallet payment method.
+  PAYPAY_WALLET = 146;
+  NAVERPAY_WALLET = 147;
+  TRUEMONEY_WALLET = 148;
+  RABBIT_LINE_PAY_WALLET = 149;
 }
 
 // Product type enumeration
@@ -6399,6 +6404,17 @@ message IpayConfig {
   optional string base_url = 50;
 }
 
+message PingpongConfig {
+  // PingPong merchant account ID (envelope field `accId`).
+  SecretString acc_id = 1;
+  // PingPong client identifier (envelope field `clientId`).
+  SecretString client_id = 2;
+  // Signing salt for SHA256(payload-signature). Never sent on the wire.
+  SecretString secret_salt = 3;
+  // Optional host-only override; defaults to the env config.
+  optional string base_url = 50;
+}
+
 // ConnectorSpecificConfig message with oneof containing all connector
 // configurations. Comment above each field (e.g. "// PAYPAL = 62") is the
 // Connector enum value from this file;
@@ -6771,6 +6787,8 @@ message ConnectorSpecificConfig {
     FireConfig fire = 172;
     // IPAY = 159
     IpayConfig ipay = 173;
+    // PINGPONG = 162
+    PingpongConfig pingpong = 174;
   }
 }
 

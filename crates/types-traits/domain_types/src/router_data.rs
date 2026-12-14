@@ -1236,6 +1236,12 @@ pub enum ConnectorSpecificConfig {
         password: Secret<String>,
         base_url: Option<String>,
     },
+    Pingpong {
+        acc_id: Secret<String>,
+        client_id: Secret<String>,
+        secret_salt: Secret<String>,
+        base_url: Option<String>,
+    },
 }
 
 /// Config-patch key for a `ConnectorSpecificConfig` variant.
@@ -1716,6 +1722,11 @@ impl ConnectorSpecificConfig {
             },
             Kgp { api_key },
             Ipay { username, password },
+            Pingpong {
+                acc_id,
+                client_id,
+                secret_salt
+            },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
             Paydotcom { api_key },
@@ -2295,6 +2306,11 @@ impl ConnectorSpecificConfig {
                 },
                 Kgp { api_key },
                 Ipay { username, password },
+                Pingpong {
+                    acc_id,
+                    client_id,
+                    secret_salt
+                },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
                 Paydotcom { api_key },
@@ -3176,6 +3192,12 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 username: ipay.username.ok_or_else(err)?,
                 password: ipay.password.ok_or_else(err)?,
                 base_url: ipay.base_url,
+            }),
+            AuthType::Pingpong(pingpong) => Ok(Self::Pingpong {
+                acc_id: pingpong.acc_id.ok_or_else(err)?,
+                client_id: pingpong.client_id.ok_or_else(err)?,
+                secret_salt: pingpong.secret_salt.ok_or_else(err)?,
+                base_url: pingpong.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4727,6 +4749,19 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ipay {
                         username: key1.clone(),
                         password: api_key.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Pingpong => match auth {
+                    ConnectorAuthType::SignatureKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                    } => Ok(Self::Pingpong {
+                        acc_id: api_key.clone(),
+                        client_id: key1.clone(),
+                        secret_salt: api_secret.clone(),
                         base_url: None,
                     }),
                     _ => Err(err().into()),

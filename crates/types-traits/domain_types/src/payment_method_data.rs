@@ -1060,6 +1060,14 @@ pub enum WalletData {
     Skrill(SkrillData),
     /// Neteller redirect wallet — consumer email is sourced from billing details.
     Neteller(NetellerData),
+    /// PayPay redirect wallet — Japanese QR/redirect wallet.
+    Paypay(PaypayData),
+    /// Naver Pay redirect wallet — Korean wallet.
+    Naverpay(NaverpayData),
+    /// TrueMoney Wallet redirect wallet — Thai wallet.
+    TruemoneyWallet(TruemoneyWalletData),
+    /// Rabbit LINE Pay redirect wallet — Thai wallet.
+    RabbitLinePay(RabbitLinePayData),
 }
 
 impl WalletData {
@@ -1133,6 +1141,18 @@ pub struct SkrillData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct NetellerData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct PaypayData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct NaverpayData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct TruemoneyWalletData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct RabbitLinePayData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct RevolutPayData {}
