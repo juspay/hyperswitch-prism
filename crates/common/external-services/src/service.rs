@@ -1130,6 +1130,7 @@ where
                                 .transformation
                                 .clone()
                                 .map(to_injector_transformation),
+                            proxy,
                         );
 
                         // The Hyperswitch vault proxy wraps the connector response in an envelope
@@ -1553,6 +1554,14 @@ pub type CustomResult<T, E> = error_stack::Result<T, E>;
 pub type RouterResult<T> = CustomResult<T, ApiErrorResponse>;
 pub type RouterResponse<T> = CustomResult<ApplicationResponse<T>, ApiErrorResponse>;
 
+/// Whether `url` matches `[proxy] bypass_urls` or its host matches `bypass_hosts`.
+fn is_proxy_bypassed(proxy: &ProxyConfig, url: &Url) -> bool {
+    proxy.bypass_urls.contains(&url.to_string())
+        || url
+            .host_str()
+            .is_some_and(|host| proxy.bypass_hosts.iter().any(|bypass| bypass == host))
+}
+
 #[cfg_attr(
     feature = "deja",
     deja::http(
@@ -1574,8 +1583,7 @@ pub async fn call_connector_api(
     let url = Url::parse(&request.url).change_context(ApiClientError::UrlEncodingFailed)?;
     let connector_host = url.host_str().unwrap_or("unknown").to_string();
 
-    let should_bypass_proxy = proxy.bypass_urls.contains(&url.to_string())
-        || proxy.bypass_hosts.contains(&connector_host);
+    let should_bypass_proxy = is_proxy_bypassed(proxy, &url);
 
     let proxy_name = header_proxy_name.unwrap_or("primary");
 
@@ -2268,6 +2276,7 @@ fn parse_external_vault_config(
 fn apply_vault_config_to_injector(
     injector_request: &mut injector::InjectorRequest,
     vault_cfg: ExternalVaultProxyConfig,
+    proxy: &ProxyConfig,
 ) {
     tracing::info!(
         vault_connector_type = ?vault_cfg.vault_connector_type,
@@ -2303,6 +2312,9 @@ fn apply_vault_config_to_injector(
             injector_request.connection_config.ca_cert = Some(vgs.certificate);
         }
         ExternalVaultProxyMetadata::HyperswitchVaultMetadata(hsv) => {
+            // A bypassed vault host (e.g. in-cluster pm-service) is called directly, without
+            // proxy_url or its backup_proxy_url fallback: Squid cannot reach in-cluster hosts.
+            let bypass_proxy = is_proxy_bypassed(proxy, &hsv.vault_endpoint);
             injector_request.connection_config.vault_endpoint = Some(hsv.vault_endpoint);
             injector_request.connection_config.vault_auth_data =
                 Some(injector::VaultConnectorAuth {
@@ -2313,8 +2325,13 @@ fn apply_vault_config_to_injector(
             // from the router's own [proxy] config, not per-MCA metadata — HyperswitchVault
             // is a plain CONNECT-tunnel egress, so no CA certificate is needed here (unlike
             // VGS's MITM proxy above).
-            injector_request.connection_config.proxy_url =
-                hsv.proxy_url.map(|u| Secret::new(u.to_string()));
+            injector_request.connection_config.proxy_url = hsv
+                .proxy_url
+                .filter(|_| !bypass_proxy)
+                .map(|u| Secret::new(u.to_string()));
+            if bypass_proxy {
+                injector_request.connection_config.backup_proxy_url = None;
+            }
         }
     }
 }
@@ -2335,6 +2352,7 @@ fn build_injector_request(
     backup_proxy_url: Option<Secret<String>>,
     vault_headers: Option<&HashMap<String, Secret<String>>>,
     transformation: Option<injector::ProxyTransformation>,
+    proxy: &ProxyConfig,
 ) -> injector::InjectorRequest {
     let mut injector_request = injector::InjectorRequest::new(
         endpoint,
@@ -2351,7 +2369,7 @@ fn build_injector_request(
     injector_request.connection_config.transformation = transformation;
 
     if let Some(vault_cfg) = parse_external_vault_config(vault_headers) {
-        apply_vault_config_to_injector(&mut injector_request, vault_cfg);
+        apply_vault_config_to_injector(&mut injector_request, vault_cfg, proxy);
     }
 
     injector_request
