@@ -382,3 +382,36 @@ fn google_pay_request_carries_external_three_ds_results_only_when_given() {
 
     assert!(!xml(&request(None)).contains("ssl_eci_ind"));
 }
+
+#[test]
+fn export_webhook_maps_results_and_ignores_gateway_errors() {
+    use domain_types::connector_types::EventType;
+    let export = |body: &str| -> ElavonExportWebhook {
+        serde_urlencoded::from_str(body).expect("form body")
+    };
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=SALE&ssl_result=0").event_type(),
+        EventType::PaymentIntentSuccess
+    );
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=ccauthonly&ssl_result=1").event_type(),
+        EventType::PaymentIntentAuthorizationFailure
+    );
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=RETURN&ssl_result=0").event_type(),
+        EventType::RefundSuccess
+    );
+    // A gateway error names the transaction but decides nothing about it.
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=COMPLETE&errorCode=5040").event_type(),
+        EventType::IncomingWebhookEventUnspecified
+    );
+    assert_eq!(
+        export("errorCode=4025&errorMessage=x").event_type(),
+        EventType::IncomingWebhookEventUnspecified
+    );
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=VOID&ssl_result=0").event_type(),
+        EventType::IncomingWebhookEventUnspecified
+    );
+}

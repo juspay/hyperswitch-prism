@@ -14,7 +14,7 @@ use domain_types::{
         RSync, Refund, RepeatPayment, ServerAuthenticationToken, SetupMandate, Void, VoidPC,
     },
     connector_types::{
-        MandateReference, MandateReferenceId, PaymentFlowData, PaymentVoidData,
+        EventType, MandateReference, MandateReferenceId, PaymentFlowData, PaymentVoidData,
         PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
         PaymentsIncrementalAuthorizationData, PaymentsPostAuthenticateData,
         PaymentsPreAuthenticateData, PaymentsResponseData, PaymentsSyncData, RefundFlowData,
@@ -22,6 +22,7 @@ use domain_types::{
         ResponseId as DomainResponseId, ServerAuthenticationTokenRequestData,
         ServerAuthenticationTokenResponseData, SetupMandateRequestData,
     },
+    errors::WebhookError,
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_address::{AddressDetails, PaymentAddress},
     payment_method_data::{
@@ -3786,5 +3787,128 @@ pub(super) fn build_three_ds_error_response(
             raw_connector_request: None,
             typed_connector_request: None,
         },
+    }
+}
+
+// ---- Incoming webhooks: Converge Export Script ----
+
+/// A Converge Export Script post: the transaction's result fields, form-encoded (ISO-8859-1),
+/// sent after every transaction on the terminal. Fields not read here are ignored.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ElavonExportWebhook {
+    // Absent on error exports (`errorCode`/`errorMessage` only).
+    pub ssl_txn_id: Option<String>,
+    pub ssl_transaction_type: Option<String>,
+    pub ssl_result: Option<String>,
+    pub ssl_result_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ElavonExportTransactionType {
+    Sale,
+    AuthOnly,
+    Complete,
+    Return,
+    Delete,
+    Other,
+}
+
+impl ElavonExportWebhook {
+    /// Converge reports `ssl_result` 0 for an approval and a non-zero value for a decline.
+    /// Gateway errors carry `errorCode` and no `ssl_result`; they leave the payment as it was.
+    fn is_approved(&self) -> bool {
+        self.ssl_result.as_deref().map(str::trim) == Some("0")
+    }
+
+    fn has_result(&self) -> bool {
+        self.ssl_result
+            .as_deref()
+            .is_some_and(|result| !result.trim().is_empty())
+    }
+
+    pub fn transaction_type(&self) -> ElavonExportTransactionType {
+        let transaction_type = self
+            .ssl_transaction_type
+            .as_deref()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_uppercase();
+        match transaction_type
+            .strip_prefix("CC")
+            .unwrap_or(&transaction_type)
+        {
+            "SALE" => ElavonExportTransactionType::Sale,
+            "AUTHONLY" => ElavonExportTransactionType::AuthOnly,
+            "COMPLETE" | "FORCE" => ElavonExportTransactionType::Complete,
+            "RETURN" => ElavonExportTransactionType::Return,
+            "DELETE" => ElavonExportTransactionType::Delete,
+            // A VOID (`ccvoid` of an unsettled sale) carries its own `ssl_txn_id`, which is not
+            // the payment's connector transaction id, so it cannot be matched to a payment.
+            _ => ElavonExportTransactionType::Other,
+        }
+    }
+
+    pub fn transaction_id(&self) -> Result<String, error_stack::Report<WebhookError>> {
+        self.ssl_txn_id
+            .clone()
+            .filter(|id| !id.trim().is_empty())
+            .ok_or_else(|| report!(WebhookError::WebhookReferenceIdNotFound))
+            .attach_printable("elavon webhook: the export has no ssl_txn_id")
+    }
+
+    pub fn event_type(&self) -> EventType {
+        if self.ssl_txn_id.is_none() || !self.has_result() {
+            return EventType::IncomingWebhookEventUnspecified;
+        }
+        match (self.transaction_type(), self.is_approved()) {
+            (ElavonExportTransactionType::Sale, true) => EventType::PaymentIntentSuccess,
+            (ElavonExportTransactionType::Sale, false) => EventType::PaymentIntentFailure,
+            (ElavonExportTransactionType::AuthOnly, true) => {
+                EventType::PaymentIntentAuthorizationSuccess
+            }
+            (ElavonExportTransactionType::AuthOnly, false) => {
+                EventType::PaymentIntentAuthorizationFailure
+            }
+            (ElavonExportTransactionType::Complete, true) => EventType::PaymentIntentCaptureSuccess,
+            (ElavonExportTransactionType::Complete, false) => {
+                EventType::PaymentIntentCaptureFailure
+            }
+            (ElavonExportTransactionType::Return, true) => EventType::RefundSuccess,
+            (ElavonExportTransactionType::Return, false) => EventType::RefundFailure,
+            (ElavonExportTransactionType::Delete, true) => EventType::PaymentIntentCancelled,
+            (ElavonExportTransactionType::Delete, false) => EventType::PaymentIntentCancelFailure,
+            (ElavonExportTransactionType::Other, _) => EventType::IncomingWebhookEventUnspecified,
+        }
+    }
+
+    pub fn payment_status(&self) -> Result<AttemptStatus, error_stack::Report<WebhookError>> {
+        Ok(match (self.transaction_type(), self.is_approved()) {
+            (ElavonExportTransactionType::Sale | ElavonExportTransactionType::Complete, true) => {
+                AttemptStatus::Charged
+            }
+            (ElavonExportTransactionType::Sale, false) => AttemptStatus::Failure,
+            (ElavonExportTransactionType::AuthOnly, true) => AttemptStatus::Authorized,
+            (ElavonExportTransactionType::AuthOnly, false) => AttemptStatus::AuthorizationFailed,
+            (ElavonExportTransactionType::Complete, false) => AttemptStatus::CaptureFailed,
+            (ElavonExportTransactionType::Delete, true) => AttemptStatus::Voided,
+            (ElavonExportTransactionType::Delete, false) => AttemptStatus::VoidFailed,
+            (ElavonExportTransactionType::Return | ElavonExportTransactionType::Other, _) => {
+                return Err(report!(WebhookError::WebhookEventTypeNotFound))
+                    .attach_printable("elavon webhook: the export is not a payment transaction");
+            }
+        })
+    }
+
+    pub fn refund_status(
+        &self,
+    ) -> Result<common_enums::RefundStatus, error_stack::Report<WebhookError>> {
+        match self.transaction_type() {
+            ElavonExportTransactionType::Return if self.is_approved() => {
+                Ok(common_enums::RefundStatus::Success)
+            }
+            ElavonExportTransactionType::Return => Ok(common_enums::RefundStatus::Failure),
+            _ => Err(report!(WebhookError::WebhookEventTypeNotFound))
+                .attach_printable("elavon webhook: the export is not a refund"),
+        }
     }
 }
