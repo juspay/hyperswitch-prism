@@ -54,7 +54,7 @@ message DisputeEventReference {
 
 // IDs extracted from a mandate webhook.
 message MandateEventReference {
-  optional string connector_mandate_id = 1;
+  optional string connector_mandate_id = 1 [debug_redact = true];
   optional string merchant_transaction_id = 2;
 }
 

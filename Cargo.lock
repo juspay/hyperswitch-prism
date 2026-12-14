@@ -3610,6 +3610,7 @@ dependencies = [
  "proc-macro2",
  "prost 0.14.3",
  "prost-build",
+ "prost-reflect",
  "prost-types",
  "quote",
  "serde",

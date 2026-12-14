@@ -73,10 +73,10 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
-      - name: Install protobuf compiler (protoc)
+      - name: Install Protoc
         run: |
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
+          sh scripts/install-protoc.sh "$RUNNER_TEMP/protoc"
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2.9.3

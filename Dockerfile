@@ -19,8 +19,14 @@ RUN apt-get update \
        perl \
        clang \
        libclang-dev \
+       ca-certificates \
+       curl \
+       unzip \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
+
+COPY scripts/install-protoc.sh /tmp/install-protoc.sh
+RUN sh /tmp/install-protoc.sh /usr/local && rm /tmp/install-protoc.sh
 
 # Install cargo-chef and sccache for dependency caching. sccache installs from
 # its own Cargo.lock: resolved fresh it needs `zip ^0.6`, every version of
@@ -79,7 +85,6 @@ RUN --mount=type=cache,target=/sccache \
 # Install additional build-time dependencies
 RUN apt-get update \
     && apt-get install -y \
-       protobuf-compiler \
        libpq-dev \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*

@@ -318,7 +318,7 @@ not affect the Prometheus endpoint above.
 ### Prerequisites
 
 - Rust 1.70+
-- Protocol Buffers (protoc)
+- Protocol Buffers compiler (`protoc` 22 or newer for the shared schema)
 
 ### Building from Source
 
