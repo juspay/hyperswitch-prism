@@ -30,92 +30,19 @@ use super::StaxRouterData;
 use domain_types::errors::ConnectorError;
 use domain_types::errors::IntegrationError;
 
-// Empty request structures for GET requests that don't send request bodies
-#[derive(Debug, Serialize, Default)]
-pub struct StaxPSyncRequest {}
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod utils;
+mod void;
 
-#[derive(Debug, Serialize, Default)]
-pub struct StaxVoidRequest {}
-
-#[derive(Debug, Serialize, Default)]
-pub struct StaxRSyncRequest {}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        StaxRouterData<
-            RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
-            T,
-        >,
-    > for StaxPSyncRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        _item: StaxRouterData<
-            RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self::default())
-    }
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        StaxRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for StaxVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        _item: StaxRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self::default())
-    }
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        StaxRouterData<RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>, T>,
-    > for StaxRSyncRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        _item: StaxRouterData<
-            RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self::default())
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StaxTransactionType {
-    Charge,
-    PreAuth,
-    Refund,
-    Void,
-}
-
-impl StaxTransactionType {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Charge => "charge",
-            Self::PreAuth => "pre_auth",
-            Self::Refund => "refund",
-            Self::Void => "void",
-        }
-    }
-}
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+pub use rsync::*;
+use utils::*;
+pub use void::*;
 
 // ===== AUTH TYPE =====
 #[derive(Debug, Clone)]
@@ -233,17 +160,6 @@ pub struct StaxAuthorizeRequest {
     pub idempotency_id: Option<String>,
 }
 
-/// Additional metadata for Stax transactions
-///
-/// # Tax Field
-/// Stax requires the meta object with at least a tax field.
-/// For simple transactions without tax, set tax to 0.
-#[derive(Debug, Serialize)]
-pub struct StaxMeta {
-    /// Tax amount in minor units (cents)
-    pub tax: MinorUnit,
-}
-
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
         StaxRouterData<
@@ -316,120 +232,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
-// ===== AUTHORIZE RESPONSE =====
-/// Payment response structure from Stax API
-///
-/// # Field Strategy
-/// Following Hyperswitch's minimal approach - only deserialize the fields we actually need.
-/// Serde will automatically ignore any extra fields in the JSON response.
-/// This makes deserialization robust against Stax adding new fields.
-///
-/// # Amount Fields
-/// Note: Stax API returns amounts in dollars (f64 major units).
-/// The `total` field is in dollars and needs conversion back to MinorUnit
-/// when mapping to RouterDataV2.
-#[derive(Debug, Deserialize, Serialize)]
-pub struct StaxPaymentResponse {
-    pub success: bool,
-    pub id: String,
-    pub is_captured: i8,
-    pub is_voided: bool,
-    pub child_captures: Vec<ChildCapture>,
-    #[serde(rename = "type")]
-    pub transaction_type: StaxTransactionType,
-    pub pre_auth: bool,
-    pub settled_at: Option<String>,
-    pub child_transactions: Vec<ChildTransaction>,
-    pub message: Option<String>,
-    /// Saved payment method token echoed back by Stax. Used to thread the
-    /// mandate reference through SetupMandate so that subsequent RepeatPayment
-    /// calls can reuse the same tokenized instrument.
-    pub payment_method_id: Option<String>,
-}
-
 // Type aliases for each flow to avoid macro conflicts
 // The macro generates templating structs based on response types, so each flow needs a unique type
 pub type StaxAuthorizeResponse = StaxPaymentResponse;
-pub type StaxPSyncResponse = StaxPaymentResponse;
 pub type StaxCaptureResponse = StaxPaymentResponse;
-pub type StaxVoidResponse = StaxPaymentResponse;
-pub type StaxRefundResponse = StaxPaymentResponse;
-pub type StaxRSyncResponse = StaxPaymentResponse;
 pub type StaxRepeatPaymentResponse = StaxPaymentResponse;
-
-/// Child capture transaction (for pre-auth captures)
-#[derive(Debug, Deserialize, Serialize)]
-pub struct ChildCapture {
-    pub id: String,
-}
-
-/// Metadata stored for capture operations
-#[derive(Debug, Serialize, Deserialize)]
-pub struct StaxMetaData {
-    pub capture_id: String,
-}
-
-/// Child transaction (for refunds/voids)
-#[derive(Debug, Deserialize, Serialize)]
-pub struct ChildTransaction {
-    pub id: String,
-    #[serde(rename = "type")]
-    pub transaction_type: StaxTransactionType,
-    pub success: bool,
-    pub total: Option<FloatMajorUnit>,
-    pub reference_id: Option<String>,
-    pub created_at: Option<String>,
-}
 
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<StaxPaymentResponse, Self>>
     for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<StaxPaymentResponse, Self>) -> Result<Self, Self::Error> {
-        let response = &item.response;
-        let status = get_payment_status(response, item.http_code)?;
-
-        // Store capture_id in metadata when pre-auth is captured (following HS pattern)
-        let connector_metadata = if response.transaction_type == StaxTransactionType::PreAuth
-            && response.is_captured != 0
-        {
-            response.child_captures.first().map(|child_captures| {
-                serde_json::json!(StaxMetaData {
-                    capture_id: child_captures.id.clone()
-                })
-            })
-        } else {
-            None
-        };
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(response.id.clone()),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: None,
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-// ===== PSYNC RESPONSE TRANSFORMATION =====
-// PSync uses the same StaxPaymentResponse structure as Authorize
-impl TryFrom<ResponseRouterData<StaxPaymentResponse, Self>>
-    for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
@@ -549,264 +359,11 @@ impl TryFrom<ResponseRouterData<StaxPaymentResponse, Self>>
     }
 }
 
-fn get_payment_status(
-    response: &StaxPaymentResponse,
-    http_status: u16,
-) -> Result<AttemptStatus, error_stack::Report<ConnectorError>> {
-    let mut status = if !response.success {
-        AttemptStatus::Failure
-    } else {
-        match response.transaction_type {
-            StaxTransactionType::PreAuth => match response.is_captured {
-                0 => AttemptStatus::Authorized,
-                _ => AttemptStatus::Charged,
-            },
-            StaxTransactionType::Charge => AttemptStatus::Charged,
-            _ => {
-                return Err(error_stack::report!(
-                    crate::utils::response_handling_fail_for_connector(http_status, "stax")
-                )
-                .attach_printable("Unsupported transaction type"))
-            }
-        }
-    };
-
-    if response.is_voided {
-        status = AttemptStatus::Voided;
-    }
-
-    Ok(status)
-}
-
 fn get_capture_status(
     response: &StaxPaymentResponse,
     http_status: u16,
 ) -> Result<AttemptStatus, error_stack::Report<ConnectorError>> {
     get_payment_status(response, http_status)
-}
-
-// ===== REFUND REQUEST =====
-/// Request structure for refunding a settled transaction
-///
-/// # Amount Handling
-/// Note: Stax API expects amounts in dollars (major units).
-/// We convert from MinorUnit (cents) to FloatMajorUnit (dollars) at the API boundary.
-#[derive(Debug, Serialize)]
-pub struct StaxRefundRequest {
-    /// Refund amount in dollars (converted from MinorUnit).
-    pub total: FloatMajorUnit,
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        StaxRouterData<RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>, T>,
-    > for StaxRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: StaxRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let converter = FloatMajorUnitForConnector;
-        let total = converter
-            .convert(&item.router_data.request.refund_money)
-            .change_context(IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
-            })?;
-
-        Ok(Self { total })
-    }
-}
-
-// ===== REFUND RESPONSE =====
-// CRITICAL: Stax returns the PARENT transaction with refund as a child in child_transactions array
-// We reuse StaxPaymentResponse since the structure is identical
-// The key is to extract and validate the refund child transaction
-
-impl TryFrom<ResponseRouterData<StaxPaymentResponse, Self>>
-    for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<StaxPaymentResponse, Self>) -> Result<Self, Self::Error> {
-        let response = &item.response;
-
-        // Convert refund amount to FloatMajorUnit for filtering (like HS does)
-        let converter = FloatMajorUnitForConnector;
-        let refund_amount = converter
-            .convert(&item.router_data.request.refund_money)
-            .change_context(crate::utils::response_handling_fail_for_connector(
-                item.http_code,
-                "stax",
-            ))?;
-
-        // MUST find and validate child transaction with type="refund"
-        // Following HS pattern: filter by amount and find most recent by created_at
-        let refund_status = get_refund_status(response, refund_amount, item.http_code)?;
-
-        // Extract refund ID from the child transaction
-        let connector_refund_id = extract_refund_id(response, refund_amount, item.http_code)?;
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id,
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-// ===== RSYNC RESPONSE =====
-// CRITICAL: RSync queries the refund transaction directly using /transaction/{refund_id}
-// Stax returns the refund transaction at the TOP LEVEL (not as a child transaction)
-// This is different from Refund Execute which returns parent with child_transactions array
-impl TryFrom<ResponseRouterData<StaxPaymentResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<StaxPaymentResponse, Self>) -> Result<Self, Self::Error> {
-        let response = &item.response;
-
-        // Use top-level fields since Stax returns the refund transaction directly
-        // (not in child_transactions array like Refund Execute)
-        let refund_status = if response.success {
-            RefundStatus::Success
-        } else {
-            RefundStatus::Failure
-        };
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: response.id.clone(), // Top-level ID is the refund ID
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-fn get_refund_status(
-    response: &StaxPaymentResponse,
-    refund_amount: FloatMajorUnit,
-    http_status: u16,
-) -> Result<RefundStatus, error_stack::Report<ConnectorError>> {
-    // Following HS pattern: filter by amount, then find most recent by created_at
-    let filtered_refunds: Vec<&ChildTransaction> = response
-        .child_transactions
-        .iter()
-        .filter(|child| {
-            child.transaction_type == StaxTransactionType::Refund
-                && (child.total == Some(refund_amount))
-        })
-        .collect();
-
-    let mut refund_child = filtered_refunds.first().ok_or_else(|| {
-        error_stack::report!(crate::utils::response_handling_fail_for_connector(
-            http_status,
-            "stax"
-        ))
-        .attach_printable("No refund child transaction found with matching amount")
-    })?;
-
-    // Find most recent refund by comparing created_at timestamps
-    for child in filtered_refunds.iter() {
-        if let (Some(child_created_at), Some(current_created_at)) =
-            (&child.created_at, &refund_child.created_at)
-        {
-            if child_created_at > current_created_at {
-                refund_child = child;
-            }
-        }
-    }
-
-    if refund_child.success {
-        Ok(RefundStatus::Success)
-    } else {
-        Ok(RefundStatus::Failure)
-    }
-}
-
-fn extract_refund_id(
-    response: &StaxPaymentResponse,
-    refund_amount: FloatMajorUnit,
-    http_status: u16,
-) -> Result<String, error_stack::Report<ConnectorError>> {
-    // Following HS pattern: filter by amount, then find most recent by created_at
-    let filtered_refunds: Vec<&ChildTransaction> = response
-        .child_transactions
-        .iter()
-        .filter(|child| {
-            child.transaction_type == StaxTransactionType::Refund
-                && (child.total == Some(refund_amount))
-        })
-        .collect();
-
-    let mut refund_child = filtered_refunds.first().ok_or_else(|| {
-        error_stack::report!(crate::utils::response_handling_fail_for_connector(
-            http_status,
-            "stax"
-        ))
-        .attach_printable("No refund child transaction found with matching amount")
-    })?;
-
-    // Find most recent refund by comparing created_at timestamps
-    for child in filtered_refunds.iter() {
-        if let (Some(child_created_at), Some(current_created_at)) =
-            (&child.created_at, &refund_child.created_at)
-        {
-            if child_created_at > current_created_at {
-                refund_child = child;
-            }
-        }
-    }
-
-    Ok(refund_child.id.clone())
-}
-
-impl TryFrom<ResponseRouterData<StaxPaymentResponse, Self>>
-    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<StaxPaymentResponse, Self>) -> Result<Self, Self::Error> {
-        let response = &item.response;
-
-        let status = if response.is_voided {
-            AttemptStatus::Voided
-        } else {
-            AttemptStatus::VoidFailed
-        };
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(response.id.clone()),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: None,
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
 }
 
 // ===== CREATE CONNECTOR CUSTOMER =====
@@ -1157,42 +714,6 @@ pub struct StaxSetupMandateRequest {
 }
 
 pub type StaxSetupMandateResponse = StaxPaymentResponse;
-
-/// Extract the Stax `payment_method_id` (saved card/bank token) from a
-/// SetupMandate or RepeatPayment request. Stax uses the same token for both
-/// setup and subsequent merchant-initiated charges, so this helper centralizes
-/// the resolution logic: prefer an explicit PaymentMethodToken, otherwise pull
-/// the connector_mandate_id threaded in by a previous SetupRecurring.
-fn extract_stax_mandate_token<T: PaymentMethodDataTypes>(
-    payment_method_data: &PaymentMethodData<T>,
-    mandate_reference: Option<&MandateReferenceId>,
-) -> Result<String, error_stack::Report<IntegrationError>> {
-    let resolved_token = match payment_method_data {
-        PaymentMethodData::PaymentMethodToken(t) => Some(t.token.peek().to_string()),
-        _ => match mandate_reference {
-            Some(MandateReferenceId::ConnectorMandateId(c)) => c.get_connector_mandate_id(),
-            _ => None,
-        },
-    };
-
-    match resolved_token {
-        Some(token) => Ok(token),
-        None => match payment_method_data {
-            PaymentMethodData::Card(_) | PaymentMethodData::BankDebit(_) => {
-                Err(IntegrationError::MissingRequiredField {
-                    field_name: "payment_method_token (from PaymentMethodToken flow) or connector_mandate_id (for saved payment methods)",
-                    context: Default::default(),
-                }
-                .into())
-            }
-            _ => Err(IntegrationError::NotImplemented(
-                "Only card and ACH bank debit payments are supported for Stax".to_string(),
-                Default::default(),
-            )
-            .into()),
-        },
-    }
-}
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<

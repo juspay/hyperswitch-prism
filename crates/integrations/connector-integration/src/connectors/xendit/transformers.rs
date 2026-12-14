@@ -31,6 +31,16 @@ use crate::{
     utils::get_unimplemented_payment_method_error_message,
 };
 
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod utils;
+
+pub use common::*;
+pub use refund::*;
+use utils::*;
+
 pub trait ForeignTryFrom<F>: Sized {
     type Error;
 
@@ -94,47 +104,6 @@ pub struct CardPaymentRequest<
     pub reference_id: Secret<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum PaymentStatus {
-    Pending,
-    RequiresAction,
-    Failed,
-    Succeeded,
-    AwaitingCapture,
-    Verified,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum MethodType {
-    Get,
-    Post,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Action {
-    pub method: MethodType,
-    pub url: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaymentMethodInfo {
-    pub id: Secret<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct XenditPaymentResponse {
-    pub id: String,
-    pub status: PaymentStatus,
-    pub actions: Option<Vec<Action>>,
-    pub payment_method: PaymentMethodInfo,
-    pub failure_code: Option<String>,
-    pub reference_id: Secret<String>,
-    pub amount: FloatMajorUnit,
-    pub currency: Currency,
-}
-
 pub struct XenditAuthType {
     pub(super) api_key: Secret<String>,
 }
@@ -186,42 +155,6 @@ pub struct XenditLineItem {
     pub url: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize, Clone)]
-#[serde(untagged)]
-pub enum XenditResponse {
-    Payment(XenditPaymentResponse),
-    Webhook(XenditWebhookEvent),
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct XenditWebhookEvent {
-    pub event: XenditEventType,
-    pub data: EventDetails,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub enum XenditEventType {
-    #[serde(rename = "payment.succeeded")]
-    PaymentSucceeded,
-    #[serde(rename = "payment.awaiting_capture")]
-    PaymentAwaitingCapture,
-    #[serde(rename = "payment.failed")]
-    PaymentFailed,
-    #[serde(rename = "capture.succeeded")]
-    CaptureSucceeded,
-    #[serde(rename = "capture.failed")]
-    CaptureFailed,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct EventDetails {
-    pub id: String,
-    pub payment_request_id: Option<String>,
-    pub amount: FloatMajorUnit,
-    pub currency: String,
-}
-
 #[derive(Debug, Clone, Deserialize)]
 pub struct XenditPaymentActions {
     #[serde(rename = "desktop_web_checkout_url")]
@@ -245,30 +178,6 @@ pub struct XenditErrorResponse {
                                 // errors: Option<Vec<XenditErrorDetail>>
 }
 
-fn is_auto_capture<
-    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
->(
-    data: &PaymentsAuthorizeData<T>,
-) -> Result<bool, IntegrationError> {
-    match data.capture_method {
-        Some(common_enums::CaptureMethod::Automatic) | None => Ok(true),
-        Some(common_enums::CaptureMethod::Manual) => Ok(false),
-        Some(_) => Err(IntegrationError::CaptureMethodNotSupported {
-            context: Default::default(),
-        }),
-    }
-}
-
-fn is_auto_capture_psync(data: &PaymentsSyncData) -> Result<bool, IntegrationError> {
-    match data.capture_method {
-        Some(common_enums::CaptureMethod::Automatic) | None => Ok(true),
-        Some(common_enums::CaptureMethod::Manual) => Ok(false),
-        Some(_) => Err(IntegrationError::CaptureMethodNotSupported {
-            context: Default::default(),
-        }),
-    }
-}
-
 fn is_auto_capture_request<
     T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
 >(
@@ -277,44 +186,6 @@ fn is_auto_capture_request<
     is_auto_capture(data).change_context(IntegrationError::CaptureMethodNotSupported {
         context: Default::default(),
     })
-}
-
-fn is_auto_capture_psync_response(
-    data: &PaymentsSyncData,
-) -> Result<bool, error_stack::Report<ConnectorError>> {
-    is_auto_capture_psync(data)
-        .change_context(ConnectorError::response_handling_failed_http_status_unknown())
-}
-
-fn map_payment_response_to_attempt_status(
-    response: XenditPaymentResponse,
-    is_auto_capture: bool,
-) -> common_enums::AttemptStatus {
-    match response.status {
-        PaymentStatus::Failed => common_enums::AttemptStatus::Failure,
-        PaymentStatus::Succeeded | PaymentStatus::Verified => {
-            if is_auto_capture {
-                common_enums::AttemptStatus::Charged
-            } else {
-                common_enums::AttemptStatus::Authorized
-            }
-        }
-        PaymentStatus::Pending => common_enums::AttemptStatus::Pending,
-        PaymentStatus::RequiresAction => common_enums::AttemptStatus::AuthenticationPending,
-        PaymentStatus::AwaitingCapture => common_enums::AttemptStatus::Authorized,
-    }
-}
-
-impl From<PaymentStatus> for common_enums::AttemptStatus {
-    fn from(status: PaymentStatus) -> Self {
-        match status {
-            PaymentStatus::Failed => Self::Failure,
-            PaymentStatus::Succeeded | PaymentStatus::Verified => Self::Charged,
-            PaymentStatus::Pending => Self::Pending,
-            PaymentStatus::RequiresAction => Self::AuthenticationPending,
-            PaymentStatus::AwaitingCapture => Self::Authorized,
-        }
-    }
 }
 
 // Transformer for Request: RouterData -> XenditPaymentsRequest
@@ -554,97 +425,6 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
     }
 }
 
-impl<F> TryFrom<ResponseRouterData<XenditResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(item: ResponseRouterData<XenditResponse, Self>) -> Result<Self, Self::Error> {
-        let ResponseRouterData {
-            response,
-            router_data,
-            http_code,
-        } = item;
-        match response {
-            XenditResponse::Payment(payment_response) => {
-                let status = map_payment_response_to_attempt_status(
-                    payment_response.clone(),
-                    is_auto_capture_psync_response(&router_data.request)?,
-                );
-                let response = if status == common_enums::AttemptStatus::Failure {
-                    Err(ErrorResponse {
-                        code: payment_response
-                            .failure_code
-                            .clone()
-                            .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
-                        message: payment_response
-                            .failure_code
-                            .clone()
-                            .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-                        reason: Some(
-                            payment_response
-                                .failure_code
-                                .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-                        ),
-                        attempt_status: None,
-                        connector_transaction_id: Some(payment_response.id.clone()),
-                        status_code: http_code,
-                        network_advice_code: None,
-                        network_decline_code: None,
-                        network_error_message: None,
-                        typed_connector_response: None,
-                        raw_connector_response: None,
-                        raw_connector_request: None,
-                        typed_connector_request: None,
-                    })
-                } else {
-                    Ok(PaymentsResponseData::TransactionResponse {
-                        resource_id: ResponseId::NoResponseId,
-                        redirection_data: None,
-                        mandate_reference: None,
-                        connector_metadata: None,
-                        network_txn_id: None,
-                        network_txn_link_id: None,
-                        connector_response_reference_id: None,
-                        incremental_authorization_allowed: None,
-                        status_code: http_code,
-                        splits: None,
-                        payment_account_reference: None,
-                    })
-                };
-
-                Ok(Self {
-                    response,
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        ..router_data.resource_common_data
-                    },
-                    ..router_data
-                })
-            }
-            XenditResponse::Webhook(webhook_event) => {
-                let status = match webhook_event.event {
-                    XenditEventType::PaymentSucceeded | XenditEventType::CaptureSucceeded => {
-                        common_enums::AttemptStatus::Charged
-                    }
-                    XenditEventType::PaymentAwaitingCapture => {
-                        common_enums::AttemptStatus::Authorized
-                    }
-                    XenditEventType::PaymentFailed | XenditEventType::CaptureFailed => {
-                        common_enums::AttemptStatus::Failure
-                    }
-                };
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        ..router_data.resource_common_data
-                    },
-                    ..router_data
-                })
-            }
-        }
-    }
-}
-
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
         XenditRouterData<
@@ -745,131 +525,6 @@ impl<F> TryFrom<ResponseRouterData<XenditCaptureResponse, Self>>
             },
             response,
             ..item.router_data
-        })
-    }
-}
-
-#[derive(Default, Debug, Serialize)]
-pub struct XenditRefundRequest {
-    pub amount: FloatMajorUnit,
-    pub payment_request_id: String,
-    pub reason: String,
-}
-
-impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<XenditRouterData<RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>, T>>
-    for XenditRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(
-        item: XenditRouterData<
-            RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let amount = XenditAmountConvertor::convert(&item.router_data.request.refund_money)
-            .change_context(IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
-            })?;
-        Ok(Self {
-            amount: amount.to_owned(),
-            payment_request_id: item.router_data.request.connector_transaction_id.clone(),
-            reason: "REQUESTED_BY_CUSTOMER".to_string(),
-        })
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RefundResponse {
-    pub id: String,
-    pub status: RefundStatus,
-    pub amount: FloatMajorUnit,
-    pub currency: Currency,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum RefundStatus {
-    RequiresAction,
-    Succeeded,
-    Failed,
-    Pending,
-    Cancelled,
-}
-
-impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<ResponseRouterData<RefundResponse, XenditRouterData<Self, T>>>
-    for RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(
-        item: ResponseRouterData<RefundResponse, XenditRouterData<Self, T>>,
-    ) -> Result<Self, Self::Error> {
-        let ResponseRouterData {
-            response,
-            router_data,
-            http_code,
-        } = item;
-        let connector = router_data.connector;
-        let router_data = router_data.router_data;
-
-        let response_amount = connector
-            .convert_back(response.amount, response.currency)
-            .change_context(crate::utils::response_handling_fail_for_connector(
-                http_code, "xendit",
-            ))?;
-
-        let response_integrity_object = {
-            Some(RefundIntegrityObject {
-                refund_amount: response_amount.amount(),
-                currency: response.currency,
-            })
-        };
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: response.id,
-                refund_status: common_enums::RefundStatus::from(response.status),
-                status_code: http_code,
-                acquirer_reference_number: None,
-            }),
-            request: RefundsData {
-                integrity_object: response_integrity_object,
-                ..router_data.request
-            },
-            ..router_data
-        })
-    }
-}
-
-impl From<RefundStatus> for common_enums::RefundStatus {
-    fn from(item: RefundStatus) -> Self {
-        match item {
-            RefundStatus::Succeeded => Self::Success,
-            RefundStatus::Failed | RefundStatus::Cancelled => Self::Failure,
-            RefundStatus::Pending | RefundStatus::RequiresAction => Self::Pending,
-        }
-    }
-}
-
-impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>
-    for RouterDataV2<F, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(item: ResponseRouterData<RefundResponse, Self>) -> Result<Self, Self::Error> {
-        let ResponseRouterData {
-            response,
-            router_data,
-            http_code,
-        } = item;
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: response.id,
-                refund_status: common_enums::RefundStatus::from(response.status),
-                status_code: http_code,
-                acquirer_reference_number: None,
-            }),
-            ..router_data
         })
     }
 }

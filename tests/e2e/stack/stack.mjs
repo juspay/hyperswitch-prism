@@ -20,9 +20,8 @@ const composeFile = resolve(e2eRoot, "stack/compose.yml");
 const externalUcsComposeFile = resolve(e2eRoot, "stack/external-ucs.yml");
 const versionsFile = resolve(runtime, "versions.json");
 const action = process.argv[2];
-const hsImage =
-  process.env.HS_IMAGE ??
-  "docker.juspay.io/juspaydotin/hyperswitch-router@sha256:273e72877a1c94f843d8a87b591023bf44700d2454f0eba5edcb97fc0b876079";
+const requestedHsImage =
+  process.env.HS_IMAGE ?? "docker.juspay.io/juspaydotin/hyperswitch-router:nightly";
 const ucsImage =
   process.env.UCS_IMAGE ?? "docker.io/juspaydotin/hyperswitch-prism@sha256:56bbd606a8c75d4014eba6e3bbc88a8ba0433aca29949361979037e61dccb367";
 const ucsEnvironment = process.env.UCS_ENVIRONMENT ?? "development";
@@ -72,7 +71,7 @@ function assertHttpUrl(raw, label) {
   }
 }
 
-async function sourceCheckout() {
+async function sourceCheckout(hsImage) {
   if (process.env.HS_SOURCE_DIR) return resolve(process.env.HS_SOURCE_DIR);
 
   if (action === "down" && existsSync(versionsFile)) {
@@ -81,7 +80,6 @@ async function sourceCheckout() {
   if (action === "down")
     throw new Error("No local E2E stack has been prepared");
 
-  run("docker", ["pull", hsImage]);
   const version = output("docker", [
     "run",
     "--rm",
@@ -164,7 +162,13 @@ async function sourceCheckout() {
 }
 
 mkdirSync(runtime, { recursive: true });
-const checkout = await sourceCheckout();
+const savedVersions = action === "down" && existsSync(versionsFile)
+  ? JSON.parse(readFileSync(versionsFile, "utf8"))
+  : undefined;
+const hsImage = action === "up"
+  ? pullHsImage(requestedHsImage)
+  : savedVersions?.hsImageDigest ?? savedVersions?.hsImage ?? requestedHsImage;
+const checkout = await sourceCheckout(hsImage);
 if (!checkout || !existsSync(resolve(checkout, "docker-compose.yml"))) {
   throw new Error("The matching Hyperswitch source checkout is unavailable");
 }
@@ -183,7 +187,8 @@ if (action === "up") {
     versionsFile,
     JSON.stringify(
       {
-        hsImage,
+        hsImage: requestedHsImage,
+        hsImageDigest: hsImage,
         hsImageId,
         hsRevision,
         ucsImage: externalUcsBaseUrl ? null : ucsImage,
@@ -197,6 +202,36 @@ if (action === "up") {
       2,
     ),
   );
+}
+
+function pullHsImage(image) {
+  run("docker", ["pull", image]);
+  if (image.includes("@sha256:")) return image;
+
+  const repository = canonicalRepository(image);
+  const digests = JSON.parse(
+    output("docker", ["image", "inspect", "--format", "{{json .RepoDigests}}", image]),
+  );
+  const digest = digests?.find((reference) => {
+    const [name, hash] = reference.split("@");
+    return canonicalRepository(name) === repository && /^sha256:[0-9a-f]{64}$/.test(hash);
+  });
+  if (!digest) throw new Error(`Cannot resolve the published digest for ${image}`);
+  return digest;
+}
+
+// Docker may omit the Docker Hub registry and the library namespace in RepoDigests.
+function canonicalRepository(image) {
+  const name = image.replace(/:[^/:]+$/, "");
+  const [first, ...path] = name.split("/");
+  if (path.length && first !== "docker.io" && first !== "index.docker.io" &&
+      (first.includes(".") || first.includes(":") || first === "localhost")) {
+    return name;
+  }
+  const repository = first === "docker.io" || first === "index.docker.io"
+    ? path.join("/")
+    : name;
+  return `docker.io/${repository.includes("/") ? repository : `library/${repository}`}`;
 }
 
 function imageId(image) {

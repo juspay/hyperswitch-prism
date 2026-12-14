@@ -19,9 +19,9 @@ Create a small set of rigorous merchant journeys, not a large collection of shal
 Read these files completely:
 
 1. `tests/e2e/AGENTS.md`
-2. `tests/e2e/CONTRIBUTING.md`
+2. `tests/e2e/CONTRIBUTING.md` for the design rules and supported contribution pattern
 3. `tests/e2e/CONNECTOR_OVERRIDES.md` when connector behavior differs
-4. `tests/e2e/scenarios/payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm.spec.ts` as the reference implementation
+4. `tests/e2e/scenarios/payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-confirm.spec.ts` as the reference implementation
 5. The nearest implemented scenario in the same resource and payment-method family
 
 Inspect `tests/e2e/scenarios/catalog.ts`, the relevant request fixtures, resource API adapters, connector definition, HS API contract, UCS mapping, and official connector documentation before deciding expected behavior. Existing behavior is evidence, not automatically the correct contract.
@@ -139,6 +139,10 @@ Do not finish until all answers are yes:
 - Are all stable request/response facts already available to the journey asserted where useful?
 - Would a new connector inherit the shared contract by default?
 - Are connector deviations visible, documented and data-only?
+- Does the numbered spec path match the ID used by connector configuration and the catalog?
+- Does each journey own its customer and other mutable state?
+- Do API assertions continue when optional evidence is unavailable, and does the report distinguish a missing journey prerequisite from an unverified assertion?
+- Can the scenario assert observed evidence independently of how the report renders it?
 - Is the spec understandable without reading framework internals?
 - Does its path use authoritative payment terminology and fit the existing broad-to-narrow taxonomy?
 - Is every new folder axis justified by a materially different documented concept?

@@ -1,11 +1,16 @@
 use crate::{connectors::multisafepay, types::ResponseRouterData, utils};
+
 use common_enums::{AttemptStatus, RefundStatus};
+
 use common_utils::consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE};
+
 use common_utils::{
     pii::{Email, IpAddress},
     types::MinorUnit,
 };
+
 use domain_types::errors::{ConnectorError, IntegrationError};
+
 use domain_types::{
     connector_flow::{
         Authorize, Capture as CaptureFlow, ClientAuthenticationToken, PSync, RSync, Void,
@@ -25,9 +30,24 @@ use domain_types::{
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
 };
+
 use error_stack::ResultExt;
+
 use hyperswitch_masking::{ExposeInterface, Secret};
+
 use serde::{Deserialize, Serialize};
+
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod void;
+
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+pub use rsync::*;
+pub use void::*;
 
 // ===== ENUMS =====
 
@@ -572,76 +592,6 @@ fn build_gateway_info<T: PaymentMethodDataTypes>(
     }
 }
 
-// ===== STATUS ENUMS =====
-
-/// MultiSafepay payment status enum
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum MultisafepayPaymentStatus {
-    Completed,
-    Declined,
-    #[default]
-    Initialized,
-    Void,
-    Cancelled,
-    Uncleared,
-    Expired,
-}
-
-impl From<MultisafepayPaymentStatus> for AttemptStatus {
-    fn from(status: MultisafepayPaymentStatus) -> Self {
-        match status {
-            MultisafepayPaymentStatus::Completed => Self::Charged,
-            MultisafepayPaymentStatus::Declined => Self::Failure,
-            MultisafepayPaymentStatus::Initialized => Self::AuthenticationPending,
-            MultisafepayPaymentStatus::Uncleared => Self::Pending,
-            MultisafepayPaymentStatus::Void | MultisafepayPaymentStatus::Cancelled => Self::Voided,
-            MultisafepayPaymentStatus::Expired => Self::Expired,
-        }
-    }
-}
-
-/// MultiSafepay refund status enum
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub enum MultisafepayRefundStatus {
-    Succeeded,
-    Failed,
-    #[default]
-    Processing,
-}
-
-impl From<MultisafepayRefundStatus> for RefundStatus {
-    fn from(status: MultisafepayRefundStatus) -> Self {
-        match status {
-            MultisafepayRefundStatus::Succeeded => Self::Success,
-            MultisafepayRefundStatus::Failed => Self::Failure,
-            MultisafepayRefundStatus::Processing => Self::Pending,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct MultisafepayAuthType {
-    pub api_key: Secret<String>,
-}
-
-impl TryFrom<&ConnectorSpecificConfig> for MultisafepayAuthType {
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        match auth_type {
-            ConnectorSpecificConfig::Multisafepay { api_key, .. } => Ok(Self {
-                api_key: api_key.to_owned(),
-            }),
-            _ => Err(error_stack::report!(
-                IntegrationError::FailedToObtainAuthType {
-                    context: Default::default()
-                }
-            )),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MultisafepayErrorResponse {
     pub success: bool,
@@ -1063,119 +1013,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub enum MultisafepayPaymentsResponse {
-    Success(MultisafepaySuccessResponse),
-    Error(MultisafepayErrorResponse),
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct MultisafepaySuccessResponse {
-    pub success: bool,
-    pub data: MultisafepayResponseData,
-}
-
-impl<'de> Deserialize<'de> for MultisafepayPaymentsResponse {
-    // The API uses a boolean `success` discriminator while success and error
-    // payloads have different `data` shapes. Serde's untagged matching can
-    // otherwise silently deserialize a successful response as the error variant.
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = serde_json::Value::deserialize(deserializer)?;
-        let success = value
-            .get("success")
-            .and_then(serde_json::Value::as_bool)
-            .ok_or_else(|| serde::de::Error::custom("expected a boolean success field"))?;
-
-        if success {
-            serde_json::from_value(value)
-                .map(Self::Success)
-                .map_err(serde::de::Error::custom)
-        } else {
-            serde_json::from_value(value)
-                .map(Self::Error)
-                .map_err(serde::de::Error::custom)
-        }
-    }
-}
-
-impl MultisafepayPaymentsResponse {
-    fn into_result(self, status_code: u16) -> Result<MultisafepayResponseData, ErrorResponse> {
-        match self {
-            Self::Success(response) => Ok(response.data),
-            Self::Error(error) => Err(error.into_error_response(status_code)),
-        }
-    }
-}
-
-// Type aliases for different flows to avoid duplicate templating structs in macros
-pub type MultisafepayPaymentsSyncResponse = MultisafepayPaymentsResponse;
 pub type MultisafepayCaptureResponse = MultisafepayPaymentsResponse;
-pub type MultisafepayRefundSyncResponse = MultisafepayRefundResponse;
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct MultisafepayResponseData {
-    pub order_id: Option<String>,
-    pub payment_url: Option<String>,
-    // transaction_id can be either a string or integer in different responses
-    #[serde(deserialize_with = "deserialize_transaction_id", default)]
-    pub transaction_id: Option<String>,
-    #[serde(default)]
-    pub status: MultisafepayPaymentStatus,
-    pub financial_status: Option<String>,
-    pub amount: Option<MinorUnit>,
-    pub currency: Option<common_enums::Currency>,
-}
-
-impl MultisafepayResponseData {
-    fn connector_id(&self) -> Option<String> {
-        self.transaction_id
-            .clone()
-            .filter(|id| !id.trim().is_empty())
-            .or_else(|| self.order_id.clone().filter(|id| !id.trim().is_empty()))
-    }
-
-    fn attempt_status(&self, capture_method: Option<common_enums::CaptureMethod>) -> AttemptStatus {
-        if matches!(self.status, MultisafepayPaymentStatus::Completed)
-            && matches!(capture_method, Some(common_enums::CaptureMethod::Manual))
-            && self.financial_status.as_deref() != Some("completed")
-        {
-            AttemptStatus::Authorized
-        } else {
-            self.status.clone().into()
-        }
-    }
-
-    fn redirection_data(
-        &self,
-        http_code: u16,
-    ) -> Result<
-        Option<Box<domain_types::router_response_types::RedirectForm>>,
-        error_stack::Report<ConnectorError>,
-    > {
-        if matches!(self.status, MultisafepayPaymentStatus::Initialized) {
-            self.payment_url
-                .as_ref()
-                .filter(|url| !url.is_empty())
-                .map(|url| {
-                    let url = url::Url::parse(url)
-                        .change_context(ConnectorError::response_handling_failed(http_code))?;
-                    Ok(Box::new(
-                        domain_types::router_response_types::RedirectForm::from((
-                            url,
-                            common_utils::Method::Get,
-                        )),
-                    ))
-                })
-                .transpose()
-        } else {
-            Ok(None)
-        }
-    }
-}
 
 // Custom deserializer to handle transaction_id as either string or integer
 fn deserialize_transaction_id<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
@@ -1226,66 +1064,6 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<MultisafepayPaymentsR
                 .connector_request_reference_id
                 .clone()
         });
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(transaction_id),
-                redirection_data,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: response_data.order_id.clone(),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-// PSync Response Transformer - Reuses MultisafepayPaymentsResponse structure
-impl TryFrom<ResponseRouterData<MultisafepayPaymentsResponse, Self>>
-    for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<MultisafepayPaymentsResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let response_data = match item.response.into_result(item.http_code) {
-            Ok(data) => data,
-            Err(error) => {
-                return Ok(Self {
-                    response: Err(error),
-                    resource_common_data: PaymentFlowData {
-                        status: AttemptStatus::Failure,
-                        ..item.router_data.resource_common_data
-                    },
-                    ..item.router_data
-                });
-            }
-        };
-
-        let status = response_data.attempt_status(item.router_data.request.capture_method);
-        let redirection_data = response_data.redirection_data(item.http_code)?;
-
-        let transaction_id = response_data
-            .connector_id()
-            .or_else(|| {
-                item.router_data
-                    .request
-                    .connector_transaction_id
-                    .get_connector_transaction_id()
-                    .ok()
-            })
-            .ok_or_else(|| ConnectorError::response_handling_failed(item.http_code))?;
 
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
@@ -1396,256 +1174,6 @@ impl TryFrom<ResponseRouterData<MultisafepayCaptureResponse, Self>>
                 captured_money: Some(item.router_data.request.capture_money.clone()),
                 ..item.router_data.resource_common_data
             },
-            ..item.router_data
-        })
-    }
-}
-
-// ===== CANCEL AUTHORIZED ORDER =====
-
-#[derive(Debug, Serialize)]
-pub struct MultisafepayVoidRequest {
-    pub status: MultisafepayPaymentStatus,
-    pub reason: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        multisafepay::MultisafepayRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for MultisafepayVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        wrapper: multisafepay::MultisafepayRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let item = &wrapper.router_data;
-        let reason = item
-            .request
-            .cancellation_reason
-            .as_ref()
-            .filter(|reason| !reason.trim().is_empty())
-            .ok_or(IntegrationError::MissingRequiredField {
-                field_name: "cancellation_reason",
-                context: Default::default(),
-            })?;
-        Ok(Self {
-            status: MultisafepayPaymentStatus::Cancelled,
-            reason: reason.clone(),
-            description: item.resource_common_data.description.clone(),
-        })
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum MultisafepayVoidResponse {
-    Cancellation {
-        success: bool,
-        data: MultisafepayVoidResponseData,
-        error_code: Option<i32>,
-        error_info: Option<String>,
-    },
-    Error(MultisafepayErrorResponse),
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct MultisafepayVoidResponseData {
-    pub success: bool,
-    pub order_id: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_transaction_id")]
-    pub transaction_id: Option<String>,
-}
-
-impl TryFrom<ResponseRouterData<MultisafepayVoidResponse, Self>>
-    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<MultisafepayVoidResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let result = match item.response {
-            MultisafepayVoidResponse::Cancellation {
-                success: true,
-                data,
-                ..
-            } if data.success => Ok(data),
-            MultisafepayVoidResponse::Cancellation {
-                error_code,
-                error_info,
-                ..
-            } => Err(MultisafepayErrorResponse {
-                success: false,
-                data: None,
-                error_code,
-                error_info: error_info.or_else(|| Some("Cancellation was not successful".into())),
-            }
-            .into_error_response(item.http_code)),
-            MultisafepayVoidResponse::Error(error) => {
-                if error.success {
-                    return Err(ConnectorError::response_handling_failed(item.http_code).into());
-                }
-                Err(error.into_error_response(item.http_code))
-            }
-        };
-        let data = match result {
-            Ok(data) => data,
-            Err(mut error) => {
-                error.attempt_status = Some(domain_types::router_data::FlowStatus::Payment(
-                    AttemptStatus::VoidFailed,
-                ));
-                return Ok(Self {
-                    response: Err(error),
-                    resource_common_data: PaymentFlowData {
-                        status: AttemptStatus::VoidFailed,
-                        ..item.router_data.resource_common_data
-                    },
-                    ..item.router_data
-                });
-            }
-        };
-        let transaction_id = data
-            .transaction_id
-            .filter(|id| !id.trim().is_empty())
-            .or_else(|| data.order_id.clone().filter(|id| !id.trim().is_empty()))
-            .ok_or_else(|| ConnectorError::response_handling_failed(item.http_code))?;
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(transaction_id),
-                connector_response_reference_id: data.order_id,
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status: AttemptStatus::Voided,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-// ===== REFUND FLOW STRUCTURES =====
-
-#[derive(Debug, Serialize)]
-pub struct MultisafepayRefundRequest {
-    pub currency: common_enums::Currency,
-    pub amount: MinorUnit,
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        multisafepay::MultisafepayRouterData<
-            RouterDataV2<
-                domain_types::connector_flow::Refund,
-                RefundFlowData,
-                RefundsData,
-                RefundsResponseData,
-            >,
-            T,
-        >,
-    > for MultisafepayRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        wrapper: multisafepay::MultisafepayRouterData<
-            RouterDataV2<
-                domain_types::connector_flow::Refund,
-                RefundFlowData,
-                RefundsData,
-                RefundsResponseData,
-            >,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let item = &wrapper.router_data;
-        Ok(Self {
-            currency: item.request.currency,
-            amount: item.request.refund_money.amount(),
-        })
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct MultisafepayRefundResponse {
-    pub success: bool,
-    pub data: MultisafepayRefundData,
-}
-
-#[derive(Debug, Deserialize, Serialize, Default, Clone)]
-pub struct MultisafepayRefundData {
-    pub transaction_id: i64,
-    pub refund_id: i64,
-    pub order_id: Option<String>,
-    pub error_code: Option<i32>,
-    pub error_info: Option<String>,
-}
-
-impl<F> TryFrom<ResponseRouterData<MultisafepayRefundResponse, Self>>
-    for RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<MultisafepayRefundResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let refund_status = if item.response.success {
-            MultisafepayRefundStatus::Succeeded
-        } else {
-            MultisafepayRefundStatus::Failed
-        };
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.data.refund_id.to_string(),
-                refund_status: refund_status.into(),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-// Refund Sync Response - Uses MultisafepayRefundResponse
-impl TryFrom<ResponseRouterData<MultisafepayRefundResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<MultisafepayRefundResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let refund_status = if item.response.success {
-            MultisafepayRefundStatus::Succeeded
-        } else {
-            MultisafepayRefundStatus::Failed
-        };
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.data.refund_id.to_string(),
-                refund_status: refund_status.into(),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
             ..item.router_data
         })
     }

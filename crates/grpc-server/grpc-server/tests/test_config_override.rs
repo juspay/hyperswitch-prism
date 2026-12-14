@@ -176,6 +176,7 @@ mod unit {
     fn test_deployment_config_overrides_rejected() {
         for field in [
             "proxy",
+            "health",
             "connectors",
             "test",
             "webhook_source_verification_call",

@@ -36,57 +36,24 @@ use domain_types::errors::{IntegrationError, IntegrationErrorContext};
 pub use super::requests::*;
 pub use super::responses::*;
 
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod utils;
+mod void;
+mod webhooks;
+
+pub use common::*;
+pub use utils::*;
+pub use webhooks::*;
+
 // Wire-protocol constants (values fixed by the Paysafe / wallet-network specs).
 
 /// `deviceManufacturerIdentifier` Paysafe expects in Apple Pay decryptedData.
 const APPLE_PAY_DEVICE_MANUFACTURER_ID: &str = "Apple";
 /// `paymentDataType` for an Apple Pay 3-D Secure cryptogram payload.
 const APPLE_PAY_PAYMENT_DATA_TYPE: &str = "3DSecure";
-/// Google Pay `paymentMethodData.type` — always CARD for gateway tokens.
-const GOOGLE_PAY_PM_TYPE: &str = "CARD";
-/// Google Pay `tokenizationData.type` for gateway (non-direct) tokenization.
-const GOOGLE_PAY_TOKEN_TYPE: &str = "PAYMENT_GATEWAY";
-/// Placeholder epoch-millis expiry for the reconstructed Google Pay decrypted
-/// token: hyperswitch drops the original message_expiration before forwarding
-/// (see issue #11684 referenced below), so we send a far-future value that
-/// Paysafe accepts instead of failing the payment.
-const GOOGLE_PAY_MESSAGE_EXPIRATION_MS: &str = "9999999999999";
-
-// Auth Type
-
-#[derive(Debug, Clone)]
-pub struct PaysafeAuthType {
-    pub username: Secret<String>,
-    pub password: Secret<String>,
-    pub account_id: Option<PaysafePaymentMethodDetails>,
-}
-
-impl TryFrom<&ConnectorSpecificConfig> for PaysafeAuthType {
-    type Error = IntegrationError;
-    fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        match auth_type {
-            ConnectorSpecificConfig::Paysafe {
-                username,
-                password,
-                account_id,
-                ..
-            } => Ok(Self {
-                username: username.clone(),
-                password: password.clone(),
-                account_id: account_id.clone(),
-            }),
-            _ => Err(IntegrationError::FailedToObtainAuthType {
-                context: IntegrationErrorContext {
-                    additional_context: Some(
-                        "Paysafe requires ConnectorSpecificConfig::Paysafe with username/password (Basic auth) and the per-method account_id map."
-                            .to_string(),
-                    ),
-                    ..Default::default()
-                },
-            }),
-        }
-    }
-}
 
 // Mandate Metadata
 
@@ -94,186 +61,6 @@ impl TryFrom<&ConnectorSpecificConfig> for PaysafeAuthType {
 #[serde(rename_all = "snake_case")]
 pub struct PaysafeMandateMetadata {
     pub initial_transaction_id: String,
-}
-
-/// Self-contained mandate reference encoded into `connector_mandate_id`.
-///
-/// The gRPC recurring path cannot carry `mandate_metadata` (the proto
-/// `ConnectorMandateReferenceId` has no metadata field and the Charge ->
-/// RepeatPaymentData conversion hardcodes it to `None`), so the CIT Authorize
-/// response encodes BOTH the reusable payment-handle token and the initial
-/// transaction id (Paysafe payment `id`) into `connector_mandate_id`. The MIT
-/// RepeatPayment request decodes both back out. Older bare-token values are
-/// still handled via the `mandate_metadata` fallback.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub struct PaysafeMandateReference {
-    /// Serialized as `t` (was `payment_handle_token`): hyperswitch's legacy
-    /// `mandate` table stores this whole JSON in a VARCHAR(128)
-    /// `connector_mandate_id` column, so every byte counts. `alias` keeps
-    /// mandates minted with the long key decodable.
-    #[serde(rename = "t", alias = "payment_handle_token")]
-    pub payment_handle_token: String,
-    /// Serialized as `i` (was `initial_transaction_id`); same byte-budget +
-    /// backward-compat rationale as `payment_handle_token`.
-    #[serde(rename = "i", alias = "initial_transaction_id")]
-    pub initial_transaction_id: String,
-    /// Which payment method (and, for Apple Pay, which encrypt/decrypt account
-    /// slot) minted the vaulted handle. Drives the MIT `accountId` resolution —
-    /// the MIT must replay the exact account the CIT settled under, or Paysafe
-    /// rejects it with 3061. Absent on mandates issued before this field
-    /// existed, and omitted for cards — both treated as Card no_three_ds.
-    ///
-    /// Serialized as `pm` for the same VARCHAR(128) budget reason; `alias`
-    /// keeps mandates minted with the long key decodable.
-    #[serde(
-        default,
-        rename = "pm",
-        alias = "payment_method",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub payment_method: Option<PaysafeMandatePaymentMethod>,
-}
-
-/// Discriminator for the account slot a wallet mandate was minted under. Apple
-/// Pay is split by encrypt/decrypt flow because those are distinct Paysafe
-/// processing accounts and the MIT must replay the CIT's exact one (3061
-/// otherwise). `ApplePay` (flow unknown) is stamped when the CIT settled a
-/// token-only handle, where the encrypt/decrypt distinction is lost and both
-/// legs fall back to the same decrypt-first chain. Values are kept short to fit
-/// the VARCHAR(128) `connector_mandate_id` budget.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PaysafeMandatePaymentMethod {
-    #[serde(rename = "card")]
-    Card,
-    #[serde(rename = "ap")]
-    ApplePay,
-    #[serde(rename = "ap_e")]
-    ApplePayEncrypt,
-    #[serde(rename = "ap_d")]
-    ApplePayDecrypt,
-    #[serde(rename = "gp")]
-    GooglePay,
-}
-
-/// Resolve the processing account for a wallet stored-credential payment: the
-/// CIT settle of a converted (customer-vaulted, paymentType CARD) wallet handle
-/// and the MIT replay. Unlike a raw single-use wallet handle, a converted
-/// handle carries no account binding, so Paysafe requires an explicit accountId
-/// (5068 without one) — and the MIT must replay the SAME account that processed
-/// the initial transaction (3061 "Invalid initial transaction reference"
-/// otherwise). Mirrors the Tokenize minting resolution so all three legs agree:
-/// Apple Pay → encrypt/decrypt slot by payload variant (decrypt-first chain
-/// when the variant is unknown), fallback card no_three_ds; Google Pay → card
-/// no_three_ds.
-fn resolve_wallet_mandate_account(
-    account_map: &PaysafePaymentMethodDetails,
-    apple_pay_flow_hint: Option<PaysafeApplePayFlow>,
-    currency: enums::Currency,
-) -> Result<Secret<String>, IntegrationError> {
-    match apple_pay_flow_hint {
-        Some(flow) => account_map
-            .get_account_id(PaysafeAccountKind::ApplePay(flow), currency)
-            .or_else(|_| account_map.get_account_id(PaysafeAccountKind::CardNoThreeDs, currency)),
-        None => account_map
-            .get_account_id(
-                PaysafeAccountKind::ApplePay(PaysafeApplePayFlow::Decrypt),
-                currency,
-            )
-            .or_else(|_| {
-                account_map.get_account_id(
-                    PaysafeAccountKind::ApplePay(PaysafeApplePayFlow::Encrypt),
-                    currency,
-                )
-            })
-            .or_else(|_| account_map.get_account_id(PaysafeAccountKind::CardNoThreeDs, currency)),
-    }
-}
-
-/// Builds the `decryptedToken` tokenizationData block Paysafe expects for a
-/// pre-decrypted Google Pay token.
-fn build_gpay_decrypted_tokenization_data(
-    decrypted_data: &GooglePayDecryptedData,
-) -> Result<PaysafeGooglePayTokenizationData, error_stack::Report<IntegrationError>> {
-    // Take the masked expiry straight from the shared decrypted-data utils
-    // (MM month, YYYY year) instead of un-secreting and re-parsing to plain
-    // integers — mirrors how cybersource/bankofamerica build predecrypted
-    // wallet tokens and keeps the PAN expiry a `Secret`.
-    let expiration_month = decrypted_data.get_expiry_month().change_context(
-        IntegrationError::MissingRequiredField {
-            field_name: "google_pay_decrypted_data.card_exp_month",
-            context: IntegrationErrorContext {
-                additional_context: Some(
-                    "Paysafe Google Pay decrypted tokens must carry the PAN expiration month."
-                        .to_string(),
-                ),
-                ..Default::default()
-            },
-        },
-    )?;
-
-    let expiration_year = decrypted_data.get_four_digit_expiry_year().change_context(
-        IntegrationError::MissingRequiredField {
-            field_name: "google_pay_decrypted_data.card_exp_year",
-            context: IntegrationErrorContext {
-                additional_context: Some(
-                    "Paysafe Google Pay decrypted tokens must carry the PAN expiration year."
-                        .to_string(),
-                ),
-                ..Default::default()
-            },
-        },
-    )?;
-
-    let pan = Secret::new(
-        decrypted_data
-            .application_primary_account_number
-            .get_card_no(),
-    );
-
-    // Paysafe models the decrypted token as two distinct schemas: `tokenWith3DS`
-    // (CRYPTOGRAM_3DS + cryptogram + eciIndicator) and `panOnlyToken` (PAN_ONLY, no
-    // cryptogram field at all). Selecting on cryptogram presence maps onto them exactly.
-    let auth_method = if decrypted_data.cryptogram.is_some() {
-        PaysafeGooglePayAuthMethod::Cryptogram3Ds
-    } else {
-        PaysafeGooglePayAuthMethod::PanOnly
-    };
-
-    let payment_method_details = PaysafeGooglePayPaymentMethodDetails {
-        auth_method,
-        pan,
-        expiration_month,
-        expiration_year,
-        cryptogram: decrypted_data.cryptogram.clone(),
-        // Only carried by `tokenWith3DS`; a PAN_ONLY token has no ECI to send.
-        eci_indicator: decrypted_data
-            .cryptogram
-            .as_ref()
-            .and_then(|_| decrypted_data.eci_indicator.clone()),
-    };
-
-    // TODO(https://github.com/juspay/hyperswitch/issues/11684): HS parses
-    // message_id and message_expiration from the decrypted GPay payload
-    // internally but drops them before forwarding to UCS via GPayPredecryptData.
-    // Until HS propagates these fields, we fall back to a random UUID for
-    // message_id (losing Paysafe's replay-detection guarantee) and a far-future
-    // placeholder for message_expiration.
-    let decrypted_token = PaysafeGooglePayDecryptedToken {
-        message_id: common_utils::fp_utils::generate_uuid_v4(),
-        message_expiration: GOOGLE_PAY_MESSAGE_EXPIRATION_MS.to_string(),
-        payment_method_details,
-    };
-
-    Ok(PaysafeGooglePayTokenizationData::Decrypted {
-        token_type: GOOGLE_PAY_TOKEN_TYPE.to_string(),
-        decrypted_token,
-    })
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct PaysafeMeta {
-    pub payment_handle_token: Secret<String>,
 }
 
 // Helper Functions
@@ -326,34 +113,6 @@ fn resolve_paysafe_skip_3ds<T: PaymentMethodDataTypes>(
             }
         }
         _ => Ok(None),
-    }
-}
-
-fn create_paysafe_billing_details(
-    resource_common_data: &PaymentFlowData,
-) -> Result<Option<PaysafeBillingDetails>, error_stack::Report<IntegrationError>> {
-    let billing_address = resource_common_data.get_billing_address()?;
-    // Paysafe rejects optional strings that are present but empty (error 5068:
-    // "size must be between 1 and 50 where leading and trailing spaces are
-    // omitted"), so blank values must be omitted rather than sent as "".
-    let non_empty = |value: Option<Secret<String>>| value.filter(|v| !v.peek().trim().is_empty());
-    // Only send billing details if billing mandatory fields are available
-    if let (Some(zip), Some(country), Some(state)) = (
-        resource_common_data.get_optional_billing_zip(),
-        resource_common_data.get_optional_billing_country(),
-        billing_address.to_state_code_as_optional()?,
-    ) {
-        Ok(Some(PaysafeBillingDetails {
-            nick_name: non_empty(resource_common_data.get_optional_billing_first_name()),
-            street: non_empty(resource_common_data.get_optional_billing_line1()),
-            street2: non_empty(resource_common_data.get_optional_billing_line2()),
-            city: non_empty(resource_common_data.get_optional_billing_city()),
-            zip,
-            country,
-            state,
-        }))
-    } else {
-        Ok(None)
     }
 }
 
@@ -430,23 +189,6 @@ pub(crate) fn paysafe_feature_data_handle_token(
     resource_common_data: &PaymentFlowData,
 ) -> Option<Secret<String>> {
     paysafe_parse_feature_data_handle_token(resource_common_data.connector_feature_data.as_ref())
-}
-
-/// Same extraction from a raw `connector_feature_data` value. The Tokenize
-/// proto conversion carries the feature data on the request
-/// (`PaymentMethodTokenizationData`), not on `PaymentFlowData`, so the wallet
-/// vault-conversion leg reads it from there.
-pub(crate) fn paysafe_parse_feature_data_handle_token(
-    feature_data: Option<&common_utils::pii::SecretSerdeValue>,
-) -> Option<Secret<String>> {
-    feature_data
-        .and_then(|metadata_value| {
-            metadata_value
-                .clone()
-                .parse_value::<PaysafeMeta>("PaysafeMeta")
-                .ok()
-        })
-        .map(|meta| meta.payment_handle_token)
 }
 
 /// Second leg of a redirect APM payment (shopper returned, or leg-1 handle echoed back).
@@ -979,28 +721,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             // This leg exists to run 3DS, so the mandate is satisfied by `threeDs` itself.
             skip_3ds: None,
         })
-    }
-}
-
-// Status Mapping Functions
-
-pub fn get_paysafe_payment_status(
-    status: PaysafePaymentStatus,
-    capture_method: Option<enums::CaptureMethod>,
-) -> enums::AttemptStatus {
-    match status {
-        PaysafePaymentStatus::Completed => match capture_method {
-            Some(enums::CaptureMethod::Manual) => enums::AttemptStatus::Authorized,
-            Some(enums::CaptureMethod::Automatic) | None => enums::AttemptStatus::Charged,
-            Some(enums::CaptureMethod::SequentialAutomatic)
-            | Some(enums::CaptureMethod::ManualMultiple)
-            | Some(enums::CaptureMethod::Scheduled) => enums::AttemptStatus::Unresolved,
-        },
-        PaysafePaymentStatus::Failed => enums::AttemptStatus::Failure,
-        PaysafePaymentStatus::Pending | PaysafePaymentStatus::Processing => {
-            enums::AttemptStatus::Pending
-        }
-        PaysafePaymentStatus::Cancelled => enums::AttemptStatus::Voided,
     }
 }
 
@@ -2153,38 +1873,6 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaysafeAuthorizeRespo
     }
 }
 
-/// Carry the Paysafe `paymentHandleToken` to the settle Authorize inside
-/// `AuthenticationData.threeds_server_transaction_id` — the only field HS forwards on the
-/// complete-authorize path, and free to reuse since Paysafe has no real 3DS-server txn id.
-fn paysafe_handle_token_authentication_data(
-    payment_handle_token: &Secret<String>,
-) -> domain_types::router_request_types::AuthenticationData {
-    domain_types::router_request_types::AuthenticationData {
-        threeds_server_transaction_id: Some(payment_handle_token.peek().to_string()),
-        trans_status: None,
-        eci: None,
-        cavv: None,
-        ucaf_collection_indicator: None,
-        message_version: None,
-        ds_trans_id: None,
-        acs_transaction_id: None,
-        transaction_id: None,
-        network_params: None,
-        exemption_indicator: None,
-        created_at: None,
-        challenge_code: None,
-        challenge_cancel: None,
-        challenge_code_reason: None,
-        message_extension: None,
-        authentication_type: None,
-        acs_signed_content: None,
-        acs_reference_number: None,
-        directory_server_id: None,
-        scheme_id: None,
-        authentication_stage: None,
-    }
-}
-
 /// Read the Paysafe `paymentHandleToken` stashed in `AuthenticationData.threeds_server_transaction_id`.
 pub(crate) fn paysafe_authentication_data_handle_token(
     authentication_data: Option<&domain_types::router_request_types::AuthenticationData>,
@@ -2617,83 +2305,6 @@ impl<
     }
 }
 
-// PSync Flow - Response
-
-impl TryFrom<ResponseRouterData<PaysafeSyncResponse, Self>>
-    for RouterDataV2<
-        domain_types::connector_flow::PSync,
-        PaymentFlowData,
-        domain_types::connector_types::PaymentsSyncData,
-        PaymentsResponseData,
-    >
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<PaysafeSyncResponse, Self>) -> Result<Self, Self::Error> {
-        let (status, connector_transaction_id) = match &item.response {
-            PaysafeSyncResponse::SinglePayment(payment_response) => {
-                let status = get_paysafe_payment_status(
-                    payment_response.status,
-                    item.router_data.request.capture_method,
-                );
-                (status, Some(payment_response.id.clone()))
-            }
-            PaysafeSyncResponse::Payments(sync_response) => {
-                let payment_response = sync_response.payments.first().ok_or_else(|| {
-                    error_stack::Report::from(
-                        crate::utils::response_deserialization_fail(
-                            item.http_code,
-                        "paysafe: response body did not match the expected format; confirm API version and connector documentation."),
-                    )
-                })?;
-                let status = get_paysafe_payment_status(
-                    payment_response.status,
-                    item.router_data.request.capture_method,
-                );
-                (status, Some(payment_response.id.clone()))
-            }
-            PaysafeSyncResponse::SinglePaymentHandle(payment_handle_response) => {
-                let status = enums::AttemptStatus::try_from(payment_handle_response.status)?;
-                (status, Some(payment_handle_response.id.clone()))
-            }
-            PaysafeSyncResponse::PaymentHandle(sync_response) => {
-                let payment_handle_response =
-                    sync_response.payment_handles.first().ok_or_else(|| {
-                        error_stack::Report::from(
-                            crate::utils::response_deserialization_fail(
-                                item.http_code,
-                            "paysafe: response body did not match the expected format; confirm API version and connector documentation."),
-                        )
-                    })?;
-                let status = enums::AttemptStatus::try_from(payment_handle_response.status)?;
-                (status, Some(payment_handle_response.id.clone()))
-            }
-        };
-
-        let mut router_data = item.router_data;
-        router_data.resource_common_data.status = status;
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: connector_transaction_id
-                    .map(ResponseId::ConnectorTransactionId)
-                    .unwrap_or(ResponseId::NoResponseId),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: None,
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            ..router_data
-        })
-    }
-}
-
 // Capture Flow - Request
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
@@ -2754,256 +2365,5 @@ impl TryFrom<ResponseRouterData<PaysafeCaptureResponse, Self>>
             }),
             ..router_data
         })
-    }
-}
-
-// Void Flow - Request
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        PaysafeRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for PaysafeVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: PaysafeRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let amount =
-            item.router_data
-                .request
-                .money
-                .ok_or(IntegrationError::MissingRequiredField {
-                    field_name: "amount",
-                    context: IntegrationErrorContext {
-                        additional_context: Some(
-                            "Paysafe refunds require an explicit amount; partial/full refund amount cannot be defaulted."
-                                .to_string(),
-                        ),
-                        ..Default::default()
-                    },
-                })?;
-        Ok(Self {
-            merchant_ref_num: item
-                .router_data
-                .resource_common_data
-                .connector_request_reference_id
-                .clone(),
-            amount: amount.amount(),
-        })
-    }
-}
-
-// Void Flow - Response
-
-impl TryFrom<ResponseRouterData<PaysafeVoidResponse, Self>>
-    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<PaysafeVoidResponse, Self>) -> Result<Self, Self::Error> {
-        let status = enums::AttemptStatus::from(item.response.status);
-
-        let mut router_data = item.router_data;
-        router_data.resource_common_data.status = status;
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::NoResponseId,
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(item.response.merchant_ref_num),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            ..router_data
-        })
-    }
-}
-
-// Refund Flow - Request
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        PaysafeRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    > for PaysafeRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: PaysafeRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            merchant_ref_num: item.router_data.request.refund_id.clone(),
-            amount: item.router_data.request.refund_money.amount(),
-        })
-    }
-}
-
-// Refund Flow - Response
-
-impl TryFrom<ResponseRouterData<PaysafeRefundResponse, Self>>
-    for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PaysafeRefundResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.id.clone(),
-                refund_status: enums::RefundStatus::from(item.response.status),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-// RSync Flow - Response
-
-impl TryFrom<ResponseRouterData<PaysafeRSyncResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<PaysafeRSyncResponse, Self>) -> Result<Self, Self::Error> {
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.id.clone(),
-                refund_status: enums::RefundStatus::from(item.response.status),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PaysafeWebhookBody {
-    pub payload: PaysafeWebhookPayload,
-    pub event_type: PaysafeWebhookEventType,
-    pub attempt_number: Option<u8>,
-    pub resource_id: Option<String>,
-    pub event_date: Option<String>,
-    pub links: Option<Vec<PaysafeWebhookLink>>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum PaysafeWebhookEventType {
-    PaymentHandleInitiated,
-    PaymentHandleProcessing,
-    PaymentHandlePayable,
-    PaymentHandleCompleted,
-    PaymentHandleExpired,
-    PaymentHandleErrored,
-    PaymentHandleFailed,
-    SaCreditReceived,
-    SaCreditPending,
-    SaCreditProcessing,
-    SaCreditHeld,
-    SaCreditCancelled,
-    SaCreditCompleted,
-    SaCreditFailed,
-    SaCreditErrored,
-    #[serde(other)]
-    Unknown,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PaysafeWebhookPayload {
-    pub account_id: Secret<String>,
-    pub id: Option<String>,
-    pub merchant_ref_num: Option<String>,
-    pub payment_handle_token: Option<String>,
-    pub amount: MinorUnit,
-    pub currency_code: enums::Currency,
-    pub status_reason: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PaysafeWebhookLink {
-    pub rel: Option<String>,
-    pub href: Option<String>,
-}
-
-pub fn get_paysafe_webhook_event(event_type: &PaysafeWebhookEventType) -> EventType {
-    match event_type {
-        PaysafeWebhookEventType::PaymentHandleInitiated
-        | PaysafeWebhookEventType::PaymentHandleProcessing
-        | PaysafeWebhookEventType::PaymentHandlePayable => EventType::PayoutCreated,
-
-        PaysafeWebhookEventType::PaymentHandleExpired
-        | PaysafeWebhookEventType::PaymentHandleErrored
-        | PaysafeWebhookEventType::PaymentHandleFailed => EventType::PayoutFailure,
-
-        PaysafeWebhookEventType::SaCreditReceived
-        | PaysafeWebhookEventType::SaCreditPending
-        | PaysafeWebhookEventType::SaCreditProcessing
-        | PaysafeWebhookEventType::SaCreditHeld => EventType::PayoutProcessing,
-
-        PaysafeWebhookEventType::SaCreditCancelled => EventType::PayoutCancelled,
-
-        PaysafeWebhookEventType::PaymentHandleCompleted
-        | PaysafeWebhookEventType::SaCreditCompleted => EventType::PayoutSuccess,
-
-        PaysafeWebhookEventType::SaCreditFailed | PaysafeWebhookEventType::SaCreditErrored => {
-            EventType::PayoutFailure
-        }
-
-        PaysafeWebhookEventType::Unknown => EventType::IncomingWebhookEventUnspecified,
-    }
-}
-
-pub fn get_paysafe_payout_webhook_status(
-    event_type: &PaysafeWebhookEventType,
-) -> enums::PayoutStatus {
-    match event_type {
-        PaysafeWebhookEventType::PaymentHandleInitiated
-        | PaysafeWebhookEventType::PaymentHandleProcessing => enums::PayoutStatus::Initiated,
-
-        PaysafeWebhookEventType::PaymentHandlePayable => enums::PayoutStatus::RequiresFulfillment,
-
-        PaysafeWebhookEventType::PaymentHandleExpired
-        | PaysafeWebhookEventType::PaymentHandleErrored
-        | PaysafeWebhookEventType::PaymentHandleFailed
-        | PaysafeWebhookEventType::SaCreditFailed
-        | PaysafeWebhookEventType::SaCreditErrored => enums::PayoutStatus::Failure,
-
-        PaysafeWebhookEventType::SaCreditReceived
-        | PaysafeWebhookEventType::SaCreditPending
-        | PaysafeWebhookEventType::SaCreditProcessing
-        | PaysafeWebhookEventType::SaCreditHeld => enums::PayoutStatus::Pending,
-
-        PaysafeWebhookEventType::SaCreditCancelled => enums::PayoutStatus::Cancelled,
-
-        PaysafeWebhookEventType::PaymentHandleCompleted
-        | PaysafeWebhookEventType::SaCreditCompleted => enums::PayoutStatus::Success,
-
-        PaysafeWebhookEventType::Unknown => enums::PayoutStatus::Pending,
     }
 }

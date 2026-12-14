@@ -14,7 +14,7 @@ processor-hosted 3DS test challenge selects `submit-form` or `click-approval` in
 `threeDsChallenge` and supplies the frame path and exact selectors. A form has
 named fields with public sandbox test values and a submit control. Omit frame
 selectors by supplying an empty array for a top-level page. Use a
-scenario-specific public test card when it differs from the ordinary card.
+public test card in `threeDsChallenge.card` when the challenge needs a different card from ordinary payments. Use a scenario override only when the card differs for that particular journey.
 Do not put private account values, callbacks, or lists of browser instructions
 in connector data. The spec owns navigation, return verification, and final
 payment assertions.
@@ -28,6 +28,14 @@ runs every implemented catalog scenario by default. Use `exclude` with a
 non-empty reason only when the variant cannot run a scenario, and keep overrides
 only for genuine request or expectation differences. An override and exclusion
 cannot target the same scenario. A variant name never maps to a real merchant.
+
+Use the exact relative spec path as the ID, including its numbered operation
+directory. For example, the ID for
+`scenarios/payments/02-capture/partial-capture-authorized-payment.spec.ts`
+is `payments/02-capture/partial-capture-authorized-payment`. A connector
+exclusion uses that same key with a reason explaining which prerequisite or
+behavior the sandbox cannot provide. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for how to handle independently runnable cases within a spec.
 
 ## Identify calls, not only operations
 
@@ -50,7 +58,7 @@ Group call IDs under their operation in connector data:
 
 ```ts
 overrides: {
-  "payments/create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-setup-mandate-then-recurring": {
+  "payments/01-create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-setup-mandate-then-recurring": {
     requests: {
       createPayment: {
         "mandate-setup": {
@@ -147,7 +155,7 @@ that the shared scenario already declares. It must not:
 - select a different matcher;
 - add executable assertion code;
 - accept failure merely to make the test green;
-- relax the UCS routing or correlated-event requirements; or
+- relax routing checks or replace the requirements for observed evidence; or
 - report complete responses or sensitive fields.
 
 If a field is not universally meaningful, express a shared invariant such as

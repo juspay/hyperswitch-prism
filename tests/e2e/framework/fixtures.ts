@@ -1,4 +1,5 @@
 import { test as base, type Page, type TestType } from "@playwright/test";
+import { createCustomer } from "../test-data/index.js";
 import { HyperswitchClient } from "./api/client.js";
 import { CustomersApi } from "./api/customers.js";
 import { PaymentMethodsApi } from "./api/payment-methods.js";
@@ -26,10 +27,11 @@ export type ScenarioFixtures = {
   payments: PaymentsApi;
   paymentMethods: PaymentMethodsApi;
   customers: CustomersApi;
+  customer: CardCustomer;
   webhooks: WebhookReplay;
   refunds: RefundsApi;
   databaseEvidence: DatabaseEvidence;
-  report: Pick<Report, "step" | "check">;
+  report: Pick<Report, "step" | "check" | "checkUcs">;
   expected: <T extends JsonObject>(checkId: string, base: T) => T;
 };
 
@@ -47,6 +49,8 @@ type InternalFixtures = {
 type ConnectorEnvironment = {
   merchant: (hs: HyperswitchClient) => Promise<TestMerchant>;
 };
+
+type CardCustomer = Readonly<ReturnType<typeof createCustomer>>;
 
 type InternalWorkerFixtures = {
   _connectorEnvironment: ConnectorEnvironment;
@@ -201,6 +205,14 @@ const fixtures = base.extend<
   },
   customers: async ({ _hs, _merchant }, use) => {
     await use(new CustomersApi(_hs, _merchant));
+  },
+  customer: async ({ customers }, use) => {
+    const customer = await base.step("Create a customer for this test", async () => {
+      const { id, ...contact } = createCustomer();
+      const created = await customers.createCustomer({ customer_id: id, ...contact });
+      return { id: created.customer_id, ...contact };
+    });
+    await use(customer);
   },
   webhooks: async ({ _hs, _merchant, connector }, use) => {
     await use(

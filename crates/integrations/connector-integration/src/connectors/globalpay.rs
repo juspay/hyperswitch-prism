@@ -4,7 +4,10 @@ use std::fmt::Debug;
 
 use common_enums::{AttemptStatus, CurrencyUnit, RefundStatus};
 use common_utils::{
-    crypto::VerifySignature, errors::CustomResult, events, ext_traits::ByteSliceExt,
+    crypto::{constant_time_equal, GenerateDigest},
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
     types::StringMinorUnit,
 };
 use domain_types::{
@@ -345,14 +348,22 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             )
         })?;
 
+        if secrets.secret.is_empty() {
+            return Err(WebhookError::WebhookVerificationSecretInvalid.into());
+        }
+
         let received_signature =
             self.get_webhook_source_verification_signature(&request, &secrets)?;
         let message = self.get_webhook_source_verification_message(&request, &secrets)?;
 
-        common_utils::crypto::Sha512
-            .verify_signature(&[], &received_signature, &message)
+        let expected_digest = common_utils::crypto::Sha512
+            .generate_digest(&message)
             .change_context(WebhookError::WebhookSourceVerificationFailed)
-            .attach_printable("Failed to verify the GlobalPay webhook signature")
+            .attach_printable("Failed to verify the GlobalPay webhook signature")?;
+        Ok(constant_time_equal(
+            hex::encode(expected_digest).as_bytes(),
+            &received_signature,
+        ))
     }
 
     fn sample_webhook_body(&self) -> &'static [u8] {

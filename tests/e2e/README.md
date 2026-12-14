@@ -4,8 +4,8 @@ These tests exercise payment flows through Hyperswitch and UCS against processor
 
 ## Quick start
 
-After the one-time setup below, the minimal command starts the tested local HS
-and UCS images and opens Playwright UI for every configured connector:
+After the one-time setup below, the minimal command starts the latest published HS nightly
+and the default UCS image and opens Playwright UI for every configured connector:
 
 ```sh
 npm run e2e
@@ -25,13 +25,14 @@ connector to UCS. All commands below still require the one-time setup and
 
 | Target | Command | What the runner starts or configures |
 | --- | --- | --- |
-| Tested local images | `npm run e2e` | Starts HS, UCS and their dependencies; sets HS's UCS-only connector list from the discovered connector folders. |
+| Managed local images | `npm run e2e` | Starts HS, UCS and their dependencies; sets HS's UCS-only connector list from the discovered connector folders. |
 | Developer's running UCS | `npm run e2e -- adyen --ucs http://localhost:8000` | Starts managed HS and dependencies; points HS to that UCS and sets the UCS-only connector list. |
 | Already running local HS | `npm run e2e -- adyen --hs http://localhost:8080` | Starts no services; uses that HS's existing UCS routing and configuration. |
 | Already running integ/sandbox HS | `npm run e2e -- adyen --hs https://sandbox-hs.example` | Starts no services; uses that HS's existing UCS routing and configuration. |
 
 For either `--hs` command, supply `HS_ADMIN_API_KEY` through the environment
-when the target requires it. The target must allow creation of disposable test
+when the target requires it. The target must accept the current HS admin
+header (`Authorization: admin-api-key=…`) and allow creation of disposable test
 merchants. Do not use a production HS target.
 
 ### One-time setup
@@ -67,10 +68,13 @@ query that returns an incorrect value still fails.
 
 For UCS started by a connector developer with `cargo run`, the runner translates
 its loopback address for the containerized HS. Testers can pass `localhost` as
-shown above; no Docker-specific hostname is required.
+shown above; no Docker-specific hostname is required. The managed E2E runner
+uses HS port 8080 to match its advertised browser redirect URL. To use an
+already running HS on a different port, pass its URL with `--hs`, for example
+`npm run e2e -- stripe --hs http://localhost:8088`. The existing deployment's
+advertised redirect URL must be reachable by the browser.
 
-To select published images by tag instead of the repository's tested default
-digests:
+To select specific published images by tag:
 
 ```sh
 npm run e2e -- adyen --hs-tag <tag> --ucs-tag <tag>
@@ -81,7 +85,7 @@ them with their corresponding tag options.
 
 ### Read and run tests in the UI
 
-The left tree follows the scenario folders. Expand a spec-file row, then select
+The left tree follows the scenario folders. Numbered payment operation folders put create and confirm ahead of capture and void in the default single-worker file order. Each journey can run by itself. Expand a spec-file row, then select
 its human-readable test title; selecting the file itself shows TypeScript source
 for developer debugging.
 
@@ -91,7 +95,7 @@ for developer debugging.
   revisions.
 - Read **Actions** for the ordered payment journey and its checks.
 - Read **Attachments** for expected/actual comparisons and correlated,
-  masked UCS evidence.
+  masked UCS evidence when available. Missing optional UCS or DB evidence should be annotated. A passing API call alone does not verify a connector call.
 
 API-only tests leave the browser preview at `about:blank`. A processor page is
 shown only by browser journeys such as redirect-based 3DS.
@@ -106,13 +110,13 @@ npm test -- --project adyen/merchant_01
 
 Open its HTML report with `npx playwright show-report`.
 
-`HS_IMAGE` and `UCS_IMAGE` select container images. Defaults are pinned to tested immutable digests in `stack/stack.mjs`; supporting service images and the gRPC health probe are also pinned. Update pins deliberately and rerun the sandbox scenario. The versioned Diesel installer is checked against its recorded SHA-256 before execution; that installer also verifies the platform binary checksum. Configuration and migrations come from the matching Hyperswitch source revision, cached after the first run. `HS_SOURCE_DIR` can supply an existing matching checkout; `HS_REF` can explicitly select its revision. Use reviewed versions or digests for image overrides in Jenkins.
+`HS_IMAGE` and `UCS_IMAGE` select container images. The managed stack pulls the published HS `nightly` tag on startup. It uses the resolved image digest for both source revision discovery and the router container, and records the original image reference and resolved digest in the report. The default UCS image, supporting service images, and gRPC health probe remain pinned. The versioned Diesel installer is checked against its recorded SHA-256 before execution; that installer also verifies the platform binary checksum. Configuration and migrations come from the matching Hyperswitch source revision, cached after the first run. `HS_SOURCE_DIR` can supply an existing matching checkout; `HS_REF` can explicitly select its revision. Use reviewed versions or digests for image overrides in Jenkins.
 
-HS uses its supported `ROUTER__...` environment overrides; upstream TOML is unchanged. The UCS wrapper adds the standard gRPC health probe, and Compose starts HS after UCS is healthy. Redis is internal to the Compose network; PostgreSQL binds to loopback on `HS_DB_PORT` (default `15432`). `HS_PORT` sets the local HS port (default `8080`).
+HS uses its supported `ROUTER__...` environment overrides; upstream TOML is unchanged. The UCS wrapper adds the standard gRPC health probe, and Compose starts HS after UCS is healthy. Redis is internal to the Compose network; PostgreSQL binds to loopback on `HS_DB_PORT` (default `15432`). `HS_PORT` overrides the published port when calling `stack:up` directly. The managed `npm run e2e` runner uses `8080` for browser redirects.
 
 Stack startup discovers synthetic merchant definitions under `connectors/<connector>/merchant_XX.ts` and configures HS's `ucs_only_connectors` from their connector folders. Adding a merchant file therefore also selects UCS-only execution for its connector; there is no separate connector list or merchant rollout configuration. Restart the stack after changing merchant files. Playwright and stack startup use the same loader.
 
-Merchant setup enables UCS before payment calls. Merchant, profile, API-key, connector-account, and routing administration remain HS operations. The scenario verifies the payment's recorded UCS gateway. Response metadata and database state describe the payment, so neither alone proves a fresh UCS PSync call. Proving an individual flow requires its correlated UCS events; the current scenario does not assert a fresh PSync call.
+Merchant setup enables UCS before payment calls. Merchant, profile, API-key, connector-account, and routing administration remain HS operations. The scenario verifies the payment's recorded UCS gateway. Response metadata and database state describe the payment, so neither alone proves a fresh UCS PSync call. The force-sync scenario checks for a correlated UCS connector call when evidence is available and annotates when the processor read is unverified.
 
 ## Report
 
@@ -198,7 +202,7 @@ actually uses a customer.
 
 The implemented Adyen scenario requires `succeeded` in the create/confirm response, the full amount received, and zero amount left capturable. It includes inline customer creation, full billing and shipping, browser information, description, metadata, a merchant order reference and order items. It checks their returned values, merchant/profile ownership, one attempt, a normalized return URL, null error/mandate fields, generated reference presence, then verifies the recorded charged attempt through UCS and existence of the associated customer record. Generated processor references are reported only as presence checks. It does not retrieve or synchronize the payment, accept `processing`, poll through intermediate states, or exercise failure scenarios.
 
-Each file contains one complete shared scenario. Read it top to bottom to see the requests, response checks, polling, and database evidence. Calls run in the order written.
+Each shared test describes a complete merchant journey. Read the test top to bottom to see its requests, response checks, and optional evidence. A spec may group related cases that cover distinct behavior. Each case runs independently.
 
 ```ts
 const payment = await report.step("Create and confirm payment", async () => {
@@ -282,7 +286,7 @@ represented; it does not mean that Adyen or HS cannot support it.
 | Overcapture | ✅ | Adyen 6000 authorization → accepted 7000 capture |
 | External 3DS | ✅ | Stripe payment using synthetic merchant-supplied 3DS proof |
 | 3DS redirect challenge | ✅ | Adyen submits a challenge form. Stripe approves inside nested frames. Both use the same HS journey. |
-| Frictionless 3DS | 🔵 | Separate browserless scenario. Requires actual authentication evidence, not just payment success. |
+| Frictionless 3DS | 🔵 | Requires a completed payment and frictionless authentication evidence. A browser handoff can occur and must complete without shopper approval. |
 | Wallet connector decryption | 🟡 | Planned Google Pay TEST gateway-token journey; runtime token generation required |
 | Wallet Hyperswitch decryption | 🟡 | Planned Google Pay TEST direct-token journey; runtime test keys required |
 | Wallet merchant decryption | 🟡 | Planned harness decryption of a fresh Google Pay TEST token |
@@ -314,7 +318,7 @@ Read the payment and its active attempt from the test HS database
 
 `databaseEvidence.readPayment(payment.payment_id)` returns the recorded `gateway`, `attemptStatus`, `connectorTransactionIdPresent`, and `customerRecordExists`. `databaseEvidence.readMandate(mandateId)` returns only mandate status/type, connector name, and boolean presence checks for processor and payment-method references. Customer contact data and generated reference values are not read into reports. Status is asserted in the spec rather than used to filter the query. Both queries use a read-only session.
 
-Database evidence is automatic only when this runner starts the managed HS stack and its PostgreSQL service. Supplying any `--hs` URL, including localhost, selects an externally managed HS target; database checks then become non-blocking unavailable annotations unless the advanced `HS_DATABASE_URL` override is deliberately supplied. Testers do not need to discover or enter a database URL for integration or sandbox runs. A scenario that needs a database value to construct its next request, such as network-transaction-ID recurring, is skipped when that value is unavailable.
+Database evidence is automatic only when this runner starts the managed HS stack and its PostgreSQL service. Supplying any `--hs` URL, including localhost, selects an externally managed HS target; database checks then become non-blocking unavailable annotations unless the advanced `HS_DATABASE_URL` override is deliberately supplied. Testers do not need to discover or enter a database URL for integration or sandbox runs. If a journey needs a value to construct its next request, that value is a prerequisite. For example, network-transaction-ID recurring needs the transaction reference to submit the next payment. The report identifies the missing prerequisite when the target cannot provide it.
 
 The database read does not trigger or prove a fresh processor PSync call. It requires the corresponding HS database schema.
 
@@ -325,18 +329,15 @@ Organize scenarios by resource, operation under test, payment method, and releva
 ```text
 scenarios/
 ├── payments/
-│   ├── cancel/
-│   │   ├── full-void-authorized-payment.spec.ts
-│   │   └── partial-void-authorized-payment.planned.ts
-│   ├── capture/
-│   │   ├── overcapture-authorized-payment.spec.ts
-│   │   └── partial-capture-authorized-payment.spec.ts
-│   ├── create-confirm/
+│   ├── 01-create-confirm/
 │   │   ├── card/
 │   │   │   ├── one-time/
 │   │   │   │   ├── no3ds/
 │   │   │   │   │   ├── automatic-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── automatic-capture-create-then-confirm.spec.ts
+│   │   │   │   │   ├── automatic-capture-declined-card.spec.ts
+│   │   │   │   │   ├── automatic-capture-with-billing-descriptor.spec.ts
+│   │   │   │   │   ├── automatic-capture-with-payment-account-reference.spec.ts
 │   │   │   │   │   ├── guest-automatic-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── guest-manual-capture-create-confirm.spec.ts
 │   │   │   │   │   ├── manual-capture-create-confirm.spec.ts
@@ -356,16 +357,26 @@ scenarios/
 │   │   │           └── no3ds/
 │   │   │               └── setup-mandate-then-recurring.spec.ts
 │   │   └── wallet/
-│   ├── incremental-authorization/
-│   │   └── increase-authorized-amount.spec.ts
-│   └── retrieve/
-│       └── force-sync-payment.spec.ts
+│   ├── 02-capture/
+│   │   ├── manual-capture-after-redirect-challenge.spec.ts
+│   │   ├── overcapture-authorized-payment.spec.ts
+│   │   └── partial-capture-authorized-payment.spec.ts
+│   ├── 03-cancel/
+│   │   ├── full-void-authorized-payment.spec.ts
+│   │   └── partial-void-authorized-payment.planned.ts
+│   ├── 04-retrieve/
+│   │   └── force-sync-payment.spec.ts
+│   └── 05-incremental-authorization/
+│       └── increase-authorized-amount.spec.ts
 ├── refunds/
 │   ├── create/
+│   │   ├── full-refund-after-partial-capture.spec.ts
 │   │   ├── full-refund-captured-payment.spec.ts
 │   │   └── partial-refund-after-capture.spec.ts
-│   └── reverse/
-│       └── reverse-successful-refund-before-settlement.spec.ts
+│   ├── reverse/
+│   │   └── reverse-successful-refund-before-settlement.spec.ts
+│   └── sync/
+│       └── force-sync-card-refund.spec.ts
 └── webhooks/
     └── payments/
         └── payment-status-update.spec.ts
@@ -375,17 +386,17 @@ scenarios/
 
 Order item `amount` is per unit: the sum of `amount * quantity` must equal the payment amount. The scenario sends two units at 3000 minor units each and checks the returned item fields. Inline customer creation supplies a fresh customer ID; processor-side customer creation is connector-dependent and is not universally required.
 
-`create-confirm/` groups initial payment journeys. In filenames, `create-confirm` means creation with `confirm: true`; `create-then-confirm` means separate requests. Use the explicit filename prefixes `automatic-capture` and `manual-capture`.
+`01-create-confirm/` groups initial payment journeys. In filenames, `create-confirm` means creation with `confirm: true`; `create-then-confirm` means separate requests. Use the explicit filename prefixes `automatic-capture` and `manual-capture`.
 
 Recurring specs belong under their reference mechanism and mandate-setup authentication, for example `recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring.spec.ts`. Each owns mandate setup followed by a subsequent payment. The `no3ds` and `three-ds` branches describe setup authentication, not authentication repeated on the subsequent recurring payment. Add network-transaction-ID variants only where supported.
 
 Later operations have separate directories. Their specs declare required payment state and history, including authentication where relevant, rather than repeating every authorization dimension. Keep capture, cancel, retrieve and refund scenarios flat until implemented method-specific behavior warrants grouping. Wallets use wallet-specific variations instead of universally inheriting card's authentication tree.
 
-Payment retrieval and forced synchronization share `payments/retrieve/`, following HS's GET payment endpoint and its `force_sync` option. Refund submission is separate from refund synchronization: a connector may accept an asynchronous refund without supporting the HS refund-sync operation.
+Payment retrieval and forced synchronization share `payments/04-retrieve/`, following HS's GET payment endpoint and its `force_sync` option. The payment and refund sync specs verify retrieval and check for correlated processor calls when UCS evidence is available.
 
 SDK-driven journeys can share these same payment groupings. Make SDK execution explicit in the filename, for example `automatic-capture-create-then-confirm-with-sdk.spec.ts`, and exercise the actual browser checkout. Reuse shared setup, API operations and checks; keep browser interactions and the journey visible in the spec. SDK setup and implementation will be introduced with the first such scenario.
 
-Planned files and `.gitkeep` directories are extension placeholders, not implemented coverage. Rename a planned file to `.spec.ts` only when implementing it and add its canonical path to `scenarioIds` in `scenarios/catalog.ts`. The spec declares its own metadata and connector-account requirements using `scenarioFromFile(import.meta.url, { title, description, verifies, requirements })`. The framework derives its ID from the file path and fails discovery when the catalog entry is absent or different; blank metadata also fails registration.
+Planned files and `.gitkeep` directories are extension placeholders, not implemented coverage. Rename a planned file to `.spec.ts` only when implementing it and add its canonical path to `scenarioIds` in `scenarios/catalog.ts`. The spec declares its own metadata and connector-account requirements using `scenarioFromFile(import.meta.url, { title, description, verifies, requirements })`. For authoring, use the exact relative spec path, including any operation number, as the scenario ID in the catalog and connector configuration. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules.
 
 The remaining planned inventory reserves standalone mandate-setup CIT, partial
 void, and network-token recurring. Wallet decryption modes
@@ -408,7 +419,7 @@ Connector overrides are ordinary data, keyed by shared scenario ID:
 
 ```ts
 overrides: {
-  "payments/create-confirm/card/one-time/no3ds/automatic-capture-create-confirm": {
+  "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-confirm": {
     requests: {
       createPayment: {
         "initial-payment": {
