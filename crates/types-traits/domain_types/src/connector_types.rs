@@ -172,7 +172,7 @@ pub enum ConnectorEnum {
     Saferpay,
     Travelhub,
     Paynearme,
-    D24,
+    Eron,
     Paydotcom,
     ElavonPg,
     GlobalpaymentsRealex,
@@ -4105,6 +4105,7 @@ pub struct SetupMandateRequestData<T: PaymentMethodDataTypes> {
     /// Category of the order/service (proto `order_category`), for connectors that
     /// require it on the mandate-setup order.
     pub order_category: Option<String>,
+    pub enable_avs_check: Option<bool>,
 }
 
 impl<T: PaymentMethodDataTypes> SetupMandateRequestData<T> {
@@ -6786,7 +6787,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Saferpay(_) => Ok(Self::Payment(ConnectorEnum::Saferpay)),
             AuthType::Travelhub(_) => Ok(Self::Payment(ConnectorEnum::Travelhub)),
             AuthType::Paynearme(_) => Ok(Self::Payment(ConnectorEnum::Paynearme)),
-            AuthType::D24(_) => Ok(Self::Payment(ConnectorEnum::D24)),
+            AuthType::Eron(_) => Ok(Self::Payment(ConnectorEnum::Eron)),
             AuthType::Paydotcom(_) => Ok(Self::Payment(ConnectorEnum::Paydotcom)),
             AuthType::ElavonPg(_) => Ok(Self::Payment(ConnectorEnum::ElavonPg)),
             AuthType::Payhere(_) => Ok(Self::Payment(ConnectorEnum::Payhere)),

@@ -1,9 +1,9 @@
 // This file is auto-generated. Do not edit manually.
 // Replace YOUR_API_KEY and placeholder values with real data.
-// Regenerate: python3 scripts/generate-connector-docs.py d24
+// Regenerate: python3 scripts/generate-connector-docs.py eron
 //
-// D24 — all scenarios and flows in one file.
-// Run a scenario:  cargo run --example d24 -- process_checkout_card
+// Eron — all scenarios and flows in one file.
+// Run a scenario:  cargo run --example eron -- process_checkout_card
 use grpc_api_types::payments::connector_specific_config;
 use grpc_api_types::payments::payment_method;
 use grpc_api_types::payments::*;
@@ -19,7 +19,7 @@ fn build_client() -> ConnectorClient {
     // Configure the connector with authentication
     let config = ConnectorConfig {
         connector_config: Some(ConnectorSpecificConfig {
-            config: Some(connector_specific_config::Config::D24(D24Config {
+            config: Some(connector_specific_config::Config::Eron(EronConfig {
                 api_key: Some(hyperswitch_masking::Secret::new("YOUR_API_KEY".to_string())), // Authentication credential
                 key1: Some(hyperswitch_masking::Secret::new("YOUR_KEY1".to_string())), // Authentication credential
                 api_secret: Some(hyperswitch_masking::Secret::new(

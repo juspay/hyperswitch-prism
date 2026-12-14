@@ -7,39 +7,39 @@ use super::*;
 /// `POST {base}/v3/refunds`.
 ///
 /// `deposit_id` **and** `invoice_id` are both listed in the OpenAPI
-/// `RefundRequest.required` — Directa24 binds a refund to a deposit by the pair,
+/// `RefundRequest.required` — Eron binds a refund to a deposit by the pair,
 /// not by the deposit id alone.
 ///
 /// Two documented optional fields are deliberately absent:
 ///
 /// * `notification_url` — not sent, for the same reason it is not sent on
 ///   `POST /v3/deposits`: `IncomingWebhook` is an empty impl, so supplying it
-///   would make D24 POST refund notifications at an endpoint that cannot parse
+///   would make Eron POST refund notifications at an endpoint that cannot parse
 ///   them. Refund state is resolved by RSync instead.
 /// * `bank_account` — documented as *"Required for refunds to bank accounts
-///   (**not** for credit card refunds)"*. WebPay's D24 `payment_type` is
+///   (**not** for credit card refunds)"*. WebPay's Eron `payment_type` is
 ///   `CREDIT_CARD`, so the credit-card branch applies and no bank account
 ///   exists to send. This is the one assumption in this flow that could not be
-///   confirmed from the documentation; if it is wrong D24 answers HTTP 400
+///   confirmed from the documentation; if it is wrong Eron answers HTTP 400
 ///   `804 MISSING_BANK_ACCOUNT`, which is cheap and unambiguous. Guessing a
 ///   bank account instead would send money to the wrong place.
 ///
 ///   A local bank-transfer deposit (SPEI, Pix, ...) *does* need a bank account
 ///   to be refunded, and no UCS refund field carries one, so those refunds are
-///   not supported. Hyperswitch rejects them before calling UCS (its D24
+///   not supported. Hyperswitch rejects them before calling UCS (its Eron
 ///   `local_bank_transfer` refunds are `NotSupported`); this flow rejects them
 ///   locally too — see the guard below. `RefundsData` carries no payment method
 ///   *type*, only an optional `payment_method_data`, so the guard fires only
 ///   when the caller populated `PaymentServiceRefundRequest.payment_method`.
-///   Without it the refund is still attempted and D24 answers
+///   Without it the refund is still attempted and Eron answers
 ///   `804 MISSING_BANK_ACCOUNT`.
 #[derive(Debug, Serialize)]
-pub struct D24RefundRequest {
+pub struct EronRefundRequest {
     /// Typed `integer` by the OpenAPI, so it is serialised unquoted.
     pub deposit_id: i64,
     /// The `invoice_id` that was sent at deposit creation.
     pub invoice_id: String,
-    /// ALWAYS sent, never omitted. Directa24 reads an absent `amount` as
+    /// ALWAYS sent, never omitted. Eron reads an absent `amount` as
     /// "refund the full deposit", and it supports multiple cumulative partial
     /// refunds — so omitting it after a first partial refund would attempt the
     /// full amount again and fail with `802 INVALID_AMOUNT_TO_REFUND`. No field
@@ -51,21 +51,21 @@ pub struct D24RefundRequest {
     pub comments: Option<String>,
 }
 
-/// Directa24 caps `comments` at 200 characters. It is free text carrying no
+/// Eron caps `comments` at 200 characters. It is free text carrying no
 /// identity and no routing meaning, so an over-long reason is truncated rather
 /// than rejected — truncation cannot misdirect money, while failing the refund
 /// locally over a merchant's prose would.
-const D24_REFUND_COMMENTS_MAX_LEN: usize = 200;
+const ERON_REFUND_COMMENTS_MAX_LEN: usize = 200;
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
-        D24RouterData<RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>, T>,
-    > for D24RefundRequest
+        EronRouterData<RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>, T>,
+    > for EronRefundRequest
 {
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(
-        item: D24RouterData<
+        item: EronRouterData<
             RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
             T,
         >,
@@ -74,14 +74,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let request = &router_data.request;
 
         // --- Guard: local bank-transfer deposits ------------------------------
-        // Directa24 refunds a bank-transfer deposit to a bank account and needs
+        // Eron refunds a bank-transfer deposit to a bank account and needs
         // `bank_account` to do it; no UCS refund field carries one, so the call
         // can only come back as `804 MISSING_BANK_ACCOUNT`. Hyperswitch already
         // blocks these upstream — this is the independent UCS-side guard, for
         // any other caller and for the day that upstream rule changes.
         //
         // `payment_method` is optional on `PaymentServiceRefundRequest`, so a
-        // caller that omits it is not blocked here and still gets D24's `804`.
+        // caller that omits it is not blocked here and still gets Eron's `804`.
         // Refusing every refund that omits it would break WebPay refunds, which
         // are supported.
         if let Some(PaymentMethodData::BankTransfer(bank_transfer_data)) =
@@ -92,15 +92,15 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 BankTransferData::LocalBankTransfer { .. }
             ) {
                 return Err(error_stack::report!(IntegrationError::NotSupported {
-                    message: "refunding a LocalBankTransfer deposit (Directa24 returns it to a \
+                    message: "refunding a LocalBankTransfer deposit (Eron returns it to a \
                               bank account and requires bank_account, which no UCS refund field \
                               carries)"
                         .to_string(),
-                    connector: "d24",
+                    connector: "eron",
                     context: IntegrationErrorContext {
                         suggested_action: Some(
-                            "Refund a Directa24 local bank transfer out of band, through the \
-                             Directa24 dashboard or support, where the payer's bank account can \
+                            "Refund a Eron local bank transfer out of band, through the \
+                             Eron dashboard or support, where the payer's bank account can \
                              be supplied."
                                 .to_string(),
                         ),
@@ -113,7 +113,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // `connector_transaction_id` holds exactly what Authorize wrote into
         // `ResponseId::ConnectorTransactionId` — `deposit_id.to_string()`. The
         // OpenAPI types `deposit_id` as an integer, so it is parsed back rather
-        // than forwarded as a string: a quoted id would be rejected by D24's
+        // than forwarded as a string: a quoted id would be rejected by Eron's
         // bean validation as an opaque field error.
         let deposit_id = request
             .connector_transaction_id
@@ -123,7 +123,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     field_name: "connector_transaction_id",
                     context: IntegrationErrorContext {
                         suggested_action: Some(
-                            "Directa24's deposit_id is an integer. Set connector_transaction_id \
+                            "Eron's deposit_id is an integer. Set connector_transaction_id \
                              on the refund request to the deposit_id returned by \
                              POST /v3/deposits."
                                 .to_string(),
@@ -150,7 +150,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 context: IntegrationErrorContext {
                     suggested_action: Some(
                         "Set connector_order_id on the refund request to the original payment's \
-                         connector_request_reference_id — the value Directa24 stored as the \
+                         connector_request_reference_id — the value Eron stored as the \
                          deposit's invoice_id. POST /v3/refunds requires invoice_id alongside \
                          deposit_id and there is no other field on the refund request that \
                          carries the payment's reference."
@@ -162,9 +162,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         })?);
 
         // An empty result means the original `invoice_id` was empty too, in
-        // which case Directa24 autogenerated one (`merchant_invoice_id`) that is
+        // which case Eron autogenerated one (`merchant_invoice_id`) that is
         // not reachable from the refund context. Refuse locally rather than send
-        // `invoice_id: ""` and have D24 refund against the wrong deposit or
+        // `invoice_id: ""` and have Eron refund against the wrong deposit or
         // reject the call opaquely.
         if invoice_id.is_empty() {
             return Err(error_stack::report!(
@@ -172,7 +172,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     field_name: "connector_order_id",
                     context: IntegrationErrorContext {
                         suggested_action: Some(
-                            "connector_order_id contains no character Directa24 accepts in an \
+                            "connector_order_id contains no character Eron accepts in an \
                              invoice_id (^[A-Za-z0-9-_]*$), so the value the deposit was created \
                              with cannot be reconstructed."
                                 .to_string(),
@@ -186,7 +186,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = utils::convert_amount(item.connector.amount_converter, &request.refund_money)?;
 
         let comments = request.reason.as_ref().and_then(|reason| {
-            let trimmed: String = reason.chars().take(D24_REFUND_COMMENTS_MAX_LEN).collect();
+            let trimmed: String = reason.chars().take(ERON_REFUND_COMMENTS_MAX_LEN).collect();
             (!trimmed.is_empty()).then_some(trimmed)
         });
 
@@ -203,7 +203,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 // REFUND RESPONSE
 // =============================================================================
 
-/// Directa24 types `refund_id` as a `string` in the OpenAPI while noting it
+/// Eron types `refund_id` as a `string` in the OpenAPI while noting it
 /// "might be an integer or a string depending on the refund method"; the create
 /// example quotes it and the webhook example emits it bare. Both must parse.
 ///
@@ -214,12 +214,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 /// unchanged.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
-pub enum D24RefundId {
+pub enum EronRefundId {
     Text(String),
     Number(serde_json::Number),
 }
 
-impl std::fmt::Display for D24RefundId {
+impl std::fmt::Display for EronRefundId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Text(value) => f.write_str(value),
@@ -230,15 +230,15 @@ impl std::fmt::Display for D24RefundId {
 
 /// `refund_info.result` on the **create** response.
 ///
-/// Unlike [`D24DepositStatus`] this enum carries a catch-all. The difference is
-/// deliberate: by the time this field is read Directa24 has already accepted the
+/// Unlike [`EronDepositStatus`] this enum carries a catch-all. The difference is
+/// deliberate: by the time this field is read Eron has already accepted the
 /// refund and the body carries the `refund_id`. Refusing to deserialise over an
 /// unannounced result would throw away the only handle on a refund that is now
 /// being processed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
-pub enum D24RefundResult {
+pub enum EronRefundResult {
     Success,
     InProgress,
     Rejected,
@@ -246,28 +246,28 @@ pub enum D24RefundResult {
     Unknown,
 }
 
-impl From<D24RefundResult> for common_enums::RefundStatus {
-    fn from(result: D24RefundResult) -> Self {
+impl From<EronRefundResult> for common_enums::RefundStatus {
+    fn from(result: EronRefundResult) -> Self {
         match result {
-            D24RefundResult::Success => Self::Success,
-            D24RefundResult::InProgress => Self::Pending,
+            EronRefundResult::Success => Self::Success,
+            EronRefundResult::InProgress => Self::Pending,
             // Reported through the status, NOT by returning an Err: the HTTP
             // response is a 200 and it carries a `refund_id`. An Err would
-            // discard `connector_refund_id`, leaving a refund Directa24 knows
+            // discard `connector_refund_id`, leaving a refund Eron knows
             // about that Hyperswitch can never poll or reconcile.
-            D24RefundResult::Rejected => Self::Failure,
+            EronRefundResult::Rejected => Self::Failure,
             // Never invent a terminal state for a value the API did not
             // announce — RSync resolves it.
-            D24RefundResult::Unknown => Self::Pending,
+            EronRefundResult::Unknown => Self::Pending,
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct D24RefundInfo {
+pub struct EronRefundInfo {
     #[serde(rename = "type")]
     pub refund_type: Option<String>,
-    pub result: Option<D24RefundResult>,
+    pub result: Option<EronRefundResult>,
     pub reason: Option<String>,
     /// Documented inconsistently (integer in one example, string in another).
     pub reason_code: Option<serde_json::Value>,
@@ -280,7 +280,7 @@ pub struct D24RefundInfo {
 
 /// `200` from `POST /v3/refunds`.
 ///
-/// Directa24 publishes a single `RefundSuccessResponse` schema, not two. It
+/// Eron publishes a single `RefundSuccessResponse` schema, not two. It
 /// carries `refund_id` plus three members the schema annotates as "Returned for
 /// synchronously processed credit card refunds": `deposit_id`,
 /// `merchant_invoice_id` and `refund_info`. So the two shapes people describe —
@@ -298,25 +298,25 @@ pub struct D24RefundInfo {
 /// subsequent poll, for ever. A hard deserialisation failure is the better
 /// outcome, and the raw body is still preserved on the error path.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct D24RefundResponse {
-    pub refund_id: D24RefundId,
+pub struct EronRefundResponse {
+    pub refund_id: EronRefundId,
     pub deposit_id: Option<i64>,
     pub merchant_invoice_id: Option<String>,
-    pub refund_info: Option<D24RefundInfo>,
+    pub refund_info: Option<EronRefundInfo>,
 }
 
-impl TryFrom<ResponseRouterData<D24RefundResponse, Self>>
+impl TryFrom<ResponseRouterData<EronRefundResponse, Self>>
     for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
-    fn try_from(item: ResponseRouterData<D24RefundResponse, Self>) -> Result<Self, Self::Error> {
+    fn try_from(item: ResponseRouterData<EronRefundResponse, Self>) -> Result<Self, Self::Error> {
         let response = item.response;
 
         let result = response.refund_info.as_ref().and_then(|info| info.result);
 
         // No `refund_info` at all is the documented bank/APM shape, which
-        // carries no result field. Directa24 has acknowledged the refund but has
+        // carries no result field. Eron has acknowledged the refund but has
         // not said it settled — defaulting to Success there would book every
         // such refund as complete on acknowledgement alone.
         let refund_status = result.map_or(common_enums::RefundStatus::Pending, Into::into);

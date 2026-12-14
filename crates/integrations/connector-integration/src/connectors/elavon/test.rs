@@ -191,3 +191,194 @@ fn cvv_indicator_serializes_as_converge_code() {
         "0"
     );
 }
+
+#[test]
+fn three_ds_server_trans_id_is_read_from_cres() {
+    use base64::Engine;
+    let cres = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(
+        r#"{"threeDSServerTransID":"8a880dc0-d2d2-4067-bcb1-b08d1690b26e","acsTransID":"x","messageType":"CRes","transStatus":"Y"}"#,
+    );
+    assert_eq!(
+        get_three_ds_server_trans_id_from_cres(&cres).expect("valid cres"),
+        "8a880dc0-d2d2-4067-bcb1-b08d1690b26e"
+    );
+    // ACS implementations differ on padding.
+    assert!(get_three_ds_server_trans_id_from_cres(&format!("{cres}==")).is_ok());
+    assert!(get_three_ds_server_trans_id_from_cres("not-a-cres").is_err());
+}
+
+#[test]
+fn three_ds_legs_refuse_an_empty_efs_token() {
+    use domain_types::connector_types::ServerAuthenticationTokenResponseData;
+    let token = |value: &str| ServerAuthenticationTokenResponseData {
+        access_token: Secret::new(value.to_string()),
+        token_type: Some("Bearer".to_string()),
+        expires_in: Some(590),
+    };
+    assert!(get_bearer_token(None).is_err());
+    assert!(get_bearer_token(Some(&token(""))).is_err());
+    assert_eq!(
+        get_bearer_token(Some(&token("abc"))).expect("token"),
+        "Bearer abc"
+    );
+}
+
+#[test]
+fn three_ds_authenticate_response_parses_frictionless_challenge_and_error() {
+    use ElavonThreeDsAuthenticateResponse as R;
+    let frictionless: R = serde_json::from_str(
+        r#"{"messageId":"m","aRes":{"messageVersion":"2.2.0","threeDSServerTransID":"t","dsTransID":"d","transStatus":"Y","authenticationValue":"cavv","eci":"05"}}"#,
+    )
+    .expect("ARes");
+    assert!(matches!(frictionless, R::Result { creq: None, .. }));
+    let challenge: R = serde_json::from_str(
+        r#"{"messageId":"m","aRes":{"threeDSServerTransID":"t","transStatus":"C","acsURL":"https://acs"},"creq":"abc"}"#,
+    )
+    .expect("challenge");
+    assert!(matches!(challenge, R::Result { creq: Some(_), .. }));
+    let error: R = serde_json::from_str(
+        r#"{"messageId":"m","error":{"errorCode":"201","errorDescription":"Missing required data element","threeDSServerTransID":"t"}}"#,
+    )
+    .expect("error");
+    assert!(matches!(error, R::Error { .. }));
+}
+
+#[test]
+fn three_ds_challenge_result_response_parses_success_failure_and_error() {
+    use common_enums::TransactionStatus;
+    use ElavonThreeDsChallengeResultResponse as R;
+    let success: R = serde_json::from_str(
+        r#"{"messageType":"RReq","messageVersion":"2.2.0","threeDSServerTransID":"t","dsTransID":"d","acsTransID":"a","transStatus":"Y","authenticationValue":"cavv","eci":"05"}"#,
+    )
+    .expect("RReq");
+    match success {
+        R::Result(result) => {
+            assert_eq!(result.trans_status, TransactionStatus::Success);
+            assert_eq!(result.eci.as_deref(), Some("05"));
+            assert_eq!(
+                result.authentication_value.map(|value| value.expose()),
+                Some("cavv".to_string())
+            );
+        }
+        R::Error { .. } => panic!("expected a challenge result"),
+    }
+    let failed: R = serde_json::from_str(
+        r#"{"threeDSServerTransID":"t","transStatus":"N","transStatusReason":"01"}"#,
+    )
+    .expect("failed RReq");
+    assert!(matches!(
+        failed,
+        R::Result(ref result) if result.trans_status == TransactionStatus::Failure
+            && result.trans_status_reason.as_deref() == Some("01")
+    ));
+    let error: R = serde_json::from_str(
+        r#"{"error":{"errorCode":"305","errorComponent":"S","errorDescription":"Transaction not found","threeDSServerTransID":"t"}}"#,
+    )
+    .expect("error");
+    assert!(matches!(
+        error,
+        R::Error { ref error } if error.error_code.as_deref() == Some("305")
+    ));
+}
+
+#[test]
+fn cres_from_another_authentication_is_refused() {
+    assert!(check_cres_belongs_to_authentication("t-1", None).is_ok());
+    assert!(check_cres_belongs_to_authentication("t-1", Some("t-1")).is_ok());
+    assert!(check_cres_belongs_to_authentication("t-2", Some("t-1")).is_err());
+}
+
+#[test]
+fn echoed_challenge_ares_goes_to_post_authenticate_not_authorize() {
+    use common_enums::{AuthenticationType, PaymentMethod};
+    use domain_types::payment_method_data::DefaultPCIHolder;
+    use interfaces::connector_types::{AuthenticationStep, RedirectState, ValidationTrait};
+
+    use crate::connectors::Elavon;
+
+    let a_res = |body: &str| match serde_json::from_str::<ElavonThreeDsAuthenticateResponse>(body)
+        .expect("ARes")
+    {
+        ElavonThreeDsAuthenticateResponse::Result { a_res, .. } => a_res.authentication_data(),
+        ElavonThreeDsAuthenticateResponse::Error { .. } => panic!("expected an ARes"),
+    };
+    let challenge = a_res(
+        r#"{"aRes":{"threeDSServerTransID":"t","dsTransID":"d","transStatus":"C","acsURL":"https://acs"},"creq":"abc"}"#,
+    );
+    let frictionless = a_res(
+        r#"{"aRes":{"threeDSServerTransID":"t","dsTransID":"d","transStatus":"Y","authenticationValue":"cavv","eci":"05"}}"#,
+    );
+    let connector = Elavon::<DefaultPCIHolder>::new();
+    let step = |state, data| {
+        connector.next_authentication_step(
+            AuthenticationType::ThreeDs,
+            PaymentMethod::Card,
+            state,
+            None,
+            None,
+            Some(data),
+        )
+    };
+    assert_eq!(
+        step(RedirectState::RedirectWithParams, &challenge),
+        AuthenticationStep::PostAuthenticate
+    );
+    assert_eq!(
+        step(RedirectState::InitialRequest, &frictionless),
+        AuthenticationStep::Authorize
+    );
+}
+
+#[test]
+fn google_pay_request_carries_external_three_ds_results_only_when_given() {
+    let request = |three_ds| WalletPaymentRequest {
+        ssl_transaction_type: TransactionType::CcSale,
+        ssl_account_id: Secret::new("account".to_string()),
+        ssl_user_id: Secret::new("user".to_string()),
+        ssl_pin: Secret::new("pin".to_string()),
+        ssl_vendor_id: None,
+        ssl_amount: serde_json::from_str("\"1.00\"").expect("amount"),
+        ssl_transaction_source: "X_HPP",
+        ssl_google_pay: Secret::new("{}".to_string()),
+        ssl_email: None,
+        ssl_first_name: None,
+        ssl_last_name: None,
+        ssl_avs_address: None,
+        ssl_avs_zip: None,
+        ssl_customer_code: None,
+        ssl_invoice_number: None,
+        ssl_add_token: None,
+        ssl_get_token: None,
+        ssl_cit_mit_cof_indicator: None,
+        three_ds,
+    };
+    let xml = |request: &WalletPaymentRequest| {
+        quick_xml::se::to_string_with_root("txn", request).expect("Converge XML")
+    };
+
+    let with_results = xml(&request(Some(ElavonThreeDsFields {
+        ssl_eci_ind: 5,
+        ssl_3dsecure_value: Some(Secret::new("cavv".to_string())),
+        ssl_program_protocol: Some(2),
+        ssl_dir_server_tran_id: Some("ds-id".to_string()),
+        ssl_3ds_server_trans_id: Some("server-id".to_string()),
+        ssl_3ds_message_version: Some("2.2.0".to_string()),
+        ssl_3ds_trans_status: Some(common_enums::TransactionStatus::Success),
+    })));
+    for field in [
+        "<ssl_eci_ind>5</ssl_eci_ind>",
+        "<ssl_3dsecure_value>cavv</ssl_3dsecure_value>",
+        "<ssl_program_protocol>2</ssl_program_protocol>",
+        "<ssl_dir_server_tran_id>ds-id</ssl_dir_server_tran_id>",
+        "<ssl_3ds_server_trans_id>server-id</ssl_3ds_server_trans_id>",
+        "<ssl_3ds_message_version>2.2.0</ssl_3ds_message_version>",
+        "<ssl_3ds_trans_status>Y</ssl_3ds_trans_status>",
+    ] {
+        assert!(
+            with_results.contains(field),
+            "{field} missing from {with_results}"
+        );
+    }
+
+    assert!(!xml(&request(None)).contains("ssl_eci_ind"));
+}

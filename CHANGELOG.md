@@ -19,6 +19,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.14.1
+
+### Bug Fixes
+
+- Treat blank state ISO codes as None ([#3055](https://github.com/juspay/connector-service/pull/3055)) ([`d1772bb`](https://github.com/juspay/connector-service/commit/d1772bbda2574619c387bb28a0413bef689158d9))
+
+**Full Changelog:** [`2026.12.14.0...2026.12.14.1`](https://github.com/juspay/connector-service/compare/2026.12.14.0...2026.12.14.1)
+
+- - -
+
+## 2026.12.14.0
+
+### Features
+
+- **connector:**
+  - Add zero auth mandate with supported payment methods ([#3045](https://github.com/juspay/connector-service/pull/3045)) ([`2b2c6b1`](https://github.com/juspay/connector-service/commit/2b2c6b14098ae45765c205a1775cbc867aae8d23))
+  - [Elavon] 3DS through Elavon's 3DS Server ([#2996](https://github.com/juspay/connector-service/pull/2996)) ([`c98f5dd`](https://github.com/juspay/connector-service/commit/c98f5dd452d6a68b41a5e858ffe7898c6402d164))
+- **framework:** Add avs check flag in setupmandate request ([#3054](https://github.com/juspay/connector-service/pull/3054)) ([`28c741a`](https://github.com/juspay/connector-service/commit/28c741a430dc1c33f442d58f102d8e3322edc991))
+
+### Bug Fixes
+
+- **connector:**
+  - [JPMorgan] extend 3DS pass-through and correct wallet MIT account types ([#3041](https://github.com/juspay/connector-service/pull/3041)) ([`9eca548`](https://github.com/juspay/connector-service/commit/9eca548d37416213da11c5c01c7c6cdb722f6811))
+  - [PayPal] PSync must not fail when an order has no payer-action link ([#3036](https://github.com/juspay/connector-service/pull/3036)) ([`aa1b095`](https://github.com/juspay/connector-service/commit/aa1b095a7f22a5c14a2359c0553a54990bec0055))
+  - [Elavon PG] acknowledge webhooks with 201 ([#2922](https://github.com/juspay/connector-service/pull/2922)) ([`65cad51`](https://github.com/juspay/connector-service/commit/65cad511dce0c0091251a37c12445583fb37b32e))
+  - [Eron] sign status calls with the merchant API key and accept generic card redirect as WebPay ([#3005](https://github.com/juspay/connector-service/pull/3005)) ([`6fa597f`](https://github.com/juspay/connector-service/commit/6fa597f8d5c719b4586d30f6d1b4e603b539f144))
+
+**Full Changelog:** [`2026.12.11.1...2026.12.14.0`](https://github.com/juspay/connector-service/compare/2026.12.11.1...2026.12.14.0)
+
+- - -
+
 ## 2026.12.11.1
 
 ### Features

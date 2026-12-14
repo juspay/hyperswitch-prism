@@ -475,7 +475,7 @@ pub struct Connectors {
     pub saferpay: ConnectorParams,
     pub travelhub: ConnectorParams,
     pub paynearme: ConnectorParams,
-    pub d24: ConnectorParams,
+    pub eron: ConnectorParams,
     pub paydotcom: ConnectorParams,
     pub elavon_pg: ConnectorParams,
     pub globalpayments_realex: ConnectorParams,
@@ -883,8 +883,8 @@ impl Connectors {
             ConnectorEnum::Travelhub => {
                 patched.travelhub.apply(params_patch);
             }
-            ConnectorEnum::D24 => {
-                patched.d24.apply(params_patch);
+            ConnectorEnum::Eron => {
+                patched.eron.apply(params_patch);
             }
             ConnectorEnum::GlobalpaymentsRealex => {
                 patched.globalpayments_realex.apply(params_patch);
@@ -4378,6 +4378,7 @@ pub struct SetupRecurringRequest {
     /// `additionalData.authorisationType`/`manualCapture`) need the real value.
     pub capture_method: Option<grpc_payment_types::CaptureMethod>,
     pub split_payments: Option<grpc_payment_types::SplitPaymentsDetails>,
+    pub enable_avs_check: Option<bool>,
 }
 
 /// ============================================================================
@@ -4600,6 +4601,7 @@ impl From<grpc_payment_types::PaymentServiceSetupRecurringRequest> for SetupRecu
                 .capture_method
                 .and_then(|v| grpc_payment_types::CaptureMethod::try_from(v).ok()),
             split_payments: req.split_payments,
+            enable_avs_check: req.enable_avs_check,
         }
     }
 }
@@ -4660,6 +4662,7 @@ impl From<grpc_payment_types::PaymentServiceProxySetupRecurringRequest> for Setu
             test_mode: req.test_mode,
             capture_method: None,
             split_payments: None,
+            enable_avs_check: None,
         }
     }
 }
@@ -6448,6 +6451,7 @@ impl<
                 .as_ref()
                 .map(connector_types::CustomerInfo::foreign_try_from)
                 .transpose()?,
+            enable_avs_check: value.enable_avs_check,
         })
     }
 }
@@ -14620,6 +14624,7 @@ impl<
                 .as_ref()
                 .map(connector_types::CustomerInfo::foreign_try_from)
                 .transpose()?,
+            enable_avs_check: value.enable_avs_check,
         })
     }
 }
@@ -22941,6 +22946,7 @@ pub fn tokenized_setup_recurring_to_base(
         test_mode: None,
         capture_method: None,
         purpose_of_payment: None,
+        enable_avs_check: None,
     }
 }
 
@@ -23183,6 +23189,7 @@ pub fn proxied_setup_recurring_to_base(
         test_mode: v.test_mode,
         capture_method: None,
         purpose_of_payment: None,
+        enable_avs_check: None,
     })
 }
 
