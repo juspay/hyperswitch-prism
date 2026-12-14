@@ -4093,6 +4093,7 @@ pub struct SetupMandateRequestData<T: PaymentMethodDataTypes> {
     /// Category of the order/service (proto `order_category`), for connectors that
     /// require it on the mandate-setup order.
     pub order_category: Option<String>,
+    pub enable_avs_check: Option<bool>,
 }
 
 impl<T: PaymentMethodDataTypes> SetupMandateRequestData<T> {
