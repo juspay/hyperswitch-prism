@@ -1996,9 +1996,7 @@ fn wallet_zero_setup_persists_a_mandate_usable_without_the_wallet_payload() {
                     repeat.capture_method = Some(mode);
                     repeat.mandate_reference =
                         MandateReferenceId::ConnectorMandateId(ConnectorMandateReferenceId::new(
-                            reference
-                                .connector_mandate_id
-                                .map(ExposeInterface::expose),
+                            reference.connector_mandate_id.map(ExposeInterface::expose),
                             None,
                             None,
                             reference.mandate_metadata,
