@@ -9,15 +9,21 @@
 //! Wire contract: `grace/rulesbook/codegen/references/pingpong/technical_specification.md`
 //! §3.
 
+use common_enums::Currency;
+use common_utils::money::StringMajorUnit;
 use domain_types::{
     connector_flow::Capture,
     connector_types::{PaymentFlowData, PaymentsCaptureData, PaymentsResponseData, ResponseId},
-    errors::{ConnectorError, IntegrationError, IntegrationErrorContext, ResponseTransformationErrorContext},
+    errors::{
+        ConnectorError, IntegrationError, IntegrationErrorContext,
+        ResponseTransformationErrorContext,
+    },
     payment_method_data::PaymentMethodDataTypes,
     router_data::ErrorResponse,
     router_data_v2::RouterDataV2,
 };
 use error_stack::ResultExt;
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use super::common::{
@@ -53,12 +59,12 @@ pub struct PingpongCaptureBiz {
     #[serde(rename = "merchantCaptureId")]
     pub merchant_capture_id: String,
     /// Decimal major-unit string. Must equal the authorized amount.
-    pub amount: String,
+    pub amount: StringMajorUnit,
     /// ISO 4217.
-    pub currency: String,
+    pub currency: Currency,
     /// Async result callback (public HTTPS).
     #[serde(rename = "notificationUrl", skip_serializing_if = "Option::is_none")]
-    pub notification_url: Option<String>,
+    pub notification_url: Option<Secret<String>>,
 }
 
 /// Response `bizContent` for `/v4/payment/capture`.
@@ -73,8 +79,8 @@ pub struct PingpongCaptureBizResponse {
     pub merchant_transaction_id: Option<String>,
     #[serde(rename = "transactionId")]
     pub transaction_id: Option<String>,
-    pub amount: Option<String>,
-    pub currency: Option<String>,
+    pub amount: Option<StringMajorUnit>,
+    pub currency: Option<Currency>,
     #[serde(rename = "captureTime")]
     pub capture_time: Option<String>,
     #[serde(rename = "captureEndingTime")]
@@ -83,7 +89,11 @@ pub struct PingpongCaptureBizResponse {
     /// In-band decline detail.
     #[serde(rename = "resultCode")]
     pub result_code: Option<String>,
-    #[serde(rename = "resultMsg", alias = "resultMessage", alias = "resultDescription")]
+    #[serde(
+        rename = "resultMsg",
+        alias = "resultMessage",
+        alias = "resultDescription"
+    )]
     pub result_msg: Option<String>,
 }
 
@@ -125,10 +135,7 @@ impl TryFrom<&RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, Paymen
         // `merchantCaptureId` is the idempotency key. The framework derives
         // `connector_request_reference_id` from `merchant_capture_id`, which is
         // stable across exact retries of the same capture attempt.
-        let merchant_capture_id = flow_data
-            .connector_request_reference_id
-            .trim()
-            .to_string();
+        let merchant_capture_id = flow_data.connector_request_reference_id.trim().to_string();
         if merchant_capture_id.is_empty() {
             return Err(error_stack::report!(
                 IntegrationError::MissingRequiredField {
@@ -159,8 +166,8 @@ impl TryFrom<&RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, Paymen
         Ok(Self {
             merchant_transaction_id,
             merchant_capture_id,
-            amount: amount.get_amount_as_string(),
-            currency: request.currency.to_string(),
+            amount,
+            currency: request.currency,
             notification_url: None,
         })
     }
@@ -203,10 +210,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
 // The `for` target cannot be `Self` (it defines what `Self` is).
 #[allow(clippy::use_self)]
-impl
-    TryFrom<
-        ResponseRouterData<PingpongCaptureResponse, Self>,
-    > for RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
+impl TryFrom<ResponseRouterData<PingpongCaptureResponse, Self>>
+    for RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
@@ -293,9 +298,7 @@ impl
         } else {
             Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(
-                    biz.transaction_id
-                        .clone()
-                        .unwrap_or_default(),
+                    biz.transaction_id.clone().unwrap_or_default(),
                 ),
                 redirection_data: None,
                 connector_metadata: None,
@@ -321,68 +324,8 @@ impl
     }
 }
 
-fn parse_capture_biz(
+pub(super) fn parse_capture_biz(
     biz: &FlexibleBizContent,
 ) -> Result<PingpongCaptureBizResponse, error_stack::Report<ConnectorError>> {
     biz.parse_as::<PingpongCaptureBizResponse>()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The capture body carries the original order reference and the
-    /// idempotency key as separate, mandatory fields.
-    #[test]
-    fn capture_biz_serializes_both_ids() {
-        let biz = PingpongCaptureBiz {
-            merchant_transaction_id: "ORD1".into(),
-            merchant_capture_id: "CAP1".into(),
-            amount: "10.00".into(),
-            currency: "USD".into(),
-            notification_url: None,
-        };
-        let json = serialize_biz_content(&biz).unwrap();
-        assert_eq!(
-            json,
-            r#"{"merchantTransactionId":"ORD1","merchantCaptureId":"CAP1","amount":"10.00","currency":"USD"}"#
-        );
-    }
-
-    /// `PROCESSING` is not a failure: the capture must stay pollable as
-    /// `CaptureInitiated` so a later query can settle it.
-    #[test]
-    fn processing_capture_is_initiated_not_failed() {
-        let envelope = PingpongResponseEnvelope {
-            acc_id: None,
-            client_id: None,
-            code: Some("000000".into()),
-            description: None,
-            sign: None,
-            sign_type: None,
-            biz_content: Some(FlexibleBizContent(serde_json::json!({
-                "merchantCaptureId": "CAP1",
-                "merchantTransactionId": "ORD1",
-                "transactionId": "TX1",
-                "status": "PROCESSING",
-            }))),
-        };
-        let biz = parse_capture_biz(envelope.biz_content.as_ref().unwrap()).unwrap();
-        assert_eq!(biz.status, PingpongOperationStatus::Processing);
-    }
-
-    /// A failed capture is `CaptureFailed`, not `Failure`: the authorization
-    /// is still live at PingPong and the merchant may retry.
-    #[test]
-    fn failed_capture_is_a_leg_failure() {
-        use PingpongOperationStatus as S;
-        use common_enums::AttemptStatus as A;
-
-        let status = match S::Failed {
-            S::Success => A::Charged,
-            S::Failed => A::CaptureFailed,
-            S::Processing | S::Unknown => A::CaptureInitiated,
-        };
-        assert_eq!(status, A::CaptureFailed);
-    }
 }

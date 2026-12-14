@@ -17,16 +17,17 @@ pub(crate) mod webhooks;
 
 pub use authorize::*;
 pub use capture::{PingpongCaptureRequest, PingpongCaptureResponse, CAPTURE_PATH};
+pub(crate) use common::response_code;
 pub use common::{
     FlexibleBizContent, PingpongAuthType, PingpongOperationStatus, PingpongPaymentStatus,
     PingpongRequestEnvelope, PingpongResponseEnvelope,
 };
-pub(crate) use common::response_code;
 pub use psync::{PingpongPaymentQueryRequest, PingpongPaymentQueryResponse, PAYMENT_QUERY_PATH};
 pub use refund::{PingpongRefundRequest, PingpongRefundResponse, REFUND_PATH};
 pub use rsync::{PingpongRefundQueryRequest, PingpongRefundQueryResponse, REFUND_QUERY_PATH};
 pub use void::{PingpongVoidRequest, PingpongVoidResponse, VOID_PATH};
 
+use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 /// PingPong error envelope. Known codes:
@@ -40,15 +41,15 @@ use serde::{Deserialize, Serialize};
 pub struct PingpongErrorResponse {
     pub code: Option<String>,
     pub description: Option<String>,
-    pub sign: Option<String>,
+    pub sign: Option<Secret<String>>,
     #[serde(rename = "signType")]
     pub sign_type: Option<String>,
     #[serde(rename = "accId")]
-    pub acc_id: Option<String>,
+    pub acc_id: Option<Secret<String>>,
     #[serde(rename = "clientId")]
-    pub client_id: Option<String>,
+    pub client_id: Option<Secret<String>>,
     #[serde(rename = "bizContent")]
-    pub biz_content: Option<serde_json::Value>,
+    pub biz_content: Option<Secret<serde_json::Value>>,
 }
 
 impl PingpongErrorResponse {
@@ -82,7 +83,7 @@ impl PingpongErrorResponse {
     /// `resultCode`/`code` and `resultMsg`/`description`/`message` out of it
     /// when present.
     fn biz_content_detail(&self) -> (Option<String>, Option<String>) {
-        let value = match &self.biz_content {
+        let value = match self.biz_content.as_ref().map(PeekInterface::peek) {
             Some(serde_json::Value::String(s)) => serde_json::from_str::<serde_json::Value>(s)
                 .ok()
                 .unwrap_or(serde_json::Value::Null),
@@ -105,3 +106,7 @@ impl PingpongErrorResponse {
         (code, message)
     }
 }
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

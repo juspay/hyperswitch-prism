@@ -8,8 +8,10 @@
 
 use std::collections::HashMap;
 
+use common_enums::Currency;
 use common_enums::{CaptureMethod, CountryAlpha2};
-use common_utils::request::Method;
+use common_utils::money::StringMajorUnit;
+use common_utils::{pii::Email, request::Method};
 use domain_types::{
     connector_flow::Authorize,
     connector_types::{PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, ResponseId},
@@ -72,9 +74,9 @@ pub struct PingpongPaymentMethod {
     pub card_info: Option<PingpongCardInfo>,
     /// WeChat-specific open-platform identifiers.
     #[serde(rename = "wxOpenId", skip_serializing_if = "Option::is_none")]
-    pub wx_open_id: Option<String>,
+    pub wx_open_id: Option<Secret<String>>,
     #[serde(rename = "wxAppId", skip_serializing_if = "Option::is_none")]
-    pub wx_app_id: Option<String>,
+    pub wx_app_id: Option<Secret<String>>,
 }
 
 /// `paymentMethod.cardInfo`.
@@ -87,10 +89,10 @@ pub struct PingpongCardInfo {
     pub holder_last_name: Secret<String>,
     /// Two-digit month, e.g. `"09"`.
     #[serde(rename = "expireMonth")]
-    pub expire_month: String,
+    pub expire_month: Secret<String>,
     /// **Four-digit** year, e.g. `"2030"`.
     #[serde(rename = "expireYear")]
-    pub expire_year: String,
+    pub expire_year: Secret<String>,
     pub cvv: Secret<String>,
     /// `visa` / `MasterCard`.
     #[serde(rename = "paymentBrand", skip_serializing_if = "Option::is_none")]
@@ -103,7 +105,7 @@ pub struct PingpongGoods {
     pub name: String,
     /// Decimal major-unit string.
     #[serde(rename = "unitPrice")]
-    pub unit_price: String,
+    pub unit_price: StringMajorUnit,
     /// Quantity as a decimal string (the wire type is String(12)).
     pub number: String,
     /// Required by the vendor. Empty string is accepted when the merchant has
@@ -126,31 +128,31 @@ pub struct PingpongGoods {
 #[derive(Debug, Serialize)]
 pub struct PingpongCustomer {
     #[serde(rename = "firstName", skip_serializing_if = "Option::is_none")]
-    pub first_name: Option<String>,
+    pub first_name: Option<Secret<String>>,
     #[serde(rename = "lastName", skip_serializing_if = "Option::is_none")]
-    pub last_name: Option<String>,
+    pub last_name: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub email: Option<String>,
+    pub email: Option<Email>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub phone: Option<String>,
+    pub phone: Option<Secret<String>>,
     #[serde(rename = "phoneCountryCode", skip_serializing_if = "Option::is_none")]
-    pub phone_country_code: Option<String>,
+    pub phone_country_code: Option<Secret<String>>,
 }
 
 /// `billingAddress` / `shippingAddress`.
 #[derive(Debug, Serialize)]
 pub struct PingpongAddress {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub street: Option<String>,
+    pub street: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub postcode: Option<String>,
+    pub postcode: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub city: Option<String>,
+    pub city: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
+    pub state: Option<Secret<String>>,
     /// ISO 3166-1 alpha-2.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub country: Option<String>,
+    pub country: Option<Secret<String>>,
 }
 
 /// `browserInfo` — **required for card payments**.
@@ -178,6 +180,8 @@ pub struct PingpongBrowserInfo {
     pub java_script_enabled: Option<bool>,
 }
 
+impl hyperswitch_masking::SerializableSecret for PingpongBrowserInfo {}
+
 /// `device` — `orderTerminal` is required.
 #[derive(Debug, Serialize)]
 pub struct PingpongDevice {
@@ -194,9 +198,9 @@ pub struct PingpongDevice {
 #[derive(Debug, Serialize)]
 pub struct PingpongUnifiedPayBiz {
     /// Decimal major-unit string, e.g. `"10.00"`.
-    pub amount: String,
+    pub amount: StringMajorUnit,
     /// ISO 4217.
-    pub currency: String,
+    pub currency: Currency,
     /// Merchant order ID, globally unique. Mapped from
     /// `connector_request_reference_id`.
     #[serde(rename = "merchantTransactionId")]
@@ -210,11 +214,11 @@ pub struct PingpongUnifiedPayBiz {
     pub trade_country: String,
     /// IPv4.
     #[serde(rename = "shopperIP")]
-    pub shopper_ip: String,
+    pub shopper_ip: Secret<String>,
     /// Merchant-side user ID, globally unique and stable across payments.
     /// Mapped from `customer_id`. **Never** the payment ID.
     #[serde(rename = "merchantUserId")]
-    pub merchant_user_id: String,
+    pub merchant_user_id: Secret<String>,
     /// `0` auto capture, `-1` manual authorization. Fixed `0` for local wallets.
     #[serde(rename = "captureDelayHours")]
     pub capture_delay_hours: i32,
@@ -229,13 +233,13 @@ pub struct PingpongUnifiedPayBiz {
     #[serde(rename = "shippingAddress", skip_serializing_if = "Option::is_none")]
     pub shipping_address: Option<PingpongAddress>,
     #[serde(rename = "browserInfo", skip_serializing_if = "Option::is_none")]
-    pub browser_info: Option<PingpongBrowserInfo>,
+    pub browser_info: Option<Secret<PingpongBrowserInfo>>,
     /// Return URL for 3DS / redirect wallets.
     #[serde(rename = "payResultUrl", skip_serializing_if = "Option::is_none")]
-    pub pay_result_url: Option<String>,
+    pub pay_result_url: Option<Secret<String>>,
     /// Async result callback (public HTTPS).
     #[serde(rename = "notificationUrl", skip_serializing_if = "Option::is_none")]
-    pub notification_url: Option<String>,
+    pub notification_url: Option<Secret<String>>,
 }
 
 /// Build the signed envelope for `unifiedPay`.
@@ -341,7 +345,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
             )
         );
         let capture_delay_hours = if is_local_wallet {
-            0
+            wallet_capture_delay_hours(request.capture_method)?
         } else {
             match request.capture_method {
                 Some(CaptureMethod::Manual) => -1,
@@ -399,7 +403,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
                 "customer_id (PingPong merchantUserId) - must be stable across payments",
             ))?;
 
-        let goods = build_goods(&amount.get_amount_as_string())?;
+        let goods = build_goods(amount.clone())?;
 
         let billing_address = flow_data
             .address
@@ -409,16 +413,20 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
         let shipping_address = flow_data.address.get_shipping().map(build_address);
 
         let customer = build_customer(request);
-        let browser_info = request.browser_info.as_ref().map(build_browser_info);
+        let browser_info = request
+            .browser_info
+            .as_ref()
+            .map(build_browser_info)
+            .map(Secret::new);
 
         Ok(Self {
-            amount: amount.get_amount_as_string(),
-            currency: request.currency.to_string(),
+            amount,
+            currency: request.currency,
             merchant_transaction_id: flow_data.connector_request_reference_id.clone(),
             request_id: flow_data.attempt_id.clone(),
             trade_country,
-            shopper_ip,
-            merchant_user_id,
+            shopper_ip: shopper_ip.into(),
+            merchant_user_id: merchant_user_id.into(),
             capture_delay_hours,
             payment_method,
             goods,
@@ -429,9 +437,26 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
             billing_address,
             shipping_address,
             browser_info,
-            pay_result_url: request.router_return_url.clone(),
-            notification_url: request.webhook_url.clone(),
+            pay_result_url: request.router_return_url.clone().map(Secret::new),
+            notification_url: request.webhook_url.clone().map(Secret::new),
         })
+    }
+}
+
+pub(super) fn wallet_capture_delay_hours(
+    capture_method: Option<CaptureMethod>,
+) -> Result<i32, error_stack::Report<IntegrationError>> {
+    match capture_method {
+        None | Some(CaptureMethod::Automatic) => Ok(0),
+        Some(capture_method) => Err(IntegrationError::CaptureMethodNotSupported {
+            context: IntegrationErrorContext {
+                additional_context: Some(format!(
+                    "PingPong wallets support automatic capture only; {capture_method:?} is unsupported"
+                )),
+                ..Default::default()
+            },
+        }
+        .into()),
     }
 }
 
@@ -485,8 +510,8 @@ fn build_payment_method<T: PaymentMethodDataTypes + std::fmt::Debug>(
                     number: card.card_number.peek().to_string().into(),
                     holder_first_name: holder_first_name.into(),
                     holder_last_name: holder_last_name.into(),
-                    expire_month,
-                    expire_year,
+                    expire_month: expire_month.into(),
+                    expire_year: expire_year.into(),
                     cvv: card.card_cvc.peek().clone().into(),
                     payment_brand: brand,
                 }),
@@ -546,7 +571,7 @@ fn wallet_type_string(
 /// only has one string, the last whitespace-separated token is the surname and
 /// the rest is the given name. A single token is refused: sending an empty
 /// `holderLastName` is rejected by the vendor for cards.
-fn split_card_holder_name(
+pub(super) fn split_card_holder_name(
     name: Option<String>,
 ) -> Result<(String, String), error_stack::Report<IntegrationError>> {
     let name = name
@@ -573,27 +598,27 @@ fn build_address(address: &domain_types::payment_address::Address) -> PingpongAd
     PingpongAddress {
         street: details
             .and_then(|d| d.get_optional_line1())
-            .map(|s| s.expose()),
-        postcode: details.and_then(|d| d.zip.clone()).map(|s| s.expose()),
+            .map(|s| s.expose().into()),
+        postcode: details
+            .and_then(|d| d.zip.clone())
+            .map(|s| s.expose().into()),
         city: details
             .and_then(|d| d.get_optional_city())
-            .map(|s| s.expose()),
+            .map(|s| s.expose().into()),
         state: details
             .and_then(|d| d.get_optional_state())
-            .map(|s| s.expose()),
+            .map(|s| s.expose().into()),
         country: details
             .and_then(|d| d.get_optional_country())
-            .map(country_alpha2_to_iso),
+            .map(country_alpha2_to_iso)
+            .map(Secret::new),
     }
 }
 
 fn build_customer<T: PaymentMethodDataTypes>(
     request: &PaymentsAuthorizeData<T>,
 ) -> Option<PingpongCustomer> {
-    let email = request.email.as_ref().map(|e| {
-        let secret = e.clone().expose();
-        secret.peek().clone()
-    });
+    let email = request.email.clone();
 
     let name = request.customer_name.as_ref().and_then(|n| {
         let trimmed = n.trim();
@@ -609,8 +634,8 @@ fn build_customer<T: PaymentMethodDataTypes>(
     }
 
     Some(PingpongCustomer {
-        first_name: name.as_ref().map(|(f, _)| f.clone()),
-        last_name: name.as_ref().map(|(_, l)| l.clone()),
+        first_name: name.as_ref().map(|(f, _)| f.clone().into()),
+        last_name: name.as_ref().map(|(_, l)| l.clone().into()),
         email,
         phone: None,
         phone_country_code: None,
@@ -646,10 +671,12 @@ fn build_browser_info(
 /// does), so a single synthetic line for the full payment amount is emitted.
 /// That satisfies the identity by construction. Per-line goods mapping lands
 /// when/if UCS surfaces order lines on authorize.
-fn build_goods(amount: &str) -> Result<Vec<PingpongGoods>, error_stack::Report<IntegrationError>> {
+fn build_goods(
+    amount: StringMajorUnit,
+) -> Result<Vec<PingpongGoods>, error_stack::Report<IntegrationError>> {
     Ok(vec![PingpongGoods {
         name: "Order".to_string(),
-        unit_price: amount.to_string(),
+        unit_price: amount,
         number: "1".to_string(),
         // Required by the vendor. Empty string when the merchant has no image.
         img_url: String::new(),
@@ -671,21 +698,21 @@ pub struct PingpongAction {
     #[serde(rename = "type")]
     pub type_: Option<String>,
     #[serde(rename = "qrCode")]
-    pub qr_code: Option<String>,
+    pub qr_code: Option<Secret<String>>,
     #[serde(rename = "qrUrl")]
-    pub qr_url: Option<String>,
+    pub qr_url: Option<Secret<String>>,
     #[serde(rename = "paymentRedirectUrl")]
-    pub payment_redirect_url: Option<String>,
+    pub payment_redirect_url: Option<Secret<String>>,
 }
 
 /// `threeDUnionParams`.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PingpongThreeDUnionParams {
     #[serde(rename = "acsUrl")]
-    pub acs_url: Option<String>,
+    pub acs_url: Option<Secret<String>>,
     /// Opaque URL — append nothing, do not re-encode.
     #[serde(rename = "threeDRedirectUrl")]
-    pub three_d_redirect_url: Option<String>,
+    pub three_d_redirect_url: Option<Secret<String>>,
     #[serde(rename = "threeDChannel")]
     pub three_d_channel: Option<String>,
     #[serde(rename = "threeDContinue")]
@@ -704,8 +731,8 @@ pub struct PingpongUnifiedPayBizResponse {
     pub merchant_transaction_id: Option<String>,
     #[serde(rename = "requestId")]
     pub request_id: Option<String>,
-    pub amount: Option<String>,
-    pub currency: Option<String>,
+    pub amount: Option<StringMajorUnit>,
+    pub currency: Option<Currency>,
     pub status: PingpongPaymentStatus,
     #[serde(rename = "captureDelayHours")]
     pub capture_delay_hours: Option<i32>,
@@ -832,7 +859,7 @@ pub(crate) fn build_next_action(
         if let Some(url) = three_d
             .three_d_redirect_url
             .as_ref()
-            .map(|u| u.trim())
+            .map(|u| u.peek().trim())
             .filter(|u| !u.is_empty())
         {
             return Ok((
@@ -856,7 +883,7 @@ pub(crate) fn build_next_action(
             let url = action
                 .payment_redirect_url
                 .as_ref()
-                .map(|u| u.trim())
+                .map(|u| u.peek().trim())
                 .filter(|u| !u.is_empty())
                 .ok_or_else(|| {
                     ConnectorError::ResponseDeserializationFailed {
@@ -884,7 +911,7 @@ pub(crate) fn build_next_action(
                 .qr_code
                 .as_ref()
                 .or(action.qr_url.as_ref())
-                .map(|s| s.trim())
+                .map(|s| s.peek().trim())
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| {
                     ConnectorError::ResponseDeserializationFailed {
@@ -927,7 +954,13 @@ pub(crate) fn build_next_action(
 pub(crate) fn map_payment_envelope(
     envelope: &PingpongResponseEnvelope,
     http_code: u16,
-) -> Result<(common_enums::AttemptStatus, Result<PaymentsResponseData, ErrorResponse>), error_stack::Report<ConnectorError>> {
+) -> Result<
+    (
+        common_enums::AttemptStatus,
+        Result<PaymentsResponseData, ErrorResponse>,
+    ),
+    error_stack::Report<ConnectorError>,
+> {
     // The bridge hands us the OUTER envelope. A non-accepted outer code is a
     // request-level failure, not a payment status - the caller has already
     // routed 4xx/5xx to `build_error_response`, so this covers the 200-with-
@@ -973,8 +1006,7 @@ pub(crate) fn map_payment_envelope(
         }
     };
 
-    let (action_kind, redirection_data, connector_metadata) =
-        build_next_action(&biz, biz.status)?;
+    let (action_kind, redirection_data, connector_metadata) = build_next_action(&biz, biz.status)?;
     let status = resolve_attempt_status(biz.status, action_kind);
 
     let transaction_id = biz.transaction_id.clone().ok_or_else(|| {
@@ -1077,182 +1109,4 @@ pub(crate) fn parse_unified_pay_biz(
     biz: &FlexibleBizContent,
 ) -> Result<PingpongUnifiedPayBizResponse, error_stack::Report<ConnectorError>> {
     biz.parse_as::<PingpongUnifiedPayBizResponse>()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn failed_status_never_surfaces_action() {
-        let response = PingpongUnifiedPayBizResponse {
-            transaction_id: Some("TX1".into()),
-            merchant_transaction_id: Some("ORD1".into()),
-            request_id: Some("REQ1".into()),
-            amount: Some("10.00".into()),
-            currency: Some("USD".into()),
-            status: PingpongPaymentStatus::Failed,
-            capture_delay_hours: Some(0),
-            action: Some(PingpongAction {
-                type_: Some("QR_CODE".into()),
-                qr_code: Some("qr-payload".into()),
-                qr_url: None,
-                payment_redirect_url: None,
-            }),
-            three_d_continue: None,
-            three_d_union_params: None,
-            issuer_info: None,
-            result_code: Some("500000".into()),
-            result_msg: Some("Error on the internal gateway".into()),
-            result_description: None,
-        };
-
-        let (kind, redirect, meta) =
-            build_next_action(&response, PingpongPaymentStatus::Failed).unwrap();
-        assert_eq!(kind, CustomerAction::None);
-        assert!(redirect.is_none());
-        assert!(meta.is_none());
-        assert_eq!(
-            resolve_attempt_status(PingpongPaymentStatus::Failed, CustomerAction::None),
-            common_enums::AttemptStatus::Failure
-        );
-    }
-
-    #[test]
-    fn redirect_maps_to_authentication_pending() {
-        let response = PingpongUnifiedPayBizResponse {
-            transaction_id: Some("TX1".into()),
-            merchant_transaction_id: Some("ORD1".into()),
-            request_id: Some("REQ1".into()),
-            amount: Some("10.00".into()),
-            currency: Some("THB".into()),
-            status: PingpongPaymentStatus::Processing,
-            capture_delay_hours: Some(0),
-            action: Some(PingpongAction {
-                type_: Some("PAYMENT_REDIRECT_URL".into()),
-                qr_code: None,
-                qr_url: None,
-                payment_redirect_url: Some("https://wallet.example/pay/abc".into()),
-            }),
-            three_d_continue: None,
-            three_d_union_params: None,
-            issuer_info: None,
-            result_code: None,
-            result_msg: None,
-            result_description: None,
-        };
-
-        let (kind, redirect, _meta) =
-            build_next_action(&response, PingpongPaymentStatus::Processing).unwrap();
-        assert_eq!(kind, CustomerAction::Redirect);
-        let form = redirect.expect("redirect");
-        match form.as_ref() {
-            RedirectForm::Form {
-                endpoint, method, ..
-            } => {
-                assert_eq!(endpoint, "https://wallet.example/pay/abc");
-                assert_eq!(*method, Method::Get);
-            }
-            other => panic!("expected RedirectForm::Form, got {other:?}"),
-        }
-        assert_eq!(
-            resolve_attempt_status(PingpongPaymentStatus::Processing, CustomerAction::Redirect),
-            common_enums::AttemptStatus::AuthenticationPending
-        );
-    }
-
-    #[test]
-    fn three_d_redirect_url_wins_and_stays_opaque() {
-        let response = PingpongUnifiedPayBizResponse {
-            transaction_id: Some("TX1".into()),
-            merchant_transaction_id: Some("ORD1".into()),
-            request_id: Some("REQ1".into()),
-            amount: Some("10.00".into()),
-            currency: Some("USD".into()),
-            status: PingpongPaymentStatus::Processing,
-            capture_delay_hours: Some(-1),
-            action: None,
-            three_d_continue: Some("true".into()),
-            three_d_union_params: Some(PingpongThreeDUnionParams {
-                acs_url: Some("https://acs.example/auth".into()),
-                three_d_redirect_url: Some("https://acs.example/challenge?x=1".into()),
-                three_d_channel: None,
-                three_d_continue: Some("true".into()),
-                three_d_result: None,
-            }),
-            issuer_info: None,
-            result_code: None,
-            result_msg: None,
-            result_description: None,
-        };
-
-        let (kind, redirect, _meta) =
-            build_next_action(&response, PingpongPaymentStatus::Processing).unwrap();
-        assert_eq!(kind, CustomerAction::Redirect);
-        let form = redirect.expect("redirect");
-        match form.as_ref() {
-            RedirectForm::Form { endpoint, .. } => {
-                // Verbatim: the query string is part of the opaque URL and must
-                // not be re-encoded or extended.
-                assert_eq!(endpoint, "https://acs.example/challenge?x=1");
-            }
-            other => panic!("expected RedirectForm::Form, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn qr_maps_to_connector_metadata() {
-        let response = PingpongUnifiedPayBizResponse {
-            transaction_id: Some("TX1".into()),
-            merchant_transaction_id: Some("ORD1".into()),
-            request_id: Some("REQ1".into()),
-            amount: Some("10.00".into()),
-            currency: Some("CNY".into()),
-            status: PingpongPaymentStatus::Processing,
-            capture_delay_hours: Some(0),
-            action: Some(PingpongAction {
-                type_: Some("QR_CODE".into()),
-                qr_code: Some("qr-payload".into()),
-                qr_url: None,
-                payment_redirect_url: None,
-            }),
-            three_d_continue: None,
-            three_d_union_params: None,
-            issuer_info: None,
-            result_code: None,
-            result_msg: None,
-            result_description: None,
-        };
-
-        let (kind, redirect, meta) =
-            build_next_action(&response, PingpongPaymentStatus::Processing).unwrap();
-        assert_eq!(kind, CustomerAction::Qr);
-        assert!(redirect.is_none());
-        let meta = meta.expect("qr metadata");
-        assert_eq!(meta["qr_code_data"], "qr-payload");
-        assert_eq!(
-            resolve_attempt_status(PingpongPaymentStatus::Processing, CustomerAction::Qr),
-            common_enums::AttemptStatus::AuthenticationPending
-        );
-    }
-
-    #[test]
-    fn card_holder_name_splits_on_last_token() {
-        let (first, last) = split_card_holder_name(Some("Ada Byron King Lovelace".into())).unwrap();
-        assert_eq!(first, "Ada Byron King");
-        assert_eq!(last, "Lovelace");
-
-        assert!(split_card_holder_name(Some("Madonna".into())).is_err());
-        assert!(split_card_holder_name(None).is_err());
-    }
-
-    #[test]
-    fn only_visa_and_mastercard_are_accepted() {
-        assert!(matches!(
-            common_enums::CardNetwork::Visa,
-            common_enums::CardNetwork::Visa
-        ));
-        // Out-of-scope networks must be refused by `build_payment_method`; the
-        // refusal path is covered by the NotSupported arm.
-    }
 }

@@ -10,8 +10,8 @@ use domain_types::{
         ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentVoidData,
         PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData,
         PaymentsSyncData, RawConnectorStatus, RefundFlowData, RefundSyncData,
-        RefundWebhookDetailsResponse, RefundsData, RefundsResponseData,
-        RequestDetails, ResponseId, WebhookDetailsResponse, WebhookResourceReference,
+        RefundWebhookDetailsResponse, RefundsData, RefundsResponseData, RequestDetails, ResponseId,
+        WebhookDetailsResponse, WebhookResourceReference,
     },
     errors,
     payment_method_data::PaymentMethodDataTypes,
@@ -397,8 +397,8 @@ macros::macro_connector_implementation!(
 );
 
 // ===== Refund: POST /v4/payment/refund =====
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> connector_types::RefundV2
-    for Pingpong<T>
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::RefundV2 for Pingpong<T>
 {
 }
 
@@ -611,10 +611,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             ),
             pingpong::webhooks::PingpongNotificationKind::Refund(_) => {
                 // Wrong fan-out: the caller routed a refund notification here.
-                return Err(error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed)
-                    .attach_printable(
-                        "PingPong REFUND notification routed to process_payment_webhook",
-                    ));
+                return Err(
+                    error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed)
+                        .attach_printable(
+                            "PingPong REFUND notification routed to process_payment_webhook",
+                        ),
+                );
             }
         };
 
@@ -654,10 +656,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let classified = pingpong::webhooks::classify_notification(&request.body)?;
 
         let pingpong::webhooks::PingpongNotificationKind::Refund(n) = &classified.kind else {
-            return Err(error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed)
-                .attach_printable(
-                    "PingPong non-refund notification routed to process_refund_webhook",
-                ));
+            return Err(
+                error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed)
+                    .attach_printable(
+                        "PingPong non-refund notification routed to process_refund_webhook",
+                    ),
+            );
         };
 
         Ok(RefundWebhookDetailsResponse {

@@ -16,7 +16,7 @@ use domain_types::{
     router_data::ConnectorSpecificConfig,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -194,9 +194,11 @@ pub(crate) fn serialize_biz_content<T: Serialize>(
 #[derive(Debug, Clone, Serialize)]
 pub struct PingpongRequestEnvelope {
     /// Merchant account ID.
-    pub acc_id: String,
+    #[serde(rename = "accId")]
+    pub acc_id: Secret<String>,
     /// Client ID.
-    pub client_id: String,
+    #[serde(rename = "clientId")]
+    pub client_id: Secret<String>,
     /// `"SHA256"`.
     #[serde(rename = "signType")]
     pub sign_type: String,
@@ -204,9 +206,9 @@ pub struct PingpongRequestEnvelope {
     pub version: String,
     /// Compact JSON string of the business payload.
     #[serde(rename = "bizContent")]
-    pub biz_content: String,
+    pub biz_content: Secret<String>,
     /// Uppercase hex digest. Always last — never part of its own input.
-    pub sign: String,
+    pub sign: Secret<String>,
 }
 
 impl PingpongRequestEnvelope {
@@ -249,12 +251,12 @@ impl PingpongRequestEnvelope {
         let sign = sign_canonical(&secret_salt, &canonical);
 
         Ok(Self {
-            acc_id,
-            client_id,
+            acc_id: auth.acc_id.clone(),
+            client_id: auth.client_id.clone(),
             sign_type: SIGN_TYPE_SHA256.to_string(),
             version: ENVELOPE_VERSION.to_string(),
-            biz_content,
-            sign,
+            biz_content: biz_content.into(),
+            sign: sign.into(),
         })
     }
 }
@@ -268,7 +270,7 @@ impl PingpongRequestEnvelope {
 /// responses have been observed string-encoded while payment responses arrive
 /// as objects). This wrapper accepts either and hands back a `serde_json::Value`.
 #[derive(Debug, Clone, Serialize)]
-pub struct FlexibleBizContent(pub serde_json::Value);
+pub struct FlexibleBizContent(pub Secret<serde_json::Value>);
 
 impl<'de> Deserialize<'de> for FlexibleBizContent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
@@ -284,14 +286,14 @@ impl<'de> Deserialize<'de> for FlexibleBizContent {
             })?,
             other => other,
         };
-        Ok(Self(value))
+        Ok(Self(value.into()))
     }
 }
 
 impl FlexibleBizContent {
     /// Deserialize the inner value as `T`.
     pub fn parse_as<T: for<'de> Deserialize<'de>>(&self) -> CustomResult<T, ConnectorError> {
-        serde_json::from_value(self.0.clone()).change_context(
+        serde_json::from_value(self.0.peek().clone()).change_context(
             ConnectorError::ResponseDeserializationFailed {
                 context: ResponseTransformationErrorContext {
                     http_status_code: None,
@@ -308,15 +310,17 @@ impl FlexibleBizContent {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PingpongResponseEnvelope {
     /// Merchant account ID (echo).
-    pub acc_id: Option<String>,
+    #[serde(rename = "accId")]
+    pub acc_id: Option<Secret<String>>,
     /// Client ID (echo).
-    pub client_id: Option<String>,
+    #[serde(rename = "clientId")]
+    pub client_id: Option<Secret<String>>,
     /// Outer API result code — see [`response_code`].
     pub code: Option<String>,
     /// Outer API result description, e.g. `"Transaction succeeded"`.
     pub description: Option<String>,
     /// Response signature. Verified when present.
-    pub sign: Option<String>,
+    pub sign: Option<Secret<String>>,
     /// `"SHA256"`.
     #[serde(rename = "signType")]
     pub sign_type: Option<String>,
@@ -413,151 +417,4 @@ pub(crate) mod order_terminal {
     pub(crate) const IOS_SDK: &str = "04";
     /// Android SDK.
     pub(crate) const ANDROID_SDK: &str = "05";
-}
-
-#[cfg(test)]
-mod signing {
-    use super::*;
-
-    /// Known-answer vector. `salt = S1`, envelope fields as below.
-    /// Canonical string:
-    ///   `accId=A1&bizContent={"amount":"1.00"}&clientId=C1&signType=SHA256&version=1.0`
-    /// Sign is `UPPERCASE_HEX(SHA256("S1" + canonical))`.
-    #[test]
-    fn signs_documented_worked_example() {
-        let auth = PingpongAuthType {
-            acc_id: Secret::new("A1".to_string()),
-            client_id: Secret::new("C1".to_string()),
-            secret_salt: Secret::new("S1".to_string()),
-        };
-        let envelope =
-            PingpongRequestEnvelope::new_signed(&auth, r#"{"amount":"1.00"}"#.to_string())
-                .expect("envelope");
-
-        assert_eq!(
-            envelope.sign,
-            "154FC89637A86B71C19B73D8A0361E68591964D86ECB93E591864813E19C720A"
-        );
-        // The envelope must carry the exact bytes that were signed.
-        assert_eq!(envelope.biz_content, r#"{"amount":"1.00"}"#);
-        assert_eq!(envelope.sign_type, "SHA256");
-        assert_eq!(envelope.version, "1.0");
-    }
-
-    /// Second known-answer vector with a longer bizContent and a different salt.
-    #[test]
-    fn signs_longer_biz_content() {
-        let biz = r#"{"amount":"10.00","currency":"USD","merchantTransactionId":"ORD1"}"#;
-        let canonical =
-            format!("accId=ACC1&bizContent={biz}&clientId=CLI1&signType=SHA256&version=1.0");
-        let sign = sign_canonical("salt-xyz", &canonical);
-        assert_eq!(
-            sign,
-            "9532BB7DBB341C7943FC2CF193AE68470BDFC191BB09DED0F8F815CF6F891D4B"
-        );
-    }
-
-    /// Keys are sorted by ASCII order regardless of input order.
-    #[test]
-    fn canonical_sorts_keys_ascii() {
-        let canonical = build_canonical_string(vec![
-            CanonicalParam {
-                key: "version",
-                value: Some("1.0".into()),
-            },
-            CanonicalParam {
-                key: "accId",
-                value: Some("A1".into()),
-            },
-            CanonicalParam {
-                key: "signType",
-                value: Some("SHA256".into()),
-            },
-            CanonicalParam {
-                key: "clientId",
-                value: Some("C1".into()),
-            },
-            CanonicalParam {
-                key: "bizContent",
-                value: Some(r#"{"a":1}"#.into()),
-            },
-        ]);
-        assert_eq!(
-            canonical,
-            r#"accId=A1&bizContent={"a":1}&clientId=C1&signType=SHA256&version=1.0"#
-        );
-    }
-
-    /// Null and blank values are skipped — never emitted as `key=` or `key=null`.
-    #[test]
-    fn canonical_skips_null_and_blank() {
-        let canonical = build_canonical_string(vec![
-            CanonicalParam {
-                key: "accId",
-                value: Some("A1".into()),
-            },
-            CanonicalParam {
-                key: "blank",
-                value: Some("   ".into()),
-            },
-            CanonicalParam {
-                key: "missing",
-                value: None,
-            },
-            CanonicalParam {
-                key: "version",
-                value: Some("1.0".into()),
-            },
-        ]);
-        assert_eq!(canonical, "accId=A1&version=1.0");
-    }
-
-    /// `bizContent` accepts both the object encoding and the string encoding
-    /// the vendor uses interchangeably.
-    #[test]
-    fn flexible_biz_content_accepts_both_encodings() {
-        #[derive(Deserialize)]
-        struct Biz {
-            amount: String,
-        }
-
-        // Object encoding.
-        let object: FlexibleBizContent =
-            serde_json::from_value(serde_json::json!({"amount": "1.00"})).unwrap();
-        let parsed: Biz = object.parse_as().unwrap();
-        assert_eq!(parsed.amount, "1.00");
-
-        // String encoding (compact JSON as a JSON string).
-        let string: FlexibleBizContent =
-            serde_json::from_value(serde_json::json!(r#"{"amount":"1.00"}"#)).unwrap();
-        let parsed: Biz = string.parse_as().unwrap();
-        assert_eq!(parsed.amount, "1.00");
-
-        // And through a full response envelope, since that is how it arrives.
-        #[derive(Deserialize)]
-        struct Envelope {
-            #[serde(rename = "bizContent")]
-            biz_content: FlexibleBizContent,
-        }
-        let env: Envelope = serde_json::from_str(r#"{"bizContent":{"amount":"1.00"}}"#).unwrap();
-        let parsed: Biz = env.biz_content.parse_as().unwrap();
-        assert_eq!(parsed.amount, "1.00");
-
-        let env: Envelope =
-            serde_json::from_str(r#"{"bizContent":"{\"amount\":\"1.00\"}"}"#).unwrap();
-        let parsed: Biz = env.biz_content.parse_as().unwrap();
-        assert_eq!(parsed.amount, "1.00");
-    }
-
-    /// Outer code classification: `002000` is an accepted initiation, not an
-    /// error. `500000`/`500008` are not.
-    #[test]
-    fn classifies_outer_codes() {
-        assert!(is_accepted_api_code(Some("000000")));
-        assert!(is_accepted_api_code(Some("001000")));
-        assert!(is_accepted_api_code(Some("002000")));
-        assert!(!is_accepted_api_code(Some("500000")));
-        assert!(!is_accepted_api_code(Some("500008")));
-        assert!(!is_accepted_api_code(None));
-    }
 }

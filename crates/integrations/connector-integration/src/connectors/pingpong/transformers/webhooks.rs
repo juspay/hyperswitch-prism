@@ -24,8 +24,10 @@
 //! Wire contract: `grace/rulesbook/codegen/references/pingpong/technical_specification.md`
 //! (Webhooks section).
 
+use common_enums::Currency;
 use common_enums::{AttemptStatus, RefundStatus};
 use common_utils::ext_traits::ByteSliceExt;
+use common_utils::money::StringMajorUnit;
 use domain_types::{
     connector_types::{
         ConnectorWebhookSecrets, EventType, PaymentWebhookReference, RefundWebhookReference,
@@ -34,6 +36,7 @@ use domain_types::{
     errors::WebhookError,
 };
 use error_stack::ResultExt;
+use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use serde::Deserialize;
 
 use super::common::{
@@ -68,10 +71,9 @@ pub(crate) struct PingpongPaymentNotification {
     pub transaction_id: Option<String>,
     #[serde(rename = "merchantTransactionId")]
     pub merchant_transaction_id: Option<String>,
+    pub amount: Option<StringMajorUnit>,
     #[serde(default)]
-    pub amount: Option<String>,
-    #[serde(default)]
-    pub currency: Option<String>,
+    pub currency: Option<Currency>,
 }
 
 /// Refund notification (`notifyType = "REFUND"`).
@@ -212,6 +214,7 @@ pub(crate) fn classify_notification(
 
     let notify_type = biz
         .0
+        .peek()
         .get("notifyType")
         .and_then(|v| v.as_str())
         .ok_or_else(|| error_stack::report!(WebhookError::WebhookBodyDecodingFailed))
@@ -247,7 +250,7 @@ pub(crate) fn classify_notification(
 fn parse_biz<T: for<'de> Deserialize<'de>>(
     biz: &super::common::FlexibleBizContent,
 ) -> Result<T, error_stack::Report<WebhookError>> {
-    serde_json::from_value(biz.0.clone())
+    serde_json::from_value(biz.0.peek().clone())
         .change_context(WebhookError::WebhookBodyDecodingFailed)
 }
 
@@ -284,9 +287,7 @@ pub(crate) fn event_type(kind: &PingpongNotificationKind) -> EventType {
     match kind {
         PingpongNotificationKind::Payment(n) => match n.status {
             PingpongPaymentStatus::Success => EventType::PaymentIntentSuccess,
-            PingpongPaymentStatus::AuthSuccess => {
-                EventType::PaymentIntentAuthorizationSuccess
-            }
+            PingpongPaymentStatus::AuthSuccess => EventType::PaymentIntentAuthorizationSuccess,
             PingpongPaymentStatus::Failed => EventType::PaymentIntentFailure,
             // CANCEL is a risk-review rejection — terminal failure.
             PingpongPaymentStatus::Cancel => EventType::PaymentIntentCancelled,
@@ -365,7 +366,7 @@ pub(crate) fn verify_webhook_source(
     let canonical = build_canonical_string(vec![
         CanonicalParam {
             key: "accId",
-            value: envelope.acc_id.clone(),
+            value: envelope.acc_id.clone().map(ExposeInterface::expose),
         },
         CanonicalParam {
             key: "bizContent",
@@ -376,13 +377,13 @@ pub(crate) fn verify_webhook_source(
             value: envelope
                 .biz_content
                 .as_ref()
-                .map(|b| serde_json::to_string(&b.0))
+                .map(|b| serde_json::to_string(b.0.peek()))
                 .transpose()
                 .change_context(WebhookError::WebhookSourceVerificationFailed)?,
         },
         CanonicalParam {
             key: "clientId",
-            value: envelope.client_id.clone(),
+            value: envelope.client_id.clone().map(ExposeInterface::expose),
         },
         CanonicalParam {
             key: "code",
@@ -398,15 +399,14 @@ pub(crate) fn verify_webhook_source(
         },
     ]);
 
-    let salt = String::from_utf8(secrets.secret.clone())
-        .map_err(|_| {
-            error_stack::report!(WebhookError::WebhookVerificationSecretInvalid)
-                .attach_printable("PingPong webhook secret must be UTF-8 (the signing salt)")
-        })?;
+    let salt = String::from_utf8(secrets.secret.clone()).map_err(|_| {
+        error_stack::report!(WebhookError::WebhookVerificationSecretInvalid)
+            .attach_printable("PingPong webhook secret must be UTF-8 (the signing salt)")
+    })?;
 
     let expected = super::common::sign_canonical(&salt, &canonical);
 
-    Ok(constant_time_hex_eq(&expected, &received_sign))
+    Ok(constant_time_hex_eq(&expected, received_sign.peek()))
 }
 
 /// Case-insensitive, constant-time hex comparison. Length differences leak
@@ -422,189 +422,4 @@ fn constant_time_hex_eq(expected: &str, received: &str) -> bool {
         diff |= e.to_ascii_uppercase() ^ r.to_ascii_uppercase();
     }
     diff == 0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn recharge_notification_classifies_as_payment_success() {
-        let classified = classify_notification(SAMPLE_RECHARGE_NOTIFICATION).unwrap();
-        let PingpongNotificationKind::Payment(n) = &classified.kind else {
-            panic!("expected payment notification");
-        };
-        assert_eq!(n.notify_type, "RECHARGE");
-        assert_eq!(n.status, PingpongPaymentStatus::Success);
-        assert_eq!(n.attempt_status(), AttemptStatus::Charged);
-        assert_eq!(
-            event_type(&classified.kind),
-            EventType::PaymentIntentSuccess
-        );
-        let WebhookResourceReference::Payment(reference) = payment_webhook_reference(n) else {
-            panic!("expected payment reference");
-        };
-        assert_eq!(
-            reference.connector_transaction_id.as_deref(),
-            Some("2024050750046460")
-        );
-        assert_eq!(
-            reference.merchant_transaction_id.as_deref(),
-            Some("PMT-2S7RR3K4LQ1715047351210")
-        );
-    }
-
-    #[test]
-    fn cancel_is_a_terminal_failure_not_a_pending() {
-        let body = br#"{
-            "code": "000000",
-            "bizContent": {
-                "notifyType": "RECHARGE",
-                "status": "CANCEL",
-                "transactionId": "TX1",
-                "merchantTransactionId": "ORD1"
-            }
-        }"#;
-        let classified = classify_notification(body).unwrap();
-        let PingpongNotificationKind::Payment(n) = &classified.kind else {
-            panic!("expected payment notification");
-        };
-        // CANCEL is a risk-review rejection — never a success, never stuck pending.
-        assert_eq!(n.attempt_status(), AttemptStatus::Failure);
-        assert_eq!(event_type(&classified.kind), EventType::PaymentIntentCancelled);
-    }
-
-    #[test]
-    fn auth_success_maps_to_authorized() {
-        let body = br#"{
-            "code": "000000",
-            "bizContent": {
-                "notifyType": "RECHARGE",
-                "status": "AUTH_SUCCESS",
-                "transactionId": "TX1",
-                "merchantTransactionId": "ORD1"
-            }
-        }"#;
-        let classified = classify_notification(body).unwrap();
-        let PingpongNotificationKind::Payment(n) = &classified.kind else {
-            panic!("expected payment notification");
-        };
-        assert_eq!(n.attempt_status(), AttemptStatus::Authorized);
-        assert_eq!(
-            event_type(&classified.kind),
-            EventType::PaymentIntentAuthorizationSuccess
-        );
-    }
-
-    #[test]
-    fn refund_notification_maps_statuses_and_references() {
-        let body = br#"{
-            "code": "000000",
-            "bizContent": {
-                "notifyType": "REFUND",
-                "status": "SUCCESS",
-                "refundId": "PPREF9",
-                "merchantRefundId": "REF1",
-                "transactionId": "TX1",
-                "merchantTransactionId": "ORD1"
-            }
-        }"#;
-        let classified = classify_notification(body).unwrap();
-        let PingpongNotificationKind::Refund(n) = &classified.kind else {
-            panic!("expected refund notification");
-        };
-        assert_eq!(n.refund_status(), RefundStatus::Success);
-        assert_eq!(event_type(&classified.kind), EventType::RefundSuccess);
-        let WebhookResourceReference::Refund(reference) = refund_webhook_reference(n) else {
-            panic!("expected refund reference");
-        };
-        assert_eq!(reference.connector_refund_id.as_deref(), Some("PPREF9"));
-        assert_eq!(reference.merchant_refund_id.as_deref(), Some("REF1"));
-        // Parent payment identifiers, not the refund's own.
-        assert_eq!(reference.connector_transaction_id.as_deref(), Some("TX1"));
-        assert_eq!(reference.merchant_transaction_id.as_deref(), Some("ORD1"));
-    }
-
-    #[test]
-    fn capture_failure_is_a_leg_failure() {
-        let body = br#"{
-            "code": "000000",
-            "bizContent": {
-                "notifyType": "CAPTURE",
-                "status": "FAILED",
-                "merchantCaptureId": "CAP1",
-                "transactionId": "TX1",
-                "merchantTransactionId": "ORD1"
-            }
-        }"#;
-        let classified = classify_notification(body).unwrap();
-        let PingpongNotificationKind::Capture(n) = &classified.kind else {
-            panic!("expected capture notification");
-        };
-        // Authorization stays live after a failed capture leg.
-        assert_eq!(n.attempt_status(), AttemptStatus::CaptureFailed);
-        assert_eq!(
-            event_type(&classified.kind),
-            EventType::PaymentIntentCaptureFailure
-        );
-    }
-
-    #[test]
-    fn void_failure_keeps_the_authorization_live() {
-        let body = br#"{
-            "code": "000000",
-            "bizContent": {
-                "notifyType": "VOID",
-                "status": "FAILED",
-                "merchantVoidId": "VOID1",
-                "transactionId": "TX1",
-                "merchantTransactionId": "ORD1"
-            }
-        }"#;
-        let classified = classify_notification(body).unwrap();
-        let PingpongNotificationKind::Void(n) = &classified.kind else {
-            panic!("expected void notification");
-        };
-        assert_eq!(n.attempt_status(), AttemptStatus::VoidFailed);
-        assert_eq!(
-            event_type(&classified.kind),
-            EventType::PaymentIntentCancelFailure
-        );
-    }
-
-    /// The vendor's reference implementation string-encodes `bizContent` in
-    /// some notification families — both encodings must decode.
-    #[test]
-    fn string_encoded_biz_content_also_decodes() {
-        let body = br#"{
-            "code": "000000",
-            "bizContent": "{\"notifyType\":\"REFUND\",\"status\":\"SUCCESS\",\"refundId\":\"PPREF9\",\"merchantRefundId\":\"REF1\"}"
-        }"#;
-        let classified = classify_notification(body).unwrap();
-        let PingpongNotificationKind::Refund(n) = &classified.kind else {
-            panic!("expected refund notification");
-        };
-        assert_eq!(n.refund_status(), RefundStatus::Success);
-    }
-
-    /// Unmodelled notification types (close-order, subscription, ...) must
-    /// fail classification, not silently parse to the wrong shape.
-    #[test]
-    fn unmodelled_notify_type_is_rejected() {
-        let body = br#"{
-            "code": "000000",
-            "bizContent": {"notifyType": "CLOSE", "status": "SUCCESS"}
-        }"#;
-        assert!(classify_notification(body).is_err());
-    }
-
-    /// A missing `notifyType` must not decode as a payment.
-    #[test]
-    fn missing_notify_type_is_rejected() {
-        let body = br#"{
-            "code": "000000",
-            "bizContent": {"status": "SUCCESS"}
-        }"#;
-        assert!(classify_notification(body).is_err());
-    }
 }

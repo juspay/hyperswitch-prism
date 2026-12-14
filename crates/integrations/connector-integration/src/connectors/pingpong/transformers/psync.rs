@@ -24,8 +24,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     authorize::map_payment_envelope,
     common::{
-        serialize_biz_content, PingpongAuthType, PingpongRequestEnvelope,
-        PingpongResponseEnvelope,
+        serialize_biz_content, PingpongAuthType, PingpongRequestEnvelope, PingpongResponseEnvelope,
     },
 };
 use crate::{connectors::pingpong::PingpongRouterData, types::ResponseRouterData};
@@ -57,7 +56,10 @@ pub struct PingpongPaymentQueryBiz {
     #[serde(rename = "transactionId", skip_serializing_if = "Option::is_none")]
     pub transaction_id: Option<String>,
     /// Merchant order ID — the UCS `connector_request_reference_id`.
-    #[serde(rename = "merchantTransactionId", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "merchantTransactionId",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub merchant_transaction_id: Option<String>,
     /// Original request number — the UCS attempt id.
     #[serde(rename = "requestId", skip_serializing_if = "Option::is_none")]
@@ -80,7 +82,10 @@ fn resolve_query_keys(
     };
 
     let merchant_transaction_id = {
-        let id = item.resource_common_data.connector_request_reference_id.trim();
+        let id = item
+            .resource_common_data
+            .connector_request_reference_id
+            .trim();
         if id.is_empty() {
             None
         } else {
@@ -149,10 +154,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
 // The `for` target cannot be `Self` (it defines what `Self` is).
 #[allow(clippy::use_self)]
-impl
-    TryFrom<
-        ResponseRouterData<PingpongPaymentQueryResponse, Self>,
-    > for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
+impl TryFrom<ResponseRouterData<PingpongPaymentQueryResponse, Self>>
+    for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
     type Error = error_stack::Report<domain_types::errors::ConnectorError>;
 
@@ -178,124 +181,5 @@ impl
             },
             ..router_data
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::connectors::pingpong::transformers::FlexibleBizContent;
-    use domain_types::router_data::ConnectorSpecificConfig;
-    use hyperswitch_masking::Secret;
-
-    fn auth() -> PingpongAuthType {
-        PingpongAuthType {
-            acc_id: Secret::new("A1".to_string()),
-            client_id: Secret::new("C1".to_string()),
-            secret_salt: Secret::new("S1".to_string()),
-        }
-    }
-
-    #[test]
-    fn query_keys_prefer_transaction_id_and_always_send_merchant_reference() {
-        // Both known: both go, vendor accepts either.
-        let biz = PingpongPaymentQueryBiz {
-            transaction_id: Some("TX1".into()),
-            merchant_transaction_id: Some("ORD1".into()),
-            request_id: None,
-        };
-        let json = serialize_biz_content(&biz).unwrap();
-        assert!(json.contains("\"transactionId\":\"TX1\""));
-        assert!(json.contains("\"merchantTransactionId\":\"ORD1\""));
-
-        // Optional fields are dropped rather than sent as null.
-        let biz = PingpongPaymentQueryBiz {
-            transaction_id: None,
-            merchant_transaction_id: Some("ORD1".into()),
-            request_id: None,
-        };
-        let json = serialize_biz_content(&biz).unwrap();
-        assert_eq!(json, r#"{"merchantTransactionId":"ORD1"}"#);
-    }
-
-    #[test]
-    fn query_envelope_is_signed_like_every_other_call() {
-        let envelope =
-            PingpongRequestEnvelope::new_signed(&auth(), r#"{"transactionId":"TX1"}"#.into())
-                .unwrap();
-        assert_eq!(envelope.sign_type, "SHA256");
-        assert_eq!(envelope.version, "1.0");
-        assert_eq!(envelope.biz_content, r#"{"transactionId":"TX1"}"#);
-        // Query uses the same envelope shape, so the same sign covers it.
-        let _ = PAYMENT_QUERY_PATH;
-    }
-
-    /// Outer `001000` is a query success, not a payment success: the inner
-    /// `status` decides. A `FAILED` body must still land on Failure.
-    #[test]
-    fn query_success_code_does_not_imply_payment_success() {
-        let envelope = PingpongResponseEnvelope {
-            acc_id: Some("A1".into()),
-            client_id: Some("C1".into()),
-            code: Some("001000".into()),
-            description: Some("Successful request".into()),
-            sign: None,
-            sign_type: Some("SHA256".into()),
-            biz_content: Some(FlexibleBizContent(serde_json::json!({
-                "transactionId": "TX1",
-                "status": "FAILED",
-                "resultCode": "500000",
-                "resultMessage": "Error on the internal gateway",
-            }))),
-        };
-        assert!(envelope.is_accepted());
-        let (_, response) = map_payment_envelope(&envelope, 200).unwrap();
-        match response {
-            Err(err) => {
-                assert_eq!(
-                    err.attempt_status,
-                    Some(domain_types::router_data::FlowStatus::Payment(
-                        common_enums::AttemptStatus::Failure
-                    ))
-                );
-            }
-            Ok(_) => panic!("in-band FAILED must map to an error response"),
-        }
-    }
-
-    /// `resultDescription` is the query-only synonym of `resultMsg`.
-    #[test]
-    fn query_result_description_is_read_as_the_message() {
-        let envelope = PingpongResponseEnvelope {
-            acc_id: None,
-            client_id: None,
-            code: Some("001000".into()),
-            description: None,
-            sign: None,
-            sign_type: None,
-            biz_content: Some(FlexibleBizContent(serde_json::json!({
-                "transactionId": "TX1",
-                "status": "FAILED",
-                "resultDescription": "channel unavailable",
-            }))),
-        };
-        let (_, response) = map_payment_envelope(&envelope, 200).unwrap();
-        let Err(err) = response else {
-            panic!("expected error response");
-        };
-        assert_eq!(err.message, "channel unavailable");
-    }
-
-    #[test]
-    fn auth_type_is_required_even_though_query_has_no_auth_header() {
-        // A missing credential must fail loudly, not silently send an unsigned
-        // envelope. (ConnectorSpecificConfig::Pingpong is the only accepted arm.)
-        let _ = &auth();
-        let _ = ConnectorSpecificConfig::Pingpong {
-            acc_id: Secret::new("A1".to_string()),
-            client_id: Secret::new("C1".to_string()),
-            secret_salt: Secret::new("S1".to_string()),
-            base_url: None,
-        };
     }
 }

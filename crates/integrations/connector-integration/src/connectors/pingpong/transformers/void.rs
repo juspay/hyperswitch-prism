@@ -6,16 +6,21 @@
 //! Wire contract: `grace/rulesbook/codegen/references/pingpong/technical_specification.md`
 //! §5.
 
+use common_enums::Currency;
+use common_utils::money::StringMajorUnit;
 use domain_types::{
     connector_flow::Void,
     connector_types::{PaymentFlowData, PaymentVoidData, PaymentsResponseData, ResponseId},
-    errors::{ConnectorError, IntegrationError, IntegrationErrorContext, ResponseTransformationErrorContext},
+    errors::{
+        ConnectorError, IntegrationError, IntegrationErrorContext,
+        ResponseTransformationErrorContext,
+    },
     payment_method_data::PaymentMethodDataTypes,
     router_data::ErrorResponse,
     router_data_v2::RouterDataV2,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::PeekInterface;
+use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 use super::common::{
@@ -49,15 +54,15 @@ pub struct PingpongVoidBiz {
     #[serde(rename = "merchantVoidId")]
     pub merchant_void_id: String,
     /// Decimal major-unit string. Must equal the full authorized amount.
-    pub amount: String,
+    pub amount: StringMajorUnit,
     /// ISO 4217.
-    pub currency: String,
+    pub currency: Currency,
     /// Async result callback. The void contract documents this as required, but
     /// `PaymentVoidData` has no webhook field in UCS, so it is sent only when a
     /// caller threads one through `connector_feature_data`. An absent URL is
     /// omitted rather than sent blank (see the integration's recorded limits).
     #[serde(rename = "notificationUrl", skip_serializing_if = "Option::is_none")]
-    pub notification_url: Option<String>,
+    pub notification_url: Option<Secret<String>>,
 }
 
 /// Response `bizContent` for `/v4/payment/void`.
@@ -70,8 +75,8 @@ pub struct PingpongVoidBizResponse {
     #[serde(rename = "merchantVoidId")]
     pub merchant_void_id: Option<String>,
     pub description: Option<String>,
-    pub currency: Option<String>,
-    pub amount: Option<String>,
+    pub currency: Option<Currency>,
+    pub amount: Option<StringMajorUnit>,
     #[serde(rename = "voidTime")]
     pub void_time: Option<String>,
     #[serde(rename = "voidEndingTime")]
@@ -79,7 +84,11 @@ pub struct PingpongVoidBizResponse {
     pub status: PingpongOperationStatus,
     #[serde(rename = "resultCode")]
     pub result_code: Option<String>,
-    #[serde(rename = "resultMsg", alias = "resultMessage", alias = "resultDescription")]
+    #[serde(
+        rename = "resultMsg",
+        alias = "resultMessage",
+        alias = "resultDescription"
+    )]
     pub result_msg: Option<String>,
 }
 
@@ -205,9 +214,9 @@ impl TryFrom<&RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsRespo
         Ok(Self {
             merchant_transaction_id,
             merchant_void_id,
-            amount: amount.get_amount_as_string(),
-            currency: currency.to_string(),
-            notification_url: resolve_notification_url(item),
+            amount,
+            currency,
+            notification_url: resolve_notification_url(item).map(Secret::new),
         })
     }
 }
@@ -249,16 +258,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
 // The `for` target cannot be `Self` (it defines what `Self` is).
 #[allow(clippy::use_self)]
-impl
-    TryFrom<
-        ResponseRouterData<PingpongVoidResponse, Self>,
-    > for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
+impl TryFrom<ResponseRouterData<PingpongVoidResponse, Self>>
+    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
-    fn try_from(
-        item: ResponseRouterData<PingpongVoidResponse, Self>,
-    ) -> Result<Self, Self::Error> {
+    fn try_from(item: ResponseRouterData<PingpongVoidResponse, Self>) -> Result<Self, Self::Error> {
         let ResponseRouterData {
             response: envelope,
             router_data,
@@ -366,43 +371,4 @@ fn parse_void_biz(
     biz: &FlexibleBizContent,
 ) -> Result<PingpongVoidBizResponse, error_stack::Report<ConnectorError>> {
     biz.parse_as::<PingpongVoidBizResponse>()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn void_biz_carries_the_full_amount_contract() {
-        let biz = PingpongVoidBiz {
-            merchant_transaction_id: "ORD1".into(),
-            merchant_void_id: "VOID1".into(),
-            amount: "10.00".into(),
-            currency: "USD".into(),
-            notification_url: Some("https://merchant.example/notify".into()),
-        };
-        let json = serialize_biz_content(&biz).unwrap();
-        assert!(json.contains(r#""merchantTransactionId":"ORD1""#));
-        assert!(json.contains(r#""merchantVoidId":"VOID1""#));
-        assert!(json.contains(r#""amount":"10.00""#));
-    }
-
-    /// `PROCESSING` stays pollable; a failed void is `VoidFailed` (leg failure).
-    #[test]
-    fn void_status_mapping_keeps_leg_semantics() {
-        use PingpongOperationStatus as S;
-        use common_enums::AttemptStatus as A;
-
-        fn map(s: S) -> A {
-            match s {
-                S::Success => A::Voided,
-                S::Failed => A::VoidFailed,
-                S::Processing | S::Unknown => A::VoidInitiated,
-            }
-        }
-        assert_eq!(map(S::Success), A::Voided);
-        assert_eq!(map(S::Failed), A::VoidFailed);
-        assert_eq!(map(S::Processing), A::VoidInitiated);
-        assert_eq!(map(S::Unknown), A::VoidInitiated);
-    }
 }
