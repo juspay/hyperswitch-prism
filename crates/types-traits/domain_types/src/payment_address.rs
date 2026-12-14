@@ -1,8 +1,6 @@
 use crate::{
     state_codes::convert_state_to_code,
-    utils::{
-        convert_canada_state_to_code, convert_us_state_to_code, missing_field_err, Error,
-    },
+    utils::{convert_canada_state_to_code, convert_us_state_to_code, missing_field_err, Error},
 };
 
 use common_enums::ProductType;
@@ -210,9 +208,7 @@ fn normalize_state_code_iso(
                 && !subdivision_code.is_empty()
                 && !subdivision_code.contains('-') =>
         {
-            if country
-                .is_some_and(|c| !country_prefix.eq_ignore_ascii_case(&c.to_string()))
-            {
+            if country.is_some_and(|c| !country_prefix.eq_ignore_ascii_case(&c.to_string())) {
                 return None;
             }
             subdivision_code
