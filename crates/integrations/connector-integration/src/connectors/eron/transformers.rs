@@ -50,10 +50,14 @@ pub use rsync::*;
 ///   `BANK_TRANSFER` **and** that need no `reported_info` —
 ///   `PaymentMethodData::BankTransfer(LocalBankTransfer { .. })`. Tech spec
 ///   §"Per-country bank payment-method codes": only `BANK_TRANSFER`-typed
-///   methods are candidates for `LocalBankTransfer`; `BANK_DEPOSIT` methods and
-///   the bank methods that require `reported_info` (BR `BB`, `B`) are excluded
+///   methods are candidates for `LocalBankTransfer`; other `BANK_DEPOSIT` methods
+///   and the bank methods that require `reported_info` (BR `BB`, `B`) are excluded
 ///   because no UCS field carries the customer's bank account (UNDECIDED #3,
-///   option a). Chile has no `BANK_TRANSFER`-typed method at all.
+///   option a).
+/// * Chile's "All Banks" bank transfer (`TR`) —
+///   `PaymentMethodData::BankTransfer(LocalBankTransfer { .. })` with a Chilean
+///   billing address. Eron types it `BANK_DEPOSIT`, but it is a redirect that
+///   needs no `reported_info`: the customer picks their bank on Eron's page.
 ///
 /// The wire code is declared once per variant with `#[strum(serialize = ..)]`:
 /// [`EronPaymentMethod::code`] and `Serialize` both read it, so WebPay still
@@ -64,6 +68,9 @@ pub enum EronPaymentMethod {
     /// Chile, card redirect.
     #[strum(serialize = "WP")]
     Webpay,
+    /// All Banks, Chile, BANK_DEPOSIT (redirect).
+    #[strum(serialize = "TR")]
+    ChileBankTransfer,
     /// SPEI, Mexico, Bank Transfer.
     #[strum(serialize = "SE")]
     Spei,
@@ -107,6 +114,7 @@ impl EronPaymentMethod {
     fn name(self) -> &'static str {
         match self {
             Self::Webpay => "WebPay",
+            Self::ChileBankTransfer => "Chile bank transfer",
             Self::Spei => "SPEI",
             Self::Codi => "CoDi",
             Self::Banamex => "Banamex",
@@ -123,7 +131,7 @@ impl EronPaymentMethod {
     /// The single country each emitted method is offered in.
     fn country(self) -> CountryAlpha2 {
         match self {
-            Self::Webpay => CountryAlpha2::CL,
+            Self::Webpay | Self::ChileBankTransfer => CountryAlpha2::CL,
             Self::Spei
             | Self::Codi
             | Self::Banamex
@@ -138,7 +146,7 @@ impl EronPaymentMethod {
     /// its local currency or USD (CL: CLP/USD, MX: MXN/USD, BR: BRL/USD).
     fn local_currency(self) -> Currency {
         match self {
-            Self::Webpay => Currency::CLP,
+            Self::Webpay | Self::ChileBankTransfer => Currency::CLP,
             Self::Spei
             | Self::Codi
             | Self::Banamex
@@ -155,12 +163,13 @@ impl EronPaymentMethod {
         matches!(self, Self::Itau)
     }
 
-    /// WebPay is a mandatory redirect, so its three return URLs are required.
+    /// WebPay and Chile's `TR` are mandatory redirects, so their three return
+    /// URLs are required.
     /// Bank transfers can be completed from the instructions alone (Embedded
     /// Checkout), so the URLs are sent only when present (UNDECIDED #6, option b).
     fn requires_return_url(self) -> bool {
         match self {
-            Self::Webpay => true,
+            Self::Webpay | Self::ChileBankTransfer => true,
             Self::Spei
             | Self::Codi
             | Self::Banamex
@@ -179,9 +188,8 @@ impl EronPaymentMethod {
     ///
     /// `LocalBankTransfer.bank_code`, when present, is read as the Eron
     /// method code and validated against the closed per-country allow-list.
-    /// When absent, the country's default is used: SPEI (`SE`) for Mexico and
-    /// Pix (`IX`) for Brazil — the methods of the spec's own bank-transfer
-    /// request/response examples. Anything else fails locally rather than as an
+    /// When absent, the country's default is used: All Banks (`TR`) for Chile,
+    /// SPEI (`SE`) for Mexico and Pix (`IX`) for Brazil. Anything else fails locally rather than as an
     /// opaque `401 PAYMENT_METHOD_NOT_FOUND` from Eron.
     fn from_local_bank_transfer(
         bank_code: Option<&str>,
@@ -191,6 +199,7 @@ impl EronPaymentMethod {
 
         let Some(code) = requested else {
             return match country {
+                CountryAlpha2::CL => Ok(Self::ChileBankTransfer),
                 CountryAlpha2::MX => Ok(Self::Spei),
                 CountryAlpha2::BR => Ok(Self::Pix),
                 // `NotSupported` renders as "{message} is not supported by {connector}",
@@ -199,7 +208,7 @@ impl EronPaymentMethod {
                 _ => Err(error_stack::report!(IntegrationError::NotSupported {
                     message: format!(
                         "LocalBankTransfer in billing country {country} (Eron bank \
-                         transfer is offered in MX and BR only)"
+                         transfer is offered in CL, MX and BR only)"
                     ),
                     connector: "eron",
                     context: IntegrationErrorContext::default(),
@@ -208,6 +217,7 @@ impl EronPaymentMethod {
         };
 
         match (country, code.to_ascii_uppercase().as_str()) {
+            (CountryAlpha2::CL, "TR") => Ok(Self::ChileBankTransfer),
             (CountryAlpha2::MX, "SE") => Ok(Self::Spei),
             (CountryAlpha2::MX, "COD") => Ok(Self::Codi),
             (CountryAlpha2::MX, "BM") => Ok(Self::Banamex),
@@ -221,14 +231,14 @@ impl EronPaymentMethod {
             _ => Err(error_stack::report!(IntegrationError::NotSupported {
                 message: format!(
                     "LocalBankTransfer bank_code {code:?} in billing country {country} \
-                     (accepted codes: MX SE, COD, BM, STS, AF, BQL; BR IX, I, NU, ME)"
+                     (accepted codes: CL TR; MX SE, COD, BM, STS, AF, BQL; BR IX, I, NU, ME)"
                 ),
                 connector: "eron",
                 context: IntegrationErrorContext {
                     suggested_action: Some(
                         "Send one of the accepted Eron bank-transfer codes for the \
-                         billing country, or omit bank_code to use SPEI (MX) or Pix (BR). \
-                         BANK_DEPOSIT methods and methods that require reported_info (such \
+                         billing country, or omit bank_code to use TR (CL), SPEI (MX) or Pix (BR). \
+                         Other BANK_DEPOSIT methods and methods that require reported_info (such \
                          as BB or B) cannot be requested through LocalBankTransfer."
                             .to_string(),
                     ),
@@ -748,7 +758,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         // --- Guard 2: billing country ----------------------------------------
         // Every emitted method is offered in exactly one country: WebPay in
-        // Chile, the bank-transfer codes in Mexico or Brazil.
+        // Chile, the bank-transfer codes in Chile, Mexico or Brazil.
         let billing = router_data.resource_common_data.get_billing_address()?;
         let country = *billing.get_country()?;
         let method_country = payment_method.country();
