@@ -72,7 +72,7 @@
             "phone_country_code": "+52"
           }
         },
-        "description": "D24 SPEI deposit, Mexico, no bank_code so the SE default applies",
+        "description": "Eron SPEI deposit, Mexico, no bank_code so the SE default applies",
         "locale": "es-MX",
         "browser_info": {
           "language": "es-MX",
@@ -169,7 +169,7 @@
             "phone_country_code": "+55"
           }
         },
-        "description": "D24 Itau deposit, Brazil, explicit bank_code I with a CNPJ payer and the full address Itau requires",
+        "description": "Eron Itau deposit, Brazil, explicit bank_code I with a CNPJ payer and the full address Itau requires",
         "locale": "pt-BR",
         "browser_info": {
           "language": "pt-BR",
@@ -266,7 +266,7 @@
             "phone_country_code": "+55"
           }
         },
-        "description": "D24 Pix deposit, Brazil, explicit bank_code IX with a CPF payer",
+        "description": "Eron Pix deposit, Brazil, explicit bank_code IX with a CPF payer",
         "locale": "pt-BR",
         "browser_info": {
           "language": "pt-BR",
@@ -363,7 +363,7 @@
             "phone_country_code": "+55"
           }
         },
-        "description": "D24 deposit with a bank_code outside the connector allow-list, rejected before any Directa24 call",
+        "description": "Eron deposit with a bank_code outside the connector allow-list, rejected before any Eron call",
         "locale": "pt-BR",
         "browser_info": {
           "language": "pt-BR",
@@ -376,6 +376,94 @@
           "must_exist": true
         },
         "error.connector_details.message": null
+      }
+    },
+    "no3ds_auto_capture_card_redirect_webpay": {
+      "extends": "no3ds_auto_capture_sepa_bank_transfer",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 1000,
+          "currency": "CLP"
+        },
+        "payment_method": {
+          "local_bank_transfer": null,
+          "card_redirect": {
+            "type": "CARD_REDIRECT"
+          }
+        },
+        "customer": {
+          "customer_document_details": {
+            "document_type": "OTHER",
+            "document_number": {
+              "value": "12.345.678-5"
+            }
+          }
+        },
+        "address": {
+          "billing_address": {
+            "first_name": {
+              "value": "Juan"
+            },
+            "last_name": {
+              "value": "Perez"
+            },
+            "line1": {
+              "value": "Av Providencia 1234"
+            },
+            "city": {
+              "value": "Santiago"
+            },
+            "state": {
+              "value": "RM"
+            },
+            "zip_code": {
+              "value": "7500000"
+            },
+            "country_alpha2_code": "CL",
+            "phone_country_code": "+56"
+          },
+          "shipping_address": {
+            "first_name": {
+              "value": "Juan"
+            },
+            "last_name": {
+              "value": "Perez"
+            },
+            "line1": {
+              "value": "Av Providencia 1234"
+            },
+            "city": {
+              "value": "Santiago"
+            },
+            "state": {
+              "value": "RM"
+            },
+            "zip_code": {
+              "value": "7500000"
+            },
+            "country_alpha2_code": "CL",
+            "phone_country_code": "+56"
+          }
+        },
+        "description": "Eron WebPay deposit, Chile, sent as the generic CARD_REDIRECT marker Hyperswitch uses",
+        "locale": "es-CL",
+        "browser_info": {
+          "language": "es-CL",
+          "accept_language": "es-CL"
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
       }
     }
   }
