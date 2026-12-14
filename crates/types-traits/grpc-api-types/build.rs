@@ -53,14 +53,14 @@ fn reorder_serde_helper_attrs(path: &Path) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
-fn register_log_redaction(
+fn register_log_masking(
     config: &mut prost_build::Config,
     descriptors: &[u8],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = prost_reflect::DescriptorPool::decode(descriptors)?;
     let option = pool
-        .get_extension_by_name("types.redact_in_logs")
-        .ok_or("missing redact_in_logs field option")?;
+        .get_extension_by_name("types.mask_in_logs")
+        .ok_or("missing mask_in_logs field option")?;
 
     for message in pool.all_messages() {
         for field in message.fields() {
@@ -71,7 +71,7 @@ fn register_log_redaction(
 
             if field.is_list() || field.is_map() || field.kind() != prost_reflect::Kind::String {
                 return Err(
-                    format!("unsupported redact_in_logs field: {}", field.full_name()).into(),
+                    format!("unsupported mask_in_logs field: {}", field.full_name()).into(),
                 );
             }
             let serializer = if field.supports_presence() {
@@ -199,7 +199,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let descriptor_path = out_dir.join("connector_service_descriptor.bin");
     config.file_descriptor_set_path(&descriptor_path);
     config.load_fds(protos, includes)?;
-    register_log_redaction(&mut config, &fs::read(descriptor_path)?)?;
+    register_log_masking(&mut config, &fs::read(descriptor_path)?)?;
 
     bridge_generator.compile_protos_with_config(config, protos, includes)?;
 

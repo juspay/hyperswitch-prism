@@ -8,5 +8,5 @@ option go_package = "github.com/juspay/connector-service/crates/types-traits/grp
 
 extend google.protobuf.FieldOptions {
   // Mask the field in log payloads while preserving its serialized API value.
-  bool redact_in_logs = 50001;
+  bool mask_in_logs = 50001;
 }
