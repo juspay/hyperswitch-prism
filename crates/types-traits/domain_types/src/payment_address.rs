@@ -1,6 +1,6 @@
 use crate::{
     state_codes::convert_state_to_code,
-    utils::{convert_canada_state_to_code, convert_us_state_to_code, missing_field_err, Error},
+    utils::{convert_canada_state_to_code, convert_us_state_to_code, missing_field_err, Error, ForeignFrom},
 };
 
 use common_enums::ProductType;
@@ -230,11 +230,19 @@ fn normalize_state_code_iso(
     Some(Secret::new(normalized_code.to_ascii_uppercase()))
 }
 
-impl StateDetails {
-    pub fn from_parts(
-        name: Option<Secret<String>>,
-        supplied_iso_code: Option<Secret<String>>,
-        country: Option<common_enums::CountryAlpha2>,
+impl
+    ForeignFrom<(
+        Option<Secret<String>>,
+        Option<Secret<String>>,
+        Option<common_enums::CountryAlpha2>,
+    )> for StateDetails
+{
+    fn foreign_from(
+        (name, supplied_iso_code, country): (
+            Option<Secret<String>>,
+            Option<Secret<String>>,
+            Option<common_enums::CountryAlpha2>,
+        ),
     ) -> Self {
         let code = match supplied_iso_code.as_ref() {
             Some(code) => normalize_state_code_iso(code, country),
@@ -259,7 +267,9 @@ impl StateDetails {
 
         Self { name, code }
     }
+}
 
+impl StateDetails {
     pub fn from_name(name: Secret<String>) -> Self {
         Self {
             name: Some(name),
