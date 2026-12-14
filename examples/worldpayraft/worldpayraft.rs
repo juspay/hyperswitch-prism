@@ -220,8 +220,6 @@ pub fn build_proxy_setup_recurring_request() -> PaymentServiceProxySetupRecurrin
         }),
         address: Some(PaymentAddress {
             billing_address: Some(Address {
-                line1: Some(Secret::new("123 Main St".to_string())),
-                zip_code: Some(Secret::new("98101".to_string())),
                 ..Default::default()
             }),
             ..Default::default()
@@ -353,8 +351,6 @@ pub fn build_setup_recurring_request() -> PaymentServiceSetupRecurringRequest {
         address: Some(PaymentAddress {
             // Address Information.
             billing_address: Some(Address {
-                line1: Some(Secret::new("123 Main St".to_string())),
-                zip_code: Some(Secret::new("98101".to_string())),
                 ..Default::default()
             }),
             ..Default::default()
