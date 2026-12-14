@@ -65,7 +65,7 @@ fn common() -> PayoutFlowData {
         access_token: None,
         test_mode: Some(true),
         description: None,
-        merchant_request_id: Some("request_789".into()),
+        merchant_request_id: Some("payout_123_1".into()),
         vault_headers: None,
     }
 }
@@ -197,7 +197,7 @@ fn transfer_signs_exact_wire_bytes_and_masks_sensitive_fields() {
     assert_eq!(value.get("currency"), Some(&json!("CLP")));
     assert!(value.get("bank_branch").is_none());
     assert_eq!(value.get("bank_account"), Some(&json!("0056687456")));
-    assert_eq!(value.get("external_id"), Some(&json!("payout_123")));
+    assert_eq!(value.get("external_id"), Some(&json!("payout_123_1")));
     assert_eq!(value.get("beneficiary_name"), Some(&json!("José Prueba")));
     let expected = hex::encode(
         ring::hmac::sign(
@@ -403,7 +403,7 @@ fn sync_supports_external_reference_and_preserves_existing_provider_id() {
     assert!(connector().build_request_v2(&supported).is_err());
     for (id, field, expected) in [
         (Some("8405147"), "cashout_id", json!(8405147)),
-        (None, "external_id", json!("payout_123")),
+        (None, "external_id", json!("payout_123_1")),
     ] {
         let request = connector()
             .build_request_v2(&get(id))
@@ -849,10 +849,10 @@ fn merchant_reference_validation_is_shared_by_transfer_get_and_webhooks() {
         (String::new(), false),
     ] {
         let mut transfer_data = transfer();
-        transfer_data.request.merchant_payout_id = Some(reference.clone());
+        transfer_data.resource_common_data.merchant_request_id = Some(reference.clone());
         assert_eq!(connector().build_request_v2(&transfer_data).is_ok(), valid);
         let mut get_data = get(None);
-        get_data.request.merchant_payout_id = Some(reference.clone());
+        get_data.resource_common_data.merchant_request_id = Some(reference.clone());
         assert_eq!(connector().build_request_v2(&get_data).is_ok(), valid);
         assert_eq!(
             connector().get_event_type(notification(&reference)).is_ok(),
@@ -860,25 +860,25 @@ fn merchant_reference_validation_is_shared_by_transfer_get_and_webhooks() {
         );
     }
     let mut data = get(None);
-    data.request.merchant_payout_id = Some(" ".into());
+    data.resource_common_data.merchant_request_id = Some(" ".into());
     let error = connector()
         .build_request_v2(&data)
         .expect_err("blank reference");
     assert!(matches!(
         error.current_context(),
         IntegrationError::InvalidDataFormat {
-            field_name: "merchant_payout_id",
+            field_name: "merchant_request_id",
             ..
         }
     ));
-    data.request.merchant_payout_id = None;
+    data.resource_common_data.merchant_request_id = None;
     let error = connector()
         .build_request_v2(&data)
         .expect_err("missing reference");
     assert!(matches!(
         error.current_context(),
         IntegrationError::MissingRequiredField {
-            field_name: "merchant_payout_id",
+            field_name: "merchant_request_id",
             ..
         }
     ));
@@ -925,39 +925,73 @@ fn tes_source_bank_data_maps_to_domain_without_losing_details() {
 }
 
 #[test]
-fn webhook_reference_preserves_the_payout_id_used_for_transfer_and_get() {
-    let transfer_request = connector()
-        .build_request_v2(&transfer())
-        .expect("transfer request")
-        .expect("outbound transfer");
-    let transfer_body: Value =
-        serde_json::from_slice(&body(&transfer_request)).expect("transfer JSON");
-    let payout_id = transfer_body
-        .get("external_id")
-        .and_then(Value::as_str)
-        .expect("transfer external ID");
-    assert_eq!(payout_id, "payout_123");
-    assert_ne!(payout_id, common().connector_request_reference_id);
+fn webhook_reference_preserves_the_attempt_used_for_transfer_and_get() {
+    for attempt_id in ["payout_123_1", "payout_123_2"] {
+        let mut transfer_data = transfer();
+        transfer_data.resource_common_data.merchant_request_id = Some(attempt_id.into());
+        let transfer_request = connector()
+            .build_request_v2(&transfer_data)
+            .expect("transfer request")
+            .expect("outbound transfer");
+        let transfer_body: Value =
+            serde_json::from_slice(&body(&transfer_request)).expect("transfer JSON");
+        assert_eq!(
+            transfer_body.get("external_id").and_then(Value::as_str),
+            Some(attempt_id)
+        );
+        assert_ne!(
+            Some(attempt_id),
+            transfer_data.request.merchant_payout_id.as_deref()
+        );
 
-    let get_request = connector()
-        .build_request_v2(&get(None))
-        .expect("Get request")
-        .expect("outbound Get");
-    let get_body: Value = serde_json::from_slice(&body(&get_request)).expect("Get JSON");
-    let get_payout_id = get_body
-        .get("external_id")
-        .and_then(Value::as_str)
-        .expect("Get external ID");
-    assert_eq!(get_payout_id, payout_id);
+        // A retry of the same attempt reuses its exact external_id.
+        let retry = connector()
+            .build_request_v2(&transfer_data)
+            .expect("retry request")
+            .expect("outbound retry");
+        assert_eq!(body(&retry), body(&transfer_request));
 
-    let reference = connector()
-        .get_webhook_event_reference(notification(payout_id))
-        .expect("webhook reference")
-        .expect("payout reference");
+        let mut get_data = get(None);
+        get_data.resource_common_data.merchant_request_id = Some(attempt_id.into());
+        let get_request = connector()
+            .build_request_v2(&get_data)
+            .expect("Get request")
+            .expect("outbound Get");
+        let get_body: Value = serde_json::from_slice(&body(&get_request)).expect("Get JSON");
+        assert_eq!(
+            get_body.get("external_id").and_then(Value::as_str),
+            Some(attempt_id)
+        );
+
+        let reference = connector()
+            .get_webhook_event_reference(notification(attempt_id))
+            .expect("webhook reference")
+            .expect("payout reference");
+        assert!(matches!(
+            reference,
+            domain_types::connector_types::WebhookResourceReference::Payout(reference)
+                if reference.merchant_payout_id.as_deref() == Some(attempt_id)
+                    && reference.connector_payout_id.is_none()
+        ));
+    }
+}
+
+#[test]
+fn transfer_requires_attempt_reference_and_provider_id_sync_does_not() {
+    let mut data = transfer();
+    data.resource_common_data.merchant_request_id = None;
+    let error = connector()
+        .build_request_v2(&data)
+        .expect_err("missing attempt reference");
     assert!(matches!(
-        reference,
-        domain_types::connector_types::WebhookResourceReference::Payout(reference)
-            if reference.merchant_payout_id.as_deref() == Some(payout_id)
-                && reference.connector_payout_id.is_none()
+        error.current_context(),
+        IntegrationError::MissingRequiredField {
+            field_name: "merchant_request_id",
+            ..
+        }
     ));
+
+    let mut data = get(Some("8405147"));
+    data.resource_common_data.merchant_request_id = None;
+    assert!(connector().build_request_v2(&data).is_ok());
 }

@@ -96,10 +96,13 @@ pub(super) fn validate_transfer_request<T: PaymentMethodDataTypes>(
     Ok(())
 }
 
-pub(super) fn validate_external_id(value: &str) -> CustomResult<(), IntegrationError> {
+pub(super) fn validate_external_id(
+    value: &str,
+    field_name: &'static str,
+) -> CustomResult<(), IntegrationError> {
     if !is_non_blank_with_max_length(value, 100) {
         return Err(invalid(
-            "merchant_payout_id",
+            field_name,
             "Eron external_id must contain 1 to 100 characters",
         ));
     }

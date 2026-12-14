@@ -31,7 +31,7 @@ impl TryFrom<&RequestDetails> for EronNotification {
         // Serde rejects duplicate known fields, including percent-encoded names.
         let notification: Self = serde_urlencoded::from_bytes(&request.body)
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
-        super::common::validate_external_id(&notification.external_id)
+        super::common::validate_external_id(&notification.external_id, "external_id")
             .change_context(WebhookError::WebhookReferenceIdNotFound)?;
         Ok(notification)
     }
@@ -92,6 +92,8 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize> Inco
         Ok(Some(WebhookResourceReference::Payout(
             PayoutWebhookReference {
                 connector_payout_id: None,
+                // Echo the attempt reference supplied through merchant_request_id;
+                // Hyperswitch resolves this event reference as PayoutAttemptId.
                 merchant_payout_id: Some(notification.external_id),
             },
         )))

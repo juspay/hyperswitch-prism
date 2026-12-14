@@ -193,17 +193,21 @@ pub struct EronTransferRequest {
     response_type: EronResponseType,
 }
 
-impl<T: PaymentMethodDataTypes> TryFrom<(&PayoutTransferRequest<T>, &EronAuth)>
+impl<T: PaymentMethodDataTypes> TryFrom<(&PayoutTransferRequest<T>, &EronAuth, &PayoutFlowData)>
     for EronTransferRequest
 {
     type Error = Report<IntegrationError>;
 
     fn try_from(
-        (request, auth): (&PayoutTransferRequest<T>, &EronAuth),
+        (request, auth, flow_data): (&PayoutTransferRequest<T>, &EronAuth, &PayoutFlowData),
     ) -> Result<Self, Self::Error> {
         common::validate_transfer_request(request)?;
-        let external_id = request.get_merchant_payout_id()?;
-        common::validate_external_id(external_id)?;
+        // Hyperswitch sends the stable attempt reference as merchant_request_id.
+        let external_id = flow_data
+            .merchant_request_id
+            .as_deref()
+            .ok_or_else(|| missing("merchant_request_id"))?;
+        common::validate_external_id(external_id, "merchant_request_id")?;
         let webhook = request.get_webhook_url()?;
         common::validate_notification_url(webhook)?;
         let beneficiary = EronBeneficiary::try_from(request.get_payout_method_data()?)?;
@@ -235,10 +239,12 @@ pub struct EronGetRequest {
     external_id: Option<String>,
 }
 
-impl TryFrom<(&PayoutGetRequest, &EronAuth)> for EronGetRequest {
+impl TryFrom<(&PayoutGetRequest, &EronAuth, &PayoutFlowData)> for EronGetRequest {
     type Error = Report<IntegrationError>;
 
-    fn try_from((request, auth): (&PayoutGetRequest, &EronAuth)) -> Result<Self, Self::Error> {
+    fn try_from(
+        (request, auth, flow_data): (&PayoutGetRequest, &EronAuth, &PayoutFlowData),
+    ) -> Result<Self, Self::Error> {
         if request
             .payout_method_type
             .is_some_and(|method| method != PaymentMethodType::Tes)
@@ -256,8 +262,11 @@ impl TryFrom<(&PayoutGetRequest, &EronAuth)> for EronGetRequest {
                 (Some(id), None)
             }
             None => {
-                let id = request.get_merchant_payout_id()?;
-                common::validate_external_id(id)?;
+                let id = flow_data
+                    .merchant_request_id
+                    .as_deref()
+                    .ok_or_else(|| missing("merchant_request_id"))?;
+                common::validate_external_id(id, "merchant_request_id")?;
                 (None, Some(id.to_owned()))
             }
         };
@@ -451,7 +460,11 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
         value: EronPayoutsRouterData<EronTransferRouterData<T>, T>,
     ) -> Result<Self, Self::Error> {
         let auth = EronAuth::try_from(&value.router_data.connector_config)?;
-        Self::try_from((&value.router_data.request, &auth))
+        Self::try_from((
+            &value.router_data.request,
+            &auth,
+            &value.router_data.resource_common_data,
+        ))
     }
 }
 
@@ -461,7 +474,11 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
     type Error = Report<IntegrationError>;
     fn try_from(value: EronPayoutsRouterData<EronGetRouterData, T>) -> Result<Self, Self::Error> {
         let auth = EronAuth::try_from(&value.router_data.connector_config)?;
-        Self::try_from((&value.router_data.request, &auth))
+        Self::try_from((
+            &value.router_data.request,
+            &auth,
+            &value.router_data.resource_common_data,
+        ))
     }
 }
 
