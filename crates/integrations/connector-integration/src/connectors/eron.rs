@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod test;
 pub mod transformers;
 
 use std::fmt::Debug;
@@ -30,8 +32,8 @@ use interfaces::{
 };
 use serde::Serialize;
 use transformers::{
-    self as d24, D24PaymentsRequest, D24PaymentsResponse, D24RefundRequest, D24RefundResponse,
-    D24RefundSyncResponse, D24SyncResponse,
+    self as eron, EronPaymentsRequest, EronPaymentsResponse, EronRefundRequest, EronRefundResponse,
+    EronRefundSyncResponse, EronSyncResponse,
 };
 
 use super::macros;
@@ -46,12 +48,12 @@ pub(crate) mod headers {
 
 /// Literal scheme prefix of the `Authorization` header. Case sensitive, single
 /// trailing space.
-const D24_AUTHORIZATION_SCHEME: &str = "D24 ";
+const ERON_AUTHORIZATION_SCHEME: &str = "ERON ";
 
 /// `X-Date` must be an ISO-8601 UTC datetime formatted exactly as
 /// `yyyy-MM-dd'T'HH:mm:ss'Z'` — **no sub-second component**. `time`'s Iso8601
 /// encoder emits fractional seconds, so the value is assembled by hand.
-fn d24_x_date() -> String {
+fn eron_x_date() -> String {
     let now = common_utils::date_time::now();
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
@@ -64,32 +66,32 @@ fn d24_x_date() -> String {
     )
 }
 
-// Generates `D24AmountConvertor::convert_back`, for reading a Directa24 amount
+// Generates `EronAmountConvertor::convert_back`, for reading a Eron amount
 // off a response. The `amount_converters` list below covers the request
 // direction, where the connector struct is in scope; a response transformer
 // only receives `ResponseRouterData`, which carries no connector.
-macros::create_amount_converter_wrapper!(connector_name: D24, amount_type: FloatMajorUnit);
+macros::create_amount_converter_wrapper!(connector_name: Eron, amount_type: FloatMajorUnit);
 
 macros::create_all_prerequisites!(
-    connector_name: D24,
+    connector_name: Eron,
     generic_type: T,
     api: [
         (
             flow: Authorize,
-            request_body: D24PaymentsRequest,
-            response_body: D24PaymentsResponse,
+            request_body: EronPaymentsRequest,
+            response_body: EronPaymentsResponse,
             router_data: RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ),
         (
             flow: PSync,
-            response_body: D24SyncResponse,
+            response_body: EronSyncResponse,
             response_router_data: connector,
             router_data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ),
         (
             flow: Refund,
-            request_body: D24RefundRequest,
-            response_body: D24RefundResponse,
+            request_body: EronRefundRequest,
+            response_body: EronRefundResponse,
             router_data: RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
         ),
         (
@@ -97,7 +99,7 @@ macros::create_all_prerequisites!(
             // `get_request_body` return `Ok(None)`, which is what makes
             // `build_headers` sign the empty string. Same mechanism as PSync.
             flow: RSync,
-            response_body: D24RefundSyncResponse,
+            response_body: EronRefundSyncResponse,
             router_data: RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
         )
     ],
@@ -105,9 +107,9 @@ macros::create_all_prerequisites!(
         amount_converter: FloatMajorUnit
     ],
     member_functions: {
-        /// Builds the Directa24 request headers, including the HMAC signature.
+        /// Builds the Eron request headers, including the HMAC signature.
         ///
-        /// `Authorization = "D24 " + lowercase_hex(HMAC_SHA256(api_secret, X-Date || X-Login || JSONPayload))`
+        /// `Authorization = "ERON " + lowercase_hex(HMAC_SHA256(api_secret, X-Date || X-Login || JSONPayload))`
         ///
         /// The signed `JSONPayload` MUST be byte-identical to the transmitted
         /// body. `get_request_body` yields the very same
@@ -117,31 +119,19 @@ macros::create_all_prerequisites!(
         /// Request construction is deterministic (no nonces, no timestamps in
         /// the body), which is what makes this safe.
         ///
-        /// `read_only_login` selects which credential feeds `X-Login` **and**
-        /// the signed message. Directa24 issues two API Keys: the deposit
-        /// (write) key used on `POST /v3/deposits`, and a read-only key used on
-        /// the read-only `GET` endpoints. Both are signed with the single API
-        /// Signature (`api_secret`), which is the only HMAC key D24 issues.
+        /// `X-Login` is always the merchant API Key — on the `GET` status
+        /// endpoints too. See [`eron::EronAuthType`] for why the read-only key
+        /// (`key1`) is not used.
         pub fn build_headers<F, FCD, Req, Res>(
             &self,
             req: &RouterDataV2<F, FCD, Req, Res>,
-            read_only_login: bool,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError>
         where
             Self: ConnectorIntegrationV2<F, FCD, Req, Res>,
         {
-            let auth = d24::D24AuthType::try_from(&req.connector_config)?;
-            let x_date = d24_x_date();
-
-            // `key1` is the read-only API Key. Merchants that were provisioned
-            // with a single credential leave it empty — fall back to `api_key`
-            // rather than signing with an empty login, which D24 rejects with
-            // `Invalid Signature`.
-            let x_login = if read_only_login && !auth.key1.peek().is_empty() {
-                auth.key1.clone()
-            } else {
-                auth.api_key.clone()
-            };
+            let auth = eron::EronAuthType::try_from(&req.connector_config)?;
+            let x_date = eron_x_date();
+            let x_login = auth.api_key;
 
             // GET endpoints sign the empty string, not `null`. A flow declared
             // without `request_body` yields `Ok(None)` here.
@@ -160,7 +150,7 @@ macros::create_all_prerequisites!(
             .change_context(IntegrationError::RequestEncodingFailed {
                 context: Default::default(),
             })
-            .attach_printable("d24: failed to sign the request payload")?;
+            .attach_printable("eron: failed to sign the request payload")?;
 
             Ok(vec![
                 (
@@ -171,7 +161,7 @@ macros::create_all_prerequisites!(
                 (headers::X_LOGIN.to_string(), x_login.into_masked()),
                 (
                     headers::AUTHORIZATION.to_string(),
-                    format!("{D24_AUTHORIZATION_SCHEME}{}", hex::encode(signature)).into_masked(),
+                    format!("{ERON_AUTHORIZATION_SCHEME}{}", hex::encode(signature)).into_masked(),
                 ),
             ])
         }
@@ -180,7 +170,7 @@ macros::create_all_prerequisites!(
             &self,
             req: &'a RouterDataV2<F, PaymentFlowData, Req, Res>,
         ) -> &'a str {
-            req.resource_common_data.connectors.d24.base_url.trim_end_matches('/')
+            req.resource_common_data.connectors.eron.base_url.trim_end_matches('/')
         }
 
         /// The refund flows carry `RefundFlowData` rather than
@@ -190,7 +180,7 @@ macros::create_all_prerequisites!(
             &self,
             req: &'a RouterDataV2<F, RefundFlowData, Req, Res>,
         ) -> &'a str {
-            req.resource_common_data.connectors.d24.base_url.trim_end_matches('/')
+            req.resource_common_data.connectors.eron.base_url.trim_end_matches('/')
         }
     }
 );
@@ -199,13 +189,13 @@ macros::create_all_prerequisites!(
 // CONNECTOR COMMON IMPLEMENTATION
 // =============================================================================
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> ConnectorCommon
-    for D24<T>
+    for Eron<T>
 {
     fn id(&self) -> &'static str {
-        "d24"
+        "eron"
     }
 
-    /// Directa24 `amount` is a JSON number in MAJOR units. There is no
+    /// Eron `amount` is a JSON number in MAJOR units. There is no
     /// minor-unit field anywhere in the API. `FloatMajorUnit` divides by the
     /// currency's exponent, and CLP is already registered as a zero-decimal
     /// currency in `common_enums`, so CLP 10000 minor -> `10000.0` and
@@ -219,7 +209,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
     }
 
     fn base_url<'a>(&self, connectors: &'a Connectors) -> &'a str {
-        connectors.d24.base_url.as_ref()
+        connectors.eron.base_url.as_ref()
     }
 
     /// Shared by both flows, and the two flows do NOT share an error shape:
@@ -227,19 +217,19 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
     /// `{code: integer, description, details: [string]}` envelope while
     /// `GET /v3/deposits/{id}` answers with the nested `ApiError`
     /// `{"error": {code: string, message, details: string|null}}`.
-    /// `D24ErrorResponse` is an untagged enum over both.
+    /// `EronErrorResponse` is an untagged enum over both.
     fn build_error_response(
         &self,
         res: Response,
         event_builder: Option<&mut events::Event>,
         _connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, ConnectorError> {
-        let response: d24::D24ErrorResponse = res
+        let response: eron::EronErrorResponse = res
             .response
-            .parse_struct("D24ErrorResponse")
+            .parse_struct("EronErrorResponse")
             .change_context(crate::utils::response_deserialization_fail(
                 res.status_code,
-                "d24: response body matched neither the flat `{code, description, details}` \
+                "eron: response body matched neither the flat `{code, description, details}` \
                  deposit-creation error envelope nor the nested `{error: {code, message, \
                  details}}` deposit-status error envelope.",
             ))?;
@@ -276,7 +266,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
 // BODY DECODING IMPLEMENTATION
 // =============================================================================
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> BodyDecoding
-    for D24<T>
+    for Eron<T>
 {
 }
 
@@ -285,15 +275,15 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Body
 // transfers "SE"/"COD"/"BM"/"STS"/"AF"/"BQL" (MX) and "IX"/"I"/"NU"/"ME" (BR))
 // =============================================================================
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::PaymentAuthorizeV2<T> for D24<T>
+    connector_types::PaymentAuthorizeV2<T> for Eron<T>
 {
 }
 
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: D24,
-    curl_request: Json(D24PaymentsRequest),
-    curl_response: D24PaymentsResponse,
+    connector: Eron,
+    curl_request: Json(EronPaymentsRequest),
+    curl_response: EronPaymentsResponse,
     flow_name: Authorize,
     resource_common_data: PaymentFlowData,
     flow_request: PaymentsAuthorizeData<T>,
@@ -306,8 +296,7 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            // Deposit creation is a write call — the deposit (write) API Key.
-            self.build_headers(req, false)
+            self.build_headers(req)
         }
         fn get_url(
             &self,
@@ -322,7 +311,7 @@ macros::macro_connector_implementation!(
 // PSYNC — GET /v3/deposits/{deposit_id}
 // =============================================================================
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::PaymentSyncV2 for D24<T>
+    connector_types::PaymentSyncV2 for Eron<T>
 {
     fn validate_psync_reference_id(
         &self,
@@ -335,8 +324,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: D24,
-    curl_response: D24SyncResponse,
+    connector: Eron,
+    curl_response: EronSyncResponse,
     flow_name: PSync,
     resource_common_data: PaymentFlowData,
     flow_request: PaymentsSyncData,
@@ -345,21 +334,20 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
-        // `get_headers` must NOT be defaulted: D24 authenticates every call,
+        // `get_headers` must NOT be defaulted: Eron authenticates every call,
         // GET included, with the HMAC signature over `X-Date || X-Login || ""`.
         fn get_headers(
             &self,
             req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            // Deposit status is a read-only endpoint — the read-only API Key.
-            self.build_headers(req, true)
+            self.build_headers(req)
         }
         fn get_url(
             &self,
             req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ) -> CustomResult<String, IntegrationError> {
             // Parsed as an integer rather than interpolated raw, mirroring the
-            // Refund transformer: Directa24's deposit_id is an integer, and a
+            // Refund transformer: Eron's deposit_id is an integer, and a
             // non-numeric value would otherwise build a URL that 404s on every
             // poll for ever instead of failing locally with a usable message.
             let deposit_id = req
@@ -375,7 +363,7 @@ macros::macro_connector_implementation!(
                         field_name: "connector_transaction_id",
                         context: domain_types::errors::IntegrationErrorContext {
                             suggested_action: Some(
-                                "Directa24's deposit_id is an integer. Set \
+                                "Eron's deposit_id is an integer. Set \
                                  connector_transaction_id on the sync request to the \
                                  deposit_id returned by POST /v3/deposits."
                                     .to_string(),
@@ -397,15 +385,15 @@ macros::macro_connector_implementation!(
 // REFUND — POST /v3/refunds
 // =============================================================================
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::RefundV2 for D24<T>
+    connector_types::RefundV2 for Eron<T>
 {
 }
 
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: D24,
-    curl_request: Json(D24RefundRequest),
-    curl_response: D24RefundResponse,
+    connector: Eron,
+    curl_request: Json(EronRefundRequest),
+    curl_response: EronRefundResponse,
     flow_name: Refund,
     resource_common_data: RefundFlowData,
     flow_request: RefundsData,
@@ -418,8 +406,7 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            // Creating a refund is a write call — the deposit (write) API Key.
-            self.build_headers(req, false)
+            self.build_headers(req)
         }
         fn get_url(
             &self,
@@ -434,14 +421,14 @@ macros::macro_connector_implementation!(
 // RSYNC — GET /v3/refunds/{refund_id}
 // =============================================================================
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::RefundSyncV2 for D24<T>
+    connector_types::RefundSyncV2 for Eron<T>
 {
 }
 
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: D24,
-    curl_response: D24RefundSyncResponse,
+    connector: Eron,
+    curl_response: EronRefundSyncResponse,
     flow_name: RSync,
     resource_common_data: RefundFlowData,
     flow_request: RefundSyncData,
@@ -450,14 +437,13 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
-        // As on PSync, `get_headers` must NOT be defaulted: D24 signs GETs too,
+        // As on PSync, `get_headers` must NOT be defaulted: Eron signs GETs too,
         // over `X-Date || X-Login || ""`.
         fn get_headers(
             &self,
             req: &RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            // Refund status is a read-only endpoint — the read-only API Key.
-            self.build_headers(req, true)
+            self.build_headers(req)
         }
         fn get_url(
             &self,
@@ -491,7 +477,7 @@ macros::macro_connector_implementation!(
 // ===== CONNECTOR SERVICE TRAIT IMPLEMENTATION =====
 // Aggregate trait - composes all other connector traits.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::ConnectorServiceTrait<T> for D24<T>
+    connector_types::ConnectorServiceTrait<T> for Eron<T>
 {
 }
 
@@ -499,19 +485,19 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // These are simple marker traits that are NOT flows and therefore have no arm
 // in expand_flow_status_impl!. They must be impl'd manually.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::ValidationTrait for D24<T>
+    connector_types::ValidationTrait for Eron<T>
 {
 }
 
 // Webhooks are out of scope for this integration — see the comment on
 // `notification_url` in transformers.rs.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    interfaces::webhooks::IncomingWebhook for D24<T>
+    interfaces::webhooks::IncomingWebhook for Eron<T>
 {
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::VerifyRedirectResponse for D24<T>
+    connector_types::VerifyRedirectResponse for Eron<T>
 {
 }
 
@@ -519,7 +505,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // Non-generic marker trait required by VerifyRedirectResponse for webhook
 // signature verification.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    interfaces::verification::SourceVerification for D24<T>
+    interfaces::verification::SourceVerification for Eron<T>
 {
 }
 
@@ -527,7 +513,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // Emits payout marker-trait impls and default no-op ConnectorIntegrationV2
 // impls for all PayoutXxxV2 flows.
 crate::connectors::macros::macro_connector_payout_implementation!(
-    connector: D24,
+    connector: Eron,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize]
 );
@@ -540,14 +526,14 @@ crate::connectors::macros::macro_connector_payout_implementation!(
 // `Authorize` (WebPay redirect deposit and local bank-transfer deposit),
 // `PSync`, `Refund` and `RSync` are implemented; everything below is not.
 //
-// Directa24 documents no capture and no void endpoint at all: `POST /v3/deposits`
+// Eron documents no capture and no void endpoint at all: `POST /v3/deposits`
 // carries no capture/auto_capture/capture_method field and their
 // authorization-and-capture page is an empty stub, while deposit `CANCELLED` is
 // only reachable by customer abandonment, seven-day expiry, or a Merchant Panel
 // click — never by API. `Capture`, `Void` and `VoidPostRefund` therefore stay
 // unimplemented on their merits rather than for want of work.
 crate::connectors::macros::macro_connector_flow_status_impls!(
-    connector: D24,
+    connector: Eron,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     not_implemented: [

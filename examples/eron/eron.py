@@ -1,9 +1,9 @@
 # This file is auto-generated. Do not edit manually.
 # Replace YOUR_API_KEY and placeholder values with real data.
-# Regenerate: python3 scripts/generate-connector-docs.py d24
+# Regenerate: python3 scripts/generate-connector-docs.py eron
 #
-# D24 — all integration scenarios and flows in one file.
-# Run a scenario:  python3 d24.py checkout_card
+# Eron — all integration scenarios and flows in one file.
+# Run a scenario:  python3 eron.py checkout_card
 
 import asyncio
 import sys
@@ -16,7 +16,7 @@ SUPPORTED_FLOWS = ["get", "refund", "refund_get"]
 _default_config = sdk_config_pb2.ConnectorConfig(
     options=sdk_config_pb2.SdkOptions(environment=sdk_config_pb2.Environment.SANDBOX),
     connector_config=payment_pb2.ConnectorSpecificConfig(
-        d24=payment_pb2.D24Config(
+        eron=payment_pb2.EronConfig(
             api_key=payment_methods_pb2.SecretString(value="YOUR_API_KEY"),
             key1=payment_methods_pb2.SecretString(value="YOUR_KEY1"),
             api_secret=payment_methods_pb2.SecretString(value="YOUR_API_SECRET"),
