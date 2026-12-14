@@ -1,15 +1,19 @@
 {
   "connector": "bankofamerica",
   "supported_suites": [
+    "PaymentMethodAuthenticationService/Authenticate",
     "PaymentService/Authorize",
     "PaymentService/Capture",
-    "PaymentService/Get",
+    "MerchantAuthenticationService/CreateClientAuthenticationToken",
+    "PaymentService/IncrementalAuthorization",
+    "PaymentMethodAuthenticationService/PostAuthenticate",
+    "PaymentMethodAuthenticationService/PreAuthenticate",
     "RecurringPaymentService/Charge",
     "PaymentService/Refund",
-    "RefundService/Get",
     "PaymentService/SetupRecurring",
     "PaymentService/Void",
-    "PaymentService/Reverse"
+    "PaymentService/Reverse",
+    "RecurringPaymentService/Revoke"
   ],
   "supported_payment_methods": [
     "card",
@@ -18,8 +22,20 @@
   ],
   "unsupported_scenarios": {
     "PaymentService/Authorize": {
-      "threeds_manual_capture_credit_card": "bankofamerica returns not_implemented for Cards 3DS",
-      "no3ds_manual_capture_incremental_auth": "IncrementalAuthorization is not_implemented for Bank of America"
+      "no3ds_auto_capture_apple_pay_decrypted_cit": "NOT_VERIFIED: the Apple Pay payment itself is CHARGED (the non-CIT scenario passes), but with setup_future_usage OFF_SESSION and no customer_acceptance the authorization carries no actionList/tokenCreate, so the response has no tokenInformation and the scenario's required connector_mandate_id is absent. Wallet mandate creation is unresolved.",
+      "no3ds_auto_capture_google_pay_decrypted_cit": "NOT_VERIFIED: the Google Pay payment itself is CHARGED (the non-CIT scenario passes), but with setup_future_usage OFF_SESSION and no customer_acceptance the authorization carries no actionList/tokenCreate, so the response has no tokenInformation and the scenario's required connector_mandate_id is absent. Wallet mandate creation is unresolved.",
+      "no3ds_fail_payment": "SANDBOX_TEST_CARD_BEHAVIOUR: the Bank of America test environment AUTHORIZES the failure test card (expired card sent via override; response AUTHORIZED, approval 888888) instead of declining it, so the expected-failure assertion cannot be exercised."
+    },
+    "PaymentService/IncrementalAuthorization": {
+      "incremental_auth_basic": "implemented but not yet verified against the live sandbox.",
+      "incremental_auth_with_tip": "implemented but not yet verified against the live sandbox.",
+      "incremental_auth_multiple_increase": "implemented but not yet verified against the live sandbox.",
+      "incremental_auth_fail_invalid_transaction_id": "implemented but not yet verified against the live sandbox."
+    },
+    "RecurringPaymentService/Revoke": {
+      "revoke_active_mandate": "implemented but not yet verified against the live sandbox.",
+      "revoke_with_reason": "implemented but not yet verified against the live sandbox.",
+      "revoke_fail_invalid_mandate_id": "implemented but not yet verified against the live sandbox."
     }
   }
 }

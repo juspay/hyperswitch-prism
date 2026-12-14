@@ -26,7 +26,8 @@
         "amount": {
           "minor_amount": 6000,
           "currency": "USD"
-        }
+        },
+        "cancellation_reason": "requested_by_customer"
       }
     }
   },
@@ -41,6 +42,61 @@
           ]
         },
         "error": null
+      }
+    }
+  },
+  "MerchantAuthenticationService/CreateClientAuthenticationToken": {
+    "create_sdk_session_apple_pay": {
+      "grpc_req": {
+        "return_url": "https://google.com"
+      }
+    },
+    "create_sdk_session_google_pay": {
+      "grpc_req": {
+        "return_url": "https://google.com"
+      }
+    },
+    "create_sdk_session_with_taxes": {
+      "grpc_req": {
+        "return_url": "https://google.com"
+      }
+    }
+  },
+  "PaymentMethodAuthenticationService/Authenticate": {
+    "threeds_card_authenticate": {
+      "grpc_req": {
+        "browser_info": {
+          "ip_address": "127.0.0.1",
+          "accept_header": "application/json",
+          "user_agent": "Mozilla/5.0 (integration-tests)",
+          "accept_language": "en-US",
+          "color_depth": 24,
+          "screen_height": 1080,
+          "screen_width": 1920,
+          "java_enabled": false,
+          "java_script_enabled": true,
+          "time_zone_offset_minutes": 0,
+          "language": "en-US"
+        }
+      }
+    }
+  },
+  "PaymentMethodAuthenticationService/PostAuthenticate": {
+    "threeds_card_post_authenticate": {
+      "grpc_req": {
+        "browser_info": {
+          "ip_address": "127.0.0.1",
+          "accept_header": "application/json",
+          "user_agent": "Mozilla/5.0 (integration-tests)",
+          "accept_language": "en-US",
+          "color_depth": 24,
+          "screen_height": 1080,
+          "screen_width": 1920,
+          "java_enabled": false,
+          "java_script_enabled": true,
+          "time_zone_offset_minutes": 0,
+          "language": "en-US"
+        }
       }
     }
   }

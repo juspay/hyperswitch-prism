@@ -457,6 +457,8 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             // Must be valid base64 — used for HMAC-SHA256 signing
             api_secret: Secret::new("cHJvYmVfc2VjcmV0".to_string()),
             base_url: None,
+            disable_avs: None,
+            disable_cvn: None,
         },
         ConnectorEnum::Bamboraapac => ConnectorSpecificConfig::Bamboraapac {
             username: u(),
