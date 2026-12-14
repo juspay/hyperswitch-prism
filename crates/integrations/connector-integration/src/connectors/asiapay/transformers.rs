@@ -311,6 +311,8 @@ pub enum AsiapayPaymentMethod {
     Jcb,
     #[serde(rename = "AMEX")]
     Amex,
+    #[serde(rename = "UPOP")]
+    UnionPay,
 }
 
 /// AsiaPay `threeDSTransType` (3DS 2.0 transaction type). Documented codes:
@@ -571,19 +573,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             Some(CardNetwork::DinersClub) => Some(AsiapayPaymentMethod::Diners),
             Some(CardNetwork::JCB) => Some(AsiapayPaymentMethod::Jcb),
             Some(CardNetwork::AmericanExpress) => Some(AsiapayPaymentMethod::Amex),
+            Some(CardNetwork::UnionPay) => Some(AsiapayPaymentMethod::UnionPay),
             Some(other) => {
                 return Err(IntegrationError::NotSupported {
                     message: format!(
                         "Card network {other:?} cannot be mapped to an asiapay pMethod \
-                         (supported: VISA, Master, Diners, JCB, AMEX)"
+                         (supported: VISA, Master, Diners, JCB, AMEX, UPOP)"
                     ),
                     connector: "asiapay",
                     context: IntegrationErrorContext {
                         additional_context: Some(
-                            "AsiaPay accepts Visa, Mastercard, Diners Club, JCB, and American \
-                             Express. An explicitly supplied unsupported network is rejected \
-                             rather than silently replaced; card-number inference is used only \
-                             when the network is omitted."
+                            "AsiaPay accepts Visa, Mastercard, Diners Club, JCB, American \
+                             Express, and UnionPay. An explicitly supplied unsupported network \
+                             is rejected rather than silently replaced; card-number inference \
+                             is used only when the network is omitted."
                                 .to_string(),
                         ),
                         suggested_action: Some(
@@ -602,6 +605,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 Ok(CardIssuer::DinersClub) => Some(AsiapayPaymentMethod::Diners),
                 Ok(CardIssuer::JCB) => Some(AsiapayPaymentMethod::Jcb),
                 Ok(CardIssuer::AmericanExpress) => Some(AsiapayPaymentMethod::Amex),
+                Ok(CardIssuer::UnionPay) => Some(AsiapayPaymentMethod::UnionPay),
                 Ok(_) | Err(_) => None,
             },
         };

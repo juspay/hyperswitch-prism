@@ -569,9 +569,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Inco
             auth.secure_hash_algorithm,
         )?;
 
-        // The digest is hex on both sides; compare case-insensitively because
-        // the docs do not pin the gateway's hex casing.
-        Ok(computed_hash.eq_ignore_ascii_case(posted_hash))
+        // Normalize both hex digests to lowercase before comparing because the
+        // docs do not pin the gateway's hex casing.
+        Ok(computed_hash.to_ascii_lowercase() == posted_hash.to_ascii_lowercase())
     }
 
     fn process_payment_webhook(
