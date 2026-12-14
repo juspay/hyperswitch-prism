@@ -17,6 +17,43 @@ pub struct JpmorganErrorResponse {
     pub response_status: JpmorganTransactionStatus,
     pub response_code: String,
     pub response_message: Option<String>,
+    pub validation_errors: Option<Vec<JpmorganValidationError>>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JpmorganValidationError {
+    pub code: Option<String>,
+    pub message: Option<String>,
+    pub entity: Option<String>,
+}
+
+fn detailed_error_message(
+    response_message: Option<String>,
+    validation_errors: Option<&[JpmorganValidationError]>,
+) -> Option<String> {
+    let validation_messages = validation_errors
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|error| error.message.as_deref())
+        .filter(|message| !message.is_empty())
+        .collect::<Vec<_>>();
+
+    match (response_message, validation_messages.is_empty()) {
+        (Some(message), true) => Some(message),
+        (Some(message), false) => Some(format!("{message}: {}", validation_messages.join("; "))),
+        (None, false) => Some(validation_messages.join("; ")),
+        (None, true) => None,
+    }
+}
+
+impl JpmorganErrorResponse {
+    pub fn detailed_error_message(&self) -> Option<String> {
+        detailed_error_message(
+            self.response_message.clone(),
+            self.validation_errors.as_deref(),
+        )
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -69,12 +106,22 @@ pub struct JpmorganPaymentsResponse {
     pub response_status: JpmorganTransactionStatus,
     pub response_code: String,
     pub response_message: Option<String>,
+    pub validation_errors: Option<Vec<JpmorganValidationError>>,
     pub host_message: Option<String>,
     pub amount: Option<common_utils::types::MinorUnit>,
     pub partial_authorization: Option<bool>,
     pub payment_method_type: Option<PaymentMethodType>,
     pub capture_method: Option<requests::CapMethod>,
     pub network_response: Option<NetworkResponse>,
+}
+
+impl JpmorganPaymentsResponse {
+    pub fn detailed_error_message(&self) -> Option<String> {
+        detailed_error_message(
+            self.response_message.clone(),
+            self.validation_errors.as_deref(),
+        )
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -214,9 +261,6 @@ pub struct JpmorganClientAuthResponse {
 
 pub type JpmorganCaptureResponse = JpmorganPaymentsResponse;
 pub type JpmorganVoidResponse = JpmorganPaymentsResponse;
-/// VoidPC (post-capture void/reversal) response — JPMorgan returns the same payment
-/// response shape for both pre-capture void and post-capture void operations.
-pub type JpmorganVoidPcResponse = JpmorganPaymentsResponse;
 pub type JpmorganRSyncResponse = JpmorganRefundResponse;
 #[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]

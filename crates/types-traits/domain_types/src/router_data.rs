@@ -1218,11 +1218,23 @@ pub enum ConnectorSpecificConfig {
         key_index: Secret<String>,
         base_url: Option<String>,
     },
+    Fire {
+        client_id: Secret<String>,
+        client_key: Secret<String>,
+        refresh_token: Secret<String>,
+        ican_to: Secret<String>,
+        base_url: Option<String>,
+    },
     Kgp {
         api_key: Secret<String>,
         public_key: Option<Secret<String>>,
         base_url: Option<String>,
         secondary_base_url: Option<String>,
+    },
+    Ipay {
+        username: Secret<String>,
+        password: Secret<String>,
+        base_url: Option<String>,
     },
 }
 
@@ -1695,7 +1707,15 @@ impl ConnectorSpecificConfig {
                 merchant_key,
                 key_index
             },
+            Fire {
+                client_id,
+                client_key,
+                refresh_token,
+                ican_to,
+                base_url
+            },
             Kgp { api_key },
+            Ipay { username, password },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
             Paydotcom { api_key },
@@ -2266,7 +2286,15 @@ impl ConnectorSpecificConfig {
                     merchant_key,
                     key_index
                 },
+                Fire {
+                    client_id,
+                    client_key,
+                    refresh_token,
+                    ican_to,
+                    base_url
+                },
                 Kgp { api_key },
+                Ipay { username, password },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
                 Paydotcom { api_key },
@@ -3131,11 +3159,23 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                     .unwrap_or_else(|| Secret::new("1".to_string())),
                 base_url: revpay.base_url,
             }),
+            AuthType::Fire(fire) => Ok(Self::Fire {
+                client_id: fire.client_id.ok_or_else(err)?,
+                client_key: fire.client_key.ok_or_else(err)?,
+                refresh_token: fire.refresh_token.ok_or_else(err)?,
+                ican_to: fire.ican_to.ok_or_else(err)?,
+                base_url: fire.base_url,
+            }),
             AuthType::Kgp(kgp) => Ok(Self::Kgp {
                 api_key: kgp.api_key.ok_or_else(err)?,
                 public_key: kgp.public_key,
                 base_url: kgp.base_url,
                 secondary_base_url: kgp.secondary_base_url,
+            }),
+            AuthType::Ipay(ipay) => Ok(Self::Ipay {
+                username: ipay.username.ok_or_else(err)?,
+                password: ipay.password.ok_or_else(err)?,
+                base_url: ipay.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4651,6 +4691,21 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
+                ConnectorEnum::Fire => match auth {
+                    ConnectorAuthType::MultiAuthKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                        key2,
+                    } => Ok(Self::Fire {
+                        client_id: api_key.clone(),
+                        client_key: key1.clone(),
+                        refresh_token: api_secret.clone(),
+                        ican_to: key2.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
                 ConnectorEnum::Kgp => match auth {
                     // api_key = Omise secret key (api.omise.co)
                     // key1    = Omise public key (vault.omise.co tokens)
@@ -4665,6 +4720,14 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         public_key: Some(key1.clone()),
                         base_url: None,
                         secondary_base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Ipay => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ipay {
+                        username: key1.clone(),
+                        password: api_key.clone(),
+                        base_url: None,
                     }),
                     _ => Err(err().into()),
                 },
@@ -4988,6 +5051,15 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         password: key1.clone(),
                         private_key: api_secret.clone(),
                         base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                PayoutConnectorEnum::Paysafe => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Paysafe {
+                        username: api_key.clone(),
+                        password: key1.clone(),
+                        base_url: None,
+                        account_id: None,
                     }),
                     _ => Err(err().into()),
                 },

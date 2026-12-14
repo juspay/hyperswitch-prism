@@ -1,5 +1,26 @@
 import { fileURLToPath } from "node:url";
-import type { Scenario, ScenarioDefinition } from "./types.js";
+import type { JsonObject } from "./json.js";
+
+export type ScenarioDefinition = {
+  title: string;
+  description: string;
+  verifies: string;
+  requirements: {
+    frictionlessThreeDs?: true;
+    signedPaymentWebhook?: true;
+    connectorAccount: {
+      paymentMethodsEnabled: readonly JsonObject[];
+    };
+  };
+};
+
+declare const scenarioBrand: unique symbol;
+
+/** Constructed only by the path-to-catalog resolver. */
+export type Scenario<TId extends string = string> = ScenarioDefinition & {
+  id: TId;
+  readonly [scenarioBrand]: true;
+};
 
 /** Binds scenario construction to the one catalog supplied by its catalog module. */
 export function createScenarioResolver<const T extends readonly string[]>(

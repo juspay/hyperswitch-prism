@@ -182,7 +182,7 @@ Authorize a payment amount on a payment method. This reserves funds without capt
 | Slovakia | ⚠ |
 | UK | ⚠ |
 | PIS | ⚠ |
-| Generic | ⚠ |
+| Generic | ? |
 | WebPay | ⚠ |
 | Local | ⚠ |
 | iDEAL | ⚠ |

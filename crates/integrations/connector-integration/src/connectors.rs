@@ -352,5 +352,10 @@ pub use self::ecommpay::Ecommpay;
 pub mod payhound;
 pub use self::payhound::Payhound;
 
+pub mod fire;
+pub use self::fire::Fire;
 pub mod kgp;
 pub use self::kgp::Kgp;
+
+pub mod ipay;
+pub use self::ipay::Ipay;

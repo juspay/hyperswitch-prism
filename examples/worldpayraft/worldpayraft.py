@@ -11,7 +11,7 @@ from payments import PaymentClient
 from payments import RecurringPaymentClient
 from payments.generated import common_types_pb2, payment_methods_pb2, payment_pb2, sdk_config_pb2
 
-SUPPORTED_FLOWS = ["authorize", "capture", "incremental_authorization", "proxy_authorize", "proxy_setup_recurring", "recurring_charge", "refund", "reverse", "setup_recurring", "void"]
+SUPPORTED_FLOWS = ["authorize", "capture", "get", "incremental_authorization", "proxy_authorize", "proxy_setup_recurring", "recurring_charge", "refund", "reverse", "setup_recurring", "void"]
 
 _default_config = sdk_config_pb2.ConnectorConfig(
     options=sdk_config_pb2.SdkOptions(environment=sdk_config_pb2.Environment.SANDBOX),
@@ -59,13 +59,25 @@ def _build_capture_request(connector_transaction_id: str):
             minor_amount=1000,
             currency=common_types_pb2.Currency.Value("USD"),
         ),
-        connector_feature_data=payment_methods_pb2.SecretString(value="{\"api_transaction_id\":\"0000000000000001\"}"),  # Connector-specific metadata for the transaction.
+        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"),  # Connector-specific metadata for the transaction.
+    )
+
+def _build_get_request(connector_transaction_id: str):
+    return payment_pb2.PaymentServiceGetRequest(
+        merchant_transaction_id="probe_merchant_txn_001",  # Identification.
+        connector_transaction_id=connector_transaction_id,
+        capture_method=payment_pb2.CaptureMethod.Value("MANUAL"),  # Capture Settings.
+        amount=common_types_pb2.Money(  # Amount Information.
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
+        ),
+        payment_method_type=payment_pb2.PaymentMethodType.Value("CREDIT"),  # Payment method type, supplied by the caller so connectors that need it on sync (e.g. Adyen, to build connector_response) can populate it.
     )
 
 def _build_incremental_authorization_request():
     return payment_pb2.PaymentServiceIncrementalAuthorizationRequest(
         merchant_authorization_id="probe_auth_001",  # Identification.
-        connector_transaction_id="C|123456|123456789012|000001",
+        connector_transaction_id="19260723171214000233",
         amount=common_types_pb2.Money(  # New total authorized amount, including this increase.
             minor_amount=1100,
             currency=common_types_pb2.Currency.Value("USD"),
@@ -83,7 +95,7 @@ def _build_incremental_authorization_request():
                 card_network=payment_methods_pb2.CardNetwork.Value("VISA"),
             ),
         ),
-        connector_feature_data=payment_methods_pb2.SecretString(value="{\"api_transaction_id\":\"probe_auth_001\",\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}}}"),
+        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"},\"proc_flags_indicators\":{\"EstimatedAuth\":\"Y\"},\"brand_specific_data\":{\"VisaSpecificData\":{\"VisaTransactionId\":\"263010131742906\"}}}"),
     )
 
 def _build_proxy_authorize_request():
@@ -125,7 +137,10 @@ def _build_proxy_setup_recurring_request():
             card_network=payment_methods_pb2.CardNetwork.Value("VISA"),
         ),
         address=payment_pb2.PaymentAddress(
-            billing_address=common_types_pb2.Address(),
+            billing_address=common_types_pb2.Address(
+                line1=payment_methods_pb2.SecretString(value="123 Main St"),
+                zip_code=payment_methods_pb2.SecretString(value="98101"),
+            ),
         ),
         customer_acceptance=payment_pb2.CustomerAcceptance(
             acceptance_type=payment_pb2.AcceptanceType.Value("OFFLINE"),  # Type of acceptance (e.g., online, offline).
@@ -176,6 +191,7 @@ def _build_refund_request(connector_transaction_id: str):
                 card_network=payment_methods_pb2.CardNetwork.Value("VISA"),
             ),
         ),
+        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"),  # Connector-specific metadata for the transaction.
     )
 
 def _build_reverse_request(connector_transaction_id: str):
@@ -195,6 +211,7 @@ def _build_reverse_request(connector_transaction_id: str):
             ),
         ),
         capture_method=payment_pb2.CaptureMethod.Value("MANUAL"),  # Original payment's capture method, not the reversal's disposition. Worldpay RAFT reverses MANUAL completions and AUTOMATIC purchases at different endpoints.
+        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"}}"),  # Connector-specific metadata for the transaction.
     )
 
 def _build_setup_recurring_request():
@@ -214,7 +231,10 @@ def _build_setup_recurring_request():
             ),
         ),
         address=payment_pb2.PaymentAddress(  # Address Information.
-            billing_address=common_types_pb2.Address(),
+            billing_address=common_types_pb2.Address(
+                line1=payment_methods_pb2.SecretString(value="123 Main St"),
+                zip_code=payment_methods_pb2.SecretString(value="98101"),
+            ),
         ),
         auth_type=payment_pb2.AuthenticationType.Value("NO_THREE_DS"),  # Type of authentication to be used.
         enrolled_for_3ds=False,  # Indicates if the customer is enrolled for 3D Secure.
@@ -235,7 +255,7 @@ def _build_void_request(connector_transaction_id: str):
             minor_amount=1000,
             currency=common_types_pb2.Currency.Value("USD"),
         ),
-        connector_feature_data=payment_methods_pb2.SecretString(value="{\"api_transaction_id\":\"0000000000000001\"}"),  # Connector-specific metadata for the transaction.
+        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"),  # Connector-specific metadata for the transaction.
     )
 async def process_checkout_autocapture(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
     """One-step Payment (Authorize + Capture)
@@ -328,6 +348,28 @@ async def process_void_payment(merchant_transaction_id: str, config: sdk_config_
     return {"status": getattr(void_response, "status", ""), "transaction_id": getattr(authorize_response, "connector_transaction_id", ""), "error": getattr(void_response, "error", None)}
 
 
+async def process_get_payment(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
+    """Get Payment Status
+
+    Retrieve current payment status from the connector.
+    """
+    payment_client = PaymentClient(config)
+
+    # Step 1: Authorize — reserve funds on the payment method
+    authorize_response = await payment_client.authorize(_build_authorize_request("MANUAL"))
+
+    if authorize_response.status == "FAILED":
+        raise RuntimeError(f"Payment failed: {authorize_response.error}")
+    if authorize_response.status == "PENDING":
+        # Awaiting async confirmation — handle via webhook
+        return {"status": "pending", "transaction_id": authorize_response.connector_transaction_id}
+
+    # Step 2: Get — retrieve current payment status from the connector
+    get_response = await payment_client.get(_build_get_request(authorize_response.connector_transaction_id))
+
+    return {"status": getattr(get_response, "status", ""), "transaction_id": getattr(get_response, "connector_transaction_id", ""), "error": getattr(get_response, "error", None)}
+
+
 async def process_authorize(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
     """Flow: PaymentService.Authorize (Card)"""
     payment_client = PaymentClient(config)
@@ -341,9 +383,18 @@ async def process_capture(merchant_transaction_id: str, config: sdk_config_pb2.C
     """Flow: PaymentService.Capture"""
     payment_client = PaymentClient(config)
 
-    capture_response = await payment_client.capture(_build_capture_request("C|123456|123456789012|000001"))
+    capture_response = await payment_client.capture(_build_capture_request("19260723171214000233"))
 
     return {"status": capture_response.status}
+
+
+async def process_get(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
+    """Flow: PaymentService.Get"""
+    payment_client = PaymentClient(config)
+
+    get_response = await payment_client.get(_build_get_request("probe_connector_txn_001"))
+
+    return {"status": get_response.status}
 
 
 async def process_incremental_authorization(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
@@ -386,7 +437,7 @@ async def process_reverse(merchant_transaction_id: str, config: sdk_config_pb2.C
     """Flow: PaymentService.Reverse"""
     payment_client = PaymentClient(config)
 
-    reverse_response = await payment_client.reverse(_build_reverse_request("C|123456|123456789012|000001"))
+    reverse_response = await payment_client.reverse(_build_reverse_request("19260723171214000233"))
 
     return {"status": reverse_response.status}
 
@@ -404,7 +455,7 @@ async def process_void(merchant_transaction_id: str, config: sdk_config_pb2.Conn
     """Flow: PaymentService.Void"""
     payment_client = PaymentClient(config)
 
-    void_response = await payment_client.void(_build_void_request("C|123456|123456789012|000001"))
+    void_response = await payment_client.void(_build_void_request("19260723171214000233"))
 
     return {"status": void_response.status}
 

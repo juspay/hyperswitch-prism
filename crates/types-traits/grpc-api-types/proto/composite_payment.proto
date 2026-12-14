@@ -178,6 +178,10 @@ message CompositeAuthorizeRequest {
 
   // Merchant's identifier for a previously stored payment method.
   optional string merchant_payment_method_id = 72;
+
+  // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
+  // PaymentServiceAuthorizeRequest.
+  optional uint64 payment_expiry = 73;
 }
 
 // Status of the composite authorize flow — indicates whether the flow is complete or needs a redirect.
@@ -936,6 +940,10 @@ message CompositeVerifyRedirectResponseRequest {
 
   // Merchant account details supplied by the caller for authorization after redirect verification.
   optional MerchantDetails merchant_details = 67;
+
+  // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
+  // PaymentServiceAuthorizeRequest for authorization after redirect verification.
+  optional uint64 payment_expiry = 68;
 }
 
 // Response message for composite verify redirect response flow.
