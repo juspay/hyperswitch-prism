@@ -32,6 +32,9 @@
       "incremental_auth_multiple_increase": "implemented but not yet verified against the live sandbox.",
       "incremental_auth_fail_invalid_transaction_id": "implemented but not yet verified against the live sandbox."
     },
+    "PaymentService/Void": {
+      "void_without_cancellation_reason": "cancellation_reason is a mandatory field in bankofamerica connector."
+    },
     "RecurringPaymentService/Revoke": {
       "revoke_active_mandate": "implemented but not yet verified against the live sandbox.",
       "revoke_with_reason": "implemented but not yet verified against the live sandbox.",
