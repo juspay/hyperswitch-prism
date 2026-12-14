@@ -6828,9 +6828,11 @@ impl ForeignTryFrom<grpc_api_types::payments::Address> for AddressDetails {
         };
         let state = match (value.state, value.state_code_iso) {
             (None, None) => None,
-            (state_name, state_code_iso) => {
-                Some(StateDetails::foreign_from((state_name, state_code_iso, country)))
-            }
+            (state_name, state_code_iso) => Some(StateDetails::foreign_from((
+                state_name,
+                state_code_iso,
+                country,
+            ))),
         };
 
         Ok(Self {

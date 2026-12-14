@@ -1,6 +1,9 @@
 use crate::{
     state_codes::convert_state_to_code,
-    utils::{convert_canada_state_to_code, convert_us_state_to_code, missing_field_err, Error, ForeignFrom},
+    utils::{
+        convert_canada_state_to_code, convert_us_state_to_code, missing_field_err, Error,
+        ForeignFrom,
+    },
 };
 
 use common_enums::ProductType;
