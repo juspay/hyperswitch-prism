@@ -9,7 +9,6 @@ use domain_types::{
     },
     errors::IntegrationError,
     payment_address::{Address, AddressDetails, PaymentAddress, StateDetails},
-    utils::ForeignTryFrom,
 };
 use hyperswitch_masking::{ExposeInterface, Secret};
 use serde_json::{json, Value};
@@ -308,12 +307,11 @@ fn billing_state_formats_the_supplied_iso_code_up_to_five_characters() {
         (CountryAlpha2::US, "US-ABC", "ABC", None),
         (CountryAlpha2::IN, "IN-KA", "KA", Some("IN-KA")),
     ] {
-        let state = StateDetails::foreign_try_from((
+        let state = StateDetails::from_parts(
             Some(Secret::new("California".to_owned())),
             Some(Secret::new(supplied.to_owned())),
             Some(country),
-        ))
-        .expect("valid supplied ISO code");
+        );
         assert_eq!(
             state.code().cloned().map(|code| code.expose()).as_deref(),
             Some(normalized)

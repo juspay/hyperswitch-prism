@@ -1,9 +1,7 @@
 use crate::{
-    errors::{IntegrationError, IntegrationErrorContext},
     state_codes::convert_state_to_code,
     utils::{
         convert_canada_state_to_code, convert_us_state_to_code, missing_field_err, Error,
-        ForeignTryFrom,
     },
 };
 
@@ -193,20 +191,18 @@ pub struct StateDetails {
     code: Option<Secret<String>>,
 }
 
-fn invalid_state_code(context: &'static str) -> error_stack::Report<IntegrationError> {
-    error_stack::report!(IntegrationError::InvalidDataFormat {
-        field_name: "address.state_code_iso",
-        context: IntegrationErrorContext {
-            additional_context: Some(context.to_string()),
-            ..Default::default()
-        },
-    })
-}
-
+/// Best-effort normalization of an ISO 3166-2 state code.
+///
+/// Accepts formats like `"CA"`, `"US-CA"`, or `"IN-KA"`. When a country
+/// prefix is present it is stripped (and validated against `country` when
+/// available). Malformed values are silently ignored and return `None`
+/// so that the payment request is not rejected at the domain layer for a
+/// non-critical address field — individual connectors can decide whether
+/// they require a valid state code.
 fn normalize_state_code_iso(
-    state_code_iso: Secret<String>,
+    state_code_iso: &Secret<String>,
     country: Option<common_enums::CountryAlpha2>,
-) -> Result<Secret<String>, error_stack::Report<IntegrationError>> {
+) -> Option<Secret<String>> {
     let state_code = state_code_iso.peek();
     let normalized_code = match state_code.split_once('-') {
         Some((country_prefix, subdivision_code))
@@ -215,18 +211,14 @@ fn normalize_state_code_iso(
                 && !subdivision_code.contains('-') =>
         {
             if country
-                .is_some_and(|country| !country_prefix.eq_ignore_ascii_case(&country.to_string()))
+                .is_some_and(|c| !country_prefix.eq_ignore_ascii_case(&c.to_string()))
             {
-                return Err(invalid_state_code(
-                    "The ISO 3166-2 state-code country prefix must match country_alpha2_code",
-                ));
+                return None;
             }
             subdivision_code
         }
         Some(_) => {
-            return Err(invalid_state_code(
-                "Expected an ISO 3166-2 code in CC-SUBDIVISION format",
-            ));
+            return None;
         }
         None => state_code.as_str(),
     };
@@ -236,32 +228,20 @@ fn normalize_state_code_iso(
             .chars()
             .all(|character| character.is_ascii_alphanumeric())
     {
-        return Err(invalid_state_code(
-            "The ISO 3166-2 subdivision component must contain only alphanumeric characters",
-        ));
+        return None;
     }
 
-    Ok(Secret::new(normalized_code.to_ascii_uppercase()))
+    Some(Secret::new(normalized_code.to_ascii_uppercase()))
 }
 
-impl
-    ForeignTryFrom<(
-        Option<Secret<String>>,
-        Option<Secret<String>>,
-        Option<common_enums::CountryAlpha2>,
-    )> for StateDetails
-{
-    type Error = IntegrationError;
-
-    fn foreign_try_from(
-        (name, supplied_iso_code, country): (
-            Option<Secret<String>>,
-            Option<Secret<String>>,
-            Option<common_enums::CountryAlpha2>,
-        ),
-    ) -> Result<Self, error_stack::Report<Self::Error>> {
+impl StateDetails {
+    pub fn from_parts(
+        name: Option<Secret<String>>,
+        supplied_iso_code: Option<Secret<String>>,
+        country: Option<common_enums::CountryAlpha2>,
+    ) -> Self {
         let code = match supplied_iso_code.as_ref() {
-            Some(code) => Some(normalize_state_code_iso(code.clone(), country)?),
+            Some(code) => normalize_state_code_iso(code, country),
             None => name.as_ref().and_then(|name| {
                 country.and_then(|country| {
                     let state_name = name.peek();
@@ -281,11 +261,9 @@ impl
             }),
         };
 
-        Ok(Self { name, code })
+        Self { name, code }
     }
-}
 
-impl StateDetails {
     pub fn from_name(name: Secret<String>) -> Self {
         Self {
             name: Some(name),
