@@ -2364,6 +2364,9 @@ fn to_injector_transformation(
 ) -> injector::ProxyTransformation {
     let encoding = |encoding| match encoding {
         ProxyEncoding::Base64 => injector::ProxyEncoding::Base64,
+        ProxyEncoding::LowerHexThenBase64UrlPadded => {
+            injector::ProxyEncoding::LowerHexThenBase64UrlPadded
+        }
     };
     injector::ProxyTransformation {
         steps: transformation
@@ -2402,6 +2405,10 @@ fn to_injector_transformation(
                     message: message
                         .into_iter()
                         .map(|part| match part {
+                            ProxyMessagePart::Literal(text) => {
+                                injector::ProxyMessagePart::Literal(text)
+                            }
+                            ProxyMessagePart::SigningKey => injector::ProxyMessagePart::SigningKey,
                             ProxyMessagePart::Header(name) => {
                                 injector::ProxyMessagePart::Header(name)
                             }

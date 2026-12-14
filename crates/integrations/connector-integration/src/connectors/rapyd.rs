@@ -5,7 +5,14 @@ mod test;
 
 use base64::Engine;
 use common_utils::{
-    crypto::VerifySignature, errors::CustomResult, events, ext_traits::ByteSliceExt,
+    crypto::VerifySignature,
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
+    request::{
+        ProxyEncoding, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
+        ProxyTransformInstruction, ProxyTransformation,
+    },
     StringMajorUnit,
 };
 use domain_types::{
@@ -23,7 +30,7 @@ use domain_types::{
         RequestDetails, SetupMandateRequestData, WebhookDetailsResponse, WebhookResourceReference,
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
-    payment_method_data::PaymentMethodDataTypes,
+    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes},
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
@@ -59,6 +66,12 @@ pub(crate) mod headers {
 
 pub const BASE64_ENGINE_URL_SAFE: base64::engine::GeneralPurpose =
     base64::engine::general_purpose::URL_SAFE;
+
+const AUTHORIZE_PATH: &str = "/v1/payments";
+
+fn requires_proxy_signature<T: PaymentMethodDataTypes>(method: &PaymentMethodData<T>) -> bool {
+    T::IS_VAULT_TOKEN && matches!(method, PaymentMethodData::Card(_))
+}
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ClientAuthentication for Rapyd<T>
@@ -526,26 +539,31 @@ macros::create_all_prerequisites!(
         where
             Self: ConnectorIntegrationV2<F, FCD, Req, Res>,
         {
-            let auth = RapydAuthType::try_from(&req.connector_config)?;
+            self.build_auth_headers(&req.connector_config, Some((http_method, url_path, body)))
+        }
+
+        pub fn build_auth_headers(
+            &self,
+            config: &ConnectorSpecificConfig,
+            signing_input: Option<(&str, &str, &str)>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            let auth = RapydAuthType::try_from(config)?;
             let timestamp = common_utils::date_time::now_unix_timestamp();
             let salt = common_utils::crypto::generate_cryptographically_secure_random_string(12);
-
-            let signature = self.generate_signature(
-                &auth,
-                http_method,
-                url_path,
-                body,
-                timestamp,
-                &salt,
-            )?;
-
-            let headers = vec![
+            let signature = signing_input
+                .map(|(method, path, body)| {
+                    self.generate_signature(&auth, method, path, body, timestamp, &salt)
+                })
+                .transpose()?;
+            let mut headers = vec![
                 (headers::CONTENT_TYPE.to_string(), "application/json".to_string().into()),
                 ("access_key".to_string(), auth.access_key.into_masked()),
                 ("salt".to_string(), salt.into()),
                 ("timestamp".to_string(), timestamp.to_string().into()),
-                ("signature".to_string(), signature.into()),
             ];
+            if let Some(signature) = signature {
+                headers.push(("signature".to_string(), signature.into()));
+            }
             Ok(headers)
         }
 
@@ -614,20 +632,50 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            let url = self.get_url(req)?;
-            let url_path = url.strip_prefix(self.connector_base_url_payments(req))
-                .unwrap_or(&url);
+            if requires_proxy_signature(&req.request.payment_method_data) {
+                return self.build_auth_headers(&req.connector_config, None);
+            }
             // Get the exact request body that will be sent
             let body = self.get_request_body(req)?
                 .map(|content| content.content.get_inner_value().expose())
                 .unwrap_or_default();
-            self.build_headers(req, "post", url_path, &body)
+            self.build_headers(req, "post", AUTHORIZE_PATH, &body)
+        }
+
+        fn get_vault_proxy_transformation(
+            &self,
+            req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Option<ProxyTransformation>, IntegrationError> {
+            if !requires_proxy_signature(&req.request.payment_method_data) {
+                return Ok(None);
+            }
+            // Match generate_signature, but sign the bytes after the vault replaces the card.
+            let auth = RapydAuthType::try_from(&req.connector_config)?;
+            Ok(Some(ProxyTransformation {
+                steps: vec![
+                    ProxyTransformInstruction::Serialize { format: ProxySerializeFormat::Json },
+                    ProxyTransformInstruction::Sign {
+                        message: vec![
+                            ProxyMessagePart::Literal(format!("post{AUTHORIZE_PATH}")),
+                            ProxyMessagePart::Header("salt".to_owned()),
+                            ProxyMessagePart::Header("timestamp".to_owned()),
+                            ProxyMessagePart::Header("access_key".to_owned()),
+                            ProxyMessagePart::SigningKey,
+                            ProxyMessagePart::Body,
+                        ],
+                        scheme: ProxySignScheme::HmacSha256,
+                        key: auth.secret_key,
+                        encoding: ProxyEncoding::LowerHexThenBase64UrlPadded,
+                        header: "signature".to_owned(),
+                    },
+                ],
+            }))
         }
         fn get_url(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<String, IntegrationError> {
-            Ok(format!("{}/v1/payments", self.connector_base_url_payments(req)))
+            Ok(format!("{}{AUTHORIZE_PATH}", self.connector_base_url_payments(req)))
         }
     }
 );
