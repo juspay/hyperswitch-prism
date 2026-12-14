@@ -82,9 +82,24 @@ impl TryFrom<&Money> for EronAmount {
         if money.amount().get_amount_as_i64() <= 0 {
             return Err(invalid("amount", "Cashout amount must be positive"));
         }
-        crate::utils::amount_to_json_number(money)
+        let major = domain_types::utils::convert_amount(
+            &common_utils::types::StringMajorUnitWithTwoDecimalsForConnector,
+            money,
+        )
+        .attach_printable("Eron cashout amount must be an exact CLP or USD major-unit number")?;
+        let number = if money.currency().is_zero_decimal_currency() {
+            money.amount().get_amount_as_i64().to_string()
+        } else {
+            major.as_str().to_owned()
+        };
+        serde_json::value::RawValue::from_string(number)
+            .change_context(IntegrationError::RequestEncodingFailed {
+                context: crate::utils::integration_ctx(
+                    "Could not serialize the Eron cashout amount as a JSON number",
+                    "Supply an amount representable in at most two decimal places",
+                ),
+            })
             .map(Self)
-            .attach_printable("Eron cashout amount must be an exact CLP or USD major-unit number")
     }
 }
 

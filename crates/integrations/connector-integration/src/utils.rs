@@ -270,29 +270,6 @@ pub fn amount_conversion_ctx(
     )
 }
 
-/// Encode a major-unit JSON number without floating-point rounding.
-/// Zero-decimal currencies remain integers; other currencies use exactly two
-/// decimals. The converter rejects amounts that cannot be represented exactly.
-pub fn amount_to_json_number(money: &Money) -> Result<Box<serde_json::value::RawValue>, Error> {
-    let major = domain_types::utils::convert_amount(
-        &common_utils::types::StringMajorUnitWithTwoDecimalsForConnector,
-        money,
-    )?;
-    let number = if money.currency().is_zero_decimal_currency() {
-        money.amount().get_amount_as_i64().to_string()
-    } else {
-        major.as_str().to_owned()
-    };
-    serde_json::value::RawValue::from_string(number).change_context(
-        IntegrationError::RequestEncodingFailed {
-            context: integration_ctx(
-                "Could not serialize the major-unit amount as a JSON number",
-                "Supply an amount representable in at most two decimal places",
-            ),
-        },
-    )
-}
-
 // --- Response phase (`ConnectorError`) -----------------
 
 pub fn response_handling_fail(http_status: u16, detail: impl Into<String>) -> ConnectorError {
