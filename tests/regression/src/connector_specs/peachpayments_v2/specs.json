@@ -4,7 +4,8 @@
     "PaymentService/Authorize",
     "PaymentService/Get",
     "PaymentService/Refund",
-    "RefundService/Get"
+    "RefundService/Get",
+    "EventService/HandleEvent"
   ],
   "supported_payment_methods": [
     "card",

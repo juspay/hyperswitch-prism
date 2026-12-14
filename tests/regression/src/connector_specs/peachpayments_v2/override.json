@@ -53,6 +53,17 @@
         }
       }
     },
+    "no3ds_merchant_order_reference_id": {
+      "extends": "no3ds_auto_capture_credit_card",
+      "grpc_req": {
+        "merchant_transaction_id": "peach_v2_merchant_order_reference_001"
+      },
+      "assert": {
+        "connector_feature_data.value": {
+          "contains": "peach_v2_merchant_order_reference_001"
+        }
+      }
+    },
     "threeds_manual_capture_credit_card": {
       "grpc_req": {
         "merchant_transaction_id": "auto_generate",

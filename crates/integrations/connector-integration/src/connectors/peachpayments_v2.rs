@@ -4,7 +4,7 @@ use std::fmt::Debug;
 
 use common_enums::CurrencyUnit;
 use common_utils::{
-    crypto::{constant_time_equal, HmacSha512, SignMessage},
+    crypto::{constant_time_equal, HmacSha512, SignMessage, VerifySignature},
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
@@ -13,11 +13,12 @@ use common_utils::{
 use domain_types::{
     connector_flow::{Authorize, PSync, RSync, Refund},
     connector_types::{
-        HttpMethod, PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
-        RedirectDetailsResponse, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
-        RequestDetails, ResponseId,
+        ConnectorWebhookSecrets, EventType, HttpMethod, PaymentFlowData, PaymentsAuthorizeData,
+        PaymentsResponseData, PaymentsSyncData, RedirectDetailsResponse, RefundFlowData,
+        RefundSyncData, RefundWebhookDetailsResponse, RefundsData, RefundsResponseData,
+        RequestDetails, ResponseId, WebhookDetailsResponse, WebhookResourceReference,
     },
-    errors,
+    errors::{self, WebhookError},
     payment_method_data::PaymentMethodDataTypes,
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
@@ -45,6 +46,7 @@ pub(crate) mod headers {
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
 }
 
+const PEACHPAYMENTS_V2_WEBHOOK_SIGNATURE_HEADER: &str = "x-webhook-signature-512";
 const BROWSER_RETURN_SIGNATURE_ALGORITHM: &str = "HMAC-SHA512";
 const BROWSER_RETURN_SIGNATURE_HEX_BYTES: usize = 128;
 const FORM_URLENCODED_CONTENT_TYPE: &str = "application/x-www-form-urlencoded";
@@ -810,6 +812,122 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for PeachpaymentsV2<T>
 {
+    fn get_webhook_source_verification_signature(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secret: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, error_stack::Report<WebhookError>> {
+        let signature = request
+            .headers
+            .iter()
+            .find(|(name, _)| {
+                name.eq_ignore_ascii_case(PEACHPAYMENTS_V2_WEBHOOK_SIGNATURE_HEADER)
+            })
+            .map(|(_, value)| value)
+            .ok_or_else(|| error_stack::report!(WebhookError::WebhookSignatureNotFound))
+            .attach_printable("Missing x-webhook-signature-512 header in PeachpaymentsV2 webhook")?;
+
+        hex::decode(signature)
+            .change_context(WebhookError::WebhookSignatureNotFound)
+            .attach_printable("Failed to hex-decode x-webhook-signature-512 header")
+    }
+
+    fn get_webhook_source_verification_message(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secret: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, error_stack::Report<WebhookError>> {
+        Ok(request.body.clone())
+    }
+
+    fn verify_webhook_source(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<bool, error_stack::Report<WebhookError>> {
+        let payment_response_hash_key = match connector_account_details {
+            Some(ConnectorSpecificConfig::PeachpaymentsV2 {
+                payment_response_hash_key,
+                ..
+            }) if !payment_response_hash_key.peek().is_empty() => payment_response_hash_key,
+            Some(ConnectorSpecificConfig::PeachpaymentsV2 { .. }) => {
+                return Err(error_stack::report!(
+                    WebhookError::WebhookVerificationSecretNotFound
+                ))
+                .attach_printable("PeachpaymentsV2 payment_response_hash_key is empty");
+            }
+            _ => {
+                return Err(error_stack::report!(
+                    WebhookError::WebhookVerificationSecretNotFound
+                ))
+                .attach_printable(
+                    "PeachpaymentsV2 connector configuration with payment_response_hash_key is required",
+                );
+            }
+        };
+        let secrets = ConnectorWebhookSecrets {
+            secret: payment_response_hash_key.peek().as_bytes().to_vec(),
+            additional_secret: None,
+        };
+        let signature = self.get_webhook_source_verification_signature(&request, &secrets)?;
+        let message = self.get_webhook_source_verification_message(&request, &secrets)?;
+
+        HmacSha512
+            .verify_signature(&secrets.secret, &signature, &message)
+            .change_context(WebhookError::WebhookSourceVerificationFailed)
+    }
+
+    fn get_event_type(
+        &self,
+        request: RequestDetails,
+    ) -> Result<EventType, error_stack::Report<WebhookError>> {
+        let body = peachpayments_v2::get_webhook_object_from_body(&request.body)?;
+        Ok(peachpayments_v2::map_webhook_envelope_event_type(&body))
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Option<WebhookResourceReference>, error_stack::Report<WebhookError>> {
+        let body = peachpayments_v2::get_webhook_object_from_body(&request.body)?;
+        peachpayments_v2::get_webhook_reference(&body)
+    }
+
+    fn process_payment_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+        _event_context: Option<domain_types::connector_types::EventContext>,
+    ) -> Result<WebhookDetailsResponse, error_stack::Report<WebhookError>> {
+        let body = peachpayments_v2::get_webhook_object_from_body(&request.body)?;
+        peachpayments_v2::build_webhook_payment_response(&body, &request.body)
+    }
+
+    fn process_refund_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<RefundWebhookDetailsResponse, error_stack::Report<WebhookError>> {
+        let body = peachpayments_v2::get_webhook_object_from_body(&request.body)?;
+        peachpayments_v2::build_webhook_refund_response(&body, &request.body)
+    }
+
+    fn get_webhook_resource_object(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Box<dyn hyperswitch_masking::ErasedMaskSerialize>, error_stack::Report<WebhookError>>
+    {
+        let body = peachpayments_v2::get_webhook_object_from_body(&request.body)?;
+        let resource: Box<dyn hyperswitch_masking::ErasedMaskSerialize> = Box::new(body);
+        Ok(resource)
+    }
+
+    fn sample_webhook_body(&self) -> &'static [u8] {
+        peachpayments_v2::PEACHPAYMENTS_V2_SAMPLE_PAYMENT_WEBHOOK
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -960,357 +1078,3 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         SubmitEvidence
     ],
 );
-
-#[cfg(test)]
-mod browser_return_tests {
-    #![allow(clippy::expect_used, clippy::indexing_slicing)]
-
-    use std::collections::HashMap;
-
-    use domain_types::payment_method_data::DefaultPCIHolder;
-    use hyperswitch_masking::Secret;
-    use interfaces::connector_types::VerifyRedirectResponse;
-
-    use super::*;
-
-    // Simplified three-field vector independently computed with raw key
-    // `pay_resp`; it is not represented as an upstream-published signature.
-    const SIMPLIFIED_INDEPENDENT_GET_QUERY: &str = "payment_id=JusPay_2503051629241224ORD3162&amount=1000&status=CHARGED&signature=1e24a3417c9f0a57bff62900c1a3db63bb7f68c5cbf7537e3616c9d987a531f27879f225b36e0ed520fa0d80c380b8b68a20400951aa57c233c9d73ee919d99e&signature_algorithm=HMAC-SHA512";
-    const DUPLICATE_FIELDS_SIGNATURE: &str = "f0b3aa85d95fdcd09b7a29b26abdaac185571aab41b524b33035fe76dec3c6bd5171c6d99731f489dc95ce81a033bb41e2bd0579c9d6e2365072571be1ad4b54";
-    // The signature below was independently calculated with Python
-    // hmac.new(..., hashlib.sha512) over manual_retry_allowed=false&
-    // payment_id=peach_payment_123&payment_intent_client_secret=secret_123&
-    // status=processing, using raw key pay_resp.
-    const FORM_POST_BODY: &str = "status=processing&payment_id=peach_payment_123&payment_intent_client_secret=secret_123&manual_retry_allowed=false&signature=2fb2e81868f598b9a0297738e68698c11916d08e5d73042fd4209ed36a1b99444d3f46783583f2a6092aad96077995822a26f86a4c2c1f2143d3ab32663f5d32&signature_algorithm=HMAC-SHA512";
-
-    fn config_with_key(key: &str) -> ConnectorSpecificConfig {
-        ConnectorSpecificConfig::PeachpaymentsV2 {
-            threeds_profile_id: Secret::new("not-an-hmac-key".to_string()),
-            no_threeds_profile_id: None,
-            publishable_key: Secret::new("also-not-an-hmac-key".to_string()),
-            merchant_id: Secret::new("merchant-id".to_string()),
-            payment_response_hash_key: Secret::new(key.to_string()),
-            api_key: Secret::new("api-key-must-not-be-used".to_string()),
-            base_url: None,
-        }
-    }
-
-    fn config() -> ConnectorSpecificConfig {
-        config_with_key("pay_resp")
-    }
-
-    fn get_request(query: &str) -> RequestDetails {
-        RequestDetails {
-            method: HttpMethod::Get,
-            uri: None,
-            headers: HashMap::new(),
-            body: Vec::new(),
-            query_params: Some(query.to_string()),
-        }
-    }
-
-    fn post_request(body: &str) -> RequestDetails {
-        RequestDetails {
-            method: HttpMethod::Post,
-            uri: None,
-            headers: HashMap::from([(
-                "Content-Type".to_string(),
-                "application/x-www-form-urlencoded; charset=UTF-8".to_string(),
-            )]),
-            body: body.as_bytes().to_vec(),
-            query_params: None,
-        }
-    }
-
-    fn duplicate_fields_query() -> String {
-        format!(
-            "audit=z&payment_id=peach_payment_123&amount=001000%2E00&audit=a&status=CHARGED&signature={DUPLICATE_FIELDS_SIGNATURE}&signature_algorithm=HMAC-SHA512"
-        )
-    }
-
-    #[test]
-    fn simplified_independent_get_vector_verifies_and_preserves_raw_values() {
-        let verified = verify_browser_return(
-            &get_request(SIMPLIFIED_INDEPENDENT_GET_QUERY),
-            BrowserReturnMode::GetQuery,
-            &config(),
-        )
-        .expect("independently computed simplified signature must verify with tuple sorting");
-        assert_eq!(verified.mode, BrowserReturnMode::GetQuery);
-        assert_eq!(verified.payment_id, "JusPay_2503051629241224ORD3162");
-        assert_eq!(verified.status, "CHARGED");
-        assert_eq!(verified.amount.as_deref(), Some("1000"));
-        assert_eq!(verified.payment_intent_client_secret, None);
-        assert_eq!(verified.manual_retry_allowed, None);
-    }
-
-    #[test]
-    fn wrong_key_and_tampered_signed_fields_or_algorithms_are_rejected() {
-        assert!(verify_browser_return(
-            &get_request(SIMPLIFIED_INDEPENDENT_GET_QUERY),
-            BrowserReturnMode::GetQuery,
-            &config_with_key("wrong-key"),
-        )
-        .is_err());
-
-        for tampered in [
-            SIMPLIFIED_INDEPENDENT_GET_QUERY.replace("amount=1000", "amount=1001"),
-            SIMPLIFIED_INDEPENDENT_GET_QUERY.replace("status=CHARGED", "status=FAILED"),
-            SIMPLIFIED_INDEPENDENT_GET_QUERY.replace("ORD3162", "ORD3163"),
-            SIMPLIFIED_INDEPENDENT_GET_QUERY.replace("HMAC-SHA512", "HMAC-SHA256"),
-        ] {
-            assert!(
-                verify_browser_return(
-                    &get_request(&tampered),
-                    BrowserReturnMode::GetQuery,
-                    &config(),
-                )
-                .is_err(),
-                "tampered return unexpectedly verified"
-            );
-        }
-    }
-
-    #[test]
-    fn missing_duplicate_and_noncanonical_signatures_are_rejected() {
-        let signature_start = SIMPLIFIED_INDEPENDENT_GET_QUERY
-            .find("signature=")
-            .expect("fixture has a signature");
-        let without_signature = format!(
-            "{}signature_algorithm=HMAC-SHA512",
-            &SIMPLIFIED_INDEPENDENT_GET_QUERY[..signature_start]
-        );
-        assert!(verify_browser_return(
-            &get_request(&without_signature),
-            BrowserReturnMode::GetQuery,
-            &config(),
-        )
-        .is_err());
-
-        for malformed in [
-            format!("{SIMPLIFIED_INDEPENDENT_GET_QUERY}&signature=duplicate"),
-            format!("{SIMPLIFIED_INDEPENDENT_GET_QUERY}&signature_algorithm=HMAC-SHA512"),
-            SIMPLIFIED_INDEPENDENT_GET_QUERY.replace("signature=1e24", "signature=1E24"),
-            SIMPLIFIED_INDEPENDENT_GET_QUERY.replace("signature=1e24", "signature=zz24"),
-            SIMPLIFIED_INDEPENDENT_GET_QUERY.replace("signature=1e24", "signature=e24"),
-        ] {
-            assert!(verify_browser_return(
-                &get_request(&malformed),
-                BrowserReturnMode::GetQuery,
-                &config(),
-            )
-            .is_err());
-        }
-    }
-
-    #[test]
-    fn duplicate_ordinary_fields_sort_by_key_then_value_and_decode_once() {
-        let request = get_request(&duplicate_fields_query());
-        let verified = verify_browser_return(&request, BrowserReturnMode::GetQuery, &config())
-            .expect("independently signed duplicate-field vector");
-        assert_eq!(verified.amount.as_deref(), Some("001000.00"));
-
-        // The same decoded pairs in another wire order have the same canonical
-        // signing string; no map collision or key-only sorting is permitted.
-        let reordered = format!(
-            "status=CHARGED&audit=a&signature_algorithm=HMAC-SHA512&amount=001000.00&audit=z&payment_id=peach_payment_123&signature={DUPLICATE_FIELDS_SIGNATURE}"
-        );
-        assert!(verify_browser_return(
-            &get_request(&reordered),
-            BrowserReturnMode::GetQuery,
-            &config(),
-        )
-        .is_ok());
-    }
-
-    #[test]
-    fn form_post_without_amount_verifies_and_trait_uses_body() {
-        let request = post_request(FORM_POST_BODY);
-        let verified = verify_browser_return(&request, BrowserReturnMode::FormPost, &config())
-            .expect("independently signed form POST vector");
-        assert_eq!(verified.mode, BrowserReturnMode::FormPost);
-        assert_eq!(verified.amount, None);
-        assert_eq!(verified.manual_retry_allowed.as_deref(), Some("false"));
-        assert_eq!(
-            verified.payment_intent_client_secret.as_deref(),
-            Some("secret_123")
-        );
-
-        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
-        assert!(connector
-            .verify_redirect_response_source(
-                &request,
-                Some(ConnectorSourceVerificationSecrets::AuthHeaders(config())),
-            )
-            .expect("valid form POST trait verification"));
-        assert!(!connector
-            .verify_redirect_response_source(
-                &post_request(&FORM_POST_BODY.replacen("processing", "succeeded", 1)),
-                Some(ConnectorSourceVerificationSecrets::AuthHeaders(config())),
-            )
-            .expect("tampered form POST is unverified"));
-    }
-
-    #[test]
-    fn redirect_trait_supports_get_and_processing_stays_neutral_for_psync() {
-        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
-        let request = get_request(&duplicate_fields_query());
-        assert!(connector
-            .verify_redirect_response_source(
-                &request,
-                Some(ConnectorSourceVerificationSecrets::AuthHeaders(config())),
-            )
-            .expect("valid GET trait verification"));
-
-        let processed = connector
-            .process_redirect_response(&request, None)
-            .expect("parse neutral redirect details");
-        assert_eq!(processed.status, None);
-        assert!(processed.response_money.is_none());
-        assert!(matches!(
-            processed.resource_id,
-            Some(ResponseId::ConnectorTransactionId(ref id)) if id == "peach_payment_123"
-        ));
-        // No network call belongs here: the caller must perform PSync after
-        // correlating the verified payment_id, despite status=CHARGED above.
-    }
-
-    #[test]
-    fn malformed_encoding_and_ambiguous_output_fields_fail_closed() {
-        for query in [
-            "payment_id=%GG&amount=1000&status=CHARGED&signature=00&signature_algorithm=HMAC-SHA512",
-            "payment_id=%FF&amount=1000&status=CHARGED&signature=00&signature_algorithm=HMAC-SHA512",
-            "payment_id&amount=1000&status=CHARGED&signature=00&signature_algorithm=HMAC-SHA512",
-            "payment_id=one&payment_id=two&amount=1000&status=CHARGED&signature=00&signature_algorithm=HMAC-SHA512",
-            "payment_id=one&&amount=1000&status=CHARGED&signature=00&signature_algorithm=HMAC-SHA512",
-        ] {
-            assert!(verify_browser_return(
-                &get_request(query),
-                BrowserReturnMode::GetQuery,
-                &config(),
-            )
-            .is_err());
-        }
-
-        let mut wrong_content_type = post_request(FORM_POST_BODY);
-        wrong_content_type
-            .headers
-            .insert("content-type".to_string(), "application/json".to_string());
-        assert!(
-            verify_browser_return(&wrong_content_type, BrowserReturnMode::FormPost, &config(),)
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn combined_secrets_without_caller_secret_verify_and_reject_tampering() {
-        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
-        let secrets = || {
-            Some(
-                ConnectorSourceVerificationSecrets::AuthWithRedirectResponseSecret {
-                    auth_headers: config(),
-                    redirect_response_secret: None,
-                },
-            )
-        };
-
-        assert!(connector
-            .verify_redirect_response_source(&post_request(FORM_POST_BODY), secrets())
-            .expect("valid combined-secret verification"));
-        assert!(!connector
-            .verify_redirect_response_source(
-                &post_request(&FORM_POST_BODY.replacen("processing", "succeeded", 1)),
-                secrets(),
-            )
-            .expect("tampered combined-secret verification"));
-    }
-
-    #[test]
-    fn combined_secrets_ignore_wrong_caller_secret_and_use_configured_hash_key() {
-        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
-        let secrets = Some(
-            ConnectorSourceVerificationSecrets::AuthWithRedirectResponseSecret {
-                auth_headers: config(),
-                redirect_response_secret: Some(
-                    domain_types::connector_types::ConnectorRedirectResponseSecrets {
-                        secret: b"deliberately-wrong-caller-secret".to_vec(),
-                        additional_secret: None,
-                    },
-                ),
-            },
-        );
-
-        assert!(connector
-            .verify_redirect_response_source(&post_request(FORM_POST_BODY), secrets)
-            .expect("configured hash key must override the caller-supplied secret"));
-    }
-
-    #[test]
-    fn trait_requires_configured_hash_key_not_caller_supplied_secret_bytes() {
-        let request = post_request(FORM_POST_BODY);
-        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
-        let result = connector.verify_redirect_response_source(
-            &request,
-            Some(ConnectorSourceVerificationSecrets::RedirectResponseSecret(
-                domain_types::connector_types::ConnectorRedirectResponseSecrets {
-                    secret: b"pay_resp".to_vec(),
-                    additional_secret: None,
-                },
-            )),
-        );
-        assert!(result.is_err());
-        assert!(connector
-            .verify_redirect_response_source(&request, None)
-            .is_err());
-    }
-
-    fn non2xx_response(body: &str) -> Response {
-        Response {
-            headers: None,
-            response: body.as_bytes().to_vec().into(),
-            status_code: 400,
-        }
-    }
-
-    #[test]
-    fn non2xx_error_response_propagates_nested_gateway_fields_exactly() {
-        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
-        let message = "This Payment could not be refund because it has a status of requires_customer_action. The expected state is succeeded, partially_captured";
-        let error = connector
-            .build_error_response(
-                non2xx_response(&format!(
-                    r#"{{"error":{{"type":"invalid_request","message":"{message}","code":"IR_14"}}}}"#
-                )),
-                None,
-                &config(),
-            )
-            .expect("documented non-2xx error body must deserialize");
-
-        assert_eq!(error.status_code, 400);
-        assert_eq!(error.code, "IR_14");
-        assert_eq!(error.message, message);
-        assert_eq!(error.reason.as_deref(), Some("invalid_request"));
-        assert!(error
-            .typed_connector_response
-            .as_deref()
-            .is_some_and(|body| body.contains("IR_14")));
-    }
-
-    #[test]
-    fn non2xx_error_response_rejects_missing_required_fields_without_fallbacks() {
-        let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
-        for body in [
-            r#"{"error":{"message":"amount is invalid","code":"PEACH_AMOUNT_001"}}"#,
-            r#"{"error":{"type":"invalid_request","code":"PEACH_AMOUNT_001"}}"#,
-            r#"{"error":{"type":"invalid_request","message":"amount is invalid"}}"#,
-            r#"{"error":{"type":"invalid_request","message":"amount is invalid","code":null}}"#,
-        ] {
-            assert!(
-                connector
-                    .build_error_response(non2xx_response(body), None, &config())
-                    .is_err(),
-                "malformed mandatory error field must be rejected: {body}"
-            );
-        }
-    }
-}

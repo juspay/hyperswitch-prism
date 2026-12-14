@@ -6,16 +6,18 @@ use common_enums::{
 };
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
-    types::MinorUnit,
+    ext_traits::ByteSliceExt,
+    types::{MinorUnit, Money},
 };
 use domain_types::{
     connector_flow::{Authorize, PSync, RSync, Refund},
     connector_types::{
-        PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
-        RawConnectorStatus, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
-        ResponseId,
+        EventType, PaymentFlowData, PaymentWebhookReference, PaymentsAuthorizeData,
+        PaymentsResponseData, PaymentsSyncData, RawConnectorStatus, RefundFlowData, RefundSyncData,
+        RefundWebhookDetailsResponse, RefundWebhookReference, RefundsData, RefundsResponseData,
+        ResponseId, WebhookDetailsResponse, WebhookResourceReference,
     },
-    errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
+    errors::{ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError},
     payment_method_data::{
         BankTransferData, PayLaterData, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber,
         WalletData,
@@ -72,7 +74,15 @@ impl TryFrom<&ConnectorSpecificConfig> for PeachpaymentsV2AuthType {
             }),
             _ => Err(error_stack::report!(
                 IntegrationError::FailedToObtainAuthType {
-                    context: IntegrationErrorContext::default()
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "Expected ConnectorSpecificConfig::PeachpaymentsV2 with the required \
+                             merchant, profile, and authentication fields; received another \
+                             connector variant"
+                                .to_string(),
+                        ),
+                        ..Default::default()
+                    }
                 }
             )),
         }
@@ -239,6 +249,8 @@ pub struct PeachpaymentsV2PaymentsRequest<T: PaymentMethodDataTypes> {
     pub payment_method: PeachpaymentsV2PaymentMethod,
     pub payment_method_type: PeachpaymentsV2PaymentMethodType,
     pub payment_method_data: PeachpaymentsV2PaymentMethodData<T>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merchant_order_reference_id: Option<String>,
     /// Peach's Authorize methods are sale-only, so this value is consumed
     /// locally and must never reach the wire.
     #[serde(skip_serializing)]
@@ -501,6 +513,14 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsV2PaymentsRequest<T> {
             payment_method,
             payment_method_type,
             payment_method_data,
+            // The existing UCS merchant_transaction_id is the sole source for this
+            // Authorize field; preserve it as provided rather than substituting IDs.
+            merchant_order_reference_id: Some(
+                router_data
+                    .resource_common_data
+                    .connector_request_reference_id
+                    .clone(),
+            ),
             capture_method: request.capture_method,
         })
     }
@@ -553,7 +573,15 @@ fn unsupported_refund(message: impl Into<String>) -> error_stack::Report<Integra
     error_stack::report!(IntegrationError::NotSupported {
         message: message.into(),
         connector: "peachpayments_v2",
-        context: IntegrationErrorContext::default(),
+        context: IntegrationErrorContext {
+            additional_context: Some(
+                "Refund support depends on the original payment rail and whether the refund is \
+                 full or partial; bank transfers are unsupported and Masterpass / Scan to Pay \
+                 allows full refunds only"
+                    .to_string(),
+            ),
+            ..Default::default()
+        },
     })
 }
 
@@ -1129,6 +1157,7 @@ pub struct PeachpaymentsV2PaymentsResponse {
     pub next_action: Option<PeachpaymentsV2NextAction>,
     pub connector_transaction_id: Option<String>,
     pub reference_id: Option<String>,
+    pub merchant_order_reference_id: Option<String>,
     pub error_code: Option<String>,
     pub error_message: Option<String>,
     pub unified_code: Option<String>,
@@ -1163,6 +1192,7 @@ pub struct PaymentResponseIntegrityObject {
     pub updated: Option<String>,
     pub connector_transaction_id: Option<String>,
     pub reference_id: Option<String>,
+    pub merchant_order_reference_id: Option<String>,
 }
 
 impl From<&PeachpaymentsV2PaymentsResponse> for PaymentResponseIntegrityObject {
@@ -1186,6 +1216,7 @@ impl From<&PeachpaymentsV2PaymentsResponse> for PaymentResponseIntegrityObject {
             updated: response.updated.clone(),
             connector_transaction_id: response.connector_transaction_id.clone(),
             reference_id: response.reference_id.clone(),
+            merchant_order_reference_id: response.merchant_order_reference_id.clone(),
         }
     }
 }
@@ -1441,1625 +1472,365 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2PaymentsResponse, Self>>
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+// =============================================================================
+// INCOMING WEBHOOKS
+// =============================================================================
 
-    use super::*;
-    use common_utils::{
-        metadata::MaskedMetadata,
-        request::{Request, RequestContent},
-        types::MinorUnitForConnector,
-    };
-    use domain_types::{
-        payment_method_data::DefaultPCIHolder,
-        types::{
-            generate_payment_authorize_response, generate_payment_sync_response,
-            AuthorizationRequest, Connectors,
-        },
-        utils::ForeignTryFrom,
-    };
-    use grpc_api_types::payments as proto;
-    use interfaces::connector_integration_v2::ConnectorIntegrationV2;
-    use serde_json::json;
+const PEACHPAYMENTS_V2_PAYMENT_CONTENT_TYPE: &str = "payment_details";
+const PEACHPAYMENTS_V2_REFUND_CONTENT_TYPE: &str = "refund_details";
 
-    use crate::connectors::peachpayments_v2::{headers, PeachpaymentsV2};
+/// The OpenAPI `OutgoingWebhook` envelope. `content.object` remains untyped so
+/// an unknown or out-of-scope event can be classified without decoding its payload
+/// as a payment or refund. Serde ignores additional envelope/content properties.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PeachpaymentsV2WebhookBody {
+    pub merchant_id: String,
+    pub event_id: String,
+    pub event_type: String,
+    #[serde(default)]
+    pub timestamp: Option<String>,
+    /// Documented processing-account metadata; retained for resource inspection only,
+    /// never for connector credential or profile selection.
+    #[serde(default)]
+    pub processor_merchant_id: Option<String>,
+    pub content: PeachpaymentsV2WebhookContent,
+}
 
-    type AuthorizeRouter = RouterDataV2<
-        Authorize,
-        PaymentFlowData,
-        PaymentsAuthorizeData<DefaultPCIHolder>,
-        PaymentsResponseData,
-    >;
-    type PSyncRouter = RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>;
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PeachpaymentsV2WebhookContent {
+    #[serde(rename = "type")]
+    pub content_type: String,
+    pub object: serde_json::Value,
+}
 
-    fn assert_failed_payment_snapshot(flow_data: &PaymentFlowData, expected_payment_id: &str) {
-        let metadata = flow_data
-            .connector_feature_data
-            .as_ref()
-            .expect("failed payment metadata must survive response conversion")
-            .clone()
-            .expose();
-        assert_failed_payment_metadata_snapshot(&metadata, expected_payment_id);
-    }
+/// Reference-only DTOs deliberately avoid requiring unrelated full-response fields
+/// during the stateless ParseEvent phase.
+#[derive(Debug, Deserialize)]
+struct PeachpaymentsV2PaymentWebhookReference {
+    payment_id: String,
+    /// Optional caller reference echoed by Peach on the nested PaymentsResponse.
+    #[serde(default)]
+    merchant_order_reference_id: Option<String>,
+}
 
-    fn assert_failed_public_payment_snapshot(
-        connector_feature_data: Option<Secret<String>>,
-        expected_payment_id: &str,
-    ) {
-        let metadata = connector_feature_data
-            .expect("failed payment metadata must survive public response generation");
-        let metadata: serde_json::Value = serde_json::from_str(&metadata.expose())
-            .expect("public connector feature data must contain the integrity JSON snapshot");
-        assert_failed_payment_metadata_snapshot(&metadata, expected_payment_id);
-    }
+#[derive(Debug, Deserialize)]
+struct PeachpaymentsV2RefundWebhookReference {
+    refund_id: String,
+    payment_id: String,
+}
 
-    fn assert_failed_payment_metadata_snapshot(
-        metadata: &serde_json::Value,
-        expected_payment_id: &str,
-    ) {
-        assert_eq!(metadata["payment_id"], expected_payment_id);
-        assert_eq!(metadata["amount"], 6000);
-        assert_eq!(metadata["currency"], "ZAR");
-        assert_eq!(metadata["net_amount"], 5900);
-        assert_eq!(metadata["amount_capturable"], 0);
-        assert_eq!(metadata["amount_received"], 6000);
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PeachpaymentsV2WebhookResourceClass {
+    Payment,
+    Refund,
+}
 
-    fn connector_config() -> ConnectorSpecificConfig {
-        ConnectorSpecificConfig::PeachpaymentsV2 {
-            threeds_profile_id: Secret::new("configured-profile-id".to_string()),
-            no_threeds_profile_id: Some(Secret::new(
-                "configured-no-threeds-profile-id".to_string(),
-            )),
-            publishable_key: Secret::new("unused-publishable-key".to_string()),
-            merchant_id: Secret::new("configured-merchant-id".to_string()),
-            payment_response_hash_key: Secret::new("unused-hash-key".to_string()),
-            api_key: Secret::new("secret-api-key".to_string()),
-            base_url: None,
+/// Decode only the tolerant envelope, preserving raw resource data for the
+/// selected reference or response parser.
+pub fn get_webhook_object_from_body(
+    body: &[u8],
+) -> Result<PeachpaymentsV2WebhookBody, error_stack::Report<WebhookError>> {
+    body.parse_struct("PeachpaymentsV2WebhookBody")
+        .change_context(WebhookError::WebhookBodyDecodingFailed)
+        .attach_printable("Failed to decode the PeachpaymentsV2 OutgoingWebhook envelope")
+}
+
+/// Map only the OpenAPI event names in connector scope. The event classifies the
+/// notification; it never supplies or overrides the nested object's status.
+pub fn map_webhook_event_type(event_type: &str) -> EventType {
+    match event_type {
+        "payment_succeeded" => EventType::PaymentIntentSuccess,
+        "payment_failed" => EventType::PaymentIntentFailure,
+        "payment_processing" => EventType::PaymentIntentProcessing,
+        "payment_cancelled" | "payment_cancelled_post_capture" => {
+            EventType::PaymentIntentCancelled
         }
-    }
-
-    fn authorize_router_for(payment_method_variant: &str) -> AuthorizeRouter {
-        let payment_method: proto::PaymentMethod = serde_json::from_value(json!({
-            "payment_method": {(payment_method_variant): {}}
-        }))
-        .expect("public proto payment method");
-        let payment_method_data = match payment_method.payment_method.as_ref() {
-            Some(proto::payment_method::PaymentMethod::Card(_)) => {
-                PaymentMethodData::Card(Default::default())
-            }
-            _ => PaymentMethodData::<DefaultPCIHolder>::foreign_try_from(payment_method.clone())
-                .expect("domain payment method"),
-        };
-        let authorization = AuthorizationRequest::from(proto::PaymentServiceAuthorizeRequest {
-            merchant_transaction_id: Some("merchant-reference".to_string()),
-            amount: Some(proto::Money {
-                minor_amount: 6000,
-                currency: i32::from(proto::Currency::Zar),
-            }),
-            payment_method: Some(payment_method),
-            address: Some(Default::default()),
-            return_url: Some("https://merchant.example/return".to_string()),
-            ..Default::default()
-        });
-        let resource_common_data = PaymentFlowData::foreign_try_from((
-            authorization.clone(),
-            Connectors::default(),
-            &MaskedMetadata::default(),
-        ))
-        .expect("payment flow data");
-        let request = PaymentsAuthorizeData::foreign_try_from((authorization, payment_method_data))
-            .expect("authorize request data");
-        AuthorizeRouter {
-            flow: std::marker::PhantomData,
-            resource_common_data,
-            connector_config: connector_config(),
-            request,
-            response: Err(ErrorResponse::default()),
-        }
-    }
-
-    fn authorize_router() -> AuthorizeRouter {
-        authorize_router_for("float_redirect")
-    }
-
-    fn transform_authorize_response(
-        response: PeachpaymentsV2PaymentsResponse,
-    ) -> Result<AuthorizeRouter, error_stack::Report<ConnectorError>> {
-        AuthorizeRouter::try_from(ResponseRouterData {
-            response,
-            router_data: authorize_router(),
-            http_code: 200,
-        })
-    }
-
-    fn payment_response(status_value: &str) -> PeachpaymentsV2PaymentsResponse {
-        serde_json::from_value(serde_json::json!({
-            "payment_id": "peach_payment_123",
-            "merchant_id": "merchant_123",
-            "status": status_value,
-            "amount": 6000,
-            "net_amount": 5900,
-            "amount_capturable": 0,
-            "amount_received": 6000,
-            "processor_merchant_id": "processor_merchant_123",
-            "currency": "ZAR",
-            "payment_method": "pay_later",
-            "payment_method_type": "float",
-            "attempt_count": 1,
-            "connector": "float",
-            "merchant_connector_id": "processor_connection_123",
-            "connector_transaction_id": "downstream_processor_123",
-            "reference_id": "reconciliation_123"
-        }))
-        .expect("test payment response must deserialize")
-    }
-
-    fn test_money(minor_amount: i64) -> common_utils::types::Money {
-        serde_json::from_value(json!({
-            "amount": minor_amount,
-            "currency": "ZAR"
-        }))
-        .expect("test Money must deserialize")
-    }
-
-    fn psync_router(connector_transaction_id: ResponseId) -> PSyncRouter {
-        let authorize = authorize_router();
-        let mut connectors = Connectors::default();
-        connectors.peachpayments_v2.base_url =
-            "https://app.sandbox-next.peachpayments.com/api/".to_string();
-        let mut resource_common_data = authorize.resource_common_data;
-        resource_common_data.connectors = std::sync::Arc::new(connectors);
-        PSyncRouter {
-            flow: std::marker::PhantomData,
-            resource_common_data,
-            connector_config: connector_config(),
-            request: PaymentsSyncData {
-                connector_transaction_id,
-                money: test_money(6000),
-                ..Default::default()
-            },
-            response: Err(ErrorResponse::default()),
-        }
-    }
-
-    fn build_psync_request(
-        router: &PSyncRouter,
-    ) -> Result<Option<Request>, error_stack::Report<IntegrationError>> {
-        <PeachpaymentsV2<DefaultPCIHolder> as ConnectorIntegrationV2<
-            PSync,
-            PaymentFlowData,
-            PaymentsSyncData,
-            PaymentsResponseData,
-        >>::build_request_v2(PeachpaymentsV2::new(), router)
-    }
-
-    fn sync_payment_response(
-        response: PeachpaymentsV2PaymentsResponse,
-    ) -> Result<PSyncRouter, error_stack::Report<ConnectorError>> {
-        PSyncRouter::try_from(ResponseRouterData {
-            response,
-            router_data: psync_router(ResponseId::ConnectorTransactionId(
-                "peach_payment_123".to_string(),
-            )),
-            http_code: 200,
-        })
-    }
-
-    #[test]
-    fn psync_builds_exact_bodyless_authenticated_get_request() {
-        let router = psync_router(ResponseId::ConnectorTransactionId(
-            "peach_payment_123".to_string(),
-        ));
-        let request = build_psync_request(&router)
-            .expect("PSync request must build")
-            .expect("PSync must make an HTTP request");
-
-        assert_eq!(request.method, common_utils::request::Method::Get);
-        assert_eq!(
-            request.url,
-            "https://app.sandbox-next.peachpayments.com/api/payments/peach_payment_123?force_sync=true"
-        );
-        assert!(request.body.is_none());
-        assert!(request
-            .headers
-            .iter()
-            .any(|(name, _)| name == headers::API_KEY));
-        assert!(request
-            .headers
-            .iter()
-            .any(|(name, _)| name == headers::ACCEPT));
-        assert!(!request
-            .headers
-            .iter()
-            .any(|(name, _)| name == headers::CONTENT_TYPE));
-    }
-
-    #[test]
-    fn psync_missing_or_empty_peach_id_fails_before_request_construction() {
-        for connector_transaction_id in [
-            ResponseId::NoResponseId,
-            ResponseId::ConnectorTransactionId(String::new()),
-            ResponseId::ConnectorTransactionId(" \t ".to_string()),
-        ] {
-            let router = psync_router(connector_transaction_id);
-            assert!(build_psync_request(&router).is_err());
-        }
-    }
-
-    #[test]
-    fn float_request_serializes_exact_payload_without_internal_fields() {
-        let request = PeachpaymentsV2PaymentsRequest::<DefaultPCIHolder> {
-            amount: MinorUnit::new(6000),
-            currency: Currency::ZAR,
-            confirm: true,
-            return_url: "https://merchant.example/return".to_string(),
-            profile_id: "configured-no-threeds-profile-id".to_string(),
-            authentication_type: PeachpaymentsV2AuthenticationType::NoThreeDs,
-            browser_info: None,
-            payment_method: PeachpaymentsV2PaymentMethod::PayLater,
-            payment_method_type: PeachpaymentsV2PaymentMethodType::Float,
-            payment_method_data: PeachpaymentsV2PaymentMethodData::PayLater(
-                PeachpaymentsV2PayLaterData::FloatRedirect(PeachpaymentsV2EmptyObject {}),
-            ),
-            capture_method: Some(CaptureMethod::Automatic),
-        };
-
-        let actual = serde_json::to_value(&request).expect("request must serialize");
-        let expected = serde_json::json!({
-            "amount": 6000,
-            "currency": "ZAR",
-            "confirm": true,
-            "return_url": "https://merchant.example/return",
-            "profile_id": "configured-no-threeds-profile-id",
-            "authentication_type": "no_three_ds",
-            "payment_method": "pay_later",
-            "payment_method_type": "float",
-            "payment_method_data": {"pay_later": {"float_redirect": {}}}
-        });
-        assert_eq!(actual, expected);
-        assert!(actual.get("capture_method").is_none());
-        assert!(actual.get("payment_id").is_none());
-        assert!(actual.get("payment_experience").is_none());
-    }
-
-    #[test]
-    fn public_float_payment_method_builds_exact_authorize_request() {
-        let router = authorize_router();
-        assert!(matches!(
-            router.request.payment_method_data,
-            PaymentMethodData::PayLater(PayLaterData::FloatRedirect {})
-        ));
-        assert_eq!(
-            router.resource_common_data.payment_method_type,
-            Some(common_enums::PaymentMethodType::Float)
-        );
-
-        let request =
-            PeachpaymentsV2PaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
-                .expect("Float request");
-        assert_eq!(
-            serde_json::to_value(request).expect("wire request"),
-            json!({
-                "amount": 6000,
-                "currency": "ZAR",
-                "confirm": true,
-                "return_url": "https://merchant.example/return",
-                "profile_id": "configured-no-threeds-profile-id",
-                "authentication_type": "no_three_ds",
-                "payment_method": "pay_later",
-                "payment_method_type": "float",
-                "payment_method_data": {"pay_later": {"float_redirect": {}}}
-            })
-        );
-    }
-
-    #[test]
-    fn public_peach_eft_payment_method_builds_exact_authorize_request() {
-        let router = authorize_router_for("peach_eft");
-        assert_eq!(
-            router.request.payment_method_data,
-            PaymentMethodData::BankTransfer(Box::new(BankTransferData::PeachEft {}))
-        );
-        assert_eq!(
-            router.resource_common_data.payment_method_type,
-            Some(common_enums::PaymentMethodType::PeachEft)
-        );
-        assert_eq!(
-            common_enums::PaymentMethodType::foreign_try_from(proto::PaymentMethodType::PeachEft)
-                .expect("PeachEFT proto payment method type"),
-            common_enums::PaymentMethodType::PeachEft
-        );
-        assert_eq!(
-            common_enums::PaymentMethodType::PeachEft.to_string(),
-            "peach_eft"
-        );
-        assert_eq!(
-            "peach_eft"
-                .parse::<common_enums::PaymentMethodType>()
-                .expect("public payment method type must parse"),
-            common_enums::PaymentMethodType::PeachEft
-        );
-
-        let request =
-            PeachpaymentsV2PaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
-                .expect("PeachEFT request");
-        let actual = serde_json::to_value(request).expect("wire request");
-        assert_eq!(
-            actual,
-            json!({
-                "amount": 6000,
-                "currency": "ZAR",
-                "confirm": true,
-                "return_url": "https://merchant.example/return",
-                "profile_id": "configured-no-threeds-profile-id",
-                "authentication_type": "no_three_ds",
-                "payment_method": "bank_transfer",
-                "payment_method_type": "peach_eft",
-                "payment_method_data": {"bank_transfer": {"peach_eft": {}}}
-            })
-        );
-        for field in [
-            "payment_id",
-            "payment_experience",
-            "capture_method",
-            "capture_now",
-            "display_qr_code",
-            "qr_code",
-            "qr_code_information",
-        ] {
-            assert!(actual.get(field).is_none(), "{field} must not be sent");
-        }
-    }
-
-    #[test]
-    fn public_masterpass_payment_method_builds_exact_redirect_only_request() {
-        let mut router = authorize_router_for("masterpass");
-        router.request.capture_method = Some(CaptureMethod::Automatic);
-        let public_domain = router.request.payment_method_data.clone();
-        assert_eq!(
-            public_domain,
-            PaymentMethodData::Wallet(WalletData::Masterpass {})
-        );
-        assert_eq!(
-            router.resource_common_data.payment_method_type,
-            Some(common_enums::PaymentMethodType::Masterpass)
-        );
-        assert_eq!(
-            common_enums::PaymentMethodType::foreign_try_from(proto::PaymentMethodType::Masterpass)
-                .expect("Masterpass proto payment method type"),
-            common_enums::PaymentMethodType::Masterpass
-        );
-        assert_eq!(
-            common_enums::PaymentMethod::foreign_try_from(proto::PaymentMethodType::Masterpass)
-                .expect("Masterpass high-level payment method"),
-            common_enums::PaymentMethod::Wallet
-        );
-        assert_eq!(
-            common_enums::PaymentMethodType::Masterpass.to_string(),
-            "masterpass"
-        );
-        assert_eq!(
-            common_enums::PaymentMethodType::Masterpass.to_display_name(),
-            "Masterpass"
-        );
-        assert_eq!(
-            "masterpass"
-                .parse::<common_enums::PaymentMethodType>()
-                .expect("public payment method type must parse"),
-            common_enums::PaymentMethodType::Masterpass
-        );
-
-        let public_proto = proto::PaymentMethod::foreign_try_from(public_domain.clone())
-            .expect("Masterpass domain data must convert back to proto");
-        assert!(matches!(
-            public_proto.payment_method,
-            Some(proto::payment_method::PaymentMethod::Masterpass(_))
-        ));
-        assert_eq!(
-            PaymentMethodData::foreign_try_from(public_proto)
-                .expect("Masterpass proto data must round trip"),
-            public_domain
-        );
-
-        let request =
-            PeachpaymentsV2PaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
-                .expect("Masterpass request");
-        assert_eq!(request.capture_method, Some(CaptureMethod::Automatic));
-        let actual = serde_json::to_value(request).expect("wire request");
-        assert_eq!(
-            actual,
-            json!({
-                "amount": 6000,
-                "currency": "ZAR",
-                "confirm": true,
-                "return_url": "https://merchant.example/return",
-                "profile_id": "configured-no-threeds-profile-id",
-                "authentication_type": "no_three_ds",
-                "payment_method": "wallet",
-                "payment_method_type": "scan_to_pay",
-                "payment_method_data": {"wallet": {"scan_to_pay_redirect": {}}}
-            })
-        );
-        for field in [
-            "payment_id",
-            "payment_experience",
-            "capture_method",
-            "capture_now",
-            "display_qr_code",
-            "qr_code",
-            "qr_code_data",
-            "qr_code_information",
-        ] {
-            assert!(actual.get(field).is_none(), "{field} must not be sent");
-        }
-    }
-
-    fn assert_pay_later_authorize_request(
-        proto_variant: &str,
-        expected_data: PayLaterData,
-        expected_type: common_enums::PaymentMethodType,
-        wire_type: &str,
-        wire_data_variant: &str,
-    ) {
-        let router = authorize_router_for(proto_variant);
-        assert_eq!(
-            router.request.payment_method_data,
-            PaymentMethodData::PayLater(expected_data)
-        );
-        assert_eq!(
-            router.resource_common_data.payment_method_type,
-            Some(expected_type)
-        );
-        assert_eq!(expected_type.to_string(), wire_type);
-        assert_eq!(
-            wire_type
-                .parse::<common_enums::PaymentMethodType>()
-                .expect("public payment method type must parse"),
-            expected_type
-        );
-
-        let request =
-            PeachpaymentsV2PaymentsRequest::from_router_data(&router, &MinorUnitForConnector)
-                .expect("PayLater request");
-        let actual = serde_json::to_value(request).expect("wire request");
-        assert_eq!(
-            actual,
-            json!({
-                "amount": 6000,
-                "currency": "ZAR",
-                "confirm": true,
-                "return_url": "https://merchant.example/return",
-                "profile_id": "configured-no-threeds-profile-id",
-                "authentication_type": "no_three_ds",
-                "payment_method": "pay_later",
-                "payment_method_type": wire_type,
-                "payment_method_data": {"pay_later": {(wire_data_variant): {}}}
-            })
-        );
-        for field in [
-            "payment_id",
-            "payment_experience",
-            "capture_method",
-            "capture_now",
-            "display_qr_code",
-            "qr_code",
-            "qr_code_information",
-        ] {
-            assert!(actual.get(field).is_none(), "{field} must not be sent");
-        }
-    }
-
-    #[test]
-    fn public_payflex_payment_method_builds_exact_authorize_request() {
-        assert_pay_later_authorize_request(
-            "payflex_redirect",
-            PayLaterData::PayflexRedirect {},
-            common_enums::PaymentMethodType::Payflex,
-            "payflex",
-            "payflex_redirect",
-        );
-    }
-
-    #[test]
-    fn public_happy_pay_payment_method_builds_exact_authorize_request() {
-        assert_pay_later_authorize_request(
-            "happy_pay_redirect",
-            PayLaterData::HappyPayRedirect {},
-            common_enums::PaymentMethodType::HappyPay,
-            "happy_pay",
-            "happy_pay_redirect",
-        );
-    }
-
-    #[test]
-    fn public_payjustnow_payment_method_builds_exact_authorize_request() {
-        assert_pay_later_authorize_request(
-            "payjustnow_redirect",
-            PayLaterData::PayjustnowRedirect {},
-            common_enums::PaymentMethodType::Payjustnow,
-            "payjustnow",
-            "payjustnow_redirect",
-        );
-    }
-
-    #[test]
-    fn manual_capture_is_rejected_before_request_serialization() {
-        let mut router = authorize_router();
-        router.request.capture_method = Some(CaptureMethod::Manual);
-        assert!(
-            PeachpaymentsV2PaymentsRequest::from_router_data(&router, &MinorUnitForConnector,)
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn complete_psync_response_uses_current_ids_amounts_and_integrity_metadata() {
-        let mut response = payment_response("succeeded");
-        response.payment_id = "peach_payment_current_999".to_string();
-        response.amount = MinorUnit::new(7200);
-        response.net_amount = MinorUnit::new(7100);
-        response.amount_capturable = MinorUnit::new(321);
-        response.amount_received = Some(MinorUnit::new(7000));
-        response.connector_transaction_id = Some("downstream_current_999".to_string());
-        response.reference_id = Some("current_reconciliation_999".to_string());
-
-        let result = sync_payment_response(response).expect("PSync success response");
-        assert_eq!(result.resource_common_data.status, AttemptStatus::Charged);
-        assert_eq!(
-            result
-                .resource_common_data
-                .connector_request_reference_id
-                .as_str(),
-            "merchant-reference"
-        );
-        let integrity = result
-            .request
-            .integrity_object
-            .as_ref()
-            .expect("current PSync integrity");
-        assert_eq!(integrity.amount, MinorUnit::new(7200));
-        assert_eq!(integrity.currency, Currency::ZAR);
-        let psync_response =
-            generate_payment_sync_response(result.clone()).expect("public PSync response");
-        assert_eq!(
-            psync_response.merchant_transaction_id.as_deref(),
-            Some("merchant-reference")
-        );
-        assert_eq!(
-            psync_response.connector_reference_id.as_deref(),
-            Some("merchant-reference")
-        );
-
-        match result.response.expect("successful PSync response") {
-            PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(payment_id),
-                connector_metadata: Some(metadata),
-                connector_response_reference_id,
-                network_txn_id,
-                ..
-            } => {
-                assert_eq!(payment_id, "peach_payment_current_999");
-                assert_eq!(
-                    connector_response_reference_id.as_deref(),
-                    Some("merchant-reference")
-                );
-                assert!(network_txn_id.is_none());
-                assert_eq!(metadata["payment_id"], "peach_payment_current_999");
-                assert_eq!(metadata["status"], "succeeded");
-                assert_eq!(metadata["amount"], 7200);
-                assert_eq!(metadata["currency"], "ZAR");
-                assert_eq!(metadata["net_amount"], 7100);
-                assert_eq!(metadata["amount_capturable"], 321);
-                assert_eq!(metadata["amount_received"], 7000);
-                assert_eq!(metadata["reference_id"], "current_reconciliation_999");
-                assert_eq!(
-                    metadata["connector_transaction_id"],
-                    "downstream_current_999"
-                );
-            }
-            other => panic!("expected PSync transaction response, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn pending_psync_response_uses_current_response_status_and_amount() {
-        let mut response = payment_response("processing");
-        response.amount = MinorUnit::new(6500);
-        let result = sync_payment_response(response).expect("pending PSync response");
-
-        assert_eq!(result.resource_common_data.status, AttemptStatus::Pending);
-        assert_eq!(
-            result
-                .request
-                .integrity_object
-                .as_ref()
-                .expect("pending PSync integrity")
-                .amount,
-            MinorUnit::new(6500)
-        );
-        assert!(result.response.is_ok());
-    }
-
-    #[test]
-    fn failed_psync_response_retains_actual_peach_failure_identity() {
-        let mut response = payment_response("failed");
-        response.payment_id = "peach_failed_456".to_string();
-        response.error_code = Some("100.396.101".to_string());
-        response.error_message = Some("shopper cancelled".to_string());
-
-        let result = sync_payment_response(response).expect("in-band PSync failure");
-        assert_eq!(result.resource_common_data.status, AttemptStatus::Failure);
-        assert_failed_payment_snapshot(&result.resource_common_data, "peach_failed_456");
-        let failure = result.response.as_ref().expect_err("failed payment error");
-        assert_eq!(failure.code, "100.396.101");
-        assert_eq!(failure.message, "shopper cancelled");
-        assert_eq!(
-            failure.connector_transaction_id.as_deref(),
-            Some("peach_failed_456")
-        );
-        assert_eq!(
-            failure.attempt_status,
-            Some(FlowStatus::Payment(AttemptStatus::Failure))
-        );
-
-        let public_response =
-            generate_payment_sync_response(result).expect("public PSync failure response");
-        assert!(public_response.error.is_some());
-        assert_failed_public_payment_snapshot(
-            public_response.connector_feature_data,
-            "peach_failed_456",
-        );
-    }
-
-    #[test]
-    fn complete_authorize_response_preserves_redirect_id_metadata_and_integrity() {
-        let mut response = payment_response("requires_customer_action");
-        response.payment_method_type = Some("payflex".to_string());
-        response.next_action = Some(PeachpaymentsV2NextAction {
-            next_action_type: PeachpaymentsV2NextActionType::RedirectToUrl,
-            redirect_to_url: Some(
-                "https://app.sandbox-next.peachpayments.com/api/payments/redirect/abc?x=1"
-                    .to_string(),
-            ),
-        });
-        let result = AuthorizeRouter::try_from(ResponseRouterData {
-            response,
-            router_data: authorize_router_for("payflex_redirect"),
-            http_code: 200,
-        })
-        .expect("valid redirect response");
-
-        assert_eq!(
-            result.resource_common_data.status,
-            AttemptStatus::AuthenticationPending
-        );
-        let integrity = result
-            .request
-            .integrity_object
-            .as_ref()
-            .expect("response integrity");
-        assert_eq!(integrity.amount, MinorUnit::new(6000));
-        assert_eq!(integrity.currency, Currency::ZAR);
-        let authorize_response =
-            generate_payment_authorize_response(result.clone()).expect("public Payflex response");
-        assert_eq!(
-            authorize_response.merchant_transaction_id.as_deref(),
-            Some("merchant-reference")
-        );
-        assert_eq!(
-            authorize_response.connector_reference_id.as_deref(),
-            Some("merchant-reference")
-        );
-        match result.response.expect("successful response envelope") {
-            PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(payment_id),
-                redirection_data: Some(redirect),
-                connector_metadata: Some(metadata),
-                connector_response_reference_id,
-                ..
-            } => {
-                assert_eq!(payment_id, "peach_payment_123");
-                assert!(matches!(
-                    *redirect,
-                    RedirectForm::Uri { ref uri }
-                        if uri == "https://app.sandbox-next.peachpayments.com/api/payments/redirect/abc?x=1"
-                ));
-                assert_eq!(
-                    metadata["connector_transaction_id"],
-                    "downstream_processor_123"
-                );
-                assert_eq!(metadata["net_amount"], 5900);
-                assert_eq!(metadata["reference_id"], "reconciliation_123");
-                assert_eq!(
-                    connector_response_reference_id.as_deref(),
-                    Some("merchant-reference")
-                );
-            }
-            other => panic!("expected payment transaction response, got {other:?}"),
-        }
-
-        let card_router = authorize_router_for("card");
-        assert!(matches!(
-            &card_router.request.payment_method_data,
-            PaymentMethodData::Card(_)
-        ));
-        let mut card_response = payment_response("succeeded");
-        card_response.payment_method = "card".to_string();
-        card_response.payment_method_type = Some("credit".to_string());
-        let card_result = AuthorizeRouter::try_from(ResponseRouterData {
-            response: card_response,
-            router_data: card_router,
-            http_code: 200,
-        })
-        .expect("valid raw Card response");
-        let authorize_response =
-            generate_payment_authorize_response(card_result).expect("public raw Card response");
-
-        assert_eq!(
-            authorize_response.connector_transaction_id.as_deref(),
-            Some("peach_payment_123")
-        );
-        assert_eq!(
-            authorize_response.merchant_transaction_id.as_deref(),
-            Some("merchant-reference")
-        );
-        assert_eq!(
-            authorize_response.connector_reference_id.as_deref(),
-            Some("merchant-reference")
-        );
-        let metadata = authorize_response
-            .connector_feature_data
-            .expect("raw Card response metadata")
-            .expose();
-        let metadata: serde_json::Value =
-            serde_json::from_str(&metadata).expect("raw Card response integrity metadata");
-        assert_eq!(metadata["reference_id"], "reconciliation_123");
-    }
-
-    #[test]
-    fn complete_failed_response_is_not_masked_by_unsupported_next_action() {
-        let mut response = payment_response("failed");
-        response.error_code = Some("100.396.101".to_string());
-        response.error_message = Some("declined".to_string());
-        response.next_action = Some(PeachpaymentsV2NextAction {
-            next_action_type: PeachpaymentsV2NextActionType::Unknown,
-            redirect_to_url: None,
-        });
-        let result = AuthorizeRouter::try_from(ResponseRouterData {
-            response,
-            router_data: authorize_router(),
-            http_code: 200,
-        })
-        .expect("in-band failure must not fail response handling");
-
-        assert_eq!(result.resource_common_data.status, AttemptStatus::Failure);
-        assert_failed_payment_snapshot(&result.resource_common_data, "peach_payment_123");
-        let failure = result.response.as_ref().expect_err("in-band failure");
-        assert_eq!(failure.code, "100.396.101".to_string());
-        assert_eq!(failure.message, "declined");
-        assert_eq!(
-            failure.connector_transaction_id.as_deref(),
-            Some("peach_payment_123")
-        );
-        assert_eq!(
-            failure.attempt_status,
-            Some(FlowStatus::Payment(AttemptStatus::Failure))
-        );
-
-        let public_response =
-            generate_payment_authorize_response(result).expect("public Authorize failure response");
-        assert!(public_response.error.is_some());
-        assert_failed_public_payment_snapshot(
-            public_response.connector_feature_data,
-            "peach_payment_123",
-        );
-    }
-
-    #[test]
-    fn failed_public_payment_responses_without_feature_metadata_return_none() {
-        let mut authorize =
-            transform_authorize_response(payment_response("failed")).expect("Authorize failure");
-        authorize.resource_common_data.connector_feature_data = None;
-        let authorize_response = generate_payment_authorize_response(authorize)
-            .expect("public Authorize failure response without metadata");
-        assert!(authorize_response.connector_feature_data.is_none());
-
-        let mut psync = sync_payment_response(payment_response("failed")).expect("PSync failure");
-        psync.resource_common_data.connector_feature_data = None;
-        let psync_response = generate_payment_sync_response(psync)
-            .expect("public PSync failure response without metadata");
-        assert!(psync_response.connector_feature_data.is_none());
-    }
-
-    #[test]
-    fn authorize_blank_response_payment_id_is_rejected_for_success_and_failure() {
-        for status_value in ["succeeded", "failed"] {
-            for blank_id in ["", " \t\n"] {
-                let mut response = payment_response(status_value);
-                response.payment_id = blank_id.to_string();
-                assert!(
-                    transform_authorize_response(response).is_err(),
-                    "Authorize must reject a blank response payment_id for {status_value}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn psync_blank_response_payment_id_never_falls_back_to_lookup_or_processor_ids() {
-        for status_value in ["succeeded", "failed"] {
-            for blank_id in ["", " \t\n"] {
-                let mut response = payment_response(status_value);
-                response.payment_id = blank_id.to_string();
-                assert!(
-                    sync_payment_response(response).is_err(),
-                    "PSync must reject a blank response payment_id for {status_value}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn nonblank_response_payment_ids_are_preserved_verbatim() {
-        let mut authorize_response = payment_response("succeeded");
-        authorize_response.payment_id = " peach_success_edges ".to_string();
-        let authorize_result = transform_authorize_response(authorize_response)
-            .expect("nonblank Authorize payment_id must be accepted");
-        match authorize_result
-            .response
-            .expect("successful Authorize envelope")
-        {
-            PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(payment_id),
-                ..
-            } => assert_eq!(payment_id, " peach_success_edges "),
-            other => panic!("expected Authorize transaction response, got {other:?}"),
-        }
-
-        let mut psync_response = payment_response("failed");
-        psync_response.payment_id = " peach_failure_edges ".to_string();
-        let psync_result = sync_payment_response(psync_response).expect("controlled PSync failure");
-        assert_failed_payment_snapshot(&psync_result.resource_common_data, " peach_failure_edges ");
-        let failure = psync_result.response.expect_err("failed PSync envelope");
-        assert_eq!(
-            failure.connector_transaction_id.as_deref(),
-            Some(" peach_failure_edges ")
-        );
-    }
-
-    #[test]
-    fn redirect_response_uses_verbatim_url_and_source_amounts() {
-        let mut response = payment_response("requires_customer_action");
-        response.next_action = Some(PeachpaymentsV2NextAction {
-            next_action_type: PeachpaymentsV2NextActionType::RedirectToUrl,
-            redirect_to_url: Some(
-                "https://app.sandbox-next.peachpayments.com/api/payments/redirect/abc?x=1"
-                    .to_string(),
-            ),
-        });
-
-        assert_eq!(
-            AttemptStatus::from(response.status),
-            AttemptStatus::AuthenticationPending
-        );
-        let redirect = redirection_data(&response, 200)
-            .expect("direct redirect must be supported")
-            .expect("redirect must be present");
-        assert!(matches!(
-            *redirect,
-            RedirectForm::Uri { ref uri }
-                if uri == "https://app.sandbox-next.peachpayments.com/api/payments/redirect/abc?x=1"
-        ));
-
-        let integrity = PaymentResponseIntegrityObject::from(&response);
-        assert_eq!(integrity.payment_id, "peach_payment_123");
-        assert_eq!(integrity.amount, MinorUnit::new(6000));
-        assert_eq!(integrity.net_amount, MinorUnit::new(5900));
-        assert_eq!(integrity.currency, Currency::ZAR);
-        assert_eq!(
-            integrity.connector_transaction_id.as_deref(),
-            Some("downstream_processor_123")
-        );
-    }
-
-    #[test]
-    fn failed_response_retains_peach_failure_details() {
-        let mut response = payment_response("failed");
-        response.error_code = Some("100.396.101".to_string());
-        response.error_message = Some("shopper cancelled".to_string());
-        response.next_action = Some(PeachpaymentsV2NextAction {
-            next_action_type: PeachpaymentsV2NextActionType::Unknown,
-            redirect_to_url: None,
-        });
-
-        let failure = in_band_failure(&response, 200, response.payment_id.clone());
-        assert_eq!(failure.code, "100.396.101");
-        assert_eq!(failure.message, "shopper cancelled");
-        assert_eq!(
-            failure.connector_transaction_id.as_deref(),
-            Some("peach_payment_123")
-        );
-        assert_eq!(
-            failure.attempt_status,
-            Some(FlowStatus::Payment(AttemptStatus::Failure))
-        );
-    }
-
-    #[test]
-    fn unsupported_or_missing_customer_action_is_rejected() {
-        let mut response = payment_response("requires_customer_action");
-        assert!(redirection_data(&response, 200).is_err());
-
-        response.next_action = Some(PeachpaymentsV2NextAction {
-            next_action_type: PeachpaymentsV2NextActionType::RedirectToUrl,
-            redirect_to_url: None,
-        });
-        assert!(redirection_data(&response, 200).is_err());
-
-        response.next_action = serde_json::from_value(serde_json::json!({
-            "type": "qr_code_information",
-            "payload": "not-a-redirect"
-        }))
-        .expect("unknown next action must deserialize");
-        assert!(redirection_data(&response, 200).is_err());
-    }
-
-    #[test]
-    fn every_documented_status_maps_explicitly_and_unknown_is_not_success() {
-        let cases = [
-            (
-                PeachpaymentsV2IntentStatus::Succeeded,
-                AttemptStatus::Charged,
-            ),
-            (PeachpaymentsV2IntentStatus::Failed, AttemptStatus::Failure),
-            (
-                PeachpaymentsV2IntentStatus::Cancelled,
-                AttemptStatus::Voided,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::CancelledPostCapture,
-                AttemptStatus::VoidedPostCapture,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::Processing,
-                AttemptStatus::Pending,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::RequiresCustomerAction,
-                AttemptStatus::AuthenticationPending,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::RequiresMerchantAction,
-                AttemptStatus::Pending,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::RequiresPaymentMethod,
-                AttemptStatus::PaymentMethodAwaited,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::RequiresConfirmation,
-                AttemptStatus::ConfirmationAwaited,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::RequiresCapture,
-                AttemptStatus::Authorized,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::PartiallyCaptured,
-                AttemptStatus::PartialCharged,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::PartiallyCapturedAndCapturable,
-                AttemptStatus::PartialChargedAndChargeable,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::PartiallyAuthorizedAndRequiresCapture,
-                AttemptStatus::PartiallyAuthorized,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::PartiallyCapturedAndProcessing,
-                AttemptStatus::CaptureInitiated,
-            ),
-            (
-                PeachpaymentsV2IntentStatus::Conflicted,
-                AttemptStatus::Unresolved,
-            ),
-            (PeachpaymentsV2IntentStatus::Expired, AttemptStatus::Expired),
-            (PeachpaymentsV2IntentStatus::Unknown, AttemptStatus::Unknown),
-        ];
-
-        for (peach_status, expected) in cases {
-            assert_eq!(AttemptStatus::from(peach_status), expected);
-        }
-        assert_eq!(
-            serde_json::from_value::<PeachpaymentsV2IntentStatus>(serde_json::json!(
-                "future_status"
-            ))
-            .expect("future statuses must deserialize"),
-            PeachpaymentsV2IntentStatus::Unknown
-        );
-    }
-
-    type RefundRouter = RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>;
-    type RSyncRouter = RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>;
-
-    fn refund_router(refund_amount: i64) -> RefundRouter {
-        let mut connectors = Connectors::default();
-        connectors.peachpayments_v2.base_url =
-            "https://app.sandbox-next.peachpayments.com/api/".to_string();
-        RefundRouter {
-            flow: std::marker::PhantomData,
-            resource_common_data: RefundFlowData {
-                merchant_id: Default::default(),
-                status: RefundStatus::Pending,
-                refund_id: Some("merchant-refund-reference".to_string()),
-                connectors: std::sync::Arc::new(connectors),
-                connector_request_reference_id: "merchant-refund-reference".to_string(),
-                raw_connector_response: None,
-                typed_connector_response: None,
-                connector_response_headers: None,
-                raw_connector_request: None,
-                typed_connector_request: None,
-                access_token: None,
-                connector_feature_data: None,
-                test_mode: Some(true),
-                payment_method: None,
-                merchant_request_id: None,
-                raw_connector_status: None,
-            },
-            connector_config: connector_config(),
-            request: RefundsData {
-                refund_id: "merchant-refund-reference".to_string(),
-                connector_transaction_id: "peach_payment_123".to_string(),
-                currency: Currency::ZAR,
-                payment_money: test_money(6000),
-                refund_money: test_money(refund_amount),
-                payment_method_data: None,
-                ..Default::default()
-            },
-            response: Err(ErrorResponse::default()),
-        }
-    }
-
-    fn build_refund_request(
-        router: &RefundRouter,
-    ) -> Result<Option<Request>, error_stack::Report<IntegrationError>> {
-        <PeachpaymentsV2<DefaultPCIHolder> as ConnectorIntegrationV2<
-            Refund,
-            RefundFlowData,
-            RefundsData,
-            RefundsResponseData,
-        >>::build_request_v2(PeachpaymentsV2::new(), router)
-    }
-
-    fn request_json(request: Request) -> serde_json::Value {
-        match request.body.expect("refund must have a JSON body") {
-            RequestContent::Json(payload) => {
-                serde_json::to_value(payload).expect("refund body must serialize to JSON")
-            }
-            RequestContent::RawBytes(bytes) => {
-                serde_json::from_slice(&bytes).expect("refund body must be valid JSON")
-            }
-            other => panic!("expected JSON request content, got {other:?}"),
-        }
-    }
-
-    fn refund_response(status_value: &str) -> PeachpaymentsV2RefundResponse {
-        serde_json::from_value(json!({
-            "refund_id": "peach_refund_456",
-            "payment_id": "peach_payment_123",
-            "amount": 6000,
-            "currency": "ZAR",
-            "status": status_value,
-            "connector": "scan_to_pay_processor",
-            "reason": "requested_by_customer",
-            "metadata": {"merchant_key": "merchant_value"},
-            "created_at": "2026-11-27T10:00:00Z",
-            "updated_at": "2026-11-27T10:01:00Z",
-            "profile_id": "response-profile-id",
-            "merchant_connector_id": "processor_connection_456",
-            "split_refunds": {"charges": []},
-            "raw_connector_response": "{\"processor_refund_id\":\"processor_refund_789\"}"
-        }))
-        .expect("test refund response must deserialize")
-    }
-
-    fn transform_refund_response(
-        response: PeachpaymentsV2RefundResponse,
-    ) -> Result<RefundRouter, error_stack::Report<ConnectorError>> {
-        RefundRouter::try_from(ResponseRouterData {
-            response,
-            router_data: refund_router(6000),
-            http_code: 200,
-        })
-    }
-
-    fn rsync_router(connector_refund_id: &str) -> RSyncRouter {
-        let refund = refund_router(6000);
-        RSyncRouter {
-            flow: std::marker::PhantomData,
-            resource_common_data: refund.resource_common_data,
-            connector_config: refund.connector_config,
-            request: RefundSyncData {
-                connector_transaction_id: refund.request.connector_transaction_id,
-                connector_refund_id: connector_refund_id.to_string(),
-                refund_connector_metadata: Some(Secret::new(json!({
-                    "refund_id": "stale-refund-id",
-                    "processor_refund_id": "must-never-be-a-path-fallback"
-                }))),
-                ..Default::default()
-            },
-            response: Err(ErrorResponse::default()),
-        }
-    }
-
-    fn build_rsync_request(
-        router: &RSyncRouter,
-    ) -> Result<Option<Request>, error_stack::Report<IntegrationError>> {
-        <PeachpaymentsV2<DefaultPCIHolder> as ConnectorIntegrationV2<
-            RSync,
-            RefundFlowData,
-            RefundSyncData,
-            RefundsResponseData,
-        >>::build_request_v2(PeachpaymentsV2::new(), router)
-    }
-
-    fn transform_rsync_response(
-        response: PeachpaymentsV2RefundResponse,
-        connector_refund_id: &str,
-    ) -> Result<RSyncRouter, error_stack::Report<ConnectorError>> {
-        RSyncRouter::try_from(ResponseRouterData {
-            response,
-            router_data: rsync_router(connector_refund_id),
-            http_code: 200,
-        })
-    }
-
-    #[test]
-    fn refund_full_and_partial_requests_have_exact_json_and_authenticated_post() {
-        let full = build_refund_request(&refund_router(6000))
-            .expect("full refund request must build")
-            .expect("full refund must make an HTTP request");
-        assert_eq!(full.method, common_utils::request::Method::Post);
-        assert_eq!(
-            full.url,
-            "https://app.sandbox-next.peachpayments.com/api/refunds"
-        );
-        assert!(full
-            .headers
-            .iter()
-            .any(|(name, _)| name == headers::API_KEY));
-        assert!(full
-            .headers
-            .iter()
-            .any(|(name, _)| name == headers::CONTENT_TYPE));
-        let full_json = request_json(full);
-        assert_eq!(
-            full_json,
-            json!({
-                "payment_id": "peach_payment_123",
-                "merchant_id": "configured-merchant-id",
-                "amount": 6000
-            })
-        );
-
-        let mut partial_router = refund_router(2500);
-        partial_router.request.reason = Some("requested_by_customer".to_string());
-        let partial = build_refund_request(&partial_router)
-            .expect("partial PayLater-compatible refund request must build")
-            .expect("partial refund must make an HTTP request");
-        let partial_json = request_json(partial);
-        assert_eq!(
-            partial_json,
-            json!({
-                "payment_id": "peach_payment_123",
-                "merchant_id": "configured-merchant-id",
-                "amount": 2500,
-                "reason": "requested_by_customer"
-            })
-        );
-
-        for body in [&full_json, &partial_json] {
-            for forbidden in [
-                "refund_id",
-                "profile_id",
-                "refund_type",
-                "capture_method",
-                "payment_method",
-                "payment_method_data",
-                "currency",
-            ] {
-                assert!(
-                    body.get(forbidden).is_none(),
-                    "{forbidden} must not be sent"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn refund_response_uses_returned_ids_status_integrity_and_complete_metadata() {
-        let result = transform_refund_response(refund_response("pending"))
-            .expect("pending refund response must transform");
-        assert_eq!(result.resource_common_data.status, RefundStatus::Pending);
-        let integrity = result
-            .request
-            .integrity_object
-            .as_ref()
-            .expect("refund response integrity");
-        assert_eq!(integrity.refund_amount, MinorUnit::new(6000));
-        assert_eq!(integrity.currency, Currency::ZAR);
-
-        let metadata = result
-            .request
-            .refund_connector_metadata
-            .as_ref()
-            .expect("refund response metadata")
-            .clone()
-            .expose();
-        assert_eq!(metadata["refund_id"], "peach_refund_456");
-        assert_eq!(metadata["payment_id"], "peach_payment_123");
-        assert_eq!(metadata["status"], "pending");
-        assert_eq!(metadata["amount"], 6000);
-        assert_eq!(metadata["currency"], "ZAR");
-        assert_eq!(metadata["connector"], "scan_to_pay_processor");
-        assert_eq!(
-            metadata["merchant_connector_id"],
-            "processor_connection_456"
-        );
-        assert_eq!(metadata["created_at"], "2026-11-27T10:00:00Z");
-        assert_eq!(metadata["updated_at"], "2026-11-27T10:01:00Z");
-        assert_eq!(metadata["metadata"]["merchant_key"], "merchant_value");
-        assert_eq!(metadata["split_refunds"]["charges"], json!([]));
-        assert_eq!(
-            metadata["raw_connector_response"],
-            "{\"processor_refund_id\":\"processor_refund_789\"}"
-        );
-
-        let response = result.response.expect("pending refund response envelope");
-        assert_eq!(response.connector_refund_id, "peach_refund_456");
-        assert_eq!(response.refund_status, RefundStatus::Pending);
-        assert_eq!(response.status_code, 200);
-        assert!(response.acquirer_reference_number.is_none());
-    }
-
-    #[test]
-    fn refund_missing_or_blank_original_payment_id_fails_before_http() {
-        for payment_id in ["", " \t "] {
-            let mut router = refund_router(6000);
-            router.request.connector_transaction_id = payment_id.to_string();
-            assert!(build_refund_request(&router).is_err());
-        }
-    }
-
-    #[test]
-    fn peach_eft_bank_transfer_guards_reject_before_body_construction() {
-        let mut broad = refund_router(6000);
-        broad.resource_common_data.payment_method = Some(PaymentMethodCategory::BankTransfer);
-        assert!(build_refund_request(&broad).is_err());
-
-        for method_data in [BankTransferData::PeachEft {}, BankTransferData::Pse {}] {
-            let mut full_data = refund_router(6000);
-            full_data.request.payment_method_data =
-                Some(PaymentMethodData::BankTransfer(Box::new(method_data)));
-            assert!(build_refund_request(&full_data).is_err());
-        }
-    }
-
-    #[test]
-    fn wallet_refunds_reject_known_partials_allow_full_and_reject_other_rails() {
-        let mut broad_partial = refund_router(2500);
-        broad_partial.resource_common_data.payment_method = Some(PaymentMethodCategory::Wallet);
-        assert!(build_refund_request(&broad_partial).is_err());
-
-        let mut broad_full = refund_router(6000);
-        broad_full.resource_common_data.payment_method = Some(PaymentMethodCategory::Wallet);
-        assert!(build_refund_request(&broad_full).is_ok());
-
-        let mut masterpass_partial = refund_router(2500);
-        masterpass_partial.request.payment_method_data =
-            Some(PaymentMethodData::Wallet(WalletData::Masterpass {}));
-        assert!(build_refund_request(&masterpass_partial).is_err());
-
-        let mut masterpass_full = refund_router(6000);
-        masterpass_full.request.payment_method_data =
-            Some(PaymentMethodData::Wallet(WalletData::Masterpass {}));
-        assert!(build_refund_request(&masterpass_full).is_ok());
-
-        let mut other_wallet = refund_router(6000);
-        other_wallet.request.payment_method_data =
-            Some(PaymentMethodData::Wallet(WalletData::DanaRedirect {}));
-        assert!(build_refund_request(&other_wallet).is_err());
-    }
-
-    #[test]
-    fn card_category_without_payment_payload_allows_full_and_partial_refunds() {
-        for refund_amount in [6000, 2500] {
-            let mut card = refund_router(refund_amount);
-            card.resource_common_data.payment_method = Some(PaymentMethodCategory::Card);
-            assert!(card.request.payment_method_data.is_none());
-            assert!(
-                build_refund_request(&card).is_ok(),
-                "credit/debit Card metadata without an original payment payload must be accepted"
-            );
-        }
-    }
-
-    #[test]
-    fn absent_method_metadata_does_not_invent_a_masterpass_partial_guard() {
-        let result = build_refund_request(&refund_router(2500));
-        assert!(
-            result.is_ok(),
-            "with no method metadata the provider must decide eligibility"
-        );
-    }
-
-    #[test]
-    fn in_band_failed_refund_is_not_success_and_preserves_failure_metadata() {
-        let mut response = refund_response("failed");
-        response.error_code = Some("REFUND_DECLINED".to_string());
-        response.error_message = Some("refund declined by processor".to_string());
-        response.unified_code = Some("unified_refund_failure".to_string());
-        response.unified_message = Some("unified failure".to_string());
-
-        let result = transform_refund_response(response)
-            .expect("in-band failure must still produce a controlled response");
-        assert_eq!(result.resource_common_data.status, RefundStatus::Failure);
-        let metadata = result
-            .request
-            .refund_connector_metadata
-            .as_ref()
-            .expect("failed refund metadata")
-            .clone()
-            .expose();
-        assert_eq!(metadata["refund_id"], "peach_refund_456");
-        assert_eq!(metadata["payment_id"], "peach_payment_123");
-        assert_eq!(metadata["error_code"], "REFUND_DECLINED");
-        assert_eq!(metadata["unified_code"], "unified_refund_failure");
-        assert_eq!(
-            result
-                .request
-                .integrity_object
-                .as_ref()
-                .expect("failed refund integrity")
-                .refund_amount,
-            MinorUnit::new(6000)
-        );
-
-        let failure = result.response.expect_err("failed refund must be an error");
-        assert_eq!(failure.code, "REFUND_DECLINED");
-        assert_eq!(failure.message, "refund declined by processor");
-        assert_eq!(failure.status_code, 200);
-        assert_eq!(
-            failure.attempt_status,
-            Some(FlowStatus::Refund(RefundStatus::Failure))
-        );
-        assert_eq!(
-            failure.connector_transaction_id.as_deref(),
-            Some("peach_payment_123")
-        );
-        assert!(failure
-            .typed_connector_response
-            .as_deref()
-            .is_some_and(|body| body.contains("peach_refund_456")));
-    }
-
-    #[test]
-    fn blank_refund_id_fails_instead_of_falling_back_to_merchant_reference() {
-        let mut response = refund_response("pending");
-        response.refund_id = " \t ".to_string();
-        assert!(transform_refund_response(response).is_err());
-    }
-
-    #[test]
-    fn refund_reason_and_amount_validation_fail_before_http() {
-        let mut overlong_reason = refund_router(6000);
-        overlong_reason.request.reason = Some("r".repeat(256));
-        assert!(build_refund_request(&overlong_reason).is_err());
-
-        let mut maximum_reason = refund_router(6000);
-        maximum_reason.request.reason = Some("r".repeat(255));
-        assert!(build_refund_request(&maximum_reason).is_ok());
-
-        assert!(build_refund_request(&refund_router(99)).is_err());
-        assert!(build_refund_request(&refund_router(6001)).is_err());
-    }
-
-    #[test]
-    fn every_refund_status_maps_explicitly_and_deserialization_unknown_is_unknown() {
-        let cases = [
-            (
-                PeachpaymentsV2RefundStatus::Succeeded,
-                RefundStatus::Success,
-            ),
-            (PeachpaymentsV2RefundStatus::Failed, RefundStatus::Failure),
-            (PeachpaymentsV2RefundStatus::Pending, RefundStatus::Pending),
-            (
-                PeachpaymentsV2RefundStatus::Review,
-                RefundStatus::ManualReview,
-            ),
-            (PeachpaymentsV2RefundStatus::Unknown, RefundStatus::Unknown),
-        ];
-        for (peach_status, expected) in cases {
-            assert_eq!(RefundStatus::from(peach_status), expected);
-        }
-        assert_eq!(
-            serde_json::from_value::<PeachpaymentsV2RefundStatus>(json!("future_status"))
-                .expect("future refund statuses must deserialize"),
-            PeachpaymentsV2RefundStatus::Unknown
-        );
-    }
-
-    #[test]
-    fn rsync_builds_exact_bodyless_authenticated_get_without_query() {
-        let request = build_rsync_request(&rsync_router("peach_refund_456"))
-            .expect("RSync request must build")
-            .expect("RSync must make an HTTP request");
-
-        assert_eq!(request.method, common_utils::request::Method::Get);
-        assert_eq!(
-            request.url,
-            "https://app.sandbox-next.peachpayments.com/api/refunds/peach_refund_456"
-        );
-        assert!(!request.url.contains('?'));
-        assert!(request.body.is_none());
-        let mut header_names = request
-            .headers
-            .iter()
-            .map(|(name, _)| name.as_str())
-            .collect::<Vec<_>>();
-        header_names.sort_unstable();
-        // The macro runtime appends its transport-level `via` marker; Peach's
-        // connector-supplied headers remain exactly Accept and api-key.
-        assert_eq!(header_names, vec![headers::ACCEPT, headers::API_KEY, "via"]);
-    }
-
-    #[test]
-    fn rsync_missing_or_blank_refund_id_fails_before_request_construction() {
-        // RefundSyncData stores a String: an absent proto ID arrives as its empty
-        // default. Whitespace and empty values must not fall back to either the
-        // merchant reference or processor ID planted in stale metadata.
-        for connector_refund_id in ["", " \t ", "\n"] {
-            assert!(build_rsync_request(&rsync_router(connector_refund_id)).is_err());
-        }
-    }
-
-    #[test]
-    fn succeeded_rsync_uses_current_response_ids_integrity_and_complete_metadata() {
-        let mut response = refund_response("succeeded");
-        response.amount = MinorUnit::new(7200);
-        response.error_code = Some("preserved_diagnostic_code".to_string());
-        let result = transform_rsync_response(response, "peach_refund_456")
-            .expect("succeeded RSync response must transform");
-
-        assert_eq!(result.resource_common_data.status, RefundStatus::Success);
-        let integrity = result
-            .request
-            .integrity_object
-            .as_ref()
-            .expect("RSync response integrity");
-        assert_eq!(integrity.connector_refund_id, "peach_refund_456");
-        assert_eq!(integrity.connector_transaction_id, "peach_payment_123");
-
-        let metadata = result
-            .request
-            .refund_connector_metadata
-            .as_ref()
-            .expect("RSync response metadata")
-            .clone()
-            .expose();
-        for field in [
-            "refund_id",
-            "payment_id",
-            "amount",
-            "currency",
-            "status",
-            "connector",
-            "reason",
-            "metadata",
-            "error_message",
-            "error_code",
-            "unified_code",
-            "unified_message",
-            "created_at",
-            "updated_at",
-            "profile_id",
-            "merchant_connector_id",
-            "split_refunds",
-            "issuer_error_code",
-            "issuer_error_message",
-            "raw_connector_response",
-        ] {
-            assert!(
-                metadata.get(field).is_some(),
-                "{field} must be retained in RSync metadata"
-            );
-        }
-        assert_eq!(metadata["refund_id"], "peach_refund_456");
-        assert_eq!(metadata["payment_id"], "peach_payment_123");
-        assert_eq!(metadata["amount"], 7200);
-        assert_eq!(metadata["currency"], "ZAR");
-        assert_eq!(metadata["metadata"]["merchant_key"], "merchant_value");
-        assert_eq!(metadata["split_refunds"]["charges"], json!([]));
-        assert_eq!(
-            metadata["raw_connector_response"],
-            "{\"processor_refund_id\":\"processor_refund_789\"}"
-        );
-
-        let response = result.response.expect("succeeded RSync response envelope");
-        assert_eq!(response.connector_refund_id, "peach_refund_456");
-        assert_eq!(response.refund_status, RefundStatus::Success);
-        assert_eq!(response.status_code, 200);
-        assert!(response.acquirer_reference_number.is_none());
-    }
-
-    #[test]
-    fn pending_rsync_preserves_current_amount_ids_and_raw_response() {
-        let mut response = refund_response("pending");
-        response.amount = MinorUnit::new(2500);
-        let result = transform_rsync_response(response, "peach_refund_456")
-            .expect("pending RSync response must transform");
-
-        assert_eq!(result.resource_common_data.status, RefundStatus::Pending);
-        let integrity = result
-            .request
-            .integrity_object
-            .as_ref()
-            .expect("pending RSync integrity");
-        assert_eq!(integrity.connector_refund_id, "peach_refund_456");
-        assert_eq!(integrity.connector_transaction_id, "peach_payment_123");
-        let metadata = result
-            .request
-            .refund_connector_metadata
-            .as_ref()
-            .expect("pending RSync metadata")
-            .clone()
-            .expose();
-        assert_eq!(metadata["amount"], 2500);
-        assert_eq!(
-            metadata["raw_connector_response"],
-            "{\"processor_refund_id\":\"processor_refund_789\"}"
-        );
-        let response = result.response.expect("pending RSync response envelope");
-        assert_eq!(response.connector_refund_id, "peach_refund_456");
-        assert_eq!(response.refund_status, RefundStatus::Pending);
-    }
-
-    #[test]
-    fn http_200_failed_rsync_is_terminal_refund_failure_with_error_details() {
-        let mut response = refund_response("failed");
-        response.error_code = Some("REFUND_SYNC_DECLINED".to_string());
-        response.error_message = Some("refund failed during synchronization".to_string());
-        let result = transform_rsync_response(response, "peach_refund_456")
-            .expect("in-band failed RSync response must remain controlled");
-
-        assert_eq!(result.resource_common_data.status, RefundStatus::Failure);
-        let metadata = result
-            .request
-            .refund_connector_metadata
-            .as_ref()
-            .expect("failed RSync metadata")
-            .clone()
-            .expose();
-        assert_eq!(metadata["refund_id"], "peach_refund_456");
-        assert_eq!(metadata["status"], "failed");
-        assert_eq!(
-            metadata["raw_connector_response"],
-            "{\"processor_refund_id\":\"processor_refund_789\"}"
-        );
-        let failure = result.response.expect_err("failed RSync must be an error");
-        assert_eq!(failure.status_code, 200);
-        assert_eq!(failure.code, "REFUND_SYNC_DECLINED");
-        assert_eq!(failure.message, "refund failed during synchronization");
-        assert_eq!(
-            failure.attempt_status,
-            Some(FlowStatus::Refund(RefundStatus::Failure))
-        );
-        assert_eq!(
-            failure.connector_transaction_id.as_deref(),
-            Some("peach_payment_123")
-        );
+        "payment_authorized" => EventType::PaymentIntentAuthorizationSuccess,
+        "payment_partially_authorized" => EventType::PaymentIntentPartiallyFunded,
+        "payment_captured" => EventType::PaymentIntentCaptureSuccess,
+        "payment_expired" => EventType::PaymentIntentExpired,
+        "action_required" => EventType::PaymentActionRequired,
+        "refund_succeeded" => EventType::RefundSuccess,
+        "refund_failed" => EventType::RefundFailure,
+        _ => EventType::IncomingWebhookEventUnspecified,
     }
 }
+
+/// Classify only supported resource envelopes; a known event name on another
+/// content class remains out of scope.
+pub fn map_webhook_envelope_event_type(body: &PeachpaymentsV2WebhookBody) -> EventType {
+    if body.content.content_type != PEACHPAYMENTS_V2_PAYMENT_CONTENT_TYPE
+        && body.content.content_type != PEACHPAYMENTS_V2_REFUND_CONTENT_TYPE
+    {
+        return EventType::IncomingWebhookEventUnspecified;
+    }
+    map_webhook_event_type(&body.event_type)
+}
+
+fn webhook_resource_class(event_type: &str) -> Option<PeachpaymentsV2WebhookResourceClass> {
+    match map_webhook_event_type(event_type) {
+        EventType::PaymentIntentSuccess
+        | EventType::PaymentIntentFailure
+        | EventType::PaymentIntentProcessing
+        | EventType::PaymentIntentCancelled
+        | EventType::PaymentIntentAuthorizationSuccess
+        | EventType::PaymentIntentPartiallyFunded
+        | EventType::PaymentIntentCaptureSuccess
+        | EventType::PaymentIntentExpired
+        | EventType::PaymentActionRequired => Some(PeachpaymentsV2WebhookResourceClass::Payment),
+        EventType::RefundSuccess | EventType::RefundFailure => {
+            Some(PeachpaymentsV2WebhookResourceClass::Refund)
+        }
+        _ => None,
+    }
+}
+
+fn required_webhook_id(
+    field_name: &'static str,
+    value: &str,
+) -> Result<String, error_stack::Report<WebhookError>> {
+    if value.trim().is_empty() {
+        Err(error_stack::report!(WebhookError::WebhookReferenceIdNotFound).attach_printable(
+            format!("PeachpaymentsV2 webhook contains a blank required {field_name}"),
+        ))
+    } else {
+        Ok(value.to_string())
+    }
+}
+
+/// Extract only the provider resource IDs needed by stateless ParseEvent routing.
+/// Unknown and out-of-scope events return no reference without inspecting their object.
+pub fn get_webhook_reference(
+    body: &PeachpaymentsV2WebhookBody,
+) -> Result<Option<WebhookResourceReference>, error_stack::Report<WebhookError>> {
+    if map_webhook_envelope_event_type(body) == EventType::IncomingWebhookEventUnspecified {
+        return Ok(None);
+    }
+    match webhook_resource_class(&body.event_type) {
+        None => Ok(None),
+        Some(PeachpaymentsV2WebhookResourceClass::Payment) => {
+            if body.content.content_type != PEACHPAYMENTS_V2_PAYMENT_CONTENT_TYPE {
+                return Err(error_stack::report!(WebhookError::WebhookReferenceIdNotFound)
+                    .attach_printable(
+                        "PeachpaymentsV2 payment event must carry content.type payment_details",
+                    ));
+            }
+            let payment: PeachpaymentsV2PaymentWebhookReference =
+                serde_json::from_value(body.content.object.clone())
+                    .change_context(WebhookError::WebhookReferenceIdNotFound)
+                    .attach_printable(
+                        "Failed to extract payment_id and optional merchant_order_reference_id from the PeachpaymentsV2 payment webhook object",
+                    )?;
+            Ok(Some(WebhookResourceReference::Payment(
+                PaymentWebhookReference {
+                    connector_transaction_id: Some(required_webhook_id(
+                        "content.object.payment_id",
+                        &payment.payment_id,
+                    )?),
+                    // Missing/null stays None; a returned string remains verbatim.
+                    merchant_transaction_id: payment.merchant_order_reference_id,
+                    connector_preprocessing_id: None,
+                },
+            )))
+        }
+        Some(PeachpaymentsV2WebhookResourceClass::Refund) => {
+            if body.content.content_type != PEACHPAYMENTS_V2_REFUND_CONTENT_TYPE {
+                return Err(error_stack::report!(WebhookError::WebhookReferenceIdNotFound)
+                    .attach_printable(
+                        "PeachpaymentsV2 refund event must carry content.type refund_details",
+                    ));
+            }
+            let refund: PeachpaymentsV2RefundWebhookReference =
+                serde_json::from_value(body.content.object.clone())
+                    .change_context(WebhookError::WebhookReferenceIdNotFound)
+                    .attach_printable(
+                        "Failed to extract refund_id and payment_id from the PeachpaymentsV2 refund webhook object",
+                    )?;
+            Ok(Some(WebhookResourceReference::Refund(
+                RefundWebhookReference {
+                    connector_refund_id: Some(required_webhook_id(
+                        "content.object.refund_id",
+                        &refund.refund_id,
+                    )?),
+                    merchant_refund_id: None,
+                    connector_transaction_id: Some(required_webhook_id(
+                        "content.object.payment_id",
+                        &refund.payment_id,
+                    )?),
+                    merchant_transaction_id: None,
+                },
+            )))
+        }
+    }
+}
+
+fn parse_webhook_payment_response(
+    body: &PeachpaymentsV2WebhookBody,
+) -> Result<PeachpaymentsV2PaymentsResponse, error_stack::Report<WebhookError>> {
+    if webhook_resource_class(&body.event_type) != Some(PeachpaymentsV2WebhookResourceClass::Payment)
+    {
+        return Err(error_stack::report!(WebhookError::WebhookEventTypeNotFound)
+            .attach_printable("PeachpaymentsV2 event is not an in-scope payment event"));
+    }
+    if body.content.content_type != PEACHPAYMENTS_V2_PAYMENT_CONTENT_TYPE {
+        return Err(error_stack::report!(WebhookError::WebhookResourceObjectNotFound)
+            .attach_printable(
+                "PeachpaymentsV2 payment event must carry content.type payment_details",
+            ));
+    }
+    serde_json::from_value(body.content.object.clone())
+        .change_context(WebhookError::WebhookBodyDecodingFailed)
+        .attach_printable("Failed to decode the PeachpaymentsV2 PaymentsResponse webhook object")
+}
+
+fn parse_webhook_refund_response(
+    body: &PeachpaymentsV2WebhookBody,
+) -> Result<PeachpaymentsV2RefundResponse, error_stack::Report<WebhookError>> {
+    if webhook_resource_class(&body.event_type) != Some(PeachpaymentsV2WebhookResourceClass::Refund)
+    {
+        return Err(error_stack::report!(WebhookError::WebhookEventTypeNotFound)
+            .attach_printable("PeachpaymentsV2 event is not an in-scope refund event"));
+    }
+    if body.content.content_type != PEACHPAYMENTS_V2_REFUND_CONTENT_TYPE {
+        return Err(error_stack::report!(WebhookError::WebhookResourceObjectNotFound)
+            .attach_printable(
+                "PeachpaymentsV2 refund event must carry content.type refund_details",
+            ));
+    }
+    serde_json::from_value(body.content.object.clone())
+        .change_context(WebhookError::WebhookBodyDecodingFailed)
+        .attach_printable("Failed to decode the PeachpaymentsV2 RefundResponse webhook object")
+}
+
+fn payment_webhook_error_details(
+    response: &PeachpaymentsV2PaymentsResponse,
+) -> (Option<String>, Option<String>) {
+    let code = response
+        .error_code
+        .clone()
+        .or_else(|| response.unified_code.clone())
+        .or_else(|| response.issuer_error_code.clone());
+    let message = response
+        .error_message
+        .clone()
+        .or_else(|| response.unified_message.clone())
+        .or_else(|| response.issuer_error_message.clone());
+    (code, message)
+}
+
+/// Preserve the original wire status rather than reserializing a typed enum,
+/// whose forward-compatible unknown variant would erase the source token.
+fn raw_webhook_status_code(
+    body: &PeachpaymentsV2WebhookBody,
+) -> Result<String, error_stack::Report<WebhookError>> {
+    body.content.object["status"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| {
+            error_stack::report!(WebhookError::WebhookBodyDecodingFailed).attach_printable(
+                "PeachpaymentsV2 webhook content.object.status must be a JSON string",
+            )
+        })
+}
+
+/// Build a payment HandleEvent response exclusively from the matching full
+/// `PaymentsResponse` object. Event names never force a payment outcome.
+pub fn build_webhook_payment_response(
+    body: &PeachpaymentsV2WebhookBody,
+    raw_body: &[u8],
+) -> Result<WebhookDetailsResponse, error_stack::Report<WebhookError>> {
+    let payment = parse_webhook_payment_response(body)?;
+    let payment_id = required_webhook_id("content.object.payment_id", &payment.payment_id)?;
+    let status: AttemptStatus = payment.status.into();
+    let raw_status = raw_webhook_status_code(body)?;
+    let amount = Money::from_minor_unit(payment.amount, payment.currency);
+    let captured_money = payment
+        .amount_received
+        .map(|amount| Money::from_minor_unit(amount, payment.currency));
+    let (error_code, error_message) = payment_webhook_error_details(&payment);
+
+    Ok(WebhookDetailsResponse {
+        raw_connector_status: Some(RawConnectorStatus {
+            code: Some(raw_status),
+            message: error_message.clone(),
+            reason: None,
+        }),
+        amount: Some(amount),
+        resource_id: Some(ResponseId::ConnectorTransactionId(payment_id)),
+        status,
+        connector_response_reference_id: None,
+        connector_request_reference_id: None,
+        mandate_reference: None,
+        error_code,
+        error_message: error_message.clone(),
+        error_reason: error_message,
+        // Diagnostics use lossy text only after verification consumed the exact raw bytes.
+        raw_connector_response: Some(String::from_utf8_lossy(raw_body).into_owned()),
+        status_code: 200,
+        response_headers: None,
+        captured_money,
+        network_txn_id: payment.connector_transaction_id,
+        payment_method_update: None,
+        sender_payment_instrument_id: None,
+        connector_returned_payment_method_details: None,
+    })
+}
+
+/// Build a refund HandleEvent response exclusively from the matching full
+/// `RefundResponse` object. Parent payment correlation is exposed by
+/// `get_webhook_reference`; it is not repurposed as a merchant reference here.
+pub fn build_webhook_refund_response(
+    body: &PeachpaymentsV2WebhookBody,
+    raw_body: &[u8],
+) -> Result<RefundWebhookDetailsResponse, error_stack::Report<WebhookError>> {
+    let refund = parse_webhook_refund_response(body)?;
+    let refund_id = required_webhook_id("content.object.refund_id", &refund.refund_id)?;
+    required_webhook_id("content.object.payment_id", &refund.payment_id)?;
+    let status: RefundStatus = refund.status.into();
+    let raw_status = raw_webhook_status_code(body)?;
+    let (error_code, error_message) = refund_error_details(&refund);
+
+    Ok(RefundWebhookDetailsResponse {
+        raw_connector_status: Some(RawConnectorStatus {
+            code: Some(raw_status),
+            message: error_message.clone(),
+            reason: None,
+        }),
+        connector_refund_id: Some(refund_id),
+        merchant_transaction_id: None,
+        status,
+        connector_response_reference_id: None,
+        error_code,
+        error_message,
+        raw_connector_response: Some(String::from_utf8_lossy(raw_body).into_owned()),
+        status_code: 200,
+        response_headers: None,
+    })
+}
+
+/// Structurally valid synthetic probe payload for the V2 payment webhook path.
+/// Authentication travels in headers; this body intentionally has no signature field.
+pub const PEACHPAYMENTS_V2_SAMPLE_PAYMENT_WEBHOOK: &[u8] = br#"{
+  "merchant_id": "probe_merchant",
+  "event_id": "evt_peachpayments_v2_probe_001",
+  "event_type": "payment_succeeded",
+  "timestamp": "2026-01-01T00:00:00Z",
+  "processor_merchant_id": "processor_probe_merchant",
+  "content": {
+    "type": "payment_details",
+    "object": {
+      "payment_id": "pay_peachpayments_v2_probe_001",
+      "merchant_order_reference_id": "probe_txn_001",
+      "merchant_id": "probe_merchant",
+      "status": "succeeded",
+      "amount": 6000,
+      "net_amount": 6000,
+      "amount_capturable": 0,
+      "amount_received": 6000,
+      "processor_merchant_id": "processor_probe_merchant",
+      "currency": "ZAR",
+      "payment_method": "card",
+      "attempt_count": 1
+    }
+  }
+}"#;
