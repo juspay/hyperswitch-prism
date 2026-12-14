@@ -1,7 +1,4 @@
-use crate::utils::{
-    url_utils::validate_http_url,
-    validation::{is_ascii_digits_in_range, is_non_blank_with_max_length},
-};
+use crate::utils::validation::{is_ascii_digits_in_range, is_non_blank_with_max_length};
 use common_utils::errors::CustomResult;
 use domain_types::{
     errors::{IntegrationError, IntegrationErrorContext},
@@ -89,18 +86,6 @@ pub(super) fn validate_external_id(
         return Err(invalid(
             field_name,
             "Eron external_id must contain 1 to 100 characters",
-        ));
-    }
-    Ok(())
-}
-
-pub(super) fn validate_notification_url(value: &str) -> CustomResult<(), IntegrationError> {
-    let url = validate_http_url(value, "webhook_url")?;
-    // Eron specifically restricts notification URLs to these ports.
-    if !matches!(url.port_or_known_default(), Some(80 | 443)) {
-        return Err(invalid(
-            "webhook_url",
-            "Eron notification URLs must use port 80 or 443",
         ));
     }
     Ok(())

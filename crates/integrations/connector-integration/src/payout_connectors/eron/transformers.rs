@@ -224,7 +224,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<(&PayoutTransferRequest<T>, &EronAuth, &
             .ok_or_else(|| missing("merchant_request_id"))?;
         common::validate_external_id(external_id, "merchant_request_id")?;
         let webhook = request.get_webhook_url()?;
-        common::validate_notification_url(webhook)?;
+        crate::utils::url_utils::validate_http_url(webhook, "webhook_url")?;
         let beneficiary = EronBeneficiary::try_from(request.get_payout_method_data()?)?;
         Ok(Self {
             login: auth.login.clone(),
@@ -323,7 +323,7 @@ pub struct EronGetResponse {
     #[serde(flatten)]
     error: EronError,
     rejection_code: Option<EronCode>,
-    pub rejection_reason: Option<Secret<String>>,
+    pub rejection_reason: Option<String>,
     pub provider_external_reference: Option<Secret<String>>,
     // Bank details are retained only in the explicitly masked typed response.
     pub bank: Option<Secret<serde_json::Value>>,
@@ -358,9 +358,9 @@ impl TryFrom<&ResponseRouterData<EronGetResponse, EronGetRouterData>> for Payout
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub(super) struct EronError {
     pub code: Option<EronCode>,
-    pub message: Option<Secret<String>>,
-    pub description: Option<Secret<String>>,
-    pub reason: Option<Secret<String>>,
+    pub message: Option<String>,
+    pub description: Option<String>,
+    pub reason: Option<String>,
     pub reason_code: Option<EronCode>,
     pub details: Option<Secret<serde_json::Value>>,
     pub error: Option<Box<Self>>,
@@ -438,9 +438,9 @@ impl From<EronErrorResponse> for ErrorResponse {
             .message
             .as_ref()
             .or(error.description.as_ref())
-            .map(|s| s.peek().clone())
+            .cloned()
             .unwrap_or_else(|| "Eron returned an error".into());
-        let reason = error.reason.as_ref().map(|s| s.peek().clone());
+        let reason = error.reason.clone();
         Self {
             status_code,
             code: error
@@ -571,7 +571,7 @@ impl TryFrom<ResponseRouterData<EronGetResponse, Self>> for EronGetRouterData {
                     .rejection_reason
                     .as_ref()
                     .or(response.error.description.as_ref())
-                    .map(|r| r.peek().clone())
+                    .cloned()
                     .unwrap_or_else(|| "Eron cashout rejected".into()),
                 attempt_status: Some(FlowStatus::Payout(status)),
                 connector_transaction_id: router_data.request.connector_payout_id.clone(),

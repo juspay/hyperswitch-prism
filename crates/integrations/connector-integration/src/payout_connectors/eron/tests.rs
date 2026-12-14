@@ -255,7 +255,7 @@ fn validation_requires_customer_identity_and_supported_inputs() {
     assert!(connector().build_request_v2(&data).is_err());
     let mut data = transfer();
     data.request.webhook_url = Some("https://example.com:8443/callback".into());
-    assert!(connector().build_request_v2(&data).is_err());
+    assert!(connector().build_request_v2(&data).is_ok());
     for currency in [Currency::BRL, Currency::EUR] {
         let mut data = transfer();
         data.request.money = money(100, currency);
@@ -861,7 +861,6 @@ fn urls_reject_invalid_roots_and_unsupported_notification_ports() {
         "relative",
         "ftp://merchant.example/callback",
         "https://user:secret@merchant.example/callback",
-        "https://merchant.example:8443/callback",
         "https://merchant.example/callback#fragment",
     ] {
         let mut data = transfer();
