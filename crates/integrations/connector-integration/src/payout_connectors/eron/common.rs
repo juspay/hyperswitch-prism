@@ -2,7 +2,6 @@ use crate::utils::{
     url_utils::validate_http_url,
     validation::{is_ascii_digits_in_range, is_non_blank_with_max_length},
 };
-use common_enums::CountryAlpha2;
 use common_utils::errors::CustomResult;
 use domain_types::{
     errors::{IntegrationError, IntegrationErrorContext},
@@ -52,20 +51,6 @@ pub(super) fn unsupported(message: &str) -> Report<IntegrationError> {
 pub(super) fn validate_transfer_request<T: PaymentMethodDataTypes>(
     request: &PayoutTransferRequest<T>,
 ) -> Result<(), Report<IntegrationError>> {
-    if request.destination_currency != request.money.currency() {
-        return Err(unsupported(
-            "Eron accepts a single cashout currency; separately specified source and destination currencies require a confirmed FX contract",
-        ));
-    }
-    if request
-        .get_optional_billing_country()
-        .is_some_and(|country| country != CountryAlpha2::CL)
-    {
-        return Err(invalid(
-            "address.billing.address.country",
-            "Eron Bank::Tes requires Chile beneficiary details",
-        ));
-    }
     for (provided, field) in [
         (request.priority.is_some(), "priority"),
         (request.source_bank_data.is_some(), "source_bank_data"),

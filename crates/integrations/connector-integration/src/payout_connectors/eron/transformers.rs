@@ -202,6 +202,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<(&PayoutTransferRequest<T>, &EronAuth, &
         (request, auth, flow_data): (&PayoutTransferRequest<T>, &EronAuth, &PayoutFlowData),
     ) -> Result<Self, Self::Error> {
         common::validate_transfer_request(request)?;
+        let country = *request.get_billing_address()?.get_country()?;
         // Hyperswitch sends the stable attempt reference as merchant_request_id.
         let external_id = flow_data
             .merchant_request_id
@@ -215,7 +216,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<(&PayoutTransferRequest<T>, &EronAuth, &
             login: auth.login.clone(),
             pass: auth.pass.clone(),
             external_id: external_id.to_owned(),
-            country: CountryAlpha2::CL,
+            country,
             currency: request.money.currency(),
             amount: EronAmount::try_from(&request.money)?,
             document_id: beneficiary.document,

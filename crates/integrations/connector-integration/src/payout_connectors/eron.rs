@@ -69,6 +69,16 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize> Eron
         path: &str,
     ) -> CustomResult<String, IntegrationError> {
         let base_url = self.base_url(connectors).trim_end_matches('/');
+        if base_url.trim().is_empty() {
+            return Err(IntegrationError::InvalidConnectorConfig {
+                config: "eron.base_url",
+                context: crate::utils::integration_ctx(
+                    "Eron base URL is empty",
+                    "Configure a non-empty Eron API root in connector settings or the Superposition override",
+                ),
+            }
+            .into());
+        }
         crate::utils::url_utils::validate_api_root_url(base_url, "eron.base_url")?;
         Ok(format!("{base_url}{path}"))
     }

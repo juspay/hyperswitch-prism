@@ -1221,7 +1221,6 @@ connector_base_url = "https://ecclients-sandbox.btrl.ro"
 _context_ = { connector = "ipay", environment = "production" }
 connector_base_url = "https://ecclients.btrl.ro"
 
-# Eron will provide the production base URL; update the production override once received.
 [[overrides]]
 _context_ = { connector = "eron", environment = "development" }
 connector_base_url = "https://api-stg.eroninternational.com"
@@ -1232,4 +1231,5 @@ connector_base_url = "https://api-stg.eroninternational.com"
 
 [[overrides]]
 _context_ = { connector = "eron", environment = "production" }
-connector_base_url = ""
+# TODO: Replace this sandbox URL with the production base URL provided by Eron.
+connector_base_url = "https://api-stg.eroninternational.com"

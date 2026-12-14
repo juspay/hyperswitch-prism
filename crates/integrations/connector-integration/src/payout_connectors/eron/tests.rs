@@ -2,17 +2,18 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use common_enums::{BankType, Currency, PayoutStatus};
+use common_enums::{BankType, CountryAlpha2, Currency, PayoutStatus};
 use domain_types::{
     connector_flow::PayoutEligibility,
     connector_types::{
         ConnectorEnum, ConnectorVariant, EventType, PayoutConnectorEnum, RequestDetails,
     },
+    payment_address::{Address, AddressDetails},
     payment_method_data::DefaultPCIHolder,
     payouts::payouts_types::{PayoutEligibilityRequest, PayoutEligibilityResponse},
     payouts::{
         payout_method_data::{Bank, PayoutMethodData, TesBankTransfer},
-        payouts_types::PayoutCustomer,
+        payouts_types::{PayoutAddress, PayoutCustomer},
     },
     router_data::FlowStatus,
     types::ConnectorParams,
@@ -97,7 +98,16 @@ fn transfer() -> Transfer {
             connector_payout_method_id: None,
             webhook_url: Some("https://merchant.example/eron".into()),
             payout_method_data: Some(PayoutMethodData::Bank(Bank::Tes(tes()))),
-            address: None,
+            address: Some(PayoutAddress {
+                shipping_address: None,
+                billing_address: Some(Address {
+                    address: Some(AddressDetails {
+                        country: Some(CountryAlpha2::CL),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+            }),
             source_bank_data: None,
             customer: Some(PayoutCustomer {
                 name: Some("José Prueba".into()),
@@ -262,9 +272,6 @@ fn validation_requires_customer_identity_and_supported_inputs() {
     assert!(connector().build_request_v2(&data).is_err());
     let mut data = transfer();
     data.request.connector_quote_id = Some("quote".into());
-    assert!(connector().build_request_v2(&data).is_err());
-    let mut data = transfer();
-    data.request.destination_currency = Currency::USD;
     assert!(connector().build_request_v2(&data).is_err());
     for priority in [
         common_enums::PayoutPriority::Instant,
@@ -809,6 +816,7 @@ fn usd_amounts_use_exact_major_units_and_sign_the_wire_body() {
 fn urls_reject_invalid_roots_and_unsupported_notification_ports() {
     for root in [
         "",
+        "   ",
         "ftp://eron.example",
         "https://eron.example/v3",
         "https://eron.example?key=secret",
@@ -994,4 +1002,95 @@ fn transfer_requires_attempt_reference_and_provider_id_sync_does_not() {
     let mut data = get(Some("8405147"));
     data.resource_common_data.merchant_request_id = None;
     assert!(connector().build_request_v2(&data).is_ok());
+}
+
+#[test]
+fn transfer_requires_billing_country_and_rejects_non_chile_tes() {
+    for address in [
+        None,
+        Some(PayoutAddress {
+            shipping_address: None,
+            billing_address: None,
+        }),
+        Some(PayoutAddress {
+            shipping_address: None,
+            billing_address: Some(Address::default()),
+        }),
+        Some(PayoutAddress {
+            shipping_address: None,
+            billing_address: Some(Address {
+                address: Some(AddressDetails::default()),
+                ..Default::default()
+            }),
+        }),
+    ] {
+        let mut data = transfer();
+        data.request.address = address;
+        let error = connector()
+            .build_request_v2(&data)
+            .expect_err("billing country is required");
+        assert!(matches!(
+            error.current_context(),
+            IntegrationError::MissingRequiredField { .. }
+        ));
+    }
+
+    let mut data = transfer();
+    data.request
+        .address
+        .as_mut()
+        .and_then(|address| address.billing_address.as_mut())
+        .and_then(|billing| billing.address.as_mut())
+        .expect("billing fixture")
+        .country = Some(CountryAlpha2::BR);
+    let error = connector()
+        .build_request_v2(&data)
+        .expect_err("TES requires Chile billing country");
+    assert!(matches!(
+        error.current_context(),
+        IntegrationError::InvalidDataFormat {
+            field_name: "address.billing_address.address.country",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn transfer_uses_money_currency_without_destination_equality_check() {
+    for (currency, destination_currency, expected_amount) in [
+        (Currency::CLP, Currency::USD, json!(12345)),
+        (Currency::USD, Currency::CLP, json!(123.45)),
+    ] {
+        let mut data = transfer();
+        data.request.money = money(12345, currency);
+        data.request.destination_currency = destination_currency;
+        let request = connector()
+            .build_request_v2(&data)
+            .expect("different destination currency is allowed")
+            .expect("request");
+        let value: Value = serde_json::from_slice(&body(&request)).expect("request JSON");
+        assert_eq!(value.get("currency"), Some(&json!(currency)));
+        assert_eq!(value.get("amount"), Some(&expected_amount));
+        assert_eq!(value.get("country"), Some(&json!("CL")));
+    }
+}
+
+#[test]
+fn empty_api_root_reports_configuration_error() {
+    for root in ["", "   "] {
+        let mut connectors = Connectors::default();
+        connectors.eron.base_url = root.into();
+        for path in ["/v3/cashout", "/v3/cashout/status"] {
+            let error = connector()
+                .endpoint(&connectors, path)
+                .expect_err("empty API root");
+            assert!(matches!(
+                error.current_context(),
+                IntegrationError::InvalidConnectorConfig {
+                    config: "eron.base_url",
+                    ..
+                }
+            ));
+        }
+    }
 }
