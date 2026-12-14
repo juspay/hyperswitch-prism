@@ -137,27 +137,3 @@ pub(super) fn validate_beneficiary_name(
     }
     Ok(())
 }
-
-pub(super) fn normalize_document_id(
-    document: &Secret<String>,
-) -> CustomResult<Secret<String>, IntegrationError> {
-    // Eron specifies length 8/9 for ID, RUN and RUT, but no checksum rule.
-    // Require an unformatted identity, allowing the Chilean K check digit.
-    let document_value = document.peek();
-    if !(8..=9).contains(&document_value.len())
-        || !document_value
-            .as_bytes()
-            .split_last()
-            .is_some_and(|(last, body)| {
-                body.iter().all(u8::is_ascii_digit)
-                    && (last.is_ascii_digit() || matches!(last, b'K' | b'k'))
-            })
-    {
-        return Err(invalid(
-            "payout_method_data.tes.tax_id",
-            "Supply an unformatted 8 or 9 character Chilean ID/RUN/RUT; the final check digit may be K",
-        ));
-    }
-
-    Ok(Secret::new(document_value.to_ascii_uppercase()))
-}

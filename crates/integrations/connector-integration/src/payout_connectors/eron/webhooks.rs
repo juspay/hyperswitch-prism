@@ -66,17 +66,15 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize> Inco
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
         {
-            return Err(WebhookError::WebhookSourceVerificationFailed.into());
+            return Ok(false);
         }
-        let signature =
-            hex::decode(control).change_context(WebhookError::WebhookSourceVerificationFailed)?;
+        let Ok(signature) = hex::decode(control) else {
+            return Ok(false);
+        };
         let message = format!("Be4{}Bo7", notification.external_id);
         let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &secret);
-        ring::hmac::verify(&key, message.as_bytes(), &signature)
-            .map_err(|_| Report::new(WebhookError::WebhookSourceVerificationFailed))?;
-        // The signature authenticates only external_id, not the payout outcome.
-        // Even a valid signature must request an authenticated Get in Hyperswitch.
-        Ok(false)
+        // The signature authenticates external_id; it does not sign payout status.
+        Ok(ring::hmac::verify(&key, message.as_bytes(), &signature).is_ok())
     }
 
     fn get_event_type(&self, request: RequestDetails) -> Result<EventType, Report<WebhookError>> {
@@ -109,8 +107,8 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize> Inco
         Ok(PayoutWebhookDetailsResponse {
             connector_payout_id: None,
             merchant_payout_id: Some(notification.external_id),
-            // Placeholder required by the existing response shape. With
-            // source_verified=false this must never overwrite persisted status.
+            // Notifications do not establish the payout outcome. Get is required
+            // to obtain the authoritative status, even when the source is verified.
             status: common_enums::PayoutStatus::Pending,
             error_code: None,
             error_message: None,

@@ -311,15 +311,20 @@ fn tes_validation_covers_accounts_documents_types_and_required_fields() {
         method.bank_account_number = Secret::new(account.into());
         assert!(EronBeneficiary::try_from(&method).is_ok());
     }
-    for tax_id in ["1234567", "1234567890", "12.345.678-9", "ABC12345", ""] {
+    for tax_id in [
+        "1234567",
+        "1234567890",
+        "12.345.678-9",
+        "ABC12345",
+        "",
+        "56765869",
+        "12345678K",
+        "1234567k",
+    ] {
         let mut method = tes();
         method.tax_id = Some(Secret::new(tax_id.into()));
-        assert!(EronBeneficiary::try_from(&method).is_err());
-    }
-    for tax_id in ["56765869", "12345678K", "1234567k"] {
-        let mut method = tes();
-        method.tax_id = Some(Secret::new(tax_id.into()));
-        assert!(EronBeneficiary::try_from(&method).is_ok());
+        let beneficiary = EronBeneficiary::try_from(&method).expect("document passed to Eron");
+        assert_eq!(beneficiary.document.peek(), tax_id);
     }
     for code in ["1", "000", "ABC", "10000", ""] {
         let mut method = tes();
@@ -599,14 +604,14 @@ fn notification(external: &str) -> RequestDetails {
 }
 
 #[test]
-fn webhook_checks_signature_but_forces_sync_through_existing_payout_event() {
+fn webhook_verifies_signature_through_existing_payout_event() {
     let request = notification("payout + café");
     let source_verified = connector()
         .verify_webhook_source(request.clone(), None, Some(config()))
         .expect("valid signature");
     assert!(
-        !source_verified,
-        "a valid reference signature must still trigger Get"
+        source_verified,
+        "a valid reference signature verifies the source"
     );
     assert_eq!(
         connector().get_event_type(request.clone()).expect("type"),
@@ -615,7 +620,7 @@ fn webhook_checks_signature_but_forces_sync_through_existing_payout_event() {
     let data = crate::types::ConnectorData::<DefaultPCIHolder>::get_connector_by_name(
         &ConnectorEnum::Eron,
     );
-    assert!(!data
+    assert!(data
         .connector
         .verify_webhook_source(request.clone(), None, Some(config()))
         .expect("shared Eron connector delegates Cashouts verification"));
@@ -630,7 +635,7 @@ fn webhook_checks_signature_but_forces_sync_through_existing_payout_event() {
         true,
     )
     .expect("actual common dispatcher");
-    assert!(!result.source_verified);
+    assert!(result.source_verified);
     let payout = match result.event_content.expect("content").content {
         Some(grpc_api_types::payments::event_content::Content::PayoutsResponse(payout)) => {
             Some(payout)
@@ -658,14 +663,30 @@ fn webhook_rejects_tampered_signed_data_and_duplicate_fields() {
         .expect("UTF8")
         .replace("payout_123", "payout_124")
         .into_bytes();
-    assert!(connector()
+    assert!(!connector()
         .verify_webhook_source(request, None, Some(config()))
-        .is_err());
+        .expect("tampered reference fails signature verification"));
     let mut request = notification("payout_123");
     request.body.extend_from_slice(b"&control=ABC");
     assert!(connector()
         .verify_webhook_source(request, None, Some(config()))
         .is_err());
+}
+
+#[test]
+fn webhook_returns_false_for_invalid_signatures() {
+    for control in ["ABC".to_string(), "G".repeat(64), "0".repeat(64)] {
+        let mut request = notification("payout_123");
+        request.body = serde_urlencoded::to_string([
+            ("external_id", "payout_123"),
+            ("control", control.as_str()),
+        ])
+        .expect("form")
+        .into_bytes();
+        assert!(!connector()
+            .verify_webhook_source(request, None, Some(config()))
+            .expect("invalid signature is not verified"));
+    }
 }
 
 #[test]

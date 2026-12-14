@@ -38,7 +38,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2484,7 +2484,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2529,7 +2529,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2574,7 +2574,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2619,7 +2619,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_quote_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2664,7 +2664,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2709,7 +2709,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2754,7 +2754,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -3328,7 +3328,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,

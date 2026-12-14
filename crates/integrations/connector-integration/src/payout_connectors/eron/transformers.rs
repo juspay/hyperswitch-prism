@@ -161,7 +161,6 @@ impl TryFrom<&TesBankTransfer> for EronBeneficiary {
             .tax_id
             .as_ref()
             .ok_or_else(|| missing("payout_method_data.tes.tax_id"))?;
-        let document = common::normalize_document_id(document)?;
         let name = tes
             .account_holder_name
             .as_ref()
@@ -171,7 +170,7 @@ impl TryFrom<&TesBankTransfer> for EronBeneficiary {
             account: tes.bank_account_number.clone(),
             bank_code: code.into(),
             account_type,
-            document,
+            document: document.clone(),
             name: name.clone(),
         })
     }
