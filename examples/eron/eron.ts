@@ -1,9 +1,9 @@
 // This file is auto-generated. Do not edit manually.
 // Replace YOUR_API_KEY and placeholder values with real data.
-// Regenerate: python3 scripts/generate-connector-docs.py d24
+// Regenerate: python3 scripts/generate-connector-docs.py eron
 //
-// D24 — all integration scenarios and flows in one file.
-// Run a scenario:  npx tsx d24.ts checkout_autocapture
+// Eron — all integration scenarios and flows in one file.
+// Run a scenario:  npx tsx eron.ts checkout_autocapture
 
 import { PaymentClient, RefundClient, types } from 'hyperswitch-prism';
 const { Environment, AuthenticationType, CaptureMethod, CountryAlpha2, Currency, DocumentKind } = types;
@@ -15,7 +15,7 @@ const _defaultConfig: types.IConnectorConfig = {
         environment: Environment.SANDBOX,
     },
     connectorConfig: {
-        d24: {
+        eron: {
             apiKey: { value: 'YOUR_API_KEY' },
             key1: { value: 'YOUR_KEY1' },
             apiSecret: { value: 'YOUR_API_SECRET' },

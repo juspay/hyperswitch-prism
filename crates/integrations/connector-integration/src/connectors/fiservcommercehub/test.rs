@@ -3,6 +3,30 @@ use common_utils::FloatMajorUnit;
 use hyperswitch_masking::Secret;
 use serde::de::DeserializeOwned;
 
+/// Every entry the vault proxy maps must be the value CommerceHub's own ECI mapping gives, so a
+/// vault-held wallet and a decrypted wallet send the same `eciIndicator` for the same ECI.
+#[test]
+fn vault_eci_modifier_matches_the_eci_mapping() {
+    let table = FISERV_VAULT_ECI_MODIFIER
+        .strip_prefix("map(")
+        .and_then(|table| table.strip_suffix(')'));
+    assert!(table.is_some(), "the modifier is not a map table");
+    table
+        .into_iter()
+        .flat_map(|table| table.split(','))
+        .for_each(|entry| {
+            let (eci, indicator) = entry.split_once(':').unwrap_or((entry, ""));
+            let mapped = FiservcommercehubEciIndicator::try_from(eci)
+                .ok()
+                .and_then(|mapped| serde_json::to_value(mapped).ok());
+            assert_eq!(
+                mapped,
+                Some(serde_json::json!(indicator)),
+                "ECI {eci} maps differently"
+            );
+        });
+}
+
 fn parse_fixture<T: DeserializeOwned>(fixture: serde_json::Value) -> Option<T> {
     let result = serde_json::from_value(fixture);
     assert!(
@@ -340,4 +364,31 @@ fn authorize_serializes_external_3ds_data_with_documented_key() {
         Some(&serde_json::json!({ "authenticationStatus": "Y" }))
     );
     assert!(serialized.get("additionalData3ds").is_none());
+}
+
+/// A vault-held wallet becomes Fiserv's MUPK `DecryptedWallet`: the block and the field lengths
+/// are vault placeholders, which the vault proxy fills before it encrypts the block.
+#[test]
+fn vault_wallet_source_is_an_encrypted_decrypted_wallet_of_placeholders() {
+    use domain_types::payment_method_data::{WalletProxyApplePay, WalletProxyData};
+
+    let source = build_vault_wallet_source(
+        &WalletProxyData::ApplePay(WalletProxyApplePay::new(true, true, None, None, None)),
+        "key-id".to_string(),
+    );
+    assert_eq!(
+        serde_json::to_value(&source).ok(),
+        Some(serde_json::json!({
+            "sourceType": "DecryptedWallet",
+            "walletType": "APPLE_PAY",
+            "encryptionData": {
+                "keyId": "key-id",
+                "encryptionType": "RSA",
+                "encryptionBlock": "{{$cryptogram}}{{$application_primary_account_number}}{{$expiry_month}}{{$expiry_year | exp_year_4}}",
+                "encryptionBlockFields": "cavv:{{$cryptogram | byte_length}},card.cardData:{{$application_primary_account_number | byte_length}},card.expirationMonth:{{$expiry_month | byte_length}},card.expirationYear:4",
+                "encryptionTarget": "MANUAL"
+            },
+            "accountType": "DPAN"
+        }))
+    );
 }

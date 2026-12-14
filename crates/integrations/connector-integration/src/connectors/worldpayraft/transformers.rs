@@ -297,7 +297,7 @@ impl<'a, T: PaymentMethodDataTypes> TryFrom<&'a SetupMandateRequestData<T>>
             additional_connector_details: request.additional_connector_details.as_ref(),
             enable_partial_authorization: request.enable_partial_authorization,
             request_incremental_authorization: Some(request.request_incremental_authorization),
-            enable_avs_check: Some(true),
+            enable_avs_check: request.enable_avs_check,
             connector_feature_data: None,
         })
     }
@@ -366,6 +366,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             PaymentMethodData::Card(_)
             | PaymentMethodData::CardWithNoCvc(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
             | PaymentMethodData::CardRedirect(_)
             | PaymentMethodData::Wallet(_)
