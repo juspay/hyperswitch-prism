@@ -3968,8 +3968,6 @@ message PaymentServiceSetupRecurringRequest {
       26; // Preferred payment experience
   optional PaymentChannel payment_channel =
       27; // Describes the channel through which the payment was initiated
-  // The platform the customer paid on (web, iOS or Android app), from the client's X-Client-Platform header.
-  optional ClientPlatform client_platform = 48;
 
   // Billing Descriptor
   optional BillingDescriptor billing_descriptor =
@@ -4045,6 +4043,9 @@ message PaymentServiceSetupRecurringRequest {
 
   // Request address verification for supported connectors.
   optional bool enable_avs_check = 48;
+
+  // The platform the customer paid on (web, iOS or Android app), from the client's X-Client-Platform header.
+  optional ClientPlatform client_platform = 49;
 }
 
 // Response message for a mandate setup operation
