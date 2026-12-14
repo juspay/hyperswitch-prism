@@ -59,6 +59,67 @@ pub struct Request {
     pub body: Option<RequestContent>,
     pub typed_connector_request_value: Option<serde_json::Value>,
     pub ca_certificate: Option<Secret<String>>,
+    /// Steps the Hyperswitch vault proxy runs on the body after substituting vault data, such as
+    /// encrypting a field and signing the request. Only the injector can send such a request.
+    pub transformation: Option<ProxyTransformation>,
+}
+
+/// Mirrors the injector's `ProxyTransformation`, which this crate cannot depend on. Steps run in
+/// order: encrypt steps, then exactly one serialize step, then sign steps.
+#[derive(Debug, Clone)]
+pub struct ProxyTransformation {
+    pub steps: Vec<ProxyTransformInstruction>,
+}
+
+#[derive(Debug, Clone)]
+pub enum ProxyTransformInstruction {
+    /// Encrypt the string field at the JSON Pointer `field` with `key`, a base64-encoded DER
+    /// SubjectPublicKeyInfo public key, and replace it with the encoded ciphertext
+    Encrypt {
+        field: String,
+        scheme: ProxyEncryptScheme,
+        key: Secret<String>,
+        encoding: ProxyEncoding,
+    },
+    /// Serialize the body to the bytes that are signed and sent
+    Serialize { format: ProxySerializeFormat },
+    /// Sign the `message` parts, concatenated in order, and write the encoded signature to
+    /// `header`, which must not already be in the request
+    Sign {
+        message: Vec<ProxyMessagePart>,
+        scheme: ProxySignScheme,
+        key: Secret<String>,
+        encoding: ProxyEncoding,
+        header: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ProxyEncryptScheme {
+    RsaOaepSha256,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ProxySignScheme {
+    HmacSha256,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ProxySerializeFormat {
+    Json,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ProxyEncoding {
+    Base64,
+}
+
+#[derive(Debug, Clone)]
+pub enum ProxyMessagePart {
+    /// The value of the named request header
+    Header(String),
+    /// The serialized body bytes
+    Body,
 }
 
 /// Kafka request payload for pushing payments to a Kafka queue.
@@ -325,6 +386,7 @@ impl Request {
             body: None,
             typed_connector_request_value: None,
             ca_certificate: None,
+            transformation: None,
         }
     }
 
@@ -375,6 +437,7 @@ pub struct RequestBuilder {
     pub body: Option<RequestContent>,
     pub typed_connector_request_value: Option<serde_json::Value>,
     pub ca_certificate: Option<Secret<String>>,
+    pub transformation: Option<ProxyTransformation>,
 }
 
 impl RequestBuilder {
@@ -388,6 +451,7 @@ impl RequestBuilder {
             body: None,
             typed_connector_request_value: None,
             ca_certificate: None,
+            transformation: None,
         }
     }
 
@@ -446,6 +510,11 @@ impl RequestBuilder {
         self
     }
 
+    pub fn set_transformation(mut self, transformation: Option<ProxyTransformation>) -> Self {
+        self.transformation = transformation;
+        self
+    }
+
     pub fn build(self) -> Request {
         Request {
             method: self.method,
@@ -456,6 +525,7 @@ impl RequestBuilder {
             body: self.body,
             typed_connector_request_value: self.typed_connector_request_value,
             ca_certificate: self.ca_certificate,
+            transformation: self.transformation,
         }
     }
 }

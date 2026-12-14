@@ -264,7 +264,7 @@ pub enum JpmorganWalletProvider {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JpmorganAuthentication {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "SCAExemptionReason", skip_serializing_if = "Option::is_none")]
     pub sca_exemption_reason: Option<JpmorganScaExemptionReason>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token_authentication_value: Option<Secret<String>>,
@@ -292,6 +292,45 @@ pub struct JpmorganThreeDs {
         skip_serializing_if = "Option::is_none"
     )]
     pub three_ds_program_protocol: Option<String>,
+    #[serde(flatten)]
+    pub cartes_bancaires: Option<JpmorganCartesBancairesThreeDs>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JpmorganCartesBancairesThreeDs {
+    pub version2: JpmorganThreeDsVersion2,
+    pub authentication_value_calculation_method: &'static str,
+    #[serde(rename = "threeDSChallengeType")]
+    pub three_ds_challenge_type: JpmorganThreeDsChallengeType,
+    pub issuer_assigned_authentication_exemption_encoded: String,
+    pub three_domain_secure_authentication_method_code: JpmorganThreeDsAuthenticationMethod,
+    pub issuer_assigned_authentication_fraud_score: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum JpmorganThreeDsAuthenticationMethod {
+    Challenged,
+    Frictionless,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum JpmorganThreeDsChallengeType {
+    ChallengeRequested,
+    NoChallenge,
+}
+
+#[derive(Debug, Serialize)]
+pub struct JpmorganThreeDsVersion2 {
+    #[serde(rename = "threeDSTransactionStatus")]
+    pub status: common_enums::TransactionStatus,
+    #[serde(
+        rename = "threeDSTransactionStatusReasonCode",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reason: Option<String>,
 }
 
 /// ACH Bank Debit payment method structure for JPMorgan
@@ -377,15 +416,6 @@ pub struct JpmorganCaptureRequest {
 pub struct JpmorganVoidRequest {
     // As per the docs, this is not a required field
     // Since we always pass `true` in `isVoid` only during the void call, it makes more sense to have it required field
-    pub is_void: bool,
-}
-
-/// VoidPC (post-capture void/reversal) request — JPMorgan uses the same PATCH endpoint
-/// and the same `{"isVoid": true}` body regardless of whether the payment has been
-/// captured or not.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct JpmorganVoidPcRequest {
     pub is_void: bool,
 }
 

@@ -939,11 +939,23 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             secret_key: k(),
             base_url: None,
         },
+        ConnectorEnum::Fire => ConnectorSpecificConfig::Fire {
+            client_id: k(),
+            client_key: k(),
+            refresh_token: k(),
+            ican_to: k(),
+            base_url: None,
+        },
         ConnectorEnum::Kgp => ConnectorSpecificConfig::Kgp {
             api_key: k(),
             public_key: Some(k()),
             base_url: None,
             secondary_base_url: None,
+        },
+        ConnectorEnum::Ipay => ConnectorSpecificConfig::Ipay {
+            username: u(),
+            password: p(),
+            base_url: None,
         },
     }
 }
