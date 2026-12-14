@@ -2323,7 +2323,7 @@ impl<T: PaymentMethodDataTypes>
                 // the `connector_mandate_id` so it is not lost, the way finix and jpmorgan do.
                 mandate_reference: response.payment_method_token().map(|token| {
                     Box::new(MandateReference {
-                        connector_mandate_id: Some(token),
+                        connector_mandate_id: Some(token.expose()),
                         payment_method_id: None,
                         connector_mandate_request_reference_id: None,
                         mandate_metadata: None,

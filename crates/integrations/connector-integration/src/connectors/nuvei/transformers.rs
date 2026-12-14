@@ -2380,7 +2380,7 @@ pub(super) fn build_nuvei_transaction_response(
         .filter(|id| !id.is_empty())
         .map(|id| {
             Box::new(MandateReference {
-                connector_mandate_id: Some(id.into()),
+                connector_mandate_id: Some(id),
                 payment_method_id: None,
                 connector_mandate_request_reference_id: None,
                 mandate_metadata: ip_address
@@ -3832,7 +3832,7 @@ fn with_nuvei_three_ds_leg_meta(
                     .connector_mandate_id
                     .clone()
                     .map(|connector_mandate_id| NuveiMetaMandateReference {
-                        connector_mandate_id,
+                        connector_mandate_id: Secret::new(connector_mandate_id),
                         mandate_metadata: mandate.mandate_metadata.clone(),
                     })
             });
@@ -5040,7 +5040,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .connector_mandate_id
                 .clone()
                 .map(|connector_mandate_id| NuveiMetaMandateReference {
-                    connector_mandate_id,
+                    connector_mandate_id: Secret::new(connector_mandate_id),
                     mandate_metadata: mandate.mandate_metadata.clone(),
                 })
         });

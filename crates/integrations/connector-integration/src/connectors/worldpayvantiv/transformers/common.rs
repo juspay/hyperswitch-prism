@@ -743,7 +743,7 @@ impl PaymentResponse {
             .transpose()?;
 
         Ok(Some(Box::new(MandateReference {
-            connector_mandate_id: Some(token.cnp_token.peek().clone().into()),
+            connector_mandate_id: Some(token.cnp_token.peek().clone()),
             payment_method_id: None,
             connector_mandate_request_reference_id: None,
             mandate_metadata,

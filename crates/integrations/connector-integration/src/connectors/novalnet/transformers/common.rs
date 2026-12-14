@@ -621,7 +621,7 @@ pub(super) fn build_novalnet_payments_response(
                             redirection_data: redirection_data.map(Box::new),
                             mandate_reference: mandate_reference_id
                                 .map(|id| MandateReference {
-                                    connector_mandate_id: Some(id.into()),
+                                    connector_mandate_id: Some(id),
                                     payment_method_id: None,
                                     connector_mandate_request_reference_id: None,
                                     mandate_metadata: None,

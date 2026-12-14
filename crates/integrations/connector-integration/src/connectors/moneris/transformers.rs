@@ -1024,8 +1024,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         .payment_method
                         .payment_method_id
                         .peek()
-                        .to_string()
-                        .into(),
+                        .to_string(),
                 ),
                 payment_method_id: None,
                 mandate_metadata: None,
@@ -1111,7 +1110,7 @@ where
         let payment_method_id = item.response.payment_method.payment_method_id;
         let mandate_reference = (status != common_enums::AttemptStatus::Failure).then(|| {
             Box::new(MandateReference {
-                connector_mandate_id: Some(payment_method_id.peek().to_string().into()),
+                connector_mandate_id: Some(payment_method_id.peek().to_string()),
                 payment_method_id: None,
                 connector_mandate_request_reference_id: None,
                 mandate_metadata: None,

@@ -629,7 +629,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaydotcomPaymentsResp
             PaydotcomPaymentsResponse::Charge(charge) => {
                 charge.underlying_network_id.clone().map(|id| {
                     Box::new(MandateReference {
-                        connector_mandate_id: Some(id.into()),
+                        connector_mandate_id: Some(id),
                         payment_method_id: None,
                         connector_mandate_request_reference_id: None,
                         mandate_metadata: charge.source.as_ref().and_then(|v| v.as_str()).map(
@@ -642,7 +642,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaydotcomPaymentsResp
             // setup_future_usage: "off_session" is set — same extraction as Charge.
             PaydotcomPaymentsResponse::Hold(hold) => hold.underlying_network_id.clone().map(|id| {
                 Box::new(MandateReference {
-                    connector_mandate_id: Some(id.into()),
+                    connector_mandate_id: Some(id),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: hold.source.as_ref().and_then(|v| v.as_str()).map(|pm_id| {
@@ -983,7 +983,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaydotcomPaymentsResp
             PaydotcomPaymentsResponse::Charge(charge) => {
                 charge.underlying_network_id.clone().map(|id| {
                     Box::new(MandateReference {
-                        connector_mandate_id: Some(id.into()),
+                        connector_mandate_id: Some(id),
                         payment_method_id: None,
                         connector_mandate_request_reference_id: None,
                         mandate_metadata: charge.source.as_ref().and_then(|v| v.as_str()).map(
@@ -994,7 +994,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaydotcomPaymentsResp
             }
             PaydotcomPaymentsResponse::Hold(hold) => hold.underlying_network_id.clone().map(|id| {
                 Box::new(MandateReference {
-                    connector_mandate_id: Some(id.into()),
+                    connector_mandate_id: Some(id),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: hold.source.as_ref().and_then(|v| v.as_str()).map(|pm_id| {

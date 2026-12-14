@@ -8424,15 +8424,10 @@ impl ForeignTryFrom<connector_types::MandateReference>
         mandate_reference: connector_types::MandateReference,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            connector_mandate_id: mandate_reference
-                .connector_mandate_id
-                .map(ExposeInterface::expose),
-            payment_method_id: mandate_reference
-                .payment_method_id
-                .map(ExposeInterface::expose),
+            connector_mandate_id: mandate_reference.connector_mandate_id,
+            payment_method_id: mandate_reference.payment_method_id,
             connector_mandate_request_reference_id: mandate_reference
-                .connector_mandate_request_reference_id
-                .map(ExposeInterface::expose),
+                .connector_mandate_request_reference_id,
             mandate_metadata: mandate_reference
                 .mandate_metadata
                 .map(|metadata| Secret::new(metadata.expose().to_string())),
@@ -8477,15 +8472,10 @@ impl ForeignFrom<connector_types::MandateReference> for grpc_payment_types::Mand
             mandate_id_type: Some(
                 grpc_payment_types::mandate_reference::MandateIdType::ConnectorMandateId(
                     grpc_payment_types::ConnectorMandateReferenceId {
-                        connector_mandate_id: mandate_reference
-                            .connector_mandate_id
-                            .map(ExposeInterface::expose),
-                        payment_method_id: mandate_reference
-                            .payment_method_id
-                            .map(ExposeInterface::expose),
+                        connector_mandate_id: mandate_reference.connector_mandate_id,
+                        payment_method_id: mandate_reference.payment_method_id,
                         connector_mandate_request_reference_id: mandate_reference
-                            .connector_mandate_request_reference_id
-                            .map(ExposeInterface::expose),
+                            .connector_mandate_request_reference_id,
                         mandate_metadata: mandate_reference
                             .mandate_metadata
                             .map(|metadata| Secret::new(metadata.expose().to_string())),
@@ -9495,11 +9485,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceGetRequest> for Paym
                 .mandate_reference
                 .map(|m| -> Result<_, error_stack::Report<IntegrationError>> {
                     Ok(connector_types::MandateReference {
-                        connector_mandate_id: m.connector_mandate_id.map(Secret::new),
-                        payment_method_id: m.payment_method_id.map(Secret::new),
+                        connector_mandate_id: m.connector_mandate_id,
+                        payment_method_id: m.payment_method_id,
                         connector_mandate_request_reference_id: m
-                            .connector_mandate_request_reference_id
-                            .map(Secret::new),
+                            .connector_mandate_request_reference_id,
                         mandate_metadata: m
                             .mandate_metadata
                             .map(|metadata| {
@@ -15089,7 +15078,7 @@ impl ForeignTryFrom<grpc_api_types::payments::SetupMandateDetails> for MandateDa
         let mandate_type = foreign_mandate_data_type(value.mandate_type)?;
 
         Ok(Self {
-            update_mandate_id: value.update_mandate_id.map(Secret::new),
+            update_mandate_id: value.update_mandate_id,
             customer_acceptance: value
                 .customer_acceptance
                 .map(mandates::CustomerAcceptance::foreign_try_from)
@@ -23942,7 +23931,7 @@ impl From<connector_types::WebhookResourceReference> for grpc_api_types::payment
                 merchant_transaction_id,
             }) => EventReference {
                 resource: Some(event_reference::Resource::Mandate(MandateEventReference {
-                    connector_mandate_id: connector_mandate_id.map(ExposeInterface::expose),
+                    connector_mandate_id,
                     merchant_transaction_id,
                 })),
             },

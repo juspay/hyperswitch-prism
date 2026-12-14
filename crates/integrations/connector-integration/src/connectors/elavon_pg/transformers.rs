@@ -2311,7 +2311,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 resource_id: ResponseId::ConnectorTransactionId(response.id),
                 redirection_data: None,
                 mandate_reference: Some(Box::new(MandateReference {
-                    connector_mandate_id: Some(response.href.into()),
+                    connector_mandate_id: Some(response.href),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,
@@ -2597,7 +2597,7 @@ fn build_sale_router_data<F, Req>(
                 .filter(|_| opens_recurring_agreement)
                 .map(|stored_card| {
                     Box::new(MandateReference {
-                        connector_mandate_id: Some(stored_card.into()),
+                        connector_mandate_id: Some(stored_card),
                         payment_method_id: None,
                         connector_mandate_request_reference_id: None,
                         mandate_metadata: None,

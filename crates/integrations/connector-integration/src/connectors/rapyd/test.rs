@@ -385,8 +385,7 @@ fn payment_webhooks_preserve_authorization_and_failure_details() -> TestResult {
         if response
             .mandate_reference
             .and_then(|reference| reference.connector_mandate_id)
-            .as_ref()
-            .map(|id| hyperswitch_masking::PeekInterface::peek(id).as_str())
+            .as_deref()
             != Some("card_saved")
         {
             return Err("saved payment method was not preserved".into());

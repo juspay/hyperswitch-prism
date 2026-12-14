@@ -57,7 +57,7 @@ pub use void::*;
 
 fn connector_mandate_reference(token: String) -> Box<MandateReference> {
     Box::new(MandateReference {
-        connector_mandate_id: Some(token.into()),
+        connector_mandate_id: Some(token),
         payment_method_id: None,
         connector_mandate_request_reference_id: None,
         mandate_metadata: None,

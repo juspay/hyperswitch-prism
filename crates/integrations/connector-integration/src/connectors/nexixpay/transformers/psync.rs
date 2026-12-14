@@ -85,12 +85,11 @@ impl TryFrom<ResponseRouterData<NexixpaySyncResponse, Self>>
                 .as_ref()
                 .map(|m| {
                     Box::new(MandateReference {
-                        connector_mandate_id: m.connector_mandate_id.clone().map(Into::into),
-                        payment_method_id: m.payment_method_id.clone().map(Into::into),
+                        connector_mandate_id: m.connector_mandate_id.clone(),
+                        payment_method_id: m.payment_method_id.clone(),
                         connector_mandate_request_reference_id: m
                             .connector_mandate_request_reference_id
-                            .clone()
-                            .map(Into::into),
+                            .clone(),
                         mandate_metadata: None,
                     })
                 })

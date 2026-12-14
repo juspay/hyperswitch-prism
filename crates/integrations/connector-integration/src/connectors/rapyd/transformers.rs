@@ -400,7 +400,7 @@ impl<F, T> TryFrom<ResponseRouterData<RapydPaymentsResponse, Self>>
                         // needs to round-trip.
                         let mandate_reference = data.payment_method.as_ref().map(|card| {
                             Box::new(MandateReference {
-                                connector_mandate_id: Some(card.clone().into()),
+                                connector_mandate_id: Some(card.clone()),
                                 payment_method_id: None,
                                 connector_mandate_request_reference_id: None,
                                 mandate_metadata: None,
@@ -737,7 +737,7 @@ impl RapydWebhookPaymentData {
             connector_request_reference_id: data.merchant_reference_id,
             mandate_reference: data.payment_method.map(|id| {
                 Box::new(MandateReference {
-                    connector_mandate_id: Some(id),
+                    connector_mandate_id: Some(id.expose()),
                     payment_method_id: None,
                     mandate_metadata: None,
                     connector_mandate_request_reference_id: None,
@@ -2888,7 +2888,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     .map(|url| Box::new(RedirectForm::from((url, Method::Get)))),
                 mandate_reference: card.id.map(|card_id| {
                     Box::new(MandateReference {
-                        connector_mandate_id: Some(card_id.into()),
+                        connector_mandate_id: Some(card_id),
                         payment_method_id: None,
                         mandate_metadata: None,
                         connector_mandate_request_reference_id: None,

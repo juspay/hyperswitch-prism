@@ -234,7 +234,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         if item.response.is_approved() {
             let mandate_reference = item.response.card_id.clone().map(|card_id| {
                 Box::new(MandateReference {
-                    connector_mandate_id: Some(card_id.peek().to_string().into()),
+                    connector_mandate_id: Some(card_id.peek().to_string()),
                     payment_method_id: None,
                     mandate_metadata: None,
                     connector_mandate_request_reference_id: None,
@@ -718,7 +718,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         if item.response.is_approved() {
             let mandate_reference = item.response.card_id.clone().map(|card_id| {
                 Box::new(MandateReference {
-                    connector_mandate_id: Some(card_id.peek().to_string().into()),
+                    connector_mandate_id: Some(card_id.peek().to_string()),
                     payment_method_id: None,
                     mandate_metadata: None,
                     connector_mandate_request_reference_id: None,

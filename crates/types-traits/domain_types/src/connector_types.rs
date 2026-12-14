@@ -476,18 +476,18 @@ pub struct PaymentId(pub String);
 
 #[derive(Serialize, Deserialize, Debug, Clone, Eq, PartialEq)]
 pub struct UpdateHistory {
-    pub connector_mandate_id: Option<Secret<String>>,
-    pub payment_method_id: Secret<String>,
+    pub connector_mandate_id: Option<String>,
+    pub payment_method_id: String,
     pub original_payment_id: Option<PaymentId>,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, Eq, PartialEq)]
 pub struct ConnectorMandateReferenceId {
-    connector_mandate_id: Option<Secret<String>>,
-    payment_method_id: Option<Secret<String>>,
+    connector_mandate_id: Option<String>,
+    payment_method_id: Option<String>,
     update_history: Option<Vec<UpdateHistory>>,
     mandate_metadata: Option<SecretSerdeValue>,
-    connector_mandate_request_reference_id: Option<Secret<String>>,
+    connector_mandate_request_reference_id: Option<String>,
     network_transaction_id: Option<String>,
     transaction_link_id: Option<String>,
 }
@@ -503,25 +503,22 @@ impl ConnectorMandateReferenceId {
         transaction_link_id: Option<String>,
     ) -> Self {
         Self {
-            connector_mandate_id: connector_mandate_id.map(Secret::new),
-            payment_method_id: payment_method_id.map(Secret::new),
+            connector_mandate_id,
+            payment_method_id,
             update_history,
             mandate_metadata,
-            connector_mandate_request_reference_id: connector_mandate_request_reference_id
-                .map(Secret::new),
+            connector_mandate_request_reference_id,
             network_transaction_id,
             transaction_link_id,
         }
     }
 
     pub fn get_connector_mandate_id(&self) -> Option<String> {
-        self.connector_mandate_id
-            .as_ref()
-            .map(|id| id.peek().clone())
+        self.connector_mandate_id.clone()
     }
 
     pub fn get_payment_method_id(&self) -> Option<&String> {
-        self.payment_method_id.as_ref().map(PeekInterface::peek)
+        self.payment_method_id.as_ref()
     }
 
     pub fn get_update_history(&self) -> Option<&Vec<UpdateHistory>> {
@@ -533,9 +530,7 @@ impl ConnectorMandateReferenceId {
     }
 
     pub fn get_connector_mandate_request_reference_id(&self) -> Option<String> {
-        self.connector_mandate_request_reference_id
-            .as_ref()
-            .map(|id| id.peek().clone())
+        self.connector_mandate_request_reference_id.clone()
     }
 
     pub fn get_network_transaction_id(&self) -> Option<String> {
@@ -606,7 +601,7 @@ pub struct NetworkMandateIdRef {
 
 #[derive(Default, Eq, PartialEq, Debug, serde::Deserialize, serde::Serialize, Clone)]
 pub struct MandateIds {
-    pub mandate_id: Option<Secret<String>>,
+    pub mandate_id: Option<String>,
     pub mandate_reference_id: Option<MandateReferenceId>,
 }
 
@@ -620,14 +615,14 @@ impl MandateIds {
 
     pub fn new(mandate_id: String) -> Self {
         Self {
-            mandate_id: Some(Secret::new(mandate_id)),
+            mandate_id: Some(mandate_id),
             mandate_reference_id: None,
         }
     }
 
     pub fn get_connector_mandate_id(&self) -> Option<String> {
         match &self.mandate_reference_id {
-            Some(MandateReferenceId::ConnectorMandateId(data)) => data.get_connector_mandate_id(),
+            Some(MandateReferenceId::ConnectorMandateId(data)) => data.connector_mandate_id.clone(),
             Some(MandateReferenceId::NetworkMandateId(_))
             | Some(MandateReferenceId::NetworkTokenWithNTI(_))
             | None => None,
@@ -2187,9 +2182,9 @@ pub enum PaymentsResponseData {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct MandateReference {
-    pub connector_mandate_id: Option<Secret<String>>,
-    pub payment_method_id: Option<Secret<String>>,
-    pub connector_mandate_request_reference_id: Option<Secret<String>>,
+    pub connector_mandate_id: Option<String>,
+    pub payment_method_id: Option<String>,
+    pub connector_mandate_request_reference_id: Option<String>,
     pub mandate_metadata: Option<SecretSerdeValue>,
 }
 
@@ -3223,7 +3218,7 @@ pub struct DisputeWebhookReference {
 #[derive(Debug, Clone)]
 pub struct MandateWebhookReference {
     /// PSP-assigned mandate ID.
-    pub connector_mandate_id: Option<Secret<String>>,
+    pub connector_mandate_id: Option<String>,
     /// Caller-assigned order / invoice ID echoed back by the connector.
     pub merchant_transaction_id: Option<String>,
 }
