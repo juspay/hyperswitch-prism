@@ -6251,7 +6251,6 @@ message EronConfig {
   // Eron read-only API Key -- required (credentials are rejected without it)
   // but never sent: every Eron call, deposit and refund status included,
   // sends api_key as X-Login. Kept for wire compatibility.
-  // sends api_key as X-Login. Kept for wire compatibility.
   SecretString key1 = 2;
   // Eron API Signature -- HMAC key only, never transmitted
   SecretString api_secret = 3;
