@@ -475,6 +475,30 @@ const client = new PaymentClient(config, {
 
 ---
 
+### Require hybrid TLS for a JavaScript connector client
+
+By default the SDK keeps Node/OpenSSL's TLS policy. For a connector and runtime
+known to support hybrid key exchange, opt in at client construction:
+
+```typescript
+const client = new PaymentClient(connectorConfig, {
+  http: { requireHybridTls: true },
+});
+```
+
+The policy is fixed for that client instance. It requires HTTPS, TLS 1.3,
+and the `X25519MLKEM768` group at the TLS origin, including inside a CONNECT
+tunnel. Classical-only peers fail the connection; no classical retry is added.
+Certificate and hostname checks still apply. New strict connections do not
+resume cached TLS sessions; already-established strict sockets remain pooled.
+The option does not cover the TLS connection to an HTTPS proxy itself,
+post-quantum certificates, or the separate gRPC/Rust stacks. If a trusted
+intermediary terminates TLS, the requirement only covers the connected TLS peer.
+
+Build the SDK and run `npm run test:tls-compat` with a supported Node/OpenSSL
+runtime and the `openssl` CLI. The test uses loopback only and needs no processor
+credentials. Verified with Node 24.24.0 and OpenSSL 3.5.10.
+
 ## Building from Source
 
 ```bash

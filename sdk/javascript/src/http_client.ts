@@ -1,9 +1,23 @@
+import { createSecureContext } from "node:tls";
 import { ProxyAgent, Agent, Dispatcher } from "undici";
 import { assertPatchedNodeRuntime } from "./runtime";
 // @ts-ignore
 import { types } from "./payments/generated/proto";
 
 const Defaults = types.HttpDefault;
+const hybridTlsOptions = {
+  minVersion: "TLSv1.3" as const,
+  ecdhCurve: "X25519MLKEM768",
+  // Keep established sockets pooled, but require a fresh handshake for each
+  // new connection instead of allowing a cached session ticket to resume it.
+  maxCachedSessions: 0,
+};
+const hybridDispatchers = new WeakSet<Dispatcher>();
+
+export interface HttpTransportConfig extends types.IHttpConfig {
+  /** Require hybrid TLS for the origin. Defaults to the Node/OpenSSL policy. */
+  requireHybridTls?: boolean;
+}
 
 /**
  * Normalized HTTP Request structure for the Connector Service.
@@ -86,7 +100,7 @@ export function generateProxyCacheKey(proxy?: types.IProxyOptions | null): strin
  * Creates a high-performance dispatcher with specialized fintech timeouts.
  * (The instance-level connection pool)
  */
-export function createDispatcher(config: types.IHttpConfig): Dispatcher {
+export function createDispatcher(config: HttpTransportConfig): Dispatcher {
   let ca: string | Uint8Array | undefined;
   if (config.caCert) {
     if (config.caCert.pem) {
@@ -96,9 +110,10 @@ export function createDispatcher(config: types.IHttpConfig): Dispatcher {
     }
   }
 
+  const originTls = config.requireHybridTls ? { ca, ...hybridTlsOptions } : { ca };
   const connectOptions: any = {
     timeout: config.connectTimeoutMs ?? Defaults.CONNECT_TIMEOUT_MS,
-    ca,
+    ...originTls,
   };
 
   const commonOptions: any = {
@@ -107,22 +122,31 @@ export function createDispatcher(config: types.IHttpConfig): Dispatcher {
     keepAliveTimeout: config.keepAliveTimeoutMs ?? Defaults.KEEP_ALIVE_TIMEOUT_MS,
   };
 
+  if (config.requireHybridTls) {
+    try {
+      createSecureContext(hybridTlsOptions);
+    } catch {
+      throw new NetworkError(
+        "Hybrid TLS requires Node/OpenSSL support for X25519MLKEM768",
+        types.NetworkErrorCode.CLIENT_INITIALIZATION_FAILURE,
+        500
+      );
+    }
+  }
+
   const proxyUrl = config.proxy?.httpsUrl || config.proxy?.httpUrl;
   try {
-    if (proxyUrl) {
-      // For a CONNECT proxy:
-      //   - `connect`     governs TLS to the proxy itself (HTTP proxy → no TLS needed)
-      //   - `requestTls`  governs TLS for the tunneled origin connection (the CONNECT tunnel)
-      //                   This is where the custom CA must live so Node trusts the
-      //                   mitmproxy-issued leaf certificate for api.stripe.com, etc.
-      return new ProxyAgent({
-        uri: proxyUrl,
-        ...commonOptions,
-        connect: { timeout: config.connectTimeoutMs ?? Defaults.CONNECT_TIMEOUT_MS },
-        requestTls: { ca },
-      });
-    }
-    return new Agent({ ...commonOptions, connect: connectOptions });
+    // Apply the strict policy to the origin, not to the proxy connection.
+    const dispatcher = proxyUrl
+      ? new ProxyAgent({
+          uri: proxyUrl,
+          ...commonOptions,
+          connect: { timeout: config.connectTimeoutMs ?? Defaults.CONNECT_TIMEOUT_MS },
+          requestTls: originTls,
+        })
+      : new Agent({ ...commonOptions, connect: connectOptions });
+    if (config.requireHybridTls) hybridDispatchers.add(dispatcher);
+    return dispatcher;
   } catch (error: any) {
     const code = proxyUrl ? types.NetworkErrorCode.INVALID_PROXY_CONFIGURATION : types.NetworkErrorCode.CLIENT_INITIALIZATION_FAILURE;
     throw new NetworkError(`Internal HTTP setup failed: ${error.message}`, code, 500);
@@ -134,21 +158,32 @@ export function createDispatcher(config: types.IHttpConfig): Dispatcher {
  */
 export async function execute(
   request: HttpRequest,
-  options: types.IHttpConfig = {},
+  options: HttpTransportConfig = {},
   dispatcher?: Dispatcher // Pass the instance-owned pool here
 ): Promise<HttpResponse> {
   assertPatchedNodeRuntime();
-  // Check for mock intercept (used in smoke test mock mode)
-  if (_intercept) {
-    return _intercept(request);
-  }
+  // Keep existing fixture behavior for callers that have not opted in.
+  if (_intercept && !options.requireHybridTls) return _intercept(request);
 
   const { url, method, headers, body } = request;
-
+  let destination: URL;
   try {
-    new URL(url);
+    destination = new URL(url);
   } catch {
     throw new NetworkError(`Invalid URL: ${url}`, types.NetworkErrorCode.URL_PARSING_FAILED);
+  }
+  const hasStrictDispatcher = dispatcher !== undefined && hybridDispatchers.has(dispatcher);
+  if (options.requireHybridTls && !hasStrictDispatcher) {
+    throw new NetworkError(
+      "Hybrid TLS requires a strict dispatcher",
+      types.NetworkErrorCode.CLIENT_INITIALIZATION_FAILURE
+    );
+  }
+  if (hasStrictDispatcher && destination.protocol !== "https:") {
+    throw new NetworkError(
+      "Hybrid TLS requires an HTTPS origin",
+      types.NetworkErrorCode.CLIENT_INITIALIZATION_FAILURE
+    );
   }
 
   const totalTimeout = options.totalTimeoutMs ?? Defaults.TOTAL_TIMEOUT_MS;

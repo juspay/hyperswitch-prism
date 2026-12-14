@@ -20,6 +20,7 @@ export type {
 } from "./payments/grpc_client";
 // Export error classes
 export { IntegrationError, ConnectorError } from './payments/connector_client';
+export type { ConnectorClientDefaults } from './payments/connector_client';
 
 // ---------------------------------------------------------------------------
 // Domain namespaces — runtime values
