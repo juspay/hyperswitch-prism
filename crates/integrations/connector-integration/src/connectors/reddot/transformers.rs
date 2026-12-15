@@ -1,18 +1,16 @@
-use std::str::FromStr;
-
 use common_enums::{AttemptStatus, Currency};
 use common_utils::{
     consts::NO_ERROR_CODE,
     crypto::{self, GenerateDigest},
     pii::Email,
-    types::StringMajorUnit,
+    types::{MinorUnit, StringMajorUnit, StringMajorUnitForConnector},
 };
 use domain_types::{
-    connector_flow::{Authorize, PSync, RSync, Refund},
+    connector_flow::{Authorize, Capture, PSync, RSync, Refund, Void},
     connector_types::{
-        PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
-        RawConnectorStatus, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
-        ResponseId,
+        ConnectorEnum, PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData,
+        PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData, RawConnectorStatus,
+        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, ResponseId,
     },
     errors::{self, ConnectorError, IntegrationError},
     payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, RawCardNumber},
@@ -28,14 +26,12 @@ use serde::{Deserialize, Serialize};
 use crate::{
     connectors::reddot::{ReddotAmountConvertor, ReddotRouterData},
     types::ResponseRouterData,
-    utils::get_unimplemented_payment_method_error_message,
+    utils::{get_unimplemented_payment_method_error_message, response_amount_to_money},
 };
 
-/// SOP (merchant-collected card data) redirect mode — the only mode this
-/// integration wires.
+const RDP_API_MODE_DIRECT: &str = "direct_n3d";
+const RDP_PAYMENT_TYPE_AUTH: &str = "A";
 const RDP_API_MODE_SOP: &str = "redirection_sop";
-/// `S` = Sale (authorize + automatic capture). `A` (pre-auth / manual capture)
-/// is intentionally not implemented until a Capture flow exists.
 const RDP_PAYMENT_TYPE_SALE: &str = "S";
 const RDP_ORDER_ID_GENERATED_LEN: usize = 20;
 
@@ -226,8 +222,22 @@ impl ReddotErrorResponse {
     }
 }
 
-/// RDP Redirect API (SOP mode) authorize request body — the exact minimal
-/// verified-working field contract for `POST /service/payment-api`.
+pub(super) fn is_direct(data: &PaymentFlowData) -> bool {
+    data.auth_type == common_enums::AuthenticationType::NoThreeDs
+}
+
+fn reddot_payment_type<T: PaymentMethodDataTypes>(
+    request: &PaymentsAuthorizeData<T>,
+) -> &'static str {
+    if request.money.amount() == MinorUnit::zero()
+        || request.capture_method == Some(common_enums::CaptureMethod::Manual)
+    {
+        RDP_PAYMENT_TYPE_AUTH
+    } else {
+        RDP_PAYMENT_TYPE_SALE
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct ReddotAuthorizeRequest<
     T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
@@ -429,26 +439,24 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
 
-        // This integration only wires payment_type = "S" (sale / auto-capture).
-        if !router_data.request.is_auto_capture() {
-            Err(IntegrationError::CaptureMethodNotSupported {
-                context: errors::IntegrationErrorContext {
-                    additional_context: Some(
-                        "reddot supports only automatic capture (payment_type = \"S\"); manual capture (payment_type = \"A\") is not implemented yet"
-                            .to_string(),
-                    ),
-                    suggested_action: Some(
-                        "Initiate the payment in automatic capture mode".to_string(),
-                    ),
-                    doc_url: Some(
-                        "https://developers.reddotpayment.com/redirect/#payment-api".to_string(),
-                    ),
-                },
-            })?;
+        let request = &router_data.request;
+        let payment_type = reddot_payment_type(request);
+        if request.money.amount() != MinorUnit::zero()
+            && !request.is_auto_capture()
+            && request.capture_method != Some(common_enums::CaptureMethod::Manual)
+        {
+            return Err(IntegrationError::CaptureMethodNotSupported {
+                context: errors::IntegrationErrorContext::default(),
+            }
+            .into());
         }
 
         let auth = ReddotAuthType::try_from(&router_data.connector_config)?;
-        let amount = ReddotAmountConvertor::convert(&router_data.request.money)?;
+        let amount = if request.money.amount() == MinorUnit::zero() {
+            StringMajorUnit::zero()
+        } else {
+            ReddotAmountConvertor::convert(&request.money)?
+        };
         let redirect_url = router_data.request.get_router_return_url()?;
         let notify_url = router_data.request.get_webhook_url()?;
         let payer_email = router_data.request.get_email()?;
@@ -503,7 +511,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 let signature = compute_payment_signature(PaymentSignatureInput {
                     mid: auth.mid.peek(),
                     order_id: &order_id,
-                    payment_type: RDP_PAYMENT_TYPE_SALE,
+                    payment_type,
                     amount: &amount_str,
                     ccy: &ccy,
                     card_no: card_data.card_number.peek(),
@@ -532,8 +540,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
                 Ok(Self {
                     mid: auth.mid,
-                    api_mode: RDP_API_MODE_SOP.to_string(),
-                    payment_type: RDP_PAYMENT_TYPE_SALE.to_string(),
+                    api_mode: if is_direct(&router_data.resource_common_data) {
+                        RDP_API_MODE_DIRECT
+                    } else {
+                        RDP_API_MODE_SOP
+                    }
+                    .to_string(),
+                    payment_type: payment_type.to_string(),
                     order_id,
                     amount,
                     ccy: router_data.request.money.currency(),
@@ -600,7 +613,10 @@ pub struct ReddotAuthorizeResponse {
     pub order_id: Option<String>,
     pub transaction_id: Option<String>,
     pub payment_url: Option<String>,
-    pub created_timestamp: Option<i64>,
+    pub created_timestamp: Option<serde_json::Value>,
+    pub transaction_type: Option<String>,
+    pub authorized_amount: Option<StringMajorUnit>,
+    pub authorized_ccy: Option<Currency>,
     pub expired_timestamp: Option<i64>,
     #[serde(deserialize_with = "deserialize_response_code")]
     pub response_code: String,
@@ -623,6 +639,44 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             router_data,
             http_code,
         } = item;
+
+        let direct = is_direct(&router_data.resource_common_data);
+        let payment_type = reddot_payment_type(&router_data.request);
+        let mut captured_money = None;
+        let mut authorized_money = None;
+        if direct && response.response_code == "0" {
+            let money = response
+                .authorized_amount
+                .clone()
+                .zip(response.authorized_ccy)
+                .map(|(amount, currency)| {
+                    response_amount_to_money(
+                        &StringMajorUnitForConnector,
+                        amount,
+                        currency,
+                        http_code,
+                        ConnectorEnum::Reddot,
+                    )
+                })
+                .transpose()?;
+            if response.transaction_type.as_deref() != Some(payment_type)
+                || money.as_ref() != Some(&router_data.request.money)
+            {
+                return Err(ConnectorError::response_handling_failed_with_context(
+                    http_code,
+                    Some(
+                        "Reddot approval does not match the requested type, amount or currency"
+                            .to_string(),
+                    ),
+                )
+                .into());
+            }
+            if payment_type == RDP_PAYMENT_TYPE_SALE {
+                captured_money = money;
+            } else if router_data.request.money.amount() != MinorUnit::zero() {
+                authorized_money = money;
+            }
+        }
 
         let raw_connector_response = serde_json::to_string(&response).ok().map(Secret::new);
         // Surface RDP's response_code/response_msg as rawConnectorStatus so the
@@ -662,7 +716,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         Some("reddot: success response missing transaction_id".to_string()),
                     )
                 })?;
-                let payment_url = if response.response_code == "0" {
+                let payment_url = if response.response_code == "0" && !direct {
                     Some(response.payment_url.ok_or_else(|| {
                         ConnectorError::response_handling_failed_with_context(
                             http_code,
@@ -672,11 +726,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 } else {
                     response.payment_url
                 };
-                let redirection_data = payment_url.map(|uri| Box::new(RedirectForm::Uri { uri }));
+                let redirection_data = payment_url
+                    .filter(|_| !direct)
+                    .map(|uri| Box::new(RedirectForm::Uri { uri }));
                 let status = if response.response_code == "-01" {
                     AttemptStatus::Pending
-                } else {
+                } else if !direct {
                     AttemptStatus::AuthenticationPending
+                } else if payment_type == RDP_PAYMENT_TYPE_AUTH
+                    && router_data.request.money.amount() != MinorUnit::zero()
+                {
+                    AttemptStatus::Authorized
+                } else {
+                    AttemptStatus::Charged
                 };
                 (
                     status,
@@ -686,9 +748,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         mandate_reference: None,
                         // Persist the ID sent on the request even when the
                         // gateway omits order_id. Refund needs this exact value.
-                        connector_metadata: Some(
-                            serde_json::json!({ RDP_ORDER_ID_BLOB_KEY: order_id }),
-                        ),
+                        connector_metadata: Some(serde_json::json!({
+                            RDP_ORDER_ID_BLOB_KEY: order_id,
+                            "reddot_direct": direct,
+                            "reddot_payment_type": payment_type,
+                            "reddot_authorization_money": router_data.request.money,
+                        })),
                         network_txn_id: None,
                         network_txn_link_id: None,
                         connector_response_reference_id: Some(
@@ -736,6 +801,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         Ok(Self {
             response: payment_response,
             resource_common_data: PaymentFlowData {
+                captured_money,
+                authorized_money,
                 status,
                 raw_connector_status,
                 raw_connector_response,
@@ -783,8 +850,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
 
-        let auth = ReddotAuthType::try_from(&router_data.connector_config)?;
-        let transaction_id = router_data.request.get_connector_transaction_id()?;
+        Self::new(
+            &router_data.connector_config,
+            router_data.request.get_connector_transaction_id()?,
+        )
+    }
+}
+
+impl ReddotPSyncRequest {
+    fn new(
+        config: &ConnectorSpecificConfig,
+        transaction_id: String,
+    ) -> Result<Self, error_stack::Report<IntegrationError>> {
+        let auth = ReddotAuthType::try_from(config)?;
         let signature = compute_generic_signature(
             vec![
                 ("request_mid", auth.mid.peek().as_str()),
@@ -824,9 +902,13 @@ pub struct ReddotPSyncResponse {
     /// Echo of the caller's transaction reference sent at authorization.
     pub merchant_reference: Option<String>,
     pub authorized_amount: Option<StringMajorUnit>,
-    pub authorized_ccy: Option<String>,
-    #[serde(deserialize_with = "deserialize_response_code")]
+    pub authorized_ccy: Option<Currency>,
+    #[serde(default, deserialize_with = "deserialize_response_code")]
     pub response_code: String,
+    #[serde(default)]
+    pub transaction_status: Option<String>,
+    pub authorized_currency: Option<Currency>,
+    pub capture: Option<Vec<ReddotCaptureRecord>>,
     pub response_msg: Option<String>,
     pub response_status: Option<String>,
     // ---- remaining fields of RDP's signed transaction record ----
@@ -858,6 +940,39 @@ pub struct ReddotPSyncResponse {
     pub signature: Option<String>,
 }
 
+pub(super) fn use_merchant_enquiry(
+    data: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+) -> bool {
+    let metadata = data
+        .request
+        .connector_feature_data
+        .as_ref()
+        .or(data.resource_common_data.connector_feature_data.as_ref())
+        .map(|value| value.peek());
+    let direct = metadata
+        .and_then(|value| value.get("reddot_direct"))
+        .and_then(serde_json::Value::as_bool)
+        == Some(true);
+    let authorization = metadata
+        .and_then(|value| value.get("reddot_payment_type"))
+        .and_then(serde_json::Value::as_str)
+        == Some(RDP_PAYMENT_TYPE_AUTH)
+        || data.request.capture_method == Some(common_enums::CaptureMethod::Manual)
+        || data.request.money.amount() == MinorUnit::zero();
+    // Get requests do not carry auth type or the prior attempt status. For
+    // preauth, Merchant Enquiry reports pending during authentication as well
+    // as the later authorization, capture and void states.
+    direct || authorization
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReddotCaptureRecord {
+    capture_amount: Option<StringMajorUnit>,
+    capture_currency: Option<Currency>,
+    capture_transaction_id: Option<String>,
+    capture_status: Option<String>,
+}
+
 impl TryFrom<ResponseRouterData<ReddotPSyncResponse, Self>>
     for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
@@ -869,6 +984,10 @@ impl TryFrom<ResponseRouterData<ReddotPSyncResponse, Self>>
             router_data,
             http_code,
         } = item;
+
+        if response.transaction_status.is_some() {
+            return reconcile_merchant_payment(router_data, response, http_code);
+        }
 
         let raw_connector_response = serde_json::to_string(&response).ok().map(Secret::new);
         // Surface RDP's response_code/response_msg as rawConnectorStatus so the
@@ -882,31 +1001,20 @@ impl TryFrom<ResponseRouterData<ReddotPSyncResponse, Self>>
         // Echo RDP's authorized amount/currency through the money framework into
         // the PSync integrity object, but only when both are present (RDP omits
         // them on non-final states). Same shape as maya's PSync transform.
-        let response_money = match (
-            response.authorized_amount.clone(),
-            response.authorized_ccy.clone(),
-        ) {
-            (Some(authorized_amount), Some(authorized_ccy)) => {
-                let currency = Currency::from_str(&authorized_ccy).map_err(|_| {
-                    ConnectorError::response_handling_failed_with_context(
-                        http_code,
-                        Some(format!(
-                            "reddot: PSync response has unknown authorized_ccy: {authorized_ccy}"
-                        )),
-                    )
-                })?;
-                let amount = ReddotAmountConvertor::convert_back(authorized_amount, currency)
-                    .change_context(ConnectorError::response_handling_failed_with_context(
-                        http_code,
-                        Some(
-                            "reddot: failed to parse authorized_amount from PSync response"
-                                .to_string(),
-                        ),
-                    ))?;
-                Some(amount)
-            }
-            _ => None,
-        };
+        let response_money = response
+            .authorized_amount
+            .clone()
+            .zip(response.authorized_ccy)
+            .map(|(amount, currency)| {
+                response_amount_to_money(
+                    &StringMajorUnitForConnector,
+                    amount,
+                    currency,
+                    http_code,
+                    ConnectorEnum::Reddot,
+                )
+            })
+            .transpose()?;
         let integrity_object = response_money
             .as_ref()
             .map(|money| PaymentSynIntegrityObject {
@@ -939,9 +1047,7 @@ impl TryFrom<ResponseRouterData<ReddotPSyncResponse, Self>>
         }
 
         let (status, amount_captured, payment_response) = match response.response_code.as_str() {
-            // Payment successful (final). Every transaction this integration
-            // creates is transaction_type == "S" (sale / auto-capture), so a
-            // successful result means the funds are captured → Charged.
+            // The redirect enquiry reports success for both sales and authorizations.
             "0" => {
                 let transaction_id = response.transaction_id.ok_or_else(|| {
                     ConnectorError::response_handling_failed_with_context(
@@ -949,11 +1055,21 @@ impl TryFrom<ResponseRouterData<ReddotPSyncResponse, Self>>
                         Some("reddot: PSync success response missing transaction_id".to_string()),
                     )
                 })?;
-                // Carry the amount/currency reported by RDP as the captured
-                // amount (authorized_amount / authorized_ccy).
-                let captured_amount = response_money;
+                let zero_auth = router_data.request.money.amount() == MinorUnit::zero()
+                    && response_money.as_ref() == Some(&router_data.request.money);
+                let authorization = response.transaction_type.as_deref()
+                    == Some(RDP_PAYMENT_TYPE_AUTH)
+                    || router_data.request.capture_method
+                        == Some(common_enums::CaptureMethod::Manual);
+                let (status, captured_amount) = if zero_auth {
+                    (AttemptStatus::Charged, None)
+                } else if authorization {
+                    (AttemptStatus::Authorized, None)
+                } else {
+                    (AttemptStatus::Charged, response_money)
+                };
                 (
-                    AttemptStatus::Charged,
+                    status,
                     captured_amount,
                     Ok(PaymentsResponseData::TransactionResponse {
                         resource_id: ResponseId::ConnectorTransactionId(transaction_id),
@@ -1043,6 +1159,176 @@ impl TryFrom<ResponseRouterData<ReddotPSyncResponse, Self>>
     }
 }
 
+fn reconcile_merchant_payment(
+    mut data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+    response: ReddotPSyncResponse,
+    http_code: u16,
+) -> Result<
+    RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+    error_stack::Report<ConnectorError>,
+> {
+    let bad_response = |message: &str| {
+        ConnectorError::response_handling_failed_with_context(http_code, Some(message.to_string()))
+    };
+    let ResponseId::ConnectorTransactionId(expected_id) = &data.request.connector_transaction_id
+    else {
+        return Err(bad_response("Reddot enquiry requires the original transaction ID").into());
+    };
+    if response.transaction_id.as_ref() != Some(expected_id) {
+        return Err(bad_response("Reddot enquiry returned a different transaction ID").into());
+    }
+
+    let authorized = response
+        .authorized_amount
+        .clone()
+        .zip(response.authorized_currency)
+        .map(|(amount, currency)| {
+            response_amount_to_money(
+                &StringMajorUnitForConnector,
+                amount,
+                currency,
+                http_code,
+                ConnectorEnum::Reddot,
+            )
+        })
+        .transpose()?;
+    let capture = response
+        .capture
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .find(|record| record.capture_status.as_deref() == Some("captured"));
+    let (status, captured_money) =
+        match response.transaction_status.as_deref() {
+            Some("authorized")
+                if authorized.as_ref().is_some_and(|money| {
+                    money.amount() == MinorUnit::zero() && data.request.money == *money
+                }) =>
+            {
+                (AttemptStatus::Charged, None)
+            }
+            Some("authorized") => (AttemptStatus::Authorized, None),
+            Some("paid") => (AttemptStatus::Charged, authorized.clone()),
+            Some("captured") => {
+                let record = capture
+                    .ok_or_else(|| bad_response("Reddot enquiry is missing capture history"))?;
+                let captured = record
+                    .capture_amount
+                    .clone()
+                    .zip(record.capture_currency)
+                    .map(|(amount, currency)| {
+                        response_amount_to_money(
+                            &StringMajorUnitForConnector,
+                            amount,
+                            currency,
+                            http_code,
+                            ConnectorEnum::Reddot,
+                        )
+                    })
+                    .transpose()?;
+                if !captured.as_ref().zip(authorized.as_ref()).is_some_and(
+                    |(captured, authorized)| valid_capture_amount(captured, authorized),
+                ) {
+                    return Err(bad_response(
+                        "Reddot capture history contains an invalid amount or currency",
+                    )
+                    .into());
+                }
+                (AttemptStatus::Charged, captured)
+            }
+            Some("voided") => (AttemptStatus::Voided, None),
+            Some("refunded" | "refund pending") => (AttemptStatus::Charged, authorized.clone()),
+            Some("rejected") => (AttemptStatus::Failure, None),
+            Some("capture pending") => (AttemptStatus::CaptureInitiated, None),
+            Some("pending") => (AttemptStatus::Pending, None),
+            _ => return Err(bad_response("Unrecognized Reddot enquiry status").into()),
+        };
+
+    // Validate authorization sync against the authorized amount and partial capture
+    // sync against the amount in capture history.
+    let integrity_money = if response.transaction_status.as_deref() == Some("captured")
+        && authorized.as_ref() != Some(&data.request.money)
+    {
+        captured_money.as_ref()
+    } else {
+        authorized.as_ref()
+    };
+    data.request.integrity_object = integrity_money.map(|money| PaymentSynIntegrityObject {
+        amount: money.amount(),
+        currency: money.currency(),
+    });
+
+    let mut metadata = data
+        .request
+        .connector_feature_data
+        .as_ref()
+        .or(data.resource_common_data.connector_feature_data.as_ref())
+        .map(|value| value.peek().clone())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    if let Some(order_id) = response.order_id.as_ref() {
+        if metadata[RDP_ORDER_ID_BLOB_KEY]
+            .as_str()
+            .is_some_and(|expected| expected != order_id)
+        {
+            return Err(bad_response("Reddot enquiry returned a different order ID").into());
+        }
+        metadata[RDP_ORDER_ID_BLOB_KEY] = serde_json::json!(order_id);
+    }
+    if let Some(record) = capture {
+        metadata["reddot_capture_transaction_id"] =
+            serde_json::json!(record.capture_transaction_id);
+    }
+    if status == AttemptStatus::Authorized
+        && (metadata["reddot_payment_type"].as_str() == Some(RDP_PAYMENT_TYPE_AUTH)
+            || data.request.capture_method == Some(common_enums::CaptureMethod::Manual))
+    {
+        metadata["reddot_payment_type"] = serde_json::json!(RDP_PAYMENT_TYPE_AUTH);
+        metadata["reddot_authorization_money"] = serde_json::json!(authorized);
+    }
+    data.resource_common_data.raw_connector_response =
+        serde_json::to_string(&response).ok().map(Secret::new);
+    data.resource_common_data.raw_connector_status = Some(RawConnectorStatus {
+        code: if response.response_code.is_empty() {
+            None
+        } else {
+            Some(response.response_code.clone())
+        },
+        message: response.response_msg.clone(),
+        reason: response.transaction_status.clone(),
+    });
+    data.resource_common_data.status = status;
+    data.resource_common_data.captured_money = captured_money;
+    data.response = Ok(reddot_transaction_response(
+        expected_id.clone(),
+        Some(metadata),
+        response.merchant_reference,
+        http_code,
+    ));
+    Ok(data)
+}
+
+fn reddot_transaction_response(
+    transaction_id: String,
+    connector_metadata: Option<serde_json::Value>,
+    connector_response_reference_id: Option<String>,
+    status_code: u16,
+) -> PaymentsResponseData {
+    PaymentsResponseData::TransactionResponse {
+        resource_id: ResponseId::ConnectorTransactionId(transaction_id),
+        redirection_data: None,
+        mandate_reference: None,
+        connector_metadata,
+        network_txn_id: None,
+        network_txn_link_id: None,
+        connector_response_reference_id,
+        incremental_authorization_allowed: None,
+        splits: None,
+        payment_account_reference: None,
+        status_code,
+    }
+}
+
 // =============================================================================
 // WEBHOOK TYPES (notify_url callback)
 // =============================================================================
@@ -1089,6 +1375,25 @@ pub struct ReddotWebhookBody {
     pub transaction_type: Option<String>,
     pub payment_mode: Option<String>,
     pub signature: Option<String>,
+}
+
+impl ReddotWebhookBody {
+    pub(super) fn payment_status(&self) -> AttemptStatus {
+        if self.response_code == "0"
+            && self.transaction_type.as_deref() == Some(RDP_PAYMENT_TYPE_AUTH)
+        {
+            let zero_authorization = self.authorized_amount.as_ref().is_some_and(|amount| {
+                let amount = amount.get_amount_as_string();
+                amount.starts_with('0') && matches!(amount.trim_matches('0'), "" | ".")
+            });
+            return if zero_authorization {
+                AttemptStatus::Charged
+            } else {
+                AttemptStatus::Pending
+            };
+        }
+        reddot_payment_status(&self.response_code)
+    }
 }
 
 // =============================================================================
@@ -1232,6 +1537,334 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             currency: router_data.request.refund_money.currency(),
             signature: Secret::new(signature),
         })
+    }
+}
+
+/// Shared form body for capture and void. Refund also sends a refund reference.
+#[derive(Debug, Serialize)]
+pub struct ReddotMerchantActionRequest {
+    response_type: &'static str,
+    action_type: &'static str,
+    mid: Secret<String>,
+    order_number: String,
+    transaction_id: String,
+    amount: StringMajorUnit,
+    currency: Currency,
+    signature: Secret<String>,
+}
+
+pub type ReddotCaptureRequest = ReddotMerchantActionRequest;
+pub type ReddotVoidRequest = ReddotMerchantActionRequest;
+pub type ReddotCaptureResponse = ReddotRefundResponse;
+pub type ReddotVoidResponse = ReddotRefundResponse;
+
+fn action_validation_error(message: &str) -> error_stack::Report<IntegrationError> {
+    IntegrationError::InvalidDataFormat {
+        field_name: "authorization",
+        context: errors::IntegrationErrorContext {
+            additional_context: Some(message.to_string()),
+            ..Default::default()
+        },
+    }
+    .into()
+}
+
+fn stored_authorized_money(
+    feature_data: &Option<common_utils::pii::SecretSerdeValue>,
+) -> Result<common_utils::types::Money, error_stack::Report<IntegrationError>> {
+    let metadata = feature_data
+        .as_ref()
+        .map(|value| value.peek())
+        .ok_or_else(|| action_validation_error("Missing Reddot authorization metadata"))?;
+    if metadata
+        .get("reddot_payment_type")
+        .and_then(serde_json::Value::as_str)
+        != Some(RDP_PAYMENT_TYPE_AUTH)
+    {
+        return Err(action_validation_error(
+            "Reddot requires the original preauthorization",
+        ));
+    }
+    metadata
+        .get("reddot_authorization_money")
+        .cloned()
+        .and_then(|value| serde_json::from_value::<common_utils::types::Money>(value).ok())
+        .filter(|money| money.amount().get_amount_as_i64() > 0)
+        .ok_or_else(|| {
+            action_validation_error("A positive original authorization amount is required")
+        })
+}
+
+fn valid_capture_amount(
+    requested: &common_utils::types::Money,
+    authorized: &common_utils::types::Money,
+) -> bool {
+    let amount = requested.amount().get_amount_as_i64();
+    amount > 0
+        && amount <= authorized.amount().get_amount_as_i64()
+        && requested.currency() == authorized.currency()
+}
+
+impl ReddotMerchantActionRequest {
+    fn new(
+        action_type: &'static str,
+        connector_config: &ConnectorSpecificConfig,
+        feature_data: &Option<common_utils::pii::SecretSerdeValue>,
+        transaction_id: String,
+        requested_money: Option<&common_utils::types::Money>,
+    ) -> Result<Self, error_stack::Report<IntegrationError>> {
+        let auth = ReddotAuthType::try_from(connector_config)?;
+        let order_number = resolve_reddot_order_id(feature_data)?;
+        let authorized_money = stored_authorized_money(feature_data)?;
+        if transaction_id.is_empty() {
+            return Err(action_validation_error(
+                "Reddot requires the original preauthorization ID",
+            ));
+        }
+        let money = if action_type == "capture" {
+            let capture_money = requested_money
+                .filter(|money| valid_capture_amount(money, &authorized_money))
+                .ok_or_else(|| action_validation_error("Reddot capture must be positive and within the authorized amount and currency"))?;
+            capture_money
+        } else {
+            if requested_money.is_some_and(|money| money != &authorized_money) {
+                return Err(action_validation_error(
+                    "Reddot authorization cancellation requires the original amount and currency",
+                ));
+            }
+            &authorized_money
+        };
+        let amount = ReddotAmountConvertor::convert(money)?;
+        let currency = money.currency();
+        let signature = compute_merchant_api_signature(
+            vec![
+                ("action_type", action_type.to_string()),
+                ("amount", amount.get_amount_as_string()),
+                ("currency", currency.to_string()),
+                ("mid", auth.mid.peek().clone()),
+                ("order_number", order_number.clone()),
+                (
+                    "response_type",
+                    RDP_MERCHANT_API_RESPONSE_TYPE_JSON.to_string(),
+                ),
+                ("transaction_id", transaction_id.clone()),
+            ],
+            auth.secret.peek(),
+        )?;
+        Ok(Self {
+            response_type: RDP_MERCHANT_API_RESPONSE_TYPE_JSON,
+            action_type,
+            mid: auth.mid,
+            order_number,
+            transaction_id,
+            amount,
+            currency,
+            signature: Secret::new(signature),
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        ReddotRouterData<
+            RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+            T,
+        >,
+    > for ReddotCaptureRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        item: ReddotRouterData<
+            RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let data = &item.router_data;
+        // A single partial capture can carry capture sequence 1.
+        if data
+            .request
+            .multiple_capture_data
+            .as_ref()
+            .is_some_and(|capture| capture.capture_sequence != 1)
+        {
+            return Err(action_validation_error(
+                "Reddot supports one capture per authorization",
+            ));
+        }
+        Self::new(
+            "capture",
+            &data.connector_config,
+            &data.request.connector_feature_data,
+            data.request.get_connector_transaction_id()?,
+            Some(&data.request.capture_money),
+        )
+    }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        ReddotRouterData<
+            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+            T,
+        >,
+    > for ReddotVoidRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        item: ReddotRouterData<
+            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let data = &item.router_data;
+        Self::new(
+            "auth_cancel",
+            &data.connector_config,
+            &data.request.connector_feature_data,
+            data.request.connector_transaction_id.clone(),
+            data.request.money.as_ref(),
+        )
+    }
+}
+
+fn merchant_action_result<F, Req>(
+    item: ResponseRouterData<
+        ReddotRefundResponse,
+        RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData>,
+    >,
+    transaction_id: String,
+    completed: AttemptStatus,
+    initiated: AttemptStatus,
+    failed: AttemptStatus,
+) -> RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData> {
+    let ResponseRouterData {
+        response,
+        mut router_data,
+        http_code,
+    } = item;
+    let status = response.result_status.as_deref();
+    let raw_response = serde_json::to_string(&response).ok().map(Secret::new);
+    router_data.resource_common_data.raw_connector_response = raw_response.clone();
+    router_data.resource_common_data.raw_connector_status = Some(RawConnectorStatus {
+        code: response.reason_code.clone(),
+        message: response.description.clone(),
+        reason: response.result_status.clone(),
+    });
+    if matches!(
+        status,
+        Some("accepted" | "pending" | "capture pending" | "pending third party")
+    ) && response
+        .transaction_id
+        .as_ref()
+        .is_none_or(|id| id == &transaction_id)
+    {
+        router_data.resource_common_data.status = if status == Some("accepted") {
+            completed
+        } else {
+            initiated
+        };
+        router_data.response = Ok(reddot_transaction_response(
+            transaction_id,
+            None,
+            None,
+            http_code,
+        ));
+    } else {
+        router_data.resource_common_data.status = failed;
+        router_data.response = Err(ErrorResponse {
+            code: response
+                .reason_code
+                .unwrap_or_else(|| "REDDOT_ACTION_ERROR".to_string()),
+            message: response
+                .description
+                .unwrap_or_else(|| "Reddot merchant action could not be confirmed".to_string()),
+            status_code: http_code,
+            attempt_status: Some(domain_types::router_data::FlowStatus::Payment(failed)),
+            connector_transaction_id: Some(transaction_id),
+            raw_connector_response: raw_response,
+            ..ErrorResponse::default()
+        });
+    }
+    router_data
+}
+
+impl TryFrom<ResponseRouterData<ReddotCaptureResponse, Self>>
+    for RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<ReddotCaptureResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let ResponseId::ConnectorTransactionId(id) =
+            &item.router_data.request.connector_transaction_id
+        else {
+            return Err(ConnectorError::response_handling_failed_with_context(
+                item.http_code,
+                Some("Missing original Reddot transaction ID".to_string()),
+            )
+            .into());
+        };
+        let id = id.clone();
+        let response_money = if item.response.result_status.as_deref() == Some("accepted") {
+            item.response
+                .amount
+                .clone()
+                .zip(item.response.currency)
+                .map(|(amount, currency)| {
+                    response_amount_to_money(
+                        &StringMajorUnitForConnector,
+                        amount,
+                        currency,
+                        item.http_code,
+                        ConnectorEnum::Reddot,
+                    )
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        if response_money
+            .as_ref()
+            .is_some_and(|money| money != &item.router_data.request.capture_money)
+        {
+            return Err(ConnectorError::response_handling_failed_with_context(
+                item.http_code,
+                Some("Reddot capture amount or currency did not match the request".to_string()),
+            )
+            .into());
+        }
+        let mut result = merchant_action_result(
+            item,
+            id,
+            AttemptStatus::Charged,
+            AttemptStatus::CaptureInitiated,
+            AttemptStatus::CaptureFailed,
+        );
+        if result.resource_common_data.status == AttemptStatus::Charged {
+            result.resource_common_data.captured_money =
+                Some(response_money.unwrap_or_else(|| result.request.capture_money.clone()));
+        }
+        Ok(result)
+    }
+}
+
+impl TryFrom<ResponseRouterData<ReddotVoidResponse, Self>>
+    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(item: ResponseRouterData<ReddotVoidResponse, Self>) -> Result<Self, Self::Error> {
+        let id = item.router_data.request.connector_transaction_id.clone();
+        Ok(merchant_action_result(
+            item,
+            id,
+            AttemptStatus::Voided,
+            AttemptStatus::VoidInitiated,
+            AttemptStatus::VoidFailed,
+        ))
     }
 }
 

@@ -1600,6 +1600,10 @@ pub async fn call_connector_api(
     // Process and log the request body based on content type
     let request = {
         match request.method {
+            Method::Get if request.send_json_body_on_get => match request.body {
+                Some(RequestContent::Json(payload)) => client.get(url).json(&payload),
+                _ => client.get(url),
+            },
             Method::Get => client.get(url),
             Method::Post => {
                 let client = client.post(url);

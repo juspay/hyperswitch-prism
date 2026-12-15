@@ -14,12 +14,13 @@ use common_utils::{
     types::StringMajorUnit,
 };
 use domain_types::{
-    connector_flow::{Authorize, PSync, RSync, Refund},
+    connector_flow::{Authorize, Capture, PSync, RSync, Refund, Void},
     connector_types::{
-        ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentWebhookReference,
-        PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData, RedirectDetailsResponse,
-        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RequestDetails,
-        ResponseId, WebhookDetailsResponse, WebhookResourceReference,
+        ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentVoidData,
+        PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData,
+        PaymentsSyncData, RedirectDetailsResponse, RefundFlowData, RefundSyncData, RefundsData,
+        RefundsResponseData, RequestDetails, ResponseId, WebhookDetailsResponse,
+        WebhookResourceReference,
     },
     errors::{self, IntegrationError},
     payment_method_data::PaymentMethodDataTypes,
@@ -36,9 +37,10 @@ use interfaces::{
 };
 use serde::Serialize;
 use transformers::{
-    self as reddot, ReddotAuthorizeRequest, ReddotAuthorizeResponse, ReddotPSyncRequest,
-    ReddotPSyncResponse, ReddotRefundRequest, ReddotRefundResponse, ReddotRefundSyncRequest,
-    ReddotRefundSyncResponse, ReddotWebhookBody,
+    self as reddot, ReddotAuthorizeRequest, ReddotAuthorizeResponse, ReddotCaptureRequest,
+    ReddotCaptureResponse, ReddotPSyncRequest, ReddotPSyncResponse, ReddotRefundRequest,
+    ReddotRefundResponse, ReddotRefundSyncRequest, ReddotRefundSyncResponse, ReddotVoidRequest,
+    ReddotVoidResponse, ReddotWebhookBody,
 };
 
 use super::macros;
@@ -64,6 +66,18 @@ macros::create_all_prerequisites!(
             request_body: ReddotPSyncRequest,
             response_body: ReddotPSyncResponse,
             router_data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+        ),
+        (
+            flow: Capture,
+            request_body: ReddotCaptureRequest,
+            response_body: ReddotCaptureResponse,
+            router_data: RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ),
+        (
+            flow: Void,
+            request_body: ReddotVoidRequest,
+            response_body: ReddotVoidResponse,
+            router_data: RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
         ),
         (
             flow: Refund,
@@ -208,6 +222,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 {
 }
 
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentCapture for Reddot<T>
+{
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentVoidV2 for Reddot<T>
+{
+}
+
 // ===== BASE (NON-FLOW) TRAIT IMPLEMENTATIONS =====
 // These are simple marker traits that are NOT flows and therefore have no arm
 // in expand_flow_status_impl!. They must be impl'd manually.
@@ -240,9 +264,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .parse_struct("ReddotWebhookBody")
             .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
 
-        Ok(match body.response_code.as_str() {
-            "0" => EventType::PaymentIntentSuccess,
-            "-01" => EventType::PaymentIntentProcessing,
+        Ok(match body.payment_status() {
+            AttemptStatus::Charged => EventType::PaymentIntentSuccess,
+            AttemptStatus::Pending => EventType::PaymentIntentProcessing,
             _ => EventType::PaymentIntentFailure,
         })
     }
@@ -277,13 +301,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .parse_struct("ReddotWebhookBody")
             .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
 
-        // RDP confirms only -01 is pending; all other nonzero payment codes
-        // are authentication failures, using the same classification as payment sync.
-        let (status, error_code, error_message, error_reason) = match body.response_code.as_str() {
-            "0" => (AttemptStatus::Charged, None, None, None),
-            "-01" => (AttemptStatus::Pending, None, None, None),
+        let status = body.payment_status();
+        let (error_code, error_message, error_reason) = match body.response_code.as_str() {
+            "0" | "-01" => (None, None, None),
             error_code => (
-                transformers::reddot_payment_status(error_code),
                 Some(error_code.to_string()),
                 Some(body.response_msg.clone().unwrap_or_default()),
                 body.response_msg.clone(),
@@ -433,14 +454,12 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         DefendDispute,
         MandateRevoke,
         Authenticate,
-        Capture,
         IncrementalAuthorization,
         CreateOrder,
         PostAuthenticate,
         PreAuthenticate,
         PaymentMethodToken,
         VoidPC,
-        Void,
         VoidPostRefund,
         RepeatPayment,
         ServerAuthenticationToken,
@@ -469,11 +488,35 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn build_request_v2(
+            &self,
+            req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Option<common_utils::request::Request>, IntegrationError> {
+            use common_utils::request::{Method, RequestBuilder};
+
+            let direct = reddot::is_direct(&req.resource_common_data);
+            let mut builder = RequestBuilder::new()
+                .method(if direct {
+                    Method::Get
+                } else {
+                    Method::Post
+                })
+                .url(&self.get_url(req)?)
+                .attach_default_headers()
+                .headers(self.get_headers(req)?)
+                .send_json_body_on_get(direct);
+            if let Some(body) = self.get_request_body(req)? {
+                builder = builder
+                    .set_optional_body(Some(body.content))
+                    .set_typed_connector_request(body.typed_request.map(|value| value.inner().clone()));
+            }
+            Ok(Some(builder.build()))
+        }
         fn get_headers(
             &self,
             _req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            Ok(vec![])
+            Ok(vec![("Content-Type".to_string(), "application/json".to_string().into())])
         }
         fn get_url(
             &self,
@@ -518,6 +561,12 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ) -> CustomResult<String, IntegrationError> {
+            if reddot::use_merchant_enquiry(req) {
+                return Ok(format!(
+                    "{}/instanpanel/api/enquiry",
+                    instanpanel_base_url(&req.resource_common_data.connectors)?
+                ));
+            }
             Ok(format!(
                 "{}/service/Merchant_processor/query_redirection",
                 self.connector_base_url_payments(req)
@@ -590,6 +639,68 @@ macros::macro_connector_implementation!(
         ) -> CustomResult<String, IntegrationError> {
             Ok(format!(
                 "{}/instanpanel/api/enquiry",
+                instanpanel_base_url(&req.resource_common_data.connectors)?
+            ))
+        }
+    }
+);
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Reddot,
+    curl_request: FormUrlEncoded(ReddotCaptureRequest),
+    curl_response: ReddotCaptureResponse,
+    flow_name: Capture,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsCaptureData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            _req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            Ok(vec![])
+        }
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            Ok(format!(
+                "{}/instanpanel/api/payment",
+                instanpanel_base_url(&req.resource_common_data.connectors)?
+            ))
+        }
+    }
+);
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Reddot,
+    curl_request: FormUrlEncoded(ReddotVoidRequest),
+    curl_response: ReddotVoidResponse,
+    flow_name: Void,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentVoidData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            _req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            Ok(vec![])
+        }
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            Ok(format!(
+                "{}/instanpanel/api/payment",
                 instanpanel_base_url(&req.resource_common_data.connectors)?
             ))
         }
