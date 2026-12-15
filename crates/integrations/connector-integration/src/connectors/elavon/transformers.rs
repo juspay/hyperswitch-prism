@@ -3811,21 +3811,15 @@ pub enum ElavonExportTransactionType {
     Sale,
     #[serde(rename = "AUTHONLY", alias = "ccauthonly", alias = "CCAUTHONLY")]
     AuthOnly,
-    #[serde(
-        rename = "COMPLETE",
-        alias = "cccomplete",
-        alias = "CCCOMPLETE",
-        alias = "FORCE",
-        alias = "ccforce",
-        alias = "CCFORCE"
-    )]
+    #[serde(rename = "COMPLETE", alias = "cccomplete", alias = "CCCOMPLETE")]
     Complete,
     #[serde(rename = "RETURN", alias = "ccreturn", alias = "CCRETURN")]
     Return,
     #[serde(rename = "DELETE", alias = "ccdelete", alias = "CCDELETE")]
     Delete,
-    // A VOID (`ccvoid` of an unsettled sale) carries its own `ssl_txn_id`, which is not the
-    // payment's connector transaction id, so it cannot be matched to a payment.
+    // A VOID (`ccvoid` of an unsettled sale) and a FORCE (`ccforce`, a standalone voice-auth
+    // sale) carry their own `ssl_txn_id`, which is not a payment's connector transaction id,
+    // so neither can be matched to a payment.
     #[serde(other)]
     Other,
 }
@@ -3857,7 +3851,7 @@ impl ElavonExportWebhook {
     }
 
     pub fn event_type(&self) -> EventType {
-        if self.ssl_txn_id.is_none() || !self.has_result() {
+        if self.transaction_id().is_err() || !self.has_result() {
             return EventType::IncomingWebhookEventUnspecified;
         }
         match (self.transaction_type(), self.is_approved()) {
