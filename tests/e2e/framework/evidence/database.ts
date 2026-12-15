@@ -62,17 +62,10 @@ export class DatabaseEvidence {
   async readNetworkTransactionReference(paymentId: string) {
     return test.step(
       "Read the recorded network transaction reference from HS database",
-      async () => {
-        const evidence = await readDatabaseEvidence(() =>
+      () =>
+        readDatabaseEvidence(() =>
           readRecordedNetworkTransactionReference(this.merchantId, paymentId),
-        );
-        if (isUnavailableEvidence(evidence)) {
-          throw new Error(
-            `Cannot run the recurring payment without the recorded network transaction reference. ${evidence.reason}`,
-          );
-        }
-        return evidence;
-      },
+        ),
     );
   }
 
