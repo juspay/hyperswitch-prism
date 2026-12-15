@@ -1611,29 +1611,15 @@ impl ReddotMerchantActionRequest {
         connector_config: &ConnectorSpecificConfig,
         feature_data: &Option<common_utils::pii::SecretSerdeValue>,
         transaction_id: String,
-        requested_money: Option<&common_utils::types::Money>,
+        money: &common_utils::types::Money,
     ) -> Result<Self, error_stack::Report<IntegrationError>> {
         let auth = ReddotAuthType::try_from(connector_config)?;
         let order_number = resolve_reddot_order_id(feature_data)?;
-        let authorized_money = stored_authorized_money(feature_data)?;
         if transaction_id.is_empty() {
             return Err(action_validation_error(
                 "Reddot requires the original preauthorization ID",
             ));
         }
-        let money = if action_type == "capture" {
-            let capture_money = requested_money
-                .filter(|money| valid_capture_amount(money, &authorized_money))
-                .ok_or_else(|| action_validation_error("Reddot capture must be positive and within the authorized amount and currency"))?;
-            capture_money
-        } else {
-            if requested_money.is_some_and(|money| money != &authorized_money) {
-                return Err(action_validation_error(
-                    "Reddot authorization cancellation requires the original amount and currency",
-                ));
-            }
-            &authorized_money
-        };
         let amount = ReddotAmountConvertor::convert(money)?;
         let currency = money.currency();
         let signature = compute_merchant_api_signature(
@@ -1692,12 +1678,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 "Reddot supports one capture per authorization",
             ));
         }
+        let capture_money = &data.request.capture_money;
+        if capture_money.amount().get_amount_as_i64() <= 0 {
+            return Err(action_validation_error(
+                "Reddot capture amount must be positive",
+            ));
+        }
         Self::new(
             "capture",
             &data.connector_config,
             &data.request.connector_feature_data,
             data.request.get_connector_transaction_id()?,
-            Some(&data.request.capture_money),
+            capture_money,
         )
     }
 }
@@ -1719,12 +1711,23 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let data = &item.router_data;
+        let authorized_money = stored_authorized_money(&data.request.connector_feature_data)?;
+        if data
+            .request
+            .money
+            .as_ref()
+            .is_some_and(|money| money != &authorized_money)
+        {
+            return Err(action_validation_error(
+                "Reddot authorization cancellation requires the original amount and currency",
+            ));
+        }
         Self::new(
             "auth_cancel",
             &data.connector_config,
             &data.request.connector_feature_data,
             data.request.connector_transaction_id.clone(),
-            data.request.money.as_ref(),
+            &authorized_money,
         )
     }
 }
