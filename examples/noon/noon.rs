@@ -260,8 +260,8 @@ pub fn build_recurring_charge_request() -> RecurringPaymentServiceChargeRequest 
 pub fn build_recurring_revoke_request() -> RecurringPaymentServiceRevokeRequest {
     RecurringPaymentServiceRevokeRequest {
         merchant_revoke_id: Some("probe_revoke_001".to_string()), // Identification.
-        mandate_id: Secret::new("probe_mandate_001".to_string()), // Mandate Details.
-        connector_mandate_id: Some(Secret::new("probe_connector_mandate_001".to_string())),
+        mandate_id: "probe_mandate_001".to_string(),              // Mandate Details.
+        connector_mandate_id: Some("probe_connector_mandate_001".to_string()),
     }
 }
 
