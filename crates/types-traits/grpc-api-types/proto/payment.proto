@@ -1049,7 +1049,7 @@ enum PaymentMethodType {
   TAMARA_BNPL = 143;
   BOOST_WALLET = 144; // BOOST is already the connector enum value.
   ALI_PAY_PLUS_WALLET = 145; // Alipay+ cross-border wallet payment method.
-  LINE_PAY = 146;
+  LINE_PAY_WALLET = 146;
 }
 
 // Product type enumeration

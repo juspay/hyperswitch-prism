@@ -1184,34 +1184,25 @@ impl AsiapaySuccessCode {
 
 /// Parse AsiaPay's echoed `Amt` (major-unit string, e.g. `"80.00"`) back into
 /// `Money` via the connector's own StringMajorUnit converter (inverse
-/// direction). `StringMajorUnit` has no public constructor, so the echoed
-/// string is round-tripped through its serde representation.
+/// direction).
 fn parse_echoed_money(
-    amt: &str,
+    amt: &StringMajorUnit,
     currency: Currency,
     http_code: u16,
 ) -> Result<Money, error_stack::Report<ConnectorError>> {
-    let echoed: StringMajorUnit =
-        serde_json::from_value(serde_json::Value::String(amt.to_string())).map_err(|_| {
-            error_stack::report!(ConnectorError::response_handling_failed_with_context(
-                http_code,
-                Some(format!(
-                    "asiapay: echoed Amt `{amt}` is not a valid {currency:?} amount string"
-                )),
-            ))
-        })?;
-    AsiapayAmountConvertor::convert_back(echoed, currency).map_err(|conversion_error| {
+    let amt_string = amt.get_amount_as_string();
+    AsiapayAmountConvertor::convert_back(amt.clone(), currency).map_err(|conversion_error| {
         error_stack::report!(ConnectorError::response_handling_failed_with_context(
             http_code,
             Some(format!(
-                "asiapay: could not convert echoed Amt `{amt}` ({conversion_error:?})"
+                "asiapay: could not convert echoed Amt `{amt_string}` ({conversion_error:?})"
             )),
         ))
     })
 }
 
 fn parse_echoed_amount(
-    amt: &str,
+    amt: &StringMajorUnit,
     currency: Currency,
     http_code: u16,
 ) -> Result<MinorUnit, error_stack::Report<ConnectorError>> {
@@ -1446,7 +1437,7 @@ pub struct AsiapayPSyncRecord {
     #[serde(rename = "mpsMode")]
     pub mps_mode: Option<String>,
     /// Major-unit amount string (e.g. "80.00").
-    pub amt: Option<String>,
+    pub amt: Option<StringMajorUnit>,
     /// Numeric ISO-4217 currency code (e.g. "344").
     pub cur: Option<String>,
     pub prc: Option<String>,
@@ -1607,7 +1598,7 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
             .as_deref()
             .and_then(crate::utils::currency_from_iso_4217_numeric)
             .unwrap_or(router_data.request.money.currency());
-        let amount = match response.amt.as_deref() {
+        let amount = match response.amt.as_ref() {
             Some(amt) => parse_echoed_amount(amt, currency, http_code)?,
             None => router_data.request.money.amount(),
         };
@@ -1820,7 +1811,7 @@ pub struct AsiapayRefundResponse {
     pub pay_ref: Option<String>,
     /// Major-unit amount string being refunded (e.g. "80.00"); on a partial
     /// refund it is below the captured amount.
-    pub amt: Option<String>,
+    pub amt: Option<StringMajorUnit>,
     /// Numeric ISO-4217 currency code (e.g. "344").
     pub cur: Option<String>,
     #[serde(rename = "errMsg")]
@@ -1926,7 +1917,7 @@ impl TryFrom<ResponseRouterData<AsiapayRefundResponse, Self>>
             .as_deref()
             .and_then(crate::utils::currency_from_iso_4217_numeric)
             .unwrap_or(router_data.request.refund_money.currency());
-        let refund_amount = match response.amt.as_deref() {
+        let refund_amount = match response.amt.as_ref() {
             Some(amt) => parse_echoed_amount(amt, currency, http_code)?,
             None => router_data.request.refund_money.amount(),
         };

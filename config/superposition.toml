@@ -1223,3 +1223,13 @@ connector_base_url = "https://ecclients-sandbox.btrl.ro"
 [[overrides]]
 _context_ = { connector = "ipay", environment = "production" }
 connector_base_url = "https://ecclients.btrl.ro"
+
+# AsiaPay (PayDollar) — sandbox/development default
+[[overrides]]
+_context_ = { connector = "asiapay" }
+connector_base_url = "https://test.paydollar.com/b2cDemo"
+
+# AsiaPay Production
+[[overrides]]
+_context_ = { connector = "asiapay", environment = "production" }
+connector_base_url = "https://www.paydollar.com/b2c2"

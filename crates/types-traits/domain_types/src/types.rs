@@ -3598,7 +3598,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::KakaoPay => {
                 Ok(PaymentMethodType::KakaoPay)
             }
-            grpc_api_types::payments::PaymentMethodType::LinePay => Ok(PaymentMethodType::LinePay),
+            grpc_api_types::payments::PaymentMethodType::LinePayWallet => {
+                Ok(PaymentMethodType::LinePay)
+            }
             grpc_api_types::payments::PaymentMethodType::LocalBankRedirect => {
                 Ok(PaymentMethodType::LocalBankRedirect)
             }
