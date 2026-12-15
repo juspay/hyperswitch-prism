@@ -22,18 +22,10 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     "payments/01-create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm": {
       reason: "Saved-card repeat CIT validation is owned by Adyen in this coverage change.",
     },
-    "refunds/create/partial-refund-after-capture": {
-      reason: "Partial-refund validation is owned by Adyen in this coverage change.",
-    },
     "payments/05-incremental-authorization/increase-authorized-amount": {
       reason: "Incremental-authorization validation is owned by Adyen in this coverage change.",
     },
     "payments/02-capture/overcapture-authorized-payment": { reason: "Overcapture validation is owned by Adyen in this coverage change." },
-    "payments/02-capture/partial-capture-authorized-payment": { reason: "Partial-capture validation is owned by Adyen in this coverage change." },
-    "payments/03-cancel/full-void-authorized-payment": {
-      reason:
-        "Sandbox certification for this connector is deferred to its follow-up coverage change.",
-    },
     "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-redirect-challenge":
       {
         reason:
@@ -63,25 +55,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       reason:
         "3DS PSync sandbox certification for this connector is deferred to its follow-up coverage change.",
     },
-    "refunds/create/full-refund-captured-payment": {
-      reason:
-        "Sandbox certification for this connector is deferred to its follow-up coverage change.",
-    },
-    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-then-confirm":
-      {
-        reason:
-          "Sandbox certification for this connector is deferred to its follow-up coverage change.",
-      },
-    "payments/01-create-confirm/card/one-time/no3ds/manual-capture-create-confirm":
-      {
-        reason:
-          "Sandbox certification for this connector is deferred to its follow-up coverage change.",
-      },
-    "payments/01-create-confirm/card/one-time/no3ds/manual-capture-create-then-confirm":
-      {
-        reason:
-          "Sandbox certification for this connector is deferred to its follow-up coverage change.",
-      },
     "payments/01-create-confirm/card/one-time/no3ds/guest-automatic-capture-create-confirm":
       {
         reason:

@@ -29,11 +29,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       reason: "Incremental-authorization validation is owned by Adyen in this coverage change.",
     },
     "payments/02-capture/overcapture-authorized-payment": { reason: "Overcapture validation is owned by Adyen in this coverage change." },
-    "payments/02-capture/partial-capture-authorized-payment": { reason: "Partial-capture validation is owned by Adyen in this coverage change." },
-    "payments/03-cancel/full-void-authorized-payment": {
-      reason:
-        "Sandbox certification for this connector is deferred to its follow-up coverage change.",
-    },
     "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-redirect-challenge":
       {
         reason:
@@ -67,21 +62,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       reason:
         "Sandbox certification for this connector is deferred to its follow-up coverage change.",
     },
-    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-then-confirm":
-      {
-        reason:
-          "Sandbox certification for this connector is deferred to its follow-up coverage change.",
-      },
-    "payments/01-create-confirm/card/one-time/no3ds/manual-capture-create-confirm":
-      {
-        reason:
-          "Sandbox certification for this connector is deferred to its follow-up coverage change.",
-      },
-    "payments/01-create-confirm/card/one-time/no3ds/manual-capture-create-then-confirm":
-      {
-        reason:
-          "Sandbox certification for this connector is deferred to its follow-up coverage change.",
-      },
     "payments/01-create-confirm/card/one-time/no3ds/guest-automatic-capture-create-confirm":
       {
         reason:
