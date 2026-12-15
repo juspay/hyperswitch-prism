@@ -701,6 +701,7 @@ enum WebhookEventType {
   PAYOUT_CREATED = 34;    // Payout created
   PAYOUT_EXPIRED = 35;    // Payout expired
   PAYOUT_REVERSED = 36;   // Payout reversed
+  PAYOUT_REVIEW_REQUIRED = 47; // Payout requires manual review
 
   // Recovery events
   RECOVERY_PAYMENT_FAILURE = 37; // Recovery payment failure
@@ -872,7 +873,7 @@ enum Connector {
   JPMORGAN_ORBITAL = 141;
   TRAVELHUB = 142;
   PAYNEARME = 143;
-  D24 = 144;
+  ERON = 144;
   PAYDOTCOM = 145;
   NSURE = 146;
   GLOBALPAYMENTS_HEARTLAND = 147;
@@ -1186,7 +1187,10 @@ message CartesBancairesParams {
   string cb_exemption = 2;
 
   // Cartes Bancaires risk score assigned during 3DS authentication.
-  int32 cb_score = 3;
+  optional int32 cb_score = 3;
+
+  // EMV 3DS transStatusReason from the authentication result.
+  optional string transaction_status_reason = 5;
 }
 
 // Network-level parameters for 3DS processing
@@ -3979,6 +3983,9 @@ message PaymentServiceSetupRecurringRequest {
 
   // Purpose of payment for the selected connector (Checkout.com).
   optional string purpose_of_payment = 47;
+
+  // Request address verification for supported connectors.
+  optional bool enable_avs_check = 48;
 }
 
 // Response message for a mandate setup operation
@@ -6241,12 +6248,14 @@ message TravelhubConfig {
   optional string base_url = 50;
 }
 
-message D24Config {
-  // Directa24 API Key -- sent verbatim in the X-Login header
+message EronConfig {
+  // Eron API Key -- sent verbatim in the X-Login header
   SecretString api_key = 1;
-  // Directa24 read-only API Key -- X-Login on read-only GET endpoints
+  // Eron read-only API Key -- required (credentials are rejected without it)
+  // but never sent: every Eron call, deposit and refund status included,
+  // sends api_key as X-Login. Kept for wire compatibility.
   SecretString key1 = 2;
-  // Directa24 API Signature -- HMAC key only, never transmitted
+  // Eron API Signature -- HMAC key only, never transmitted
   SecretString api_secret = 3;
   optional string base_url = 50;
 }
@@ -6733,8 +6742,8 @@ message ConnectorSpecificConfig {
     TravelhubConfig travelhub = 153;
     // PAYNEARME = 143
     PaynearmeConfig paynearme = 154;
-    // D24 = 144
-    D24Config d24 = 155;
+    // ERON = 144
+    EronConfig eron = 155;
     // PAYDOTCOM = 145
     PaydotcomConfig paydotcom = 156;
     // NSURE = 146
