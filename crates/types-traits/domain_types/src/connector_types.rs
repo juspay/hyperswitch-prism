@@ -172,7 +172,7 @@ pub enum ConnectorEnum {
     Saferpay,
     Travelhub,
     Paynearme,
-    D24,
+    Eron,
     Paydotcom,
     ElavonPg,
     GlobalpaymentsRealex,
@@ -1461,6 +1461,18 @@ impl PaymentFlowData {
         self.get_optional_billing()
             .and_then(|billing_details| billing_details.address.as_ref())
             .and_then(|billing_address| billing_address.get_optional_full_name())
+    }
+
+    /// Resolves the cardholder name: the name on the card, else the billing full name.
+    pub fn get_card_holder_name(
+        &self,
+        card_holder_name: Option<&Secret<String>>,
+    ) -> Result<Secret<String>, Error> {
+        card_holder_name
+            .filter(|name| !name.peek().trim().is_empty())
+            .cloned()
+            .or_else(|| self.get_optional_billing_full_name())
+            .ok_or_else(missing_field_err("card.card_holder_name"))
     }
 
     pub fn set_order_reference_id(mut self, reference_id: Option<String>) -> Self {
@@ -4094,6 +4106,7 @@ pub struct SetupMandateRequestData<T: PaymentMethodDataTypes> {
     /// Category of the order/service (proto `order_category`), for connectors that
     /// require it on the mandate-setup order.
     pub order_category: Option<String>,
+    pub enable_avs_check: Option<bool>,
 }
 
 impl<T: PaymentMethodDataTypes> SetupMandateRequestData<T> {
@@ -4854,6 +4867,10 @@ impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for PaymentMethodData
             PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
                 Self::NetworkToken
             }
+            PaymentMethodData::WalletProxy(wallet_proxy) => match wallet_proxy {
+                payment_method_data::WalletProxyData::ApplePay(_) => Self::ApplePay,
+                payment_method_data::WalletProxyData::GooglePay(_) => Self::GooglePay,
+            },
             PaymentMethodData::MobilePayment(mobile_payment_data) => match mobile_payment_data {
                 payment_method_data::MobilePaymentData::DirectCarrierBilling { .. } => {
                     Self::DirectCarrierBilling
@@ -6776,7 +6793,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Saferpay(_) => Ok(Self::Payment(ConnectorEnum::Saferpay)),
             AuthType::Travelhub(_) => Ok(Self::Payment(ConnectorEnum::Travelhub)),
             AuthType::Paynearme(_) => Ok(Self::Payment(ConnectorEnum::Paynearme)),
-            AuthType::D24(_) => Ok(Self::Payment(ConnectorEnum::D24)),
+            AuthType::Eron(_) => Ok(Self::Payment(ConnectorEnum::Eron)),
             AuthType::Paydotcom(_) => Ok(Self::Payment(ConnectorEnum::Paydotcom)),
             AuthType::ElavonPg(_) => Ok(Self::Payment(ConnectorEnum::ElavonPg)),
             AuthType::Payhere(_) => Ok(Self::Payment(ConnectorEnum::Payhere)),

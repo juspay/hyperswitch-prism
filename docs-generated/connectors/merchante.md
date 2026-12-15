@@ -364,7 +364,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/merchante/merchante.py) · [TypeScript](../../examples/merchante/merchante.ts#L379) · [Kotlin](../../examples/merchante/merchante.kt#L336) · [Rust](../../examples/merchante/merchante.rs)
+**Examples:** [Python](../../examples/merchante/merchante.py) · [TypeScript](../../examples/merchante/merchante.ts#L379) · [Kotlin](../../examples/merchante/merchante.kt#L334) · [Rust](../../examples/merchante/merchante.rs)
 
 #### PaymentService.SetupRecurring
 
@@ -375,7 +375,7 @@ Configure a payment method for recurring billing. Sets up the mandate and paymen
 | **Request** | `PaymentServiceSetupRecurringRequest` |
 | **Response** | `PaymentServiceSetupRecurringResponse` |
 
-**Examples:** [Python](../../examples/merchante/merchante.py) · [TypeScript](../../examples/merchante/merchante.ts#L397) · [Kotlin](../../examples/merchante/merchante.kt#L358) · [Rust](../../examples/merchante/merchante.rs)
+**Examples:** [Python](../../examples/merchante/merchante.py) · [TypeScript](../../examples/merchante/merchante.ts#L397) · [Kotlin](../../examples/merchante/merchante.kt#L356) · [Rust](../../examples/merchante/merchante.rs)
 
 #### PaymentService.Void
 
@@ -386,7 +386,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/merchante/merchante.py) · [TypeScript](../../examples/merchante/merchante.ts) · [Kotlin](../../examples/merchante/merchante.kt#L397) · [Rust](../../examples/merchante/merchante.rs)
+**Examples:** [Python](../../examples/merchante/merchante.py) · [TypeScript](../../examples/merchante/merchante.ts) · [Kotlin](../../examples/merchante/merchante.kt#L395) · [Rust](../../examples/merchante/merchante.rs)
 
 ### Refunds
 
@@ -399,7 +399,7 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/merchante/merchante.py) · [TypeScript](../../examples/merchante/merchante.ts#L388) · [Kotlin](../../examples/merchante/merchante.kt#L346) · [Rust](../../examples/merchante/merchante.rs)
+**Examples:** [Python](../../examples/merchante/merchante.py) · [TypeScript](../../examples/merchante/merchante.ts#L388) · [Kotlin](../../examples/merchante/merchante.kt#L344) · [Rust](../../examples/merchante/merchante.rs)
 
 ### Mandates
 

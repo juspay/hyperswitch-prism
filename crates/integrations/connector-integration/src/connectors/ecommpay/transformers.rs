@@ -420,6 +420,7 @@ fn payment_source<T: PaymentMethodDataTypes>(
         }
         PaymentMethodData::CardWithNoCvc(_)
         | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+        | PaymentMethodData::WalletProxy(_)
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
         | PaymentMethodData::CardRedirect(_)
         | PaymentMethodData::PayLater(_)
@@ -1137,6 +1138,7 @@ impl<T: PaymentMethodDataTypes + fmt::Debug + Sync + Send + 'static + Serialize>
             PaymentMethodData::Wallet(_)
             | PaymentMethodData::CardWithNoCvc(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
             | PaymentMethodData::CardRedirect(_)
             | PaymentMethodData::PayLater(_)
@@ -1487,6 +1489,7 @@ fn stored_card<T: PaymentMethodDataTypes>(
         ),
         PaymentMethodData::Wallet(_)
         | PaymentMethodData::CardWithNoCvc(_)
+        | PaymentMethodData::WalletProxy(_)
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
         | PaymentMethodData::CardRedirect(_)
         | PaymentMethodData::PayLater(_)

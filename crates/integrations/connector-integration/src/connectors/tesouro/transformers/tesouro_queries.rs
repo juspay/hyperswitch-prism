@@ -16,10 +16,13 @@ pub const SETUP_MANDATE: &str = "mutation VerifyAccount(
         verifyAccountResponse {
             paymentId
             transactionId
-            tokenDetails {
-                token
-            }
+            processorResponseCode
+            message
+            tokenDetails { token }
             activityDate
+            networkTransactionId
+            networkResponseDetails { networkResponseCode }
+            advice { networkAdviceCode }
         }
         errors {
             ... on InternalServiceError { message transactionId processorResponseCode }
@@ -47,15 +50,13 @@ pub const AUTHORIZE_TRANSACTION: &str = "mutation AuthorizeCustomerInitiatedTran
         authorizationResponse {
             paymentId
             transactionId
+            processorResponseCode
+            message
             tokenDetails { token }
             activityDate
-            __typename
-            ... on AuthorizationApproval {
-                __typename paymentId transactionId tokenDetails { token } activityDate
-            }
-            ... on AuthorizationDecline {
-                __typename transactionId paymentId message tokenDetails { token }
-            }
+            networkTransactionId
+            networkResponseDetails { networkResponseCode }
+            advice { networkAdviceCode }
         }
         errors {
             ... on InternalServiceError { message transactionId processorResponseCode }
@@ -83,15 +84,13 @@ pub const AUTHORIZE_RECURRING: &str = "mutation AuthorizeRecurring(
         authorizationResponse {
             paymentId
             transactionId
+            processorResponseCode
+            message
             tokenDetails { token }
             activityDate
-            __typename
-            ... on AuthorizationApproval {
-                __typename paymentId transactionId tokenDetails { token } activityDate
-            }
-            ... on AuthorizationDecline {
-                __typename transactionId paymentId message
-            }
+            networkTransactionId
+            networkResponseDetails { networkResponseCode }
+            advice { networkAdviceCode }
         }
         errors {
             ... on InternalServiceError { message transactionId processorResponseCode }
@@ -109,27 +108,102 @@ pub const AUTHORIZE_RECURRING: &str = "mutation AuthorizeRecurring(
     }
 }";
 
-/// GraphQL query for the PSync flow. Fetches a payment transaction by id; the response
-/// `__typename` (e.g. `ApprovedAuthorization`, `Sale`, `DeclinedAuthorization`) drives the
-/// attempt-status mapping in `map_sync_status`.
+/// Payment and refund reconciliation using the operation transaction ID.
 pub const SYNC_TRANSACTION: &str = "query PaymentTransaction($paymentTransactionId: UUID!) {
-  paymentTransaction(id: $paymentTransactionId) {
-    __typename
-    responseType
-    reference
-    id
-    paymentId
-    ... on AcceptedSale { __typename id processorResponseCode processorResponseMessage }
-    ... on ApprovedAuthorization { __typename id processorResponseCode processorResponseMessage }
-    ... on ApprovedCapture { __typename id processorResponseCode processorResponseMessage }
-    ... on ApprovedReversal { __typename id processorResponseCode processorResponseMessage }
-    ... on DeclinedAuthorization { __typename id processorResponseCode processorResponseMessage }
-    ... on DeclinedCapture { __typename id processorResponseCode processorResponseMessage }
-    ... on DeclinedReversal { __typename id processorResponseCode processorResponseMessage }
-    ... on GenericPaymentTransaction { __typename id processorResponseCode processorResponseMessage }
-    ... on Authorization { __typename id processorResponseCode processorResponseMessage }
-    ... on Capture { __typename id processorResponseCode processorResponseMessage }
-    ... on Reversal { __typename id processorResponseCode processorResponseMessage }
-    ... on Sale { __typename id processorResponseCode processorResponseMessage }
-  }
+    paymentTransaction(id: $paymentTransactionId) {
+        __typename
+        id
+        paymentId
+        transactionType
+        processorResponseCode
+        processorResponseMessage
+    }
+}";
+
+pub const CAPTURE_TRANSACTION: &str =
+    "mutation CaptureAuthorization($captureAuthorizationInput: CaptureAuthorizationInput!) {
+    captureAuthorization(captureAuthorizationInput: $captureAuthorizationInput) {
+        captureAuthorizationResponse {
+            transactionId
+            paymentId
+            processorResponseCode
+            message
+            networkResponseDetails { networkResponseCode }
+        }
+        errors {
+            ... on InternalServiceError { message transactionId processorResponseCode }
+            ... on RuleInViolationError { message transactionId processorResponseCode }
+            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }
+            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }
+            ... on ValidationFailureError { message transactionId processorResponseCode }
+            ... on PriorPaymentNotFoundError { message transactionId processorResponseCode }
+            ... on RouteNotFoundError { message transactionId processorResponseCode }
+        }
+    }
+}";
+
+pub const VOID_TRANSACTION: &str =
+    "mutation ReverseTransaction($reverseTransactionInput: ReverseTransactionInput!) {
+    reverseTransaction(reverseTransactionInput: $reverseTransactionInput) {
+        reverseTransactionResponse {
+            transactionId
+            paymentId
+            processorResponseCode
+            message
+            networkResponseDetails { networkResponseCode }
+        }
+        errors {
+            ... on InternalServiceError { message transactionId processorResponseCode }
+            ... on RuleInViolationError { message transactionId processorResponseCode }
+            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }
+            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }
+            ... on ValidationFailureError { message transactionId processorResponseCode }
+            ... on PriorTransactionNotFoundError { message transactionId processorResponseCode }
+            ... on RouteNotFoundError { message transactionId processorResponseCode }
+        }
+    }
+}";
+
+pub const REFUND_TRANSACTION: &str =
+    "mutation RefundPreviousPayment($refundPreviousPaymentInput: RefundPreviousPaymentInput!) {
+    refundPreviousPayment(refundPreviousPaymentInput: $refundPreviousPaymentInput) {
+        refundPreviousPaymentResponse {
+            transactionId
+            paymentId
+            processorResponseCode
+            message
+            networkResponseDetails { networkResponseCode }
+        }
+        errors {
+            ... on InternalServiceError { message transactionId processorResponseCode }
+            ... on RuleInViolationError { message transactionId processorResponseCode }
+            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }
+            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }
+            ... on ValidationFailureError { message transactionId processorResponseCode }
+            ... on PriorPaymentNotFoundError { message transactionId processorResponseCode }
+            ... on RouteNotFoundError { message transactionId processorResponseCode }
+        }
+    }
+}";
+
+pub const INCREMENT_AUTHORIZATION: &str =
+    "mutation IncrementAuthorization($incrementAuthorizationInput: IncrementAuthorizationInput!) {
+    incrementAuthorization(incrementAuthorizationInput: $incrementAuthorizationInput) {
+        incrementAuthorizationResponse {
+            transactionId
+            paymentId
+            processorResponseCode
+            message
+            networkResponseDetails { networkResponseCode }
+        }
+        errors {
+            ... on InternalServiceError { message transactionId processorResponseCode }
+            ... on RuleInViolationError { message transactionId processorResponseCode }
+            ... on SyntaxOnNetworkResponseError { message transactionId processorResponseCode }
+            ... on TimeoutOnNetworkResponseError { message transactionId processorResponseCode }
+            ... on ValidationFailureError { message transactionId processorResponseCode }
+            ... on PriorPaymentNotFoundError { message transactionId processorResponseCode }
+            ... on RouteNotFoundError { message transactionId processorResponseCode }
+        }
+    }
 }";

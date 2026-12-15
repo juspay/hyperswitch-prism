@@ -7,7 +7,7 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
-pub enum D24RefundSyncStatus {
+pub enum EronRefundSyncStatus {
     Pending,
     IncorrectDetails,
     Delivered,
@@ -20,10 +20,10 @@ pub enum D24RefundSyncStatus {
     Unknown,
 }
 
-impl From<D24RefundSyncStatus> for common_enums::RefundStatus {
-    fn from(status: D24RefundSyncStatus) -> Self {
+impl From<EronRefundSyncStatus> for common_enums::RefundStatus {
+    fn from(status: EronRefundSyncStatus) -> Self {
         match status {
-            D24RefundSyncStatus::Pending => Self::Pending,
+            EronRefundSyncStatus::Pending => Self::Pending,
             // NOT Pending: "more information is needed" does not resolve on its
             // own, it waits on a human, and `ManualReview` is the status that
             // says so. Hyperswitch's refund process tracker treats Pending and
@@ -33,23 +33,23 @@ impl From<D24RefundSyncStatus> for common_enums::RefundStatus {
             // because refunds are only supported for WebPay, a credit-card
             // method; if that assumption is wrong, this is the status that says
             // so.
-            D24RefundSyncStatus::IncorrectDetails => Self::ManualReview,
+            EronRefundSyncStatus::IncorrectDetails => Self::ManualReview,
             // TRAP: reads terminal, is not. DELIVERED means the refund has been
             // handed to the bank and can no longer be cancelled — that is a
             // statement about *our* control over it, not about the outcome. The
             // bank can still bounce it to REJECTED. Mapping it to Success would
             // tell the merchant the money is back before it is.
-            D24RefundSyncStatus::Delivered => Self::Pending,
-            D24RefundSyncStatus::Completed => Self::Success,
-            D24RefundSyncStatus::Rejected => Self::Failure,
+            EronRefundSyncStatus::Delivered => Self::Pending,
+            EronRefundSyncStatus::Completed => Self::Success,
+            EronRefundSyncStatus::Rejected => Self::Failure,
             // `RefundStatus` has no Cancelled variant. NOT `TransactionFailure`,
             // which asserts the underlying payment failed: the payment was fine,
             // the refund was withdrawn.
-            D24RefundSyncStatus::Cancelled => Self::Failure,
+            EronRefundSyncStatus::Cancelled => Self::Failure,
             // Never invent a terminal state. NOT `RefundStatus::Unknown` — that
             // maps to the proto's Unspecified, on which Hyperswitch falls back
             // to the previously stored status, which is silently misleading.
-            D24RefundSyncStatus::Unknown => Self::Pending,
+            EronRefundSyncStatus::Unknown => Self::Pending,
         }
     }
 }
@@ -61,20 +61,20 @@ impl From<D24RefundSyncStatus> for common_enums::RefundStatus {
 /// members are ignored. Note there is **no `refund_id` in the body** — the id
 /// the poll was issued against is echoed back from the request.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct D24RefundSyncResponse {
-    pub status: D24RefundSyncStatus,
+pub struct EronRefundSyncResponse {
+    pub status: EronRefundSyncStatus,
     pub deposit_id: Option<i64>,
     pub merchant_invoice_id: Option<String>,
     pub amount: Option<FloatMajorUnit>,
 }
 
-impl TryFrom<ResponseRouterData<D24RefundSyncResponse, Self>>
+impl TryFrom<ResponseRouterData<EronRefundSyncResponse, Self>>
     for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<D24RefundSyncResponse, Self>,
+        item: ResponseRouterData<EronRefundSyncResponse, Self>,
     ) -> Result<Self, Self::Error> {
         let response = item.response;
         let raw_status = response.status.to_string();

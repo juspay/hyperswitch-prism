@@ -230,14 +230,6 @@ payment_methods: Ach, ApplePay, ApplePayDecrypted, Card, GooglePay, GooglePayDec
 flows: authenticate, authorize, capture, create_client_authentication_token, get, handle_event, incremental_authorization, parse_event, post_authenticate, pre_authenticate, proxy_authorize, proxy_setup_recurring, recurring_charge, recurring_revoke, refund, refund_get, reverse, setup_recurring, token_authorize, void
 examples_python: examples/cybersource/cybersource.py
 
-## D24
-connector_id: d24
-doc: docs/connectors/d24.md
-scenarios: checkout_autocapture, refund, get_payment
-payment_methods: Webpay
-flows: authorize, get, refund, refund_get
-examples_python: examples/d24/d24.py
-
 ## Datatrans
 connector_id: datatrans
 doc: docs/connectors/datatrans.md
@@ -283,7 +275,7 @@ connector_id: elavon
 doc: docs/connectors/elavon.md
 scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
 payment_methods: Card, GooglePay
-flows: authorize, capture, get, incremental_authorization, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, refund_get, reverse, setup_recurring, void
+flows: authorize, capture, create_server_authentication_token, get, incremental_authorization, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, refund_get, reverse, setup_recurring, void
 examples_python: examples/elavon/elavon.py
 
 ## Elavon Pg
@@ -293,6 +285,14 @@ scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_paymen
 payment_methods: ApplePayDecrypted, Card, GooglePayDecrypted
 flows: authorize, capture, create_order, customer_create, get, handle_event, parse_event, pre_authenticate, proxy_authorize, proxy_setup_recurring, refund, refund_get, setup_recurring, void
 examples_python: examples/elavon_pg/elavon_pg.py
+
+## Eron
+connector_id: eron
+doc: docs/connectors/eron.md
+scenarios: checkout_autocapture, refund, get_payment
+payment_methods: Webpay
+flows: authorize, get, refund, refund_get
+examples_python: examples/eron/eron.py
 
 ## Etisalat
 connector_id: etisalat
@@ -921,10 +921,10 @@ examples_python: none
 ## Tesouro
 connector_id: tesouro
 doc: docs/connectors/tesouro.md
-scenarios: none
-payment_methods: none
-flows: create_server_authentication_token
-examples_python: none
+scenarios: checkout_autocapture, checkout_card, refund, void_payment, get_payment
+payment_methods: ApplePayDecrypted, Card, GooglePayDecrypted
+flows: authorize, capture, create_server_authentication_token, get, incremental_authorization, proxy_authorize, proxy_setup_recurring, recurring_charge, refund, refund_get, setup_recurring, void
+examples_python: examples/tesouro/tesouro.py
 
 ## Travelhub
 connector_id: travelhub
