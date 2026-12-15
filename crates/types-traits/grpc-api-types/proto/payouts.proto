@@ -65,6 +65,9 @@ message PayoutEnums {
     // Terminal refusal by the processor (e.g. Verification-of-Payee no-match /
     // could-not-verify). Distinct from INELIGIBLE, which is non-terminal.
     NOT_PERMITTED = 14;
+    // Non-terminal: payout awaits manual acceptance or rejection. Mirrors
+    // Refunds' REFUND_MANUAL_REVIEW; HyperSwitch maps this to RequiresReview.
+    MANUAL_REVIEW = 15;
   }
 
   enum PayoutRecipientType {
