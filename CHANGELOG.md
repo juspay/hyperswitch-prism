@@ -19,6 +19,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.15.1
+
+### Features
+
+- **payouts:** Add manual review status and webhook event ([#3074](https://github.com/juspay/connector-service/pull/3074)) ([`c6250cb`](https://github.com/juspay/connector-service/commit/c6250cb050d6956c5850660b6f488302d63dd8a2))
+
+### Bug Fixes
+
+- **connector:** [ADYEN] Add Expire Webhook Event ([#3073](https://github.com/juspay/connector-service/pull/3073)) ([`89ef47e`](https://github.com/juspay/connector-service/commit/89ef47e153e1438bbcd260856f91bd807b459973))
+
+### Refactors
+
+- **config:** Scope request overrides ([#3020](https://github.com/juspay/connector-service/pull/3020)) ([`6d65cb6`](https://github.com/juspay/connector-service/commit/6d65cb600b1c2a2367c31982f3e6bff495878945))
+
+### Testing
+
+- **e2e:** Expand shared card sandbox coverage ([#3077](https://github.com/juspay/connector-service/pull/3077)) ([`955b674`](https://github.com/juspay/connector-service/commit/955b67468be4b80be344edc114fa6864e096189a))
+
+**Full Changelog:** [`2026.12.15.0...2026.12.15.1`](https://github.com/juspay/connector-service/compare/2026.12.15.0...2026.12.15.1)
+
+- - -
+
 ## 2026.12.15.0
 
 ### Features

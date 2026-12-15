@@ -282,7 +282,7 @@ examples_python: examples/elavon_pg/elavon_pg.py
 connector_id: eron
 doc: docs/connectors/eron.md
 scenarios: checkout_autocapture, refund, get_payment
-payment_methods: Webpay
+payment_methods: LocalBankTransfer, Webpay
 flows: authorize, get, handle_event, parse_event, refund, refund_get
 examples_python: examples/eron/eron.py
 

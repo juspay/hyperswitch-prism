@@ -246,7 +246,7 @@ Authorize a payment amount on a payment method. This reserves funds without capt
 | CIMB VA | ⚠ |
 | Danamon VA | ⚠ |
 | Mandiri VA | ⚠ |
-| Local | x |
+| Local | ✓ |
 | Indonesian | ⚠ |
 | ACH | ⚠ |
 | SEPA | ⚠ |
