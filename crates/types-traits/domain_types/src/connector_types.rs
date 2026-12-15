@@ -3415,6 +3415,7 @@ pub enum EventType {
     PayoutCreated,
     PayoutExpired,
     PayoutReversed,
+    PayoutReviewRequired,
 
     // Recovery events
     RecoveryPaymentFailure,
@@ -3501,6 +3502,7 @@ impl EventType {
                 | Self::PayoutCreated
                 | Self::PayoutExpired
                 | Self::PayoutReversed
+                | Self::PayoutReviewRequired
         )
     }
 
@@ -3637,6 +3639,9 @@ impl ForeignTryFrom<grpc_api_types::payments::WebhookEventType> for EventType {
             grpc_api_types::payments::WebhookEventType::PayoutCreated => Ok(Self::PayoutCreated),
             grpc_api_types::payments::WebhookEventType::PayoutExpired => Ok(Self::PayoutExpired),
             grpc_api_types::payments::WebhookEventType::PayoutReversed => Ok(Self::PayoutReversed),
+            grpc_api_types::payments::WebhookEventType::PayoutReviewRequired => {
+                Ok(Self::PayoutReviewRequired)
+            }
             grpc_api_types::payments::WebhookEventType::RecoveryPaymentFailure => {
                 Ok(Self::RecoveryPaymentFailure)
             }
@@ -3711,6 +3716,7 @@ impl ForeignTryFrom<EventType> for grpc_api_types::payments::WebhookEventType {
             EventType::PayoutCreated => Ok(Self::PayoutCreated),
             EventType::PayoutExpired => Ok(Self::PayoutExpired),
             EventType::PayoutReversed => Ok(Self::PayoutReversed),
+            EventType::PayoutReviewRequired => Ok(Self::PayoutReviewRequired),
             EventType::RecoveryPaymentFailure => Ok(Self::RecoveryPaymentFailure),
             EventType::RecoveryPaymentSuccess => Ok(Self::RecoveryPaymentSuccess),
             EventType::RecoveryPaymentPending => Ok(Self::RecoveryPaymentPending),
