@@ -1005,3 +1005,12 @@ static CURRENCY_BY_ISO_4217_NUMERIC: std::sync::LazyLock<
 pub fn currency_from_iso_4217_numeric(code: &str) -> Option<common_enums::Currency> {
     CURRENCY_BY_ISO_4217_NUMERIC.get(code).copied()
 }
+
+/// Prefer the merchant payout ID for connectors whose provider reference identifies
+/// the payout. Use the request reference only when the payout ID is absent.
+pub fn get_payout_reference_id<'a>(
+    merchant_payout_id: Option<&'a str>,
+    connector_request_reference_id: &'a str,
+) -> &'a str {
+    merchant_payout_id.unwrap_or(connector_request_reference_id)
+}
