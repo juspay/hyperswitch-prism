@@ -2494,6 +2494,7 @@ impl<T: PaymentMethodDataTypes> requests::JpmorganRepeatPaymentRequest<T> {
             | PaymentMethodData::GiftCard(_)
             | PaymentMethodData::PaymentMethodToken(_)
             | PaymentMethodData::OpenBanking(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::MobilePayment(_) => Err(Self::unsupported(
                 "MIT requires a Safetech mandate, card details for a network transaction ID, a network token, or decrypted wallet token details",
             )),

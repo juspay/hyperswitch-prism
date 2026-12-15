@@ -670,7 +670,6 @@
           "headers": {
             "api-key": "probe_key",
             "auth-token-type": "HMAC",
-            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
             "client-request-id": "00000000-0000-0000-0000-000000000000",
             "content-type": "application/json",
             "timestamp": "0000000000",
