@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{types::ResponseRouterData, utils::validation::parse_positive_u64};
 use common_enums::{BankType, CountryAlpha2, Currency, PaymentMethodType, PayoutStatus};
-use common_utils::types::Money;
+use common_utils::types::{Money, StringMajorUnitWithTwoDecimals};
 use domain_types::{
     connector_flow::{PayoutGet, PayoutTransfer},
     errors::{ConnectorError, IntegrationError},
@@ -66,27 +66,21 @@ impl TryFrom<&ConnectorSpecificConfig> for EronAuth {
     }
 }
 
-// Keep the provider's JSON number exact: CLP uses whole pesos, USD uses cents.
+// Keep the provider's JSON number exact, preserving integers for zero-decimal currencies.
 // The shared converter uses integer arithmetic, including above f64's exact range.
 #[derive(Debug, Serialize)]
 #[serde(transparent)]
 pub(super) struct EronAmount(Box<serde_json::value::RawValue>);
 
-impl TryFrom<&Money> for EronAmount {
+impl TryFrom<(&Money, StringMajorUnitWithTwoDecimals)> for EronAmount {
     type Error = Report<IntegrationError>;
 
-    fn try_from(money: &Money) -> Result<Self, Self::Error> {
-        if !matches!(money.currency(), Currency::CLP | Currency::USD) {
-            return Err(unsupported("Chile TES cashouts support CLP or USD amounts"));
-        }
+    fn try_from(
+        (money, major): (&Money, StringMajorUnitWithTwoDecimals),
+    ) -> Result<Self, Self::Error> {
         if money.amount().get_amount_as_i64() <= 0 {
             return Err(invalid("amount", "Cashout amount must be positive"));
         }
-        let major = domain_types::utils::convert_amount(
-            &common_utils::types::StringMajorUnitWithTwoDecimalsForConnector,
-            money,
-        )
-        .attach_printable("Eron cashout amount must be an exact CLP or USD major-unit number")?;
         let number = if money.currency().is_zero_decimal_currency() {
             money.amount().get_amount_as_i64().to_string()
         } else {
@@ -207,13 +201,23 @@ pub struct EronTransferRequest {
     response_type: EronResponseType,
 }
 
-impl<T: PaymentMethodDataTypes> TryFrom<(&PayoutTransferRequest<T>, &EronAuth, &PayoutFlowData)>
-    for EronTransferRequest
+impl<T: PaymentMethodDataTypes>
+    TryFrom<(
+        &PayoutTransferRequest<T>,
+        &EronAuth,
+        &PayoutFlowData,
+        EronAmount,
+    )> for EronTransferRequest
 {
     type Error = Report<IntegrationError>;
 
     fn try_from(
-        (request, auth, flow_data): (&PayoutTransferRequest<T>, &EronAuth, &PayoutFlowData),
+        (request, auth, flow_data, amount): (
+            &PayoutTransferRequest<T>,
+            &EronAuth,
+            &PayoutFlowData,
+            EronAmount,
+        ),
     ) -> Result<Self, Self::Error> {
         common::validate_transfer_request(request)?;
         let country = *request.get_billing_address()?.get_country()?;
@@ -232,7 +236,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<(&PayoutTransferRequest<T>, &EronAuth, &
             external_id: external_id.to_owned(),
             country,
             currency: request.money.currency(),
-            amount: EronAmount::try_from(&request.money)?,
+            amount,
             document_id: beneficiary.document,
             beneficiary_name: beneficiary.name,
             bank_code: beneficiary.bank_code,
@@ -475,10 +479,15 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
         value: EronPayoutsRouterData<EronTransferRouterData<T>, T>,
     ) -> Result<Self, Self::Error> {
         let auth = EronAuth::try_from(&value.router_data.connector_config)?;
+        let money = &value.router_data.request.money;
+        let major = domain_types::utils::convert_amount(value.connector.amount_converter, money)
+            .attach_printable("Eron cashout amount must be an exact major-unit number")?;
+        let amount = EronAmount::try_from((money, major))?;
         Self::try_from((
             &value.router_data.request,
             &auth,
             &value.router_data.resource_common_data,
+            amount,
         ))
     }
 }

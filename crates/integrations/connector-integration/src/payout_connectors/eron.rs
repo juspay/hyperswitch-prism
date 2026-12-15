@@ -11,6 +11,7 @@ use common_utils::{
     errors::CustomResult,
     events::{self, MaskedSerdeValue},
     request::{Method, Request, RequestBuilder, RequestContent},
+    types::StringMajorUnitWithTwoDecimals,
 };
 use domain_types::{
     connector_flow::{PayoutGet, PayoutTransfer},
@@ -58,7 +59,7 @@ macros::create_all_prerequisites!(
             router_data: RouterDataV2<PayoutGet, PayoutFlowData, PayoutGetRequest, PayoutGetResponse>,
         )
     ],
-    amount_converters: [],
+    amount_converters: [amount_converter: StringMajorUnitWithTwoDecimals],
     member_functions: {}
 );
 

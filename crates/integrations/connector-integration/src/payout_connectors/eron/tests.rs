@@ -403,7 +403,10 @@ fn create_is_pending_and_requires_a_valid_provider_id() {
         .expect("handle");
     let error = data.response.expect_err("business error");
     assert_eq!(error.code, "511");
-    assert_eq!(error.attempt_status, None);
+    assert_eq!(
+        error.attempt_status,
+        Some(FlowStatus::Payout(PayoutStatus::Pending))
+    );
 }
 
 #[test]
@@ -518,13 +521,13 @@ fn only_definitive_submission_declines_mark_funds_movement_failed() {
         ("504", 400, Some(FlowStatus::Payout(PayoutStatus::Failure))),
         ("511", 400, Some(FlowStatus::Payout(PayoutStatus::Pending))),
         ("537", 400, Some(FlowStatus::Payout(PayoutStatus::Pending))),
-        ("703", 500, Some(FlowStatus::Payout(PayoutStatus::Pending))),
+        ("703", 500, None),
         (
             "unknown",
             400,
             Some(FlowStatus::Payout(PayoutStatus::Pending)),
         ),
-        ("502", 502, Some(FlowStatus::Payout(PayoutStatus::Pending))),
+        ("502", 502, None),
     ] {
         let res = || response(status, json!({"code": code, "message": "provider error"}));
         let get_error = if status >= 500 {
@@ -568,10 +571,14 @@ fn only_definitive_submission_declines_mark_funds_movement_failed() {
         data.response = Err(error);
         let wire = domain_types::payouts::types::generate_payout_transfer_response(data)
             .expect("normalize submission outcome");
-        let expected_wire = if expected == Some(FlowStatus::Payout(PayoutStatus::Failure)) {
-            grpc_api_types::payouts::payout_enums::PayoutStatus::Failed
-        } else {
-            grpc_api_types::payouts::payout_enums::PayoutStatus::Pending
+        let expected_wire = match expected {
+            Some(FlowStatus::Payout(PayoutStatus::Failure)) => {
+                grpc_api_types::payouts::payout_enums::PayoutStatus::Failed
+            }
+            Some(FlowStatus::Payout(PayoutStatus::Pending)) => {
+                grpc_api_types::payouts::payout_enums::PayoutStatus::Pending
+            }
+            _ => grpc_api_types::payouts::payout_enums::PayoutStatus::default(),
         };
         assert_eq!(wire.payout_status(), expected_wire);
         assert_eq!(wire.status_code, u32::from(status));
@@ -1032,7 +1039,7 @@ fn transfer_requires_attempt_reference_and_provider_id_sync_does_not() {
 }
 
 #[test]
-fn transfer_requires_billing_country_and_rejects_non_chile_tes() {
+fn transfer_requires_and_forwards_billing_country() {
     for address in [
         None,
         Some(PayoutAddress {
@@ -1062,24 +1069,22 @@ fn transfer_requires_billing_country_and_rejects_non_chile_tes() {
         ));
     }
 
-    let mut data = transfer();
-    data.request
-        .address
-        .as_mut()
-        .and_then(|address| address.billing_address.as_mut())
-        .and_then(|billing| billing.address.as_mut())
-        .expect("billing fixture")
-        .country = Some(CountryAlpha2::BR);
-    let error = connector()
-        .build_request_v2(&data)
-        .expect_err("TES requires Chile billing country");
-    assert!(matches!(
-        error.current_context(),
-        IntegrationError::InvalidDataFormat {
-            field_name: "address.billing_address.address.country",
-            ..
-        }
-    ));
+    for country in [CountryAlpha2::CL, CountryAlpha2::BR] {
+        let mut data = transfer();
+        data.request
+            .address
+            .as_mut()
+            .and_then(|address| address.billing_address.as_mut())
+            .and_then(|billing| billing.address.as_mut())
+            .expect("billing fixture")
+            .country = Some(country);
+        let request = connector()
+            .build_request_v2(&data)
+            .expect("billing country is forwarded to Eron")
+            .expect("HTTP request");
+        let value: Value = serde_json::from_slice(&body(&request)).expect("JSON");
+        assert_eq!(value.get("country"), Some(&json!(country)));
+    }
 }
 
 #[test]
