@@ -2602,17 +2602,29 @@ dependencies = [
 [[package]]
 name = "g2h"
 version = "0.5.0"
-source = "git+https://github.com/juspay/g2h?rev=399d5257744cabffe88d9871a1192eacbbe9f484#399d5257744cabffe88d9871a1192eacbbe9f484"
+source = "git+https://github.com/juspay/g2h?rev=e7a5d4598c21db1b84299643106a5a0475e74802#e7a5d4598c21db1b84299643106a5a0475e74802"
 dependencies = [
  "cargo_metadata 0.19.2",
  "heck 0.5.0",
  "proc-macro2",
  "prost 0.14.3",
  "prost-build",
+ "prost-reflect",
  "prost-types",
  "quote",
+ "tempfile",
  "thiserror 2.0.18",
  "tonic-prost-build",
+]
+
+[[package]]
+name = "g2h-derive"
+version = "0.5.0"
+source = "git+https://github.com/juspay/g2h?rev=e7a5d4598c21db1b84299643106a5a0475e74802#e7a5d4598c21db1b84299643106a5a0475e74802"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
 ]
 
 [[package]]
@@ -3603,6 +3615,7 @@ dependencies = [
  "bytes",
  "error-stack 0.5.0",
  "g2h",
+ "g2h-derive",
  "heck 0.5.0",
  "http 1.4.0",
  "hyperswitch_masking",

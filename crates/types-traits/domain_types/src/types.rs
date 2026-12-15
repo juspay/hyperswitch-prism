@@ -57,8 +57,8 @@ use grpc_api_types::payments::{
     PaymentServiceIncrementalAuthorizationRequest, PaymentServiceIncrementalAuthorizationResponse,
     PaymentServiceReverseResponse, PaymentServiceSetupRecurringRequest,
     PaymentServiceSetupRecurringResponse, PaymentServiceVoidRequest, PaymentServiceVoidResponse,
-    RecurringPaymentServiceRevokeRequest, RecurringPaymentServiceRevokeResponse, RefundResponse,
-    RefundServiceVoidPostRefundRequest,
+    RecurringPaymentServiceRevokeRequest, RecurringPaymentServiceRevokeRequestTyped,
+    RecurringPaymentServiceRevokeResponse, RefundResponse, RefundServiceVoidPostRefundRequest,
 };
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
@@ -22082,9 +22082,19 @@ impl ForeignTryFrom<RecurringPaymentServiceRevokeRequest> for MandateRevokeReque
     fn foreign_try_from(
         value: RecurringPaymentServiceRevokeRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Self::foreign_try_from(RecurringPaymentServiceRevokeRequestTyped::from(value))
+    }
+}
+
+impl ForeignTryFrom<RecurringPaymentServiceRevokeRequestTyped> for MandateRevokeRequestData {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        value: RecurringPaymentServiceRevokeRequestTyped,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            mandate_id: Secret::new(value.mandate_id),
-            connector_mandate_id: value.connector_mandate_id.map(Secret::new),
+            mandate_id: value.mandate_id,
+            connector_mandate_id: value.connector_mandate_id,
             payment_method_type: None,
         })
     }
@@ -22102,6 +22112,30 @@ impl
     fn foreign_try_from(
         (value, connectors, metadata): (
             RecurringPaymentServiceRevokeRequest,
+            Connectors,
+            &MaskedMetadata,
+        ),
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Self::foreign_try_from((
+            RecurringPaymentServiceRevokeRequestTyped::from(value),
+            connectors,
+            metadata,
+        ))
+    }
+}
+
+impl
+    ForeignTryFrom<(
+        RecurringPaymentServiceRevokeRequestTyped,
+        Connectors,
+        &MaskedMetadata,
+    )> for PaymentFlowData
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        (value, connectors, metadata): (
+            RecurringPaymentServiceRevokeRequestTyped,
             Connectors,
             &MaskedMetadata,
         ),

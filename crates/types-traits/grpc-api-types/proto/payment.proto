@@ -51,6 +51,7 @@ import "google/protobuf/empty.proto";
 import "common_types.proto";
 import "domain.proto";
 import "payment_methods.proto";
+import "typed_fields.proto";
 
 option go_package = "github.com/juspay/connector-service/crates/types-traits/grpc-api-types/proto;proto";
 
@@ -4257,8 +4258,8 @@ message RecurringPaymentServiceRevokeRequest {
   optional string merchant_revoke_id = 1;
 
   // Mandate Details
-  string mandate_id = 2;
-  optional string connector_mandate_id = 3;
+  string mandate_id = 2 [(secret) = true];
+  optional string connector_mandate_id = 3 [(secret) = true];
 }
 
 // Response message for a mandate revoke operation
