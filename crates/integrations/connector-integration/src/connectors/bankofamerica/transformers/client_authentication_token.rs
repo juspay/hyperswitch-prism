@@ -114,6 +114,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BankofamericaClientAuthResponse {
     pub capture_context: String,
+    pub client_library: String,
+    pub client_library_integrity: String,
 }
 
 impl TryFrom<ResponseRouterData<BankofamericaClientAuthResponse, Self>>

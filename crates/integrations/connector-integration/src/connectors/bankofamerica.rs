@@ -12,6 +12,8 @@ use common_utils::{
 use domain_types::router_data::ConnectorSpecificConfig;
 use std::fmt::Debug;
 pub const BASE64_ENGINE: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
+pub const BASE64_URL_SAFE_NO_PAD_ENGINE: base64::engine::GeneralPurpose =
+    base64::engine::general_purpose::URL_SAFE_NO_PAD;
 const UNAUTHORIZED_STATUS_CODE: u16 = 401;
 
 use domain_types::{
@@ -34,7 +36,7 @@ use domain_types::{
     errors::WebhookError,
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::PaymentMethodDataTypes,
-    router_data::ErrorResponse,
+    router_data::{ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
     types::{Connectors, HasConnectors},
@@ -378,6 +380,23 @@ fn get_bankofamerica_webhook_signature(
         .attach_printable("Bank of America webhook: v-c-signature header is missing")?;
 
     bankofamerica::parse_bankofamerica_webhook_signature(header)
+}
+
+/// `true` when the response is the 404 the Bank of America transaction search
+/// (TSS, the Cybersource platform) returns for a transaction that exists but is
+/// not yet indexed. The search index lags transaction creation by a few
+/// seconds, so a sync that lands inside that window must be reported as
+/// `Pending` rather than as a terminal connector failure.
+fn is_tss_transaction_not_found(res: &Response) -> bool {
+    res.status_code == 404
+        && serde_json::from_slice::<serde_json::Value>(&res.response)
+            .ok()
+            .and_then(|body| {
+                body.get("message")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            })
+            .is_some_and(|message| message == "The requested resource does not exist")
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::VerifyRedirectResponse for Bankofamerica<T>
@@ -912,7 +931,7 @@ macros::macro_connector_implementation!(
 );
 
 macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector_default_implementations: [get_content_type],
     connector: Bankofamerica,
     curl_response: BankOfAmericaTransactionResponse,
     flow_name: PSync,
@@ -943,6 +962,20 @@ macros::macro_connector_implementation!(
             "{}tss/v2/transactions/{connector_payment_id}",
             self.connector_base_url_payments(req)
         ))
+    }
+
+    fn get_error_response_v2(
+        &self,
+        res: Response,
+        event_builder: Option<&mut events::Event>,
+        connector_config: &ConnectorSpecificConfig,
+    ) -> CustomResult<ErrorResponse, ConnectorError> {
+        let tss_lag = is_tss_transaction_not_found(&res);
+        let mut error = self.build_error_response(res, event_builder, connector_config)?;
+        if tss_lag {
+            error.attempt_status = Some(FlowStatus::Payment(common_enums::AttemptStatus::Pending));
+        }
+        Ok(error)
     }
     }
 );
@@ -1125,7 +1158,7 @@ macros::macro_connector_implementation!(
 );
 
 macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector_default_implementations: [get_content_type],
     connector: Bankofamerica,
     curl_response: BankOfAmericaRsyncResponseForRSync,
     flow_name: RSync,
@@ -1152,6 +1185,20 @@ macros::macro_connector_implementation!(
             "{}tss/v2/transactions/{refund_id}",
             self.connector_base_url_refunds(req)
         ))
+    }
+
+    fn get_error_response_v2(
+        &self,
+        res: Response,
+        event_builder: Option<&mut events::Event>,
+        connector_config: &ConnectorSpecificConfig,
+    ) -> CustomResult<ErrorResponse, ConnectorError> {
+        let tss_lag = is_tss_transaction_not_found(&res);
+        let mut error = self.build_error_response(res, event_builder, connector_config)?;
+        if tss_lag {
+            error.attempt_status = Some(FlowStatus::Refund(common_enums::RefundStatus::Pending));
+        }
+        Ok(error)
     }
     }
 );
@@ -1309,12 +1356,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         >,
         ConnectorError,
     > {
-        let response_str = String::from_utf8(res.response.to_vec())
+        let response_bytes = res.response.to_vec();
+        let response_str = String::from_utf8(response_bytes.clone())
             .map_err(|_| ConnectorError::response_handling_failed(res.status_code))?;
 
-        // The Flex sessions API returns either a JSON object with a captureContext
-        // field or a raw capture-context JWT string.
-        let capture_context =
+        // Cybersource Microform v2 sessions API returns JSON with captureContext field
+        // Flex v2 sessions API returns a raw JWT string (content-type: application/jwt)
+        let capture_context_jwt =
             if let Ok(json) = serde_json::from_str::<serde_json::Value>(&response_str) {
                 json.get("captureContext")
                     .and_then(|v| v.as_str())
@@ -1324,7 +1372,51 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 response_str
             };
 
-        let response_body = BankofamericaClientAuthResponse { capture_context };
+        // Decode JWT payload to extract client library info
+        let parts: Vec<&str> = capture_context_jwt.split('.').collect();
+        if parts.len() < 2 {
+            return Err(Report::new(ConnectorError::response_handling_failed(
+                res.status_code,
+            )));
+        }
+
+        let payload = parts.get(1).ok_or_else(|| {
+            Report::new(ConnectorError::response_handling_failed(res.status_code))
+        })?;
+        // Flex capture-context JWT segments are base64url WITHOUT padding
+        // (RFC 7515); STANDARD base64 fails for ~3/4 of payloads depending on
+        // length (varies with targetOrigins, e.g. long tunnel domains).
+        let decoded_bytes = Engine::decode(&BASE64_URL_SAFE_NO_PAD_ENGINE, payload)
+            .map_err(|_| ConnectorError::response_handling_failed(res.status_code))?;
+        let decoded_str = String::from_utf8(decoded_bytes)
+            .map_err(|_| ConnectorError::response_handling_failed(res.status_code))?;
+        let decoded: serde_json::Value = serde_json::from_str(&decoded_str)
+            .map_err(|_| ConnectorError::response_handling_failed(res.status_code))?;
+
+        let client_library = decoded
+            .get("ctx")
+            .and_then(|ctx| ctx.as_array())
+            .and_then(|arr| arr.first())
+            .and_then(|item| item.get("data"))
+            .and_then(|data| data.get("clientLibrary"))
+            .and_then(|val| val.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let client_library_integrity = decoded
+            .get("ctx")
+            .and_then(|ctx| ctx.as_array())
+            .and_then(|arr| arr.first())
+            .and_then(|item| item.get("data"))
+            .and_then(|data| data.get("clientLibraryIntegrity"))
+            .and_then(|val| val.as_str())
+            .unwrap_or_default()
+            .to_string();
+
+        let response_body = BankofamericaClientAuthResponse {
+            capture_context: capture_context_jwt,
+            client_library,
+            client_library_integrity,
+        };
         finalize_connector_response!(event_builder, response_body, data, res.status_code)
     }
     fn get_error_response_v2(

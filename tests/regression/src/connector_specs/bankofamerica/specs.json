@@ -3,6 +3,7 @@
   "supported_suites": [
     "PaymentMethodAuthenticationService/Authenticate",
     "PaymentService/Authorize",
+    "PaymentService/Get",
     "PaymentService/Capture",
     "MerchantAuthenticationService/CreateClientAuthenticationToken",
     "PaymentService/IncrementalAuthorization",
@@ -10,6 +11,7 @@
     "PaymentMethodAuthenticationService/PreAuthenticate",
     "RecurringPaymentService/Charge",
     "PaymentService/Refund",
+    "RefundService/Get",
     "PaymentService/SetupRecurring",
     "PaymentService/Void",
     "PaymentService/Reverse",
@@ -20,6 +22,7 @@
     "apple_pay_sdk",
     "google_pay_sdk"
   ],
+  "sync_poll_until_terminal_seconds": 15,
   "unsupported_scenarios": {
     "PaymentService/Authorize": {
       "no3ds_auto_capture_apple_pay_decrypted_cit": "NOT_VERIFIED: the Apple Pay payment itself is CHARGED (the non-CIT scenario passes), but with setup_future_usage OFF_SESSION and no customer_acceptance the authorization carries no actionList/tokenCreate, so the response has no tokenInformation and the scenario's required connector_mandate_id is absent. Wallet mandate creation is unresolved.",
