@@ -67,11 +67,9 @@ export class DatabaseEvidence {
           readRecordedNetworkTransactionReference(this.merchantId, paymentId),
         );
         if (isUnavailableEvidence(evidence)) {
-          test.skip(
-            true,
-            "This scenario requires an HS database network-transaction reference",
+          throw new Error(
+            `Cannot run the recurring payment without the recorded network transaction reference. ${evidence.reason}`,
           );
-          throw new Error("Database-dependent scenario did not stop");
         }
         return evidence;
       },
