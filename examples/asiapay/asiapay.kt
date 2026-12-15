@@ -33,7 +33,7 @@ val _defaultConfig: ConnectorConfig = ConnectorConfig.newBuilder()
                 .setLoginId(SecretString.newBuilder().setValue("YOUR_LOGIN_ID").build())
                 .setPassword(SecretString.newBuilder().setValue("YOUR_PASSWORD").build())
                 .setSecureHashSecret(SecretString.newBuilder().setValue("YOUR_SECURE_HASH_SECRET").build())
-                .setSecureHashAlgorithm(types.Payment.AsiapaySecureHashAlgorithm.SHA1)  // SHA1 or SHA256; must match the merchant panel setting
+                .setSecureHashAlgorithm(types.Payment.AsiapaySecureHashAlgorithm.SHA1) // SHA1 or SHA256; must match the merchant panel setting
                 .setBaseUrl("YOUR_BASE_URL")
                 .build())
             .build()

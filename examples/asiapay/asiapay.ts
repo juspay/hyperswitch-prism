@@ -19,7 +19,7 @@ const _defaultConfig: types.IConnectorConfig = {
             loginId: { value: 'YOUR_LOGIN_ID' },
             password: { value: 'YOUR_PASSWORD' },
             secureHashSecret: { value: 'YOUR_SECURE_HASH_SECRET' },
-            secureHashAlgorithm: types.AsiapaySecureHashAlgorithm.SHA1,  // SHA1 or SHA256; must match the merchant panel setting
+            secureHashAlgorithm: types.AsiapaySecureHashAlgorithm.SHA1, // SHA1 or SHA256; must match the merchant panel setting
             baseUrl: 'YOUR_BASE_URL',
         }
     },
