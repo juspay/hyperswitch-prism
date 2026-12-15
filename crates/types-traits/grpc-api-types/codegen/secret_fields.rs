@@ -1,87 +1,98 @@
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeSet, fs, path::Path};
 
 use heck::ToUpperCamelCase;
 use proc_macro2::TokenStream;
-use prost_reflect::{DescriptorPool, FieldDescriptor, Kind, Value};
+use prost_reflect::{DescriptorPool, FieldDescriptor, FileDescriptor, Kind, Value};
 use quote::{format_ident, quote};
-use syn::{parse::Parser, punctuated::Punctuated, Token};
 
-pub fn rewrite(path: &Path, descriptors: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
-    let pool = DescriptorPool::decode(descriptors)?;
+/// Emit annotated message types directly, then let Prost refer to them
+/// through extern_path when generating the remaining types and services.
+pub fn generate(
+    config: &mut prost_build::Config,
+    out_dir: &Path,
+    protos: &[&str],
+    includes: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let descriptor_path = out_dir.join("secret_fields_descriptor.bin");
+    prost_build::Config::new()
+        .file_descriptor_set_path(&descriptor_path)
+        .load_fds(protos, includes)?;
+    let pool = DescriptorPool::decode(fs::read(descriptor_path)?.as_slice())?;
     let option = pool
         .get_extension_by_name("types.secret")
         .ok_or("missing types.secret field option")?;
     let is_secret = |field: &FieldDescriptor| {
         field.options().get_extension(&option).as_ref() == &Value::Bool(true)
     };
-    let mut messages = BTreeMap::new();
+
+    let rpc_types: BTreeSet<_> = pool
+        .services()
+        .flat_map(|service| {
+            service
+                .methods()
+                .flat_map(|method| {
+                    [
+                        method.input().full_name().to_owned(),
+                        method.output().full_name().to_owned(),
+                    ]
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut generated = Vec::new();
     for message in pool.all_messages() {
-        if message.fields().any(|field| is_secret(&field)) {
-            if message.parent_message().is_some() || message.package_name() != "types" {
-                return Err(format!("unsupported secret message: {}", message.full_name()).into());
-            }
-            messages.insert(message.name().to_upper_camel_case(), message);
-        }
-    }
-
-    let mut source = syn::parse_file(&fs::read_to_string(path)?)?;
-    let mut implementations = Vec::new();
-    for item in &mut source.items {
-        let syn::Item::Struct(item) = item else {
+        if !message.fields().any(|field| is_secret(&field)) {
             continue;
-        };
-        let Some(message) = messages.remove(&item.ident.to_string()) else {
-            continue;
-        };
-
-        // Keep Prost's generated struct and Serde attributes. Replace its Message
-        // derive because the scalar derive hardcodes String and generates a getter
-        // that returns a plaintext slice. Use Prost's codecs for the actual bytes.
-        for attribute in &mut item.attrs {
-            if attribute.path().is_ident("derive") {
-                let derives = Punctuated::<syn::Path, Token![,]>::parse_terminated
-                    .parse2(attribute.meta.require_list()?.tokens.clone())?;
-                let kept: Vec<_> = derives
-                    .into_iter()
-                    .filter(|derive| {
-                        !derive
-                            .segments
-                            .last()
-                            .is_some_and(|part| part.ident == "Message")
-                    })
-                    .collect();
-                *attribute = syn::parse_quote!(#[derive(#(#kept),*)]);
-            }
         }
-        item.attrs
-            .push(syn::parse_quote!(#[derive(Debug, Default)]));
+        if message.parent_message().is_some() || message.package_name() != "types" {
+            return Err(format!("unsupported secret message: {}", message.full_name()).into());
+        }
+
+        let name = format_ident!("{}", message.name().to_upper_camel_case());
+        let docs = doc_comment(message.parent_file(), message.path());
         let mut codec = MessageCodec::default();
         let mut fields: Vec<_> = message.fields().collect();
         fields.sort_by_key(FieldDescriptor::number);
-        for field in fields {
-            let generated = item
-                .fields
-                .iter_mut()
-                .find(|generated| {
-                    generated
-                        .ident
-                        .as_ref()
-                        .is_some_and(|ident| ident == field.name())
-                })
-                .ok_or_else(|| format!("missing generated field {}", field.full_name()))?;
-            generated
-                .attrs
-                .retain(|attr| !attr.path().is_ident("prost"));
-            codec.add_field(&field, is_secret(&field), generated)?;
-        }
-        implementations.extend(codec.finish(&item.ident)?);
+        let declarations = fields
+            .iter()
+            .map(|field| codec.add_field(field, is_secret(field)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let implementation = codec.finish(&name);
+        generated.push(quote! {
+            #docs
+            #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, ::serde::Serialize, ::serde::Deserialize)]
+            pub struct #name {
+                #(#declarations)*
+            }
+
+            #implementation
+        });
+        // g2h expects a bare identifier for RPC types. The types module re-exports
+        // those names. References inside nested messages need a qualified path.
+        let rust_path = if rpc_types.contains(message.full_name()) {
+            name.to_string()
+        } else {
+            format!("crate::secret_fields::{name}")
+        };
+        config.extern_path(format!(".{}", message.full_name()), rust_path);
     }
-    if !messages.is_empty() {
-        return Err(format!("missing generated secret messages: {:?}", messages.keys()).into());
-    }
-    source.items.extend(implementations);
-    fs::write(path, prettyplease::unparse(&source))?;
+
+    let source = syn::parse2(quote!(#(#generated)*))?;
+    fs::write(
+        out_dir.join("secret_fields.rs"),
+        prettyplease::unparse(&source),
+    )?;
     Ok(())
+}
+
+fn doc_comment(file: FileDescriptor, path: &[i32]) -> TokenStream {
+    file.file_descriptor_proto()
+        .source_code_info
+        .as_ref()
+        .and_then(|info| info.location.iter().find(|location| location.path == path))
+        .and_then(|location| location.leading_comments.as_deref())
+        .map(|comment| quote!(#[doc = #comment]))
+        .unwrap_or_default()
 }
 
 #[derive(Default)]
@@ -97,8 +108,7 @@ impl MessageCodec {
         &mut self,
         field: &FieldDescriptor,
         secret: bool,
-        generated: &mut syn::Field,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<TokenStream, Box<dyn std::error::Error>> {
         if field.is_list()
             || field.is_map()
             || field.is_group()
@@ -113,35 +123,33 @@ impl MessageCodec {
         let name = format_ident!("{}", field.name());
         let tag = field.number();
         let optional = field.supports_presence();
-        let codec = match field.kind() {
-            Kind::String => quote!(::prost::encoding::string),
-            Kind::Message(_) if optional && !secret => quote!(::prost::encoding::message),
+        let (codec, ty) = match field.kind() {
+            Kind::String if secret => (
+                quote!(::prost::encoding::string),
+                quote!(::hyperswitch_masking::Secret<String>),
+            ),
+            Kind::String => (quote!(::prost::encoding::string), quote!(String)),
+            Kind::Message(message)
+                if optional && !secret && message.full_name() == "types.SecretString" =>
+            {
+                (
+                    quote!(::prost::encoding::message),
+                    quote!(::hyperswitch_masking::Secret<String>),
+                )
+            }
             _ => {
                 return Err(
                     format!("unsupported field in secret message: {}", field.full_name()).into(),
                 )
             }
         };
-        if secret {
-            if !optional {
-                for attribute in &mut generated.attrs {
-                    if attribute.path().is_ident("serde")
-                        && attribute
-                            .parse_args::<syn::MetaNameValue>()
-                            .is_ok_and(|meta| meta.path.is_ident("skip_serializing_if"))
-                    {
-                        *attribute = syn::parse_quote!(
-                            #[serde(skip_serializing_if = "crate::secret_string_is_empty")]
-                        );
-                    }
-                }
-            }
-            generated.ty = if optional {
-                syn::parse_quote!(Option<::hyperswitch_masking::Secret<String>>)
-            } else {
-                syn::parse_quote!(::hyperswitch_masking::Secret<String>)
-            };
-        }
+        let (ty, skip_empty) = if optional {
+            (quote!(Option<#ty>), "Option::is_none")
+        } else if secret {
+            (ty, "crate::secret_string_is_empty")
+        } else {
+            (ty, "String::is_empty")
+        };
 
         let value = if secret {
             quote!(::hyperswitch_masking::PeekInterface::peek(value))
@@ -189,17 +197,22 @@ impl MessageCodec {
                 if (#value).is_empty() { 0 } else { #codec::encoded_len(#tag, #value) }
             }});
         }
-        Ok(())
+        let docs = doc_comment(field.parent_file(), field.path());
+        Ok(quote! {
+            #docs
+            #[serde(skip_serializing_if = #skip_empty)]
+            pub #name: #ty,
+        })
     }
 
-    fn finish(self, name: &syn::Ident) -> syn::Result<Vec<syn::Item>> {
+    fn finish(self, name: &syn::Ident) -> TokenStream {
         let Self {
             encode,
             merge,
             len,
             getters,
         } = self;
-        syn::parse2::<syn::File>(quote! {
+        quote! {
             impl #name {
                 #(#getters)*
             }
@@ -230,7 +243,6 @@ impl MessageCodec {
                     *self = Self::default();
                 }
             }
-        })
-        .map(|file| file.items)
+        }
     }
 }
