@@ -2602,7 +2602,7 @@ dependencies = [
 [[package]]
 name = "g2h"
 version = "0.5.0"
-source = "git+https://github.com/juspay/g2h?rev=e7a5d4598c21db1b84299643106a5a0475e74802#e7a5d4598c21db1b84299643106a5a0475e74802"
+source = "git+https://github.com/juspay/g2h?rev=e33661edd336c22bdaca5f94fd09e9e11a9b2b16#e33661edd336c22bdaca5f94fd09e9e11a9b2b16"
 dependencies = [
  "cargo_metadata 0.19.2",
  "heck 0.5.0",
@@ -2620,7 +2620,7 @@ dependencies = [
 [[package]]
 name = "g2h-derive"
 version = "0.5.0"
-source = "git+https://github.com/juspay/g2h?rev=e7a5d4598c21db1b84299643106a5a0475e74802#e7a5d4598c21db1b84299643106a5a0475e74802"
+source = "git+https://github.com/juspay/g2h?rev=e33661edd336c22bdaca5f94fd09e9e11a9b2b16#e33661edd336c22bdaca5f94fd09e9e11a9b2b16"
 dependencies = [
  "proc-macro2",
  "quote",
