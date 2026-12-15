@@ -33,7 +33,9 @@ impl EronDepositNotification {
 }
 
 // EventService resolves the shared Eron connector through the payment registry,
-// so this impl serves both deposit and cashout notifications.
+// so this impl serves both notification kinds: JSON deposit notifications are
+// handled here, and everything else goes to the payouts parser, which accepts
+// only form-encoded cashout notifications (cashout_id, no deposit_id).
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> IncomingWebhook
     for Eron<T>
 {

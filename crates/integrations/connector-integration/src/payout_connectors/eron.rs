@@ -1,6 +1,6 @@
 mod common;
 #[cfg(test)]
-mod tests;
+mod test;
 pub mod transformers;
 mod webhooks;
 
@@ -8,6 +8,7 @@ use std::fmt::Debug;
 
 use common_enums::CurrencyUnit;
 use common_utils::{
+    consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors::CustomResult,
     events::{self, MaskedSerdeValue},
     request::{Method, Request, RequestBuilder, RequestContent},
@@ -166,10 +167,8 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize> Conn
                 }
                 Ok(ErrorResponse {
                     status_code: res.status_code,
-                    code: res.status_code.to_string(),
-                    message:
-                        "Unrecognized Eron error response; reconcile uncertain cashouts using Get"
-                            .into(),
+                    code: NO_ERROR_CODE.into(),
+                    message: NO_ERROR_MESSAGE.into(),
                     ..Default::default()
                 })
             }

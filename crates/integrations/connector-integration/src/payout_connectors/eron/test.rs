@@ -7,6 +7,7 @@ use domain_types::{
     connector_flow::PayoutEligibility,
     connector_types::{
         ConnectorEnum, ConnectorVariant, EventType, PayoutConnectorEnum, RequestDetails,
+        WebhookResourceReference,
     },
     payment_address::{Address, AddressDetails},
     payment_method_data::DefaultPCIHolder,
@@ -249,19 +250,10 @@ fn transfer_signs_exact_wire_bytes_and_masks_sensitive_fields() {
 }
 
 #[test]
-fn validation_requires_customer_identity_and_supported_inputs() {
-    let mut data = transfer();
-    data.request.customer = None;
-    assert!(connector().build_request_v2(&data).is_err());
+fn transfer_validates_amount_and_prevents_resubmitting_a_known_cashout() {
     let mut data = transfer();
     data.request.webhook_url = Some("https://example.com:8443/callback".into());
     assert!(connector().build_request_v2(&data).is_ok());
-    for currency in [Currency::BRL, Currency::EUR] {
-        let mut data = transfer();
-        data.request.money = money(100, currency);
-        data.request.destination_currency = currency;
-        assert!(connector().build_request_v2(&data).is_err());
-    }
     for amount in [0, -1] {
         let mut data = transfer();
         data.request.money = money(amount, Currency::CLP);
@@ -270,9 +262,25 @@ fn validation_requires_customer_identity_and_supported_inputs() {
     let mut data = transfer();
     data.request.connector_payout_id = Some("123".into());
     assert!(connector().build_request_v2(&data).is_err());
+}
+
+#[test]
+fn transfer_ignores_unused_fields_and_does_not_require_customer_identity() {
+    let expected = body(
+        &connector()
+            .build_request_v2(&transfer())
+            .expect("build")
+            .expect("request"),
+    );
     let mut data = transfer();
+    data.request.customer = None;
     data.request.connector_quote_id = Some("quote".into());
-    assert!(connector().build_request_v2(&data).is_err());
+    data.request.source_bank_data = Some(Bank::Tes(tes()));
+    data.request.connector_payout_method_id = Some("provider_token".into());
+    data.request.purpose = Some(domain_types::payouts::payouts_types::PayoutPurpose::Income);
+    data.request.funds_transfer_type =
+        Some(domain_types::payouts::payouts_types::PayoutFundsTransferType::FundsDisbursement);
+    data.request.vendor_account_details = Some(Default::default());
     for priority in [
         common_enums::PayoutPriority::Instant,
         common_enums::PayoutPriority::Fast,
@@ -280,16 +288,24 @@ fn validation_requires_customer_identity_and_supported_inputs() {
         common_enums::PayoutPriority::Wire,
         common_enums::PayoutPriority::CrossBorder,
     ] {
-        let mut data = transfer();
         data.request.priority = Some(priority);
-        assert!(connector().build_request_v2(&data).is_err());
+        let request = connector()
+            .build_request_v2(&data)
+            .expect("unused fields accepted")
+            .expect("request");
+        assert_eq!(body(&request), expected);
     }
     let mut data = transfer();
-    data.request.source_bank_data = Some(Bank::Tes(tes()));
-    assert!(connector().build_request_v2(&data).is_err());
-    let mut data = transfer();
-    data.request.connector_payout_method_id = Some("provider_token".into());
-    assert!(connector().build_request_v2(&data).is_err());
+    data.request
+        .customer
+        .as_mut()
+        .expect("customer fixture")
+        .merchant_customer_id = None;
+    let request = connector()
+        .build_request_v2(&data)
+        .expect("customer ID is not required")
+        .expect("request");
+    assert_eq!(body(&request), expected);
 }
 
 #[test]
@@ -480,6 +496,105 @@ fn sync_maps_every_status_and_reversal_without_assuming_success() {
         assert!(connector()
             .handle_response_v2(&get(None), None, response(200, value))
             .is_err());
+    }
+}
+
+#[test]
+fn sync_recovers_cashout_id_for_later_queries_and_terminal_errors() {
+    for id in [json!(42), json!("42")] {
+        for status in 0..=5 {
+            let result = connector()
+                .handle_response_v2(
+                    &get(None),
+                    None,
+                    response(200, json!({"cashout_status": status, "cashout_id": id})),
+                )
+                .expect("status response");
+            let connector_id = match result.response {
+                Ok(value) => value.connector_payout_id,
+                Err(error) => error.connector_transaction_id,
+            };
+            assert_eq!(connector_id.as_deref(), Some("42"));
+            let request = connector()
+                .build_request_v2(&get(connector_id.as_deref()))
+                .expect("subsequent sync")
+                .expect("request");
+            let value: Value = serde_json::from_slice(&body(&request)).expect("JSON");
+            assert_eq!(value.get("cashout_id"), Some(&json!(42)));
+            assert!(value.get("external_id").is_none());
+        }
+        let result = connector()
+            .handle_response_v2(
+                &get(None),
+                None,
+                response(
+                    200,
+                    json!({"cashout_status": 3, "rejection_code": 826, "cashout_id": id}),
+                ),
+            )
+            .expect("reversal response");
+        let error = result.response.expect_err("reversed");
+        assert_eq!(error.connector_transaction_id.as_deref(), Some("42"));
+        assert_eq!(
+            error.attempt_status,
+            Some(FlowStatus::Payout(PayoutStatus::Reversed))
+        );
+    }
+    for id in [json!(0), json!("invalid"), json!("-1")] {
+        assert!(connector()
+            .handle_response_v2(
+                &get(None),
+                None,
+                response(200, json!({"cashout_status": 1, "cashout_id": id})),
+            )
+            .is_err());
+    }
+}
+
+#[test]
+fn unrecognized_http_errors_do_not_collide_with_business_declines() {
+    for status in [401, 402] {
+        for payload in ["<html>proxy error</html>", r#"{"message":"proxy error"}"#] {
+            let error = <EronPayouts<DefaultPCIHolder> as ConnectorIntegrationV2<
+                PayoutTransfer,
+                PayoutFlowData,
+                PayoutTransferRequest,
+                PayoutTransferResponse,
+            >>::get_error_response_v2(
+                connector(),
+                Response {
+                    headers: None,
+                    response: payload.into(),
+                    status_code: status,
+                },
+                None,
+                &config(),
+            )
+            .expect("HTTP error");
+            assert_eq!(error.code, NO_ERROR_CODE);
+            assert_eq!(error.message, NO_ERROR_MESSAGE);
+            assert_eq!(error.status_code, status);
+            assert_eq!(
+                error.attempt_status,
+                Some(FlowStatus::Payout(PayoutStatus::Pending))
+            );
+        }
+        let error = <EronPayouts<DefaultPCIHolder> as ConnectorIntegrationV2<
+            PayoutTransfer,
+            PayoutFlowData,
+            PayoutTransferRequest,
+            PayoutTransferResponse,
+        >>::get_error_response_v2(
+            connector(),
+            response(400, json!({"code": status})),
+            None,
+            &config(),
+        )
+        .expect("explicit provider decline");
+        assert_eq!(
+            error.attempt_status,
+            Some(FlowStatus::Payout(PayoutStatus::Failure))
+        );
     }
 }
 
@@ -687,12 +802,135 @@ fn webhook_returns_false_for_invalid_signatures() {
         request.body = serde_urlencoded::to_string([
             ("external_id", "payout_123"),
             ("control", control.as_str()),
+            ("cashout_id", "42"),
         ])
         .expect("form")
         .into_bytes();
         assert!(!connector()
             .verify_webhook_source(request, None, Some(config()))
             .expect("invalid signature is not verified"));
+    }
+}
+
+#[test]
+fn shared_webhook_routes_deposits_away_and_rejects_ambiguous_payloads() {
+    let data = crate::types::ConnectorData::<DefaultPCIHolder>::get_connector_by_name(
+        &ConnectorEnum::Eron,
+    );
+    // JSON deposit notifications are payment events, never payouts.
+    for payload in [
+        json!({"deposit_id": 42}).to_string(),
+        json!({"deposit_id": 42, "external_id": "payment_123", "control": "ABC"}).to_string(),
+    ] {
+        let mut request = notification("payment_123");
+        request.body = payload.into_bytes();
+        assert_eq!(
+            data.connector
+                .get_event_type(request.clone())
+                .expect("event"),
+            EventType::PaymentIntentProcessing
+        );
+        assert!(matches!(
+            data.connector
+                .get_webhook_event_reference(request.clone())
+                .expect("reference"),
+            Some(WebhookResourceReference::Payment(_))
+        ));
+        assert!(data
+            .connector
+            .process_payout_webhook(request, None, Some(config()))
+            .is_err());
+    }
+    let valid = notification("payment_123");
+    let form = String::from_utf8(valid.body.clone()).expect("form");
+    let ambiguous = form
+        .split('&')
+        .filter(|field| !field.starts_with("cashout_id="))
+        .collect::<Vec<_>>()
+        .join("&");
+    for payload in [
+        ambiguous.clone(),
+        format!("{ambiguous}&deposit_id=42"),
+        format!("{form}&deposit_id=42"),
+        format!("{ambiguous}&cashout_id="),
+    ] {
+        let mut request = valid.clone();
+        request.body = payload.into_bytes();
+        assert!(data.connector.get_event_type(request.clone()).is_err());
+        assert!(data
+            .connector
+            .get_webhook_event_reference(request.clone())
+            .is_err());
+        assert!(data
+            .connector
+            .verify_webhook_source(request.clone(), None, Some(config()))
+            .is_err());
+        assert!(data
+            .connector
+            .process_payout_webhook(request, None, Some(config()))
+            .is_err());
+    }
+}
+
+#[test]
+fn webhook_accepts_both_hex_cases_with_constant_time_signature_verification() {
+    let request = notification("payout_123");
+    let fields: Vec<(String, String)> = serde_urlencoded::from_bytes(&request.body).expect("form");
+    for lowercase in [false, true] {
+        let mut request = request.clone();
+        let fields: Vec<_> = fields
+            .iter()
+            .map(|(key, value)| {
+                let value = if key == "control" && lowercase {
+                    value.to_ascii_lowercase()
+                } else {
+                    value.clone()
+                };
+                (key, value)
+            })
+            .collect();
+        request.body = serde_urlencoded::to_string(&fields)
+            .expect("form")
+            .into_bytes();
+        assert!(connector()
+            .verify_webhook_source(request, None, Some(config()))
+            .expect("verify"));
+    }
+}
+
+#[test]
+fn typed_bank_and_error_details_remain_masked() {
+    let bank_response: EronGetResponse = serde_json::from_value(json!({
+        "cashout_status": 1,
+        "bank": {"code": "001", "name": "Bank", "branch": "secret-branch",
+            "account": "secret-account", "beneficiary_name": "secret-name"},
+    }))
+    .expect("documented bank schema");
+    let bank = serde_json::to_value(bank_response.bank.as_ref().expect("bank").peek())
+        .expect("bank fields");
+    assert_eq!(bank.get("account"), Some(&json!("secret-account")));
+    let masked =
+        macros::serialize_typed_connector_payload(&bank_response, "typed_connector_response")
+            .expect("typed response");
+    for secret in ["secret-branch", "secret-account", "secret-name"] {
+        assert!(!masked.contains(secret));
+    }
+    for details in [
+        json!("private-details"),
+        json!({"document": "private-details"}),
+    ] {
+        let error = connector()
+            .build_error_response(
+                response(400, json!({"code": 300, "details": details})),
+                None,
+                &config(),
+            )
+            .expect("provider error");
+        assert_eq!(error.code, "300");
+        assert!(!error
+            .typed_connector_response
+            .expect("typed error")
+            .contains("private-details"));
     }
 }
 
@@ -1002,7 +1240,7 @@ fn webhook_reference_preserves_the_attempt_used_for_transfer_and_get() {
             .expect("payout reference");
         assert!(matches!(
             reference,
-            domain_types::connector_types::WebhookResourceReference::Payout(reference)
+            WebhookResourceReference::Payout(reference)
                 if reference.merchant_payout_id.as_deref() == Some(attempt_id)
                     && reference.connector_payout_id.is_none()
         ));
