@@ -248,7 +248,7 @@ fn create_repeat_payment_request(mandate_id: &str) -> RecurringPaymentServiceCha
         mandate_id_type: Some(MandateIdType::ConnectorMandateId(
             ConnectorMandateReferenceId {
                 connector_mandate_request_reference_id: None,
-                connector_mandate_id: Some(mandate_id.to_string()),
+                connector_mandate_id: Some(Secret::new(mandate_id.to_string())),
                 payment_method_id: None,
                 mandate_metadata: None,
                 network_transaction_id: None,

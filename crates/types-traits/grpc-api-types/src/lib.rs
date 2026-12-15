@@ -5,6 +5,10 @@
 pub const FILE_DESCRIPTOR_SET: &[u8] =
     tonic::include_file_descriptor_set!("connector_service_descriptor");
 
+fn secret_string_is_empty(secret: &hyperswitch_masking::Secret<String>) -> bool {
+    hyperswitch_masking::PeekInterface::peek(secret).is_empty()
+}
+
 mod types {
     tonic::include_proto!("types");
 }

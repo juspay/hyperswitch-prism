@@ -20,6 +20,7 @@ cards = { path = "../cards", package = "ucs_cards" }
 hyperswitch_masking = { version = "0.0.1", default-features = false, features = [ "proto_tonic","alloc", "serde", "time"] }
 
 [build-dependencies]
+prost-reflect = "0.16"
 tonic-build = { workspace = true }
 prost-build = { workspace = true }
 prost = { workspace = true }
@@ -30,3 +31,6 @@ proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full"] }
 g2h = { git = "https://github.com/juspay/g2h", rev = "399d5257744cabffe88d9871a1192eacbbe9f484" }
+
+[dev-dependencies]
+serde_json = { workspace = true }

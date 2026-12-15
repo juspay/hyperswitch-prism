@@ -5,6 +5,8 @@ use std::{
 
 #[path = "codegen/auto_populate.rs"]
 mod auto_populate;
+#[path = "codegen/secret_fields.rs"]
+mod secret_fields;
 
 /// Reorders item-level `#[serde(...)]` helper attributes so they follow the
 /// `#[derive(...)]` attributes that introduce them.
@@ -55,6 +57,7 @@ fn reorder_serde_helper_attrs(path: &Path) -> Result<(), Box<dyn std::error::Err
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=codegen/auto_populate.rs");
+    println!("cargo:rerun-if-changed=codegen/secret_fields.rs");
     println!("cargo:rerun-if-changed=proto");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
@@ -179,6 +182,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // and generate the `populate_<field>` trait impls (see
     // `codegen/auto_populate.rs` for the field -> setter declarations).
     let descriptor_bytes = std::fs::read(out_dir.join("connector_service_descriptor.bin"))?;
+    secret_fields::rewrite(&out_dir.join("types.rs"), &descriptor_bytes)?;
     let descriptor_set =
         <prost_types::FileDescriptorSet as prost::Message>::decode(descriptor_bytes.as_slice())?;
     let auto_populate_generated = auto_populate::generate(&descriptor_set);
