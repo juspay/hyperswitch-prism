@@ -490,12 +490,11 @@ pub struct EronPaymentsRequest {
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
-    // `notification_url` is deliberately NOT sent. Eron webhooks are out
-    // of scope for this integration and `IncomingWebhook` is an empty impl, so
-    // supplying the URL would make Eron POST deposit-status notifications at an
-    // endpoint that cannot parse them — pure noise in the merchant's webhook
-    // log. Status is resolved by PSync instead. Add this field together with a
-    // real `IncomingWebhook` implementation, not before.
+    /// Where Eron POSTs `{"deposit_id": N}` on every status change. Eron only
+    /// accepts HTTPS, so a plain-HTTP webhook URL is dropped rather than
+    /// failing the deposit; status then resolves by PSync alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notification_url: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -874,6 +873,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             client_ip: request.get_ip_address_as_optional(),
             description: eron_description(router_data.resource_common_data.description.as_deref()),
             language: eron_language(request.get_optional_language_from_browser_info()),
+            notification_url: request
+                .webhook_url
+                .clone()
+                .filter(|url| url.starts_with("https://")),
         })
     }
 }

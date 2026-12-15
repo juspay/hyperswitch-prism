@@ -168,3 +168,46 @@ fn other_card_redirects_are_rejected() {
         assert!(EronPaymentMethod::try_from(&data).is_err());
     }
 }
+
+#[test]
+fn deposit_notification_triggers_psync() {
+    use domain_types::connector_types::{
+        EventType, HttpMethod, RequestDetails, ResponseId, WebhookResourceReference,
+    };
+    use interfaces::webhooks::IncomingWebhook;
+
+    let connector = Eron::<DefaultPCIHolder>::new();
+    let request = RequestDetails {
+        method: HttpMethod::Post,
+        uri: None,
+        headers: Default::default(),
+        body: br#"{"deposit_id": 301791492}"#.to_vec(),
+        query_params: None,
+    };
+
+    // Unverified on purpose, so the caller PSyncs for the status.
+    assert!(!connector
+        .verify_webhook_source(request.clone(), None, Some(config()))
+        .expect("verify"));
+    assert_eq!(
+        connector
+            .get_event_type(request.clone())
+            .expect("event type"),
+        EventType::PaymentIntentProcessing
+    );
+    assert!(matches!(
+        connector
+            .get_webhook_event_reference(request.clone())
+            .expect("reference"),
+        Some(WebhookResourceReference::Payment(reference))
+            if reference.connector_transaction_id.as_deref() == Some("301791492")
+    ));
+    let details = connector
+        .process_payment_webhook(request, None, Some(config()), None)
+        .expect("details");
+    assert_eq!(details.status, common_enums::AttemptStatus::Pending);
+    assert!(matches!(
+        details.resource_id,
+        Some(ResponseId::ConnectorTransactionId(id)) if id == "301791492"
+    ));
+}
