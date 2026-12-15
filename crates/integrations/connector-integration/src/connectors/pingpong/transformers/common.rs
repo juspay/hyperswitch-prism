@@ -51,7 +51,11 @@ impl TryFrom<&ConnectorSpecificConfig> for PingpongAuthType {
             }),
             _ => Err(error_stack::report!(
                 IntegrationError::FailedToObtainAuthType {
-                    context: IntegrationErrorContext::default()
+                    context: IntegrationErrorContext {
+                        additional_context: Some("PingPong requires the Pingpong connector configuration with acc_id, client_id, and secret_salt.".to_string()),
+                        suggested_action: Some("Provide Pingpong acc_id, client_id, and secret_salt in connector configuration.".to_string()),
+                        doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
+                    },
                 }
             )),
         }
@@ -176,7 +180,14 @@ pub(crate) fn serialize_biz_content<T: Serialize>(
             additional_context: Some(
                 "PingPong bizContent must serialize to compact JSON for signing".to_string(),
             ),
-            ..Default::default()
+            suggested_action: Some(
+                "Verify field types, currency, and amount precision against the PingPong API contract."
+                .to_string(),
+            ),
+            doc_url: Some(
+                "https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/"
+                .to_string(),
+            ),
         },
     })
 }

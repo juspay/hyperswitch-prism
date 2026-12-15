@@ -29,9 +29,6 @@ use crate::{
     types::ResponseRouterData,
 };
 
-/// Endpoint path. Absolute URL is `base_url` + this.
-pub const REFUND_PATH: &str = "/v4/payment/refund";
-
 /// Wire request body for `POST /v4/payment/refund`. Outer envelope alias.
 pub type PingpongRefundRequest = PingpongRequestEnvelope;
 
@@ -119,17 +116,20 @@ pub(super) fn resolve_original_merchant_transaction_id(
                 context: IntegrationErrorContext {
                     suggested_action: Some(
                         "Pass the original Authorize call's merchantTransactionId as \
-                         `connector_order_id` on the refund (or refund-sync) request."
-                            .to_string(),
+                        `connector_order_id` on the refund (or refund-sync) request."
+                        .to_string(),
                     ),
                     additional_context: Some(
                         "PingPong resolves refunds by merchantTransactionId (the original \
-                         merchant order number). `RefundFlowData::connector_request_reference_id` \
-                         is derived from merchant_refund_id and identifies this refund call, so \
-                         it cannot locate the original payment."
-                            .to_string(),
+                        merchant order number). `RefundFlowData::connector_request_reference_id` \
+                        is derived from merchant_refund_id and identifies this refund call, so \
+                        it cannot locate the original payment."
+                        .to_string(),
                     ),
-                    ..Default::default()
+                    doc_url: Some(
+                        "https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/"
+                        .to_string(),
+                    ),
                 },
             })
         })
@@ -157,10 +157,11 @@ impl TryFrom<&RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseD
                     context: IntegrationErrorContext {
                         additional_context: Some(
                             "PingPong refund requires a globally unique merchantRefundId; it is \
-                             the idempotency key and must be stable across exact retries"
-                                .to_string(),
+                            the idempotency key and must be stable across exact retries"
+                            .to_string(),
                         ),
-                        ..Default::default()
+                        suggested_action: Some("Provide the named field. Preserve original payment references and reuse operation IDs on exact retries.".to_string()),
+                        doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
                     },
                 }
             ));
@@ -172,7 +173,14 @@ impl TryFrom<&RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseD
                     additional_context: Some(
                         "PingPong refund amount must be a decimal major-unit string".into(),
                     ),
-                    ..Default::default()
+                    suggested_action: Some(
+                        "Verify field types, currency, and amount precision against the PingPong API contract."
+                        .to_string(),
+                    ),
+                    doc_url: Some(
+                        "https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/"
+                        .to_string(),
+                    ),
                 },
             },
         )?;

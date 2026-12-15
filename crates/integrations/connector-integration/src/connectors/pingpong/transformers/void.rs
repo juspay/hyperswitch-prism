@@ -32,9 +32,6 @@ use crate::{
     types::ResponseRouterData,
 };
 
-/// Endpoint path. Absolute URL is `base_url` + this.
-pub const VOID_PATH: &str = "/v4/payment/void";
-
 /// Wire request body for `POST /v4/payment/void`. Outer envelope alias.
 pub type PingpongVoidRequest = PingpongRequestEnvelope;
 
@@ -133,10 +130,11 @@ fn resolve_merchant_transaction_id(
                 context: IntegrationErrorContext {
                     additional_context: Some(
                         "PingPong void requires the original merchantTransactionId (the order \
-                         reference sent on Authorize) as merchant_order_id"
-                            .to_string(),
+                        reference sent on Authorize) as merchant_order_id"
+                        .to_string(),
                     ),
-                    ..Default::default()
+                    suggested_action: Some("Provide the named field. Preserve original payment references and reuse operation IDs on exact retries.".to_string()),
+                    doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
                 },
             })
         })
@@ -163,10 +161,11 @@ impl TryFrom<&RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsRespo
                     context: IntegrationErrorContext {
                         additional_context: Some(
                             "PingPong void requires a globally unique merchantVoidId; it is the \
-                             idempotency key and must be stable across exact retries"
-                                .to_string(),
+                            idempotency key and must be stable across exact retries"
+                            .to_string(),
                         ),
-                        ..Default::default()
+                        suggested_action: Some("Provide the named field. Preserve original payment references and reuse operation IDs on exact retries.".to_string()),
+                        doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
                     },
                 }
             ));
@@ -182,10 +181,11 @@ impl TryFrom<&RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsRespo
                 context: IntegrationErrorContext {
                     additional_context: Some(
                         "PingPong void requires the full authorized amount; partial void is \
-                         unsupported. Pass `amount` on the void request."
-                            .to_string(),
+                        unsupported. Pass `amount` on the void request."
+                        .to_string(),
                     ),
-                    ..Default::default()
+                    suggested_action: Some("Provide the named field. Preserve original payment references and reuse operation IDs on exact retries.".to_string()),
+                    doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
                 },
             })
         })?;
@@ -193,23 +193,20 @@ impl TryFrom<&RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsRespo
         let amount = PingpongAmountConvertor::convert(money).change_context(
             IntegrationError::RequestEncodingFailed {
                 context: IntegrationErrorContext {
-                    additional_context: Some(
-                        "PingPong void amount must be a decimal major-unit string".into(),
+                    additional_context: Some("PingPong void amount must be a decimal major-unit string".into()),
+                    suggested_action: Some(
+                        "Verify field types, currency, and amount precision against the PingPong API contract."
+                        .to_string(),
                     ),
-                    ..Default::default()
+                    doc_url: Some(
+                        "https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/"
+                        .to_string(),
+                    ),
                 },
             },
         )?;
 
-        let currency = request
-            .currency
-            .or_else(|| Some(money.currency()))
-            .ok_or_else(|| {
-                error_stack::report!(IntegrationError::MissingRequiredField {
-                    field_name: "currency",
-                    context: IntegrationErrorContext::default(),
-                })
-            })?;
+        let currency = request.currency.unwrap_or_else(|| money.currency());
 
         Ok(Self {
             merchant_transaction_id,

@@ -320,25 +320,6 @@ pub(crate) fn event_type(kind: &PingpongNotificationKind) -> EventType {
     }
 }
 
-/// A minimal, structurally valid RECHARGE notification used as the connector's
-/// webhook field-probe sample (see `sample_webhook_body`).
-pub(crate) const SAMPLE_RECHARGE_NOTIFICATION: &[u8] = br#"{
-    "accId": "A1",
-    "clientId": "C1",
-    "code": "000000",
-    "description": "Transaction succeeded",
-    "sign": "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
-    "signType": "SHA256",
-    "bizContent": {
-        "notifyType": "RECHARGE",
-        "status": "SUCCESS",
-        "transactionId": "2024050750046460",
-        "merchantTransactionId": "PMT-2S7RR3K4LQ1715047351210",
-        "amount": "10.00",
-        "currency": "USD"
-    }
-}"#;
-
 /// Verify a notification's `sign` against the webhook secret (the signing salt).
 ///
 /// Same algorithm as every API response: skip `sign`, skip null/blank values,

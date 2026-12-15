@@ -29,9 +29,6 @@ use super::{
 };
 use crate::{connectors::pingpong::PingpongRouterData, types::ResponseRouterData};
 
-/// Endpoint path. Absolute URL is `base_url` + this.
-pub const REFUND_QUERY_PATH: &str = "/v4/refund/query";
-
 /// Wire request body for `POST /v4/refund/query`. Outer envelope alias.
 pub type PingpongRefundQueryRequest = PingpongRequestEnvelope;
 
@@ -184,10 +181,11 @@ impl TryFrom<&RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsRespons
                     context: IntegrationErrorContext {
                         additional_context: Some(
                             "PingPong refund/query requires merchantRefundId + \
-                             merchantTransactionId"
-                                .to_string(),
+                            merchantTransactionId"
+                            .to_string(),
                         ),
-                        ..Default::default()
+                        suggested_action: Some("Provide the named field. Preserve original payment references and reuse operation IDs on exact retries.".to_string()),
+                        doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
                     },
                 }
             ));

@@ -29,9 +29,6 @@ use super::{
 };
 use crate::{connectors::pingpong::PingpongRouterData, types::ResponseRouterData};
 
-/// Endpoint path. Absolute URL is `base_url` + this.
-pub const PAYMENT_QUERY_PATH: &str = "/v4/payment/query";
-
 /// Wire request body for `POST /v4/payment/query`.
 ///
 /// Same outer envelope as every other PingPong call. The alias exists because
@@ -73,19 +70,17 @@ pub struct PingpongPaymentQueryBiz {
 /// reference is available it is sent alone, which the vendor accepts as the
 /// other half of the "at least one" contract. Both are never sent together
 /// unless both are known, so a mismatch cannot silently mask a lookup.
-fn resolve_query_keys(
-    item: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+pub(crate) fn resolve_query_keys(
+    connector_transaction_id: &ResponseId,
+    connector_request_reference_id: &str,
 ) -> Result<PingpongPaymentQueryBiz, error_stack::Report<IntegrationError>> {
-    let transaction_id = match &item.request.connector_transaction_id {
+    let transaction_id = match connector_transaction_id {
         ResponseId::ConnectorTransactionId(id) if !id.trim().is_empty() => Some(id.clone()),
         _ => None,
     };
 
     let merchant_transaction_id = {
-        let id = item
-            .resource_common_data
-            .connector_request_reference_id
-            .trim();
+        let id = connector_request_reference_id.trim();
         if id.is_empty() {
             None
         } else {
@@ -100,9 +95,10 @@ fn resolve_query_keys(
                 context: IntegrationErrorContext {
                     additional_context: Some(
                         "PingPong payment/query requires at least one of transactionId / merchantTransactionId"
-                            .to_string(),
+                        .to_string(),
                     ),
-                    ..Default::default()
+                    suggested_action: Some("Provide the named field. Preserve original payment references and reuse operation IDs on exact retries.".to_string()),
+                    doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
                 },
             }
         ));
@@ -124,7 +120,10 @@ impl TryFrom<&RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsRes
         item: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
         let auth = PingpongAuthType::try_from(&item.connector_config)?;
-        let biz = resolve_query_keys(item)?;
+        let biz = resolve_query_keys(
+            &item.request.connector_transaction_id,
+            &item.resource_common_data.connector_request_reference_id,
+        )?;
         let biz_content = serialize_biz_content(&biz)?;
         Self::new_signed(&auth, biz_content)
     }

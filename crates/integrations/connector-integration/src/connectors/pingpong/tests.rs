@@ -283,16 +283,6 @@ mod authorize {
     }
 
     #[test]
-    fn card_holder_name_splits_on_last_token() {
-        let (first, last) = split_card_holder_name(Some("Ada Byron King Lovelace".into())).unwrap();
-        assert_eq!(first, "Ada Byron King");
-        assert_eq!(last, "Lovelace");
-
-        assert!(split_card_holder_name(Some("Madonna".into())).is_err());
-        assert!(split_card_holder_name(None).is_err());
-    }
-
-    #[test]
     fn only_visa_and_mastercard_are_accepted() {
         assert!(matches!(
             common_enums::CardNetwork::Visa,
@@ -453,6 +443,8 @@ mod common {
         let biz = r#"{"amount":"10.00","currency":"USD","merchantTransactionId":"ORD1"}"#;
         let canonical =
             format!("accId=ACC1&bizContent={biz}&clientId=CLI1&signType=SHA256&version=1.0");
+        // Synthetic public test-vector salt; never a merchant or sandbox credential.
+        // Keeping it fixed makes the expected SHA-256 digest independently reproducible.
         let sign = sign_canonical("salt-xyz", &canonical);
         assert_eq!(
             sign,
@@ -604,6 +596,18 @@ mod psync {
     }
 
     #[test]
+    fn query_reference_validation_accepts_either_key_and_rejects_missing_keys() {
+        use domain_types::connector_types::ResponseId;
+
+        let transaction_id = ResponseId::ConnectorTransactionId("TX1".into());
+        assert!(resolve_query_keys(&transaction_id, "").is_ok());
+        assert!(resolve_query_keys(&ResponseId::NoResponseId, "ORD1").is_ok());
+        assert!(resolve_query_keys(&transaction_id, "ORD1").is_ok());
+        assert!(resolve_query_keys(&ResponseId::NoResponseId, "  ").is_err());
+        assert!(resolve_query_keys(&ResponseId::ConnectorTransactionId("  ".into()), "").is_err());
+    }
+
+    #[test]
     fn query_envelope_is_signed_like_every_other_call() {
         let envelope =
             PingpongRequestEnvelope::new_signed(&auth(), r#"{"transactionId":"TX1"}"#.into())
@@ -612,7 +616,6 @@ mod psync {
         assert_eq!(envelope.version, "1.0");
         assert_eq!(envelope.biz_content.peek(), r#"{"transactionId":"TX1"}"#);
         // Query uses the same envelope shape, so the same sign covers it.
-        let _ = PAYMENT_QUERY_PATH;
     }
 
     /// Outer `001000` is a query success, not a payment success: the inner
@@ -883,7 +886,12 @@ mod webhooks {
 
     #[test]
     fn recharge_notification_classifies_as_payment_success() {
-        let classified = classify_notification(SAMPLE_RECHARGE_NOTIFICATION).unwrap();
+        use crate::connectors::pingpong::Pingpong;
+        use domain_types::payment_method_data::DefaultPCIHolder;
+        use interfaces::webhooks::IncomingWebhook;
+
+        let connector = Pingpong::<DefaultPCIHolder>::new();
+        let classified = classify_notification(connector.sample_webhook_body()).unwrap();
         let PingpongNotificationKind::Payment(n) = &classified.kind else {
             panic!("expected payment notification");
         };

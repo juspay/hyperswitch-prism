@@ -35,9 +35,6 @@ use crate::{
     types::ResponseRouterData,
 };
 
-/// Endpoint path. Absolute URL is `base_url` + this.
-pub const CAPTURE_PATH: &str = "/v4/payment/capture";
-
 /// Wire request body for `POST /v4/payment/capture`. Outer envelope alias for
 /// the `Templating` stamp.
 pub type PingpongCaptureRequest = PingpongRequestEnvelope;
@@ -124,10 +121,11 @@ impl TryFrom<&RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, Paymen
                     context: IntegrationErrorContext {
                         additional_context: Some(
                             "PingPong capture requires the original merchantTransactionId \
-                             (the order reference sent on Authorize) as merchant_order_id"
-                                .to_string(),
+                            (the order reference sent on Authorize) as merchant_order_id"
+                            .to_string(),
                         ),
-                        ..Default::default()
+                        suggested_action: Some("Provide the named field. Preserve original payment references and reuse operation IDs on exact retries.".to_string()),
+                        doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
                     },
                 })
             })?;
@@ -143,10 +141,11 @@ impl TryFrom<&RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, Paymen
                     context: IntegrationErrorContext {
                         additional_context: Some(
                             "PingPong capture requires a globally unique merchantCaptureId; \
-                             it is the idempotency key and must be stable across exact retries"
-                                .to_string(),
+                            it is the idempotency key and must be stable across exact retries"
+                            .to_string(),
                         ),
-                        ..Default::default()
+                        suggested_action: Some("Provide the named field. Preserve original payment references and reuse operation IDs on exact retries.".to_string()),
+                        doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
                     },
                 }
             ));
@@ -158,7 +157,14 @@ impl TryFrom<&RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, Paymen
                     additional_context: Some(
                         "PingPong capture amount must be a decimal major-unit string".into(),
                     ),
-                    ..Default::default()
+                    suggested_action: Some(
+                        "Verify field types, currency, and amount precision against the PingPong API contract."
+                        .to_string(),
+                    ),
+                    doc_url: Some(
+                        "https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/"
+                        .to_string(),
+                    ),
                 },
             },
         )?;

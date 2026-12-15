@@ -8,8 +8,8 @@
 
 use std::collections::HashMap;
 
+use common_enums::CaptureMethod;
 use common_enums::Currency;
-use common_enums::{CaptureMethod, CountryAlpha2};
 use common_utils::money::StringMajorUnit;
 use common_utils::{pii::Email, request::Method};
 use domain_types::{
@@ -23,10 +23,10 @@ use domain_types::{
     router_data::ErrorResponse,
     router_data_v2::RouterDataV2,
     router_response_types::RedirectForm,
-    utils::missing_field_err,
+    utils::{missing_field_err, split_full_name},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 use super::common::{
@@ -37,9 +37,6 @@ use crate::{
     connectors::pingpong::{PingpongAmountConvertor, PingpongRouterData},
     types::ResponseRouterData,
 };
-
-/// Endpoint path. Absolute URL is `base_url` + this.
-pub(crate) const UNIFIED_PAY_PATH: &str = "/v4/payment/unifiedPay";
 
 /// Wire request body for `POST /v4/payment/unifiedPay`.
 ///
@@ -72,11 +69,6 @@ pub struct PingpongPaymentMethod {
     /// Required for `scheme` without a token. Must NOT be sent for wallets.
     #[serde(rename = "cardInfo", skip_serializing_if = "Option::is_none")]
     pub card_info: Option<PingpongCardInfo>,
-    /// WeChat-specific open-platform identifiers.
-    #[serde(rename = "wxOpenId", skip_serializing_if = "Option::is_none")]
-    pub wx_open_id: Option<Secret<String>>,
-    #[serde(rename = "wxAppId", skip_serializing_if = "Option::is_none")]
-    pub wx_app_id: Option<Secret<String>>,
 }
 
 /// `paymentMethod.cardInfo`.
@@ -318,10 +310,15 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
         let amount = PingpongAmountConvertor::convert(&request.money).change_context(
             IntegrationError::RequestEncodingFailed {
                 context: IntegrationErrorContext {
-                    additional_context: Some(
-                        "PingPong amount must be a decimal major-unit string".into(),
+                    additional_context: Some("PingPong amount must be a decimal major-unit string".into()),
+                    suggested_action: Some(
+                        "Verify field types, currency, and amount precision against the PingPong API contract."
+                        .to_string(),
                     ),
-                    ..Default::default()
+                    doc_url: Some(
+                        "https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/"
+                        .to_string(),
+                    ),
                 },
             },
         )?;
@@ -349,61 +346,53 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
         } else {
             match request.capture_method {
                 Some(CaptureMethod::Manual) => -1,
-                // Automatic, SequentialAutomatic, ManualMultiple, Scheduled and
-                // None all map to immediate capture: PingPong has no partial
-                // capture, so a multi-capture intent cannot be honoured.
-                _ => 0,
+                None | Some(CaptureMethod::Automatic | CaptureMethod::SequentialAutomatic) => 0,
+                Some(capture_method) => {
+                    return Err(IntegrationError::CaptureMethodNotSupported {
+                        context: IntegrationErrorContext {
+                            additional_context: Some(format!(
+                                    "PingPong cards support automatic or manual capture; {capture_method:?} is unsupported"
+                            )),
+                            suggested_action: Some(
+                                "Use Automatic for wallets; use Automatic or Manual for cards.".to_string(),
+                            ),
+                            doc_url: Some(
+                                "https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/"
+                                .to_string(),
+                            ),
+                        },
+                    }.into());
+                }
             }
         };
 
         let trade_country = flow_data
-            .address
-            .get_payment_method_billing()
-            .or(flow_data.address.get_payment_billing())
-            .and_then(|a| a.address.as_ref())
-            .and_then(|d| d.country)
-            .map(country_alpha2_to_iso)
-            .or_else(|| {
-                // Fall back to shipping for digital-goods merchants that only
-                // collect a shipping country.
+            .get_billing_country()
+            .or_else(|_| {
                 flow_data
-                    .address
-                    .get_shipping()
-                    .and_then(|a| a.address.as_ref())
-                    .and_then(|d| d.country)
-                    .map(country_alpha2_to_iso)
+                    .get_billing_address_from_payment_address()?
+                    .get_country()
+                    .copied()
             })
-            .ok_or_else(missing_field_err(
-                "billing_address.country (PingPong tradeCountry)",
-            ))?;
+            .or_else(|_| {
+                flow_data
+                    .get_optional_shipping_country()
+                    .ok_or_else(missing_field_err(
+                        "billing_address.country (PingPong tradeCountry)",
+                    ))
+            })
+            .map(|country| country.to_string())?;
 
-        let shopper_ip = request
-            .browser_info
-            .as_ref()
-            .and_then(|b| b.ip_address)
-            .map(|ip| ip.to_string())
-            .ok_or_else(missing_field_err(
-                "browser_info.ip_address (PingPong shopperIP)",
-            ))?;
+        let shopper_ip = request.get_ip_address()?;
 
-        // `merchantUserId` must be stable across payments for the same shopper
-        // and must never be the payment ID. `customer_id` is exactly that
-        // merchant-side identifier.
+        // Keep the merchant-side customer identifier stable across payments.
         let merchant_user_id = request
-            .customer_id
-            .clone()
-            .map(|id| id.get_string_repr().to_string())
-            .or_else(|| {
-                flow_data
-                    .customer_id
-                    .clone()
-                    .map(|id| id.get_string_repr().to_string())
-            })
-            .ok_or_else(missing_field_err(
-                "customer_id (PingPong merchantUserId) - must be stable across payments",
-            ))?;
+            .get_customer_id()
+            .or_else(|_| flow_data.get_customer_id())?
+            .get_string_repr()
+            .to_string();
 
-        let goods = build_goods(amount.clone())?;
+        let goods = build_goods(flow_data.order_details.as_deref(), &request.money)?;
 
         let billing_address = flow_data
             .address
@@ -419,19 +408,49 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
             .map(build_browser_info)
             .map(Secret::new);
 
+        let user_agent = request
+            .browser_info
+            .as_ref()
+            .and_then(|browser| browser.user_agent.as_ref())
+            .map(|agent| agent.to_ascii_lowercase())
+            .unwrap_or_default();
+        let terminal = match &request.payment_method_data {
+            // WeChat S2S documents PC terminal 02 for QR generation.
+            // A QR wallet variant does not imply terminal 09.
+            PaymentMethodData::Wallet(WalletData::WeChatPayQr(_) | WalletData::AliPayQr(_)) => {
+                order_terminal::WEB
+            }
+            PaymentMethodData::Wallet(WalletData::WeChatPayRedirect(_)) => {
+                if user_agent.contains("iphone") || user_agent.contains("ipad") {
+                    order_terminal::IOS_SDK
+                } else if user_agent.contains("android") {
+                    order_terminal::ANDROID_SDK
+                } else {
+                    order_terminal::WEB
+                }
+            }
+            _ if ["mobile", "android", "iphone", "ipad"]
+                .iter()
+                .any(|device| user_agent.contains(device)) =>
+            {
+                order_terminal::MOBILE
+            }
+            _ => order_terminal::WEB,
+        };
+
         Ok(Self {
             amount,
             currency: request.currency,
             merchant_transaction_id: flow_data.connector_request_reference_id.clone(),
             request_id: flow_data.attempt_id.clone(),
             trade_country,
-            shopper_ip: shopper_ip.into(),
+            shopper_ip: shopper_ip.peek().clone().into(),
             merchant_user_id: merchant_user_id.into(),
             capture_delay_hours,
             payment_method,
             goods,
             device: PingpongDevice {
-                order_terminal: order_terminal::WEB.to_string(),
+                order_terminal: terminal.to_string(),
             },
             customer,
             billing_address,
@@ -451,19 +470,19 @@ pub(super) fn wallet_capture_delay_hours(
         Some(capture_method) => Err(IntegrationError::CaptureMethodNotSupported {
             context: IntegrationErrorContext {
                 additional_context: Some(format!(
-                    "PingPong wallets support automatic capture only; {capture_method:?} is unsupported"
+                        "PingPong wallets support automatic capture only; {capture_method:?} is unsupported"
                 )),
-                ..Default::default()
+                suggested_action: Some(
+                    "Use Automatic for wallets; use Automatic or Manual for cards.".to_string(),
+                ),
+                doc_url: Some(
+                    "https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/"
+                    .to_string(),
+                ),
             },
         }
         .into()),
     }
-}
-
-fn country_alpha2_to_iso(country: CountryAlpha2) -> String {
-    // `CountryAlpha2` is a unit-variant enum whose `strum::Display` is the
-    // ISO 3166-1 alpha-2 code we need (e.g. "US").
-    country.to_string()
 }
 
 fn build_payment_method<T: PaymentMethodDataTypes + std::fmt::Debug>(
@@ -482,41 +501,36 @@ fn build_payment_method<T: PaymentMethodDataTypes + std::fmt::Debug>(
                     return Err(error_stack::report!(IntegrationError::NotSupported {
                         message: format!("card network {other:?}"),
                         connector: "pingpong",
-                        context: IntegrationErrorContext::default(),
+                        context: IntegrationErrorContext {
+                            additional_context: Some("This payment method or card network is outside the implemented PingPong integration scope.".to_string()),
+                            suggested_action: Some("Supply a supported value for this field and retry the request.".to_string()),
+                            doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
+                        },
+
                     }))
                 }
             };
 
-            // Four-digit year: accept "2030" or "30" and normalise.
-            let expire_year = card.card_exp_year.peek().trim().to_string();
-            let expire_year = if expire_year.len() == 2 {
-                format!("20{expire_year}")
-            } else {
-                expire_year
-            };
-            let expire_month = card.card_exp_month.peek().trim().to_string();
-            let expire_month = if expire_month.len() == 1 {
-                format!("0{expire_month}")
-            } else {
-                expire_month
-            };
-
+            let expire_year = card.get_expiry_year_4_digit();
+            let expire_month = card.get_card_expiry_month_2_digit()?;
             let (holder_first_name, holder_last_name) =
-                split_card_holder_name(card.card_holder_name.as_ref().map(|n| n.peek().clone()))?;
+                split_full_name(Some(card.get_cardholder_name()?));
+            let holder_first_name =
+                holder_first_name.ok_or_else(missing_field_err("card_holder_name.first_name"))?;
+            let holder_last_name =
+                holder_last_name.ok_or_else(missing_field_err("card_holder_name.last_name"))?;
 
             Ok(PingpongPaymentMethod {
                 type_: payment_method_type::SCHEME.to_string(),
                 card_info: Some(PingpongCardInfo {
                     number: card.card_number.peek().to_string().into(),
-                    holder_first_name: holder_first_name.into(),
-                    holder_last_name: holder_last_name.into(),
-                    expire_month: expire_month.into(),
-                    expire_year: expire_year.into(),
+                    holder_first_name,
+                    holder_last_name,
+                    expire_month,
+                    expire_year,
                     cvv: card.card_cvc.peek().clone().into(),
                     payment_brand: brand,
                 }),
-                wx_open_id: None,
-                wx_app_id: None,
             })
         }
         PaymentMethodData::Wallet(wallet) => {
@@ -525,14 +539,17 @@ fn build_payment_method<T: PaymentMethodDataTypes + std::fmt::Debug>(
                 type_,
                 // Wallets must NOT carry cardInfo or card-specific 3DS fields.
                 card_info: None,
-                wx_open_id: None,
-                wx_app_id: None,
             })
         }
         other => Err(error_stack::report!(IntegrationError::NotSupported {
             message: format!("payment method {other:?}"),
             connector: "pingpong",
-            context: IntegrationErrorContext::default(),
+            context: IntegrationErrorContext {
+                additional_context: Some("This payment method or card network is outside the implemented PingPong integration scope.".to_string()),
+                suggested_action: Some("Supply a supported value for this field and retry the request.".to_string()),
+                doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
+            },
+
         })),
     }
 }
@@ -558,59 +575,28 @@ fn wallet_type_string(
             return Err(error_stack::report!(IntegrationError::NotSupported {
                 message: format!("wallet {other:?}"),
                 connector: "pingpong",
-                context: IntegrationErrorContext::default(),
+                context: IntegrationErrorContext {
+                    additional_context: Some("This payment method or card network is outside the implemented PingPong integration scope.".to_string()),
+                    suggested_action: Some("Supply a supported value for this field and retry the request.".to_string()),
+                    doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
+                },
+
             }))
         }
     };
     Ok(type_.to_string())
 }
 
-/// Split a free-form cardholder name into the two fields PingPong requires.
-///
-/// PingPong wants `holderFirstName` and `holderLastName` separately. When UCS
-/// only has one string, the last whitespace-separated token is the surname and
-/// the rest is the given name. A single token is refused: sending an empty
-/// `holderLastName` is rejected by the vendor for cards.
-pub(super) fn split_card_holder_name(
-    name: Option<String>,
-) -> Result<(String, String), error_stack::Report<IntegrationError>> {
-    let name = name
-        .map(|n| n.trim().to_string())
-        .filter(|n| !n.is_empty())
-        .ok_or_else(missing_field_err(
-            "payment_method_data.card.card_holder_name",
-        ))?;
-
-    let mut parts: Vec<&str> = name.split_whitespace().collect();
-    if parts.len() < 2 {
-        return Err(error_stack::report!(IntegrationError::InvalidDataFormat {
-            field_name: "card_holder_name (PingPong needs a first and a last name)",
-            context: IntegrationErrorContext::default(),
-        }));
-    }
-    let last = parts.pop().unwrap_or_default().to_string();
-    let first = parts.join(" ");
-    Ok((first, last))
-}
-
 fn build_address(address: &domain_types::payment_address::Address) -> PingpongAddress {
     let details = address.address.as_ref();
     PingpongAddress {
-        street: details
-            .and_then(|d| d.get_optional_line1())
-            .map(|s| s.expose().into()),
-        postcode: details
-            .and_then(|d| d.zip.clone())
-            .map(|s| s.expose().into()),
-        city: details
-            .and_then(|d| d.get_optional_city())
-            .map(|s| s.expose().into()),
-        state: details
-            .and_then(|d| d.get_optional_state())
-            .map(|s| s.expose().into()),
+        street: details.and_then(|d| d.get_optional_line1()),
+        postcode: details.and_then(|d| d.get_optional_zip()),
+        city: details.and_then(|d| d.get_optional_city()),
+        state: details.and_then(|d| d.get_optional_state()),
         country: details
             .and_then(|d| d.get_optional_country())
-            .map(country_alpha2_to_iso)
+            .map(|country| country.to_string())
             .map(Secret::new),
     }
 }
@@ -618,24 +604,16 @@ fn build_address(address: &domain_types::payment_address::Address) -> PingpongAd
 fn build_customer<T: PaymentMethodDataTypes>(
     request: &PaymentsAuthorizeData<T>,
 ) -> Option<PingpongCustomer> {
-    let email = request.email.clone();
+    let email = request.get_optional_email();
+    let (first_name, last_name) = split_full_name(request.get_optional_customer_name());
 
-    let name = request.customer_name.as_ref().and_then(|n| {
-        let trimmed = n.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            split_card_holder_name(Some(trimmed.to_string())).ok()
-        }
-    });
-
-    if name.is_none() && email.is_none() {
+    if first_name.is_none() && last_name.is_none() && email.is_none() {
         return None;
     }
 
     Some(PingpongCustomer {
-        first_name: name.as_ref().map(|(f, _)| f.clone().into()),
-        last_name: name.as_ref().map(|(_, l)| l.clone().into()),
+        first_name,
+        last_name,
         email,
         phone: None,
         phone_country_code: None,
@@ -661,30 +639,38 @@ fn build_browser_info(
     }
 }
 
-/// Build the `goods` array.
-///
-/// The vendor reconciles `amount == sum(unitPrice × number) + shippingFee +
-/// sum(unitTaxAmount × number) − sum(totalDiscountAmount)`. With no tax or
-/// discount sent, that collapses to `amount == sum(unitPrice × number)`.
-///
-/// `PaymentsAuthorizeData` does not carry order lines (only `PaymentCreateOrderData`
-/// does), so a single synthetic line for the full payment amount is emitted.
-/// That satisfies the identity by construction. Per-line goods mapping lands
-/// when/if UCS surfaces order lines on authorize.
+/// Map merchant order lines using the payment currency for unit prices.
 fn build_goods(
-    amount: StringMajorUnit,
+    order_details: Option<&[domain_types::payment_address::OrderDetailsWithAmount]>,
+    money: &common_utils::types::Money,
 ) -> Result<Vec<PingpongGoods>, error_stack::Report<IntegrationError>> {
-    Ok(vec![PingpongGoods {
-        name: "Order".to_string(),
-        unit_price: amount,
-        number: "1".to_string(),
-        // Required by the vendor. Empty string when the merchant has no image.
-        img_url: String::new(),
-        description: None,
-        sku: None,
-        virtual_product: None,
-        item_type: None,
-    }])
+    let lines = order_details
+        .filter(|lines| !lines.is_empty())
+        .ok_or_else(missing_field_err("order_details"))?;
+    lines
+        .iter()
+        .map(|line| {
+            Ok(PingpongGoods {
+                name: line.get_product_name(),
+                unit_price: PingpongAmountConvertor::convert(&line.get_unit_money(money))?,
+                number: line.get_quantity().to_string(),
+                img_url: line.get_optional_product_img_link().unwrap_or_default(),
+                description: line.description.clone(),
+                sku: line.sku.clone(),
+                virtual_product: line
+                    .requires_shipping
+                    .map(|shipping| if shipping { "N" } else { "Y" }.to_string()),
+                item_type: line.product_type.as_ref().map(|kind| {
+                    match kind {
+                        common_enums::ProductType::Digital => "1",
+                        common_enums::ProductType::Physical => "2",
+                        _ => "3",
+                    }
+                    .to_string()
+                }),
+            })
+        })
+        .collect()
 }
 
 // =============================================================================
@@ -954,6 +940,7 @@ pub(crate) fn build_next_action(
 pub(crate) fn map_payment_envelope(
     envelope: &PingpongResponseEnvelope,
     http_code: u16,
+    previous_status: common_enums::AttemptStatus,
 ) -> Result<
     (
         common_enums::AttemptStatus,
@@ -978,7 +965,7 @@ pub(crate) fn map_payment_envelope(
         );
         // No payment-level status can be inferred from a rejected envelope.
         return Ok((
-            common_enums::AttemptStatus::Pending,
+            previous_status,
             Err(ErrorResponse {
                 code,
                 message: message.clone(),
@@ -1089,7 +1076,11 @@ impl<T: PaymentMethodDataTypes>
             http_code,
         } = item;
 
-        let (status, response) = map_payment_envelope(&envelope, http_code)?;
+        let (status, response) = map_payment_envelope(
+            &envelope,
+            http_code,
+            router_data.resource_common_data.status,
+        )?;
 
         Ok(Self {
             response,

@@ -13,7 +13,7 @@ use domain_types::{
         RefundWebhookDetailsResponse, RefundsData, RefundsResponseData, RequestDetails, ResponseId,
         WebhookDetailsResponse, WebhookResourceReference,
     },
-    errors,
+    errors::{self, IntegrationErrorContext},
     payment_method_data::PaymentMethodDataTypes,
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
@@ -169,7 +169,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
     ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
         let _auth = pingpong::PingpongAuthType::try_from(auth_type).change_context(
             errors::IntegrationError::FailedToObtainAuthType {
-                context: Default::default(),
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "PingPong requires acc_id, client_id, and secret_salt to sign request payloads."
+                        .to_string(),
+                    ),
+                    suggested_action: Some(
+                        "Provide the Pingpong connector configuration with all three signing credentials."
+                        .to_string(),
+                    ),
+                    doc_url: Some(
+                        "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/integrate/overview/"
+                        .to_string(),
+                    ),
+                },
             },
         )?;
         Ok(vec![])
@@ -247,12 +260,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 {
     fn validate_psync_reference_id(
         &self,
-        _data: &PaymentsSyncData,
-        _payment_flow_data: &PaymentFlowData,
+        data: &PaymentsSyncData,
+        payment_flow_data: &PaymentFlowData,
     ) -> CustomResult<(), errors::IntegrationError> {
-        // Defer reference validation to PSync request construction
-        // (`resolve_query_keys`), which rejects the neither-key case.
-        Ok(())
+        pingpong::resolve_query_keys(
+            &data.connector_transaction_id,
+            &payment_flow_data.connector_request_reference_id,
+        )
+        .map(|_| ())
     }
 }
 
@@ -284,7 +299,7 @@ macros::macro_connector_implementation!(
             Ok(format!(
                 "{}{}",
                 self.connector_base_url_payments(req),
-                pingpong::UNIFIED_PAY_PATH
+                "/v4/payment/unifiedPay"
             ))
         }
     }
@@ -318,7 +333,7 @@ macros::macro_connector_implementation!(
             Ok(format!(
                 "{}{}",
                 self.connector_base_url_payments(req),
-                pingpong::PAYMENT_QUERY_PATH
+                "/v4/payment/query"
             ))
         }
     }
@@ -358,7 +373,7 @@ macros::macro_connector_implementation!(
             Ok(format!(
                 "{}{}",
                 self.connector_base_url_payments(req),
-                pingpong::CAPTURE_PATH
+                "/v4/payment/capture"
             ))
         }
     }
@@ -398,7 +413,7 @@ macros::macro_connector_implementation!(
             Ok(format!(
                 "{}{}",
                 self.connector_base_url_payments(req),
-                pingpong::VOID_PATH
+                "/v4/payment/void"
             ))
         }
     }
@@ -438,7 +453,7 @@ macros::macro_connector_implementation!(
             Ok(format!(
                 "{}{}",
                 self.connector_base_url_refunds(req),
-                pingpong::REFUND_PATH
+                "/v4/payment/refund"
             ))
         }
     }
@@ -478,7 +493,7 @@ macros::macro_connector_implementation!(
             Ok(format!(
                 "{}{}",
                 self.connector_base_url_refunds(req),
-                pingpong::REFUND_QUERY_PATH
+                "/v4/refund/query"
             ))
         }
     }
@@ -523,7 +538,22 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     // A structurally valid RECHARGE notification. The field-probe
     // (`get_webhook_sample_body`) uses this to verify webhook handling is real.
     fn sample_webhook_body(&self) -> &'static [u8] {
-        pingpong::webhooks::SAMPLE_RECHARGE_NOTIFICATION
+        br#"{
+    "accId": "A1",
+    "clientId": "C1",
+    "code": "000000",
+    "description": "Transaction succeeded",
+    "sign": "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
+    "signType": "SHA256",
+    "bizContent": {
+        "notifyType": "RECHARGE",
+        "status": "SUCCESS",
+        "transactionId": "2024050750046460",
+        "merchantTransactionId": "PMT-2S7RR3K4LQ1715047351210",
+        "amount": "10.00",
+        "currency": "USD"
+    }
+}"#
     }
 
     // PingPong signs the notification with the SAME algorithm as every API

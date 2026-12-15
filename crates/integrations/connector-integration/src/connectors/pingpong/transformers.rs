@@ -16,16 +16,17 @@ mod void;
 pub(crate) mod webhooks;
 
 pub use authorize::*;
-pub use capture::{PingpongCaptureRequest, PingpongCaptureResponse, CAPTURE_PATH};
+pub use capture::{PingpongCaptureRequest, PingpongCaptureResponse};
 pub(crate) use common::verify_api_response;
 pub use common::{
     FlexibleBizContent, PingpongAuthType, PingpongOperationStatus, PingpongPaymentStatus,
     PingpongRequestEnvelope, PingpongResponseEnvelope,
 };
-pub use psync::{PingpongPaymentQueryRequest, PingpongPaymentQueryResponse, PAYMENT_QUERY_PATH};
-pub use refund::{PingpongRefundRequest, PingpongRefundResponse, REFUND_PATH};
-pub use rsync::{PingpongRefundQueryRequest, PingpongRefundQueryResponse, REFUND_QUERY_PATH};
-pub use void::{PingpongVoidRequest, PingpongVoidResponse, VOID_PATH};
+pub(crate) use psync::resolve_query_keys;
+pub use psync::{PingpongPaymentQueryRequest, PingpongPaymentQueryResponse};
+pub use refund::{PingpongRefundRequest, PingpongRefundResponse};
+pub use rsync::{PingpongRefundQueryRequest, PingpongRefundQueryResponse};
+pub use void::{PingpongVoidRequest, PingpongVoidResponse};
 
 use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
