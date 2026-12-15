@@ -1541,6 +1541,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         )?;
         let stan = Stan::random().0;
         let timestamps = TransactionTimestamps::now()?;
+        reject_card_three_ds(
+            &request.payment_method_data,
+            router_data.resource_common_data.is_three_ds() || request.authentication_data.is_some(),
+        )?;
         let source = PaymentSource::try_from(&request.payment_method_data)?
             .with_channel(WalletChannel::from(request.client_platform));
         let authorization_kind = AuthorizationKind::try_from(request.capture_method)?;
@@ -1693,6 +1697,17 @@ fn not_supported(message: String) -> Report<IntegrationError> {
         connector: CONNECTOR_NAME,
         context: IntegrationErrorContext::default(),
     })
+}
+
+/// Card 3DS (CAVV/AAV) is not mapped, so a 3DS card payment is refused rather than sent as non-3DS.
+pub(super) fn reject_card_three_ds<T: PaymentMethodDataTypes>(
+    payment_method: &PaymentMethodData<T>,
+    three_ds_requested: bool,
+) -> Result<(), Report<IntegrationError>> {
+    match (payment_method, three_ds_requested) {
+        (PaymentMethodData::Card(_), true) => Err(not_supported("3DS card payments".to_string())),
+        _ => Ok(()),
+    }
 }
 
 // =============================================================================
@@ -3464,6 +3479,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 .resource_common_data
                 .connector_request_reference_id
                 .as_str(),
+        )?;
+        reject_card_three_ds(
+            &request.payment_method_data,
+            router_data.resource_common_data.is_three_ds() || request.authentication_data.is_some(),
         )?;
         let source = PaymentSource::try_from(&request.payment_method_data)?
             .with_channel(WalletChannel::from(request.client_platform));

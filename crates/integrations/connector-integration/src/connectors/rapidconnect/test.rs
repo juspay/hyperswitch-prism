@@ -5,7 +5,9 @@ mod tests {
     use common_enums::{CardNetwork, ClientPlatform, Currency, MitCategory};
     use common_utils::ext_traits::XmlExt;
     use common_utils::types::Money;
-    use domain_types::payment_method_data::AdditionalCardInfo;
+    use domain_types::payment_method_data::{
+        AdditionalCardInfo, Card, DefaultPCIHolder, PaymentMethodData,
+    };
     use hyperswitch_masking::PeekInterface;
 
     use crate::connectors::rapidconnect::{
@@ -15,9 +17,9 @@ mod tests {
             ResponseCode, VisaFundingSource,
         },
         transformers::{
-            currency_from_numeric, saved_card_network, saved_expiry_date, wire_amount,
-            MerchantInitiatedPlan, ReferenceNumber, Stan, WalletChannel, WalletNetwork,
-            BILLING_LINE1, BILLING_ZIP, WEBSITE_URL_VISA_DISCOVER,
+            currency_from_numeric, reject_card_three_ds, saved_card_network, saved_expiry_date,
+            wire_amount, MerchantInitiatedPlan, ReferenceNumber, Stan, WalletChannel,
+            WalletNetwork, BILLING_LINE1, BILLING_ZIP, WEBSITE_URL_VISA_DISCOVER,
         },
     };
 
@@ -118,6 +120,17 @@ mod tests {
         assert_eq!(wire(WalletNetwork::Discover, WalletChannel::InApp), in_app);
         assert_eq!(wire(WalletNetwork::Discover, WalletChannel::Web), web);
         assert_eq!(wire(WalletNetwork::Jcb, WalletChannel::InApp), web);
+    }
+
+    #[test]
+    fn three_ds_card_payments_are_refused() {
+        let card = PaymentMethodData::Card(Card::<DefaultPCIHolder>::default());
+        assert!(reject_card_three_ds(&card, true).is_err());
+        assert!(reject_card_three_ds(&card, false).is_ok());
+        assert!(
+            reject_card_three_ds(&PaymentMethodData::<DefaultPCIHolder>::MandatePayment, true)
+                .is_ok()
+        );
     }
 
     #[test]
