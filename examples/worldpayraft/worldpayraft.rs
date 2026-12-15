@@ -39,9 +39,14 @@ fn build_client() -> ConnectorClient {
                     merchant_id: Some(hyperswitch_masking::Secret::new(
                         "YOUR_MERCHANT_ID".to_string(),
                     )), // Authentication credential
+                    stp_bank_id: Some(hyperswitch_masking::Secret::new(
+                        "YOUR_STP_BANK_ID".to_string(),
+                    )), // Authentication credential
+                    stp_terminal_id: Some(hyperswitch_masking::Secret::new(
+                        "YOUR_STP_TERMINAL_ID".to_string(),
+                    )), // Authentication credential
                     base_url: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
-                    stp_bank_id: Some(hyperswitch_masking::Secret::new("0000".to_string())),
-                    stp_terminal_id: Some(hyperswitch_masking::Secret::new("001".to_string())),
+                    ..Default::default()
                 },
             )),
         }),

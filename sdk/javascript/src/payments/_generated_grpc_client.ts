@@ -363,7 +363,7 @@ const _SECRET_STRING_FIELDS: Record<string, readonly string[]> = {
   MonerisConfig: ["clientSecret", "merchantId", "clientId"],
   EtisalatConfig: ["userName", "password", "customer"],
   MerchanteConfig: ["profileId", "profileKey"],
-  WorldpayraftConfig: ["license", "merchantId"],
+  WorldpayraftConfig: ["license", "merchantId", "stpBankId", "stpTerminalId"],
   JpmorganOrbitalConfig: ["username", "password", "merchantId"],
   SaferpayConfig: ["apiKey", "key1", "apiSecret", "key2"],
   TravelhubConfig: ["username", "password", "merchantId"],
