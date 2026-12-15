@@ -6358,6 +6358,12 @@ message RevpayConfig {
   optional string base_url = 50;
 }
 
+enum AsiapaySecureHashAlgorithm {
+  ASIAPAY_SECURE_HASH_ALGORITHM_UNSPECIFIED = 0;
+  SHA1 = 1;
+  SHA256 = 2;
+}
+
 message AsiapayConfig {
   // AsiaPay merchant ID; sent as the `merchantId` request parameter on every
   // payment and merchant-API call.
@@ -6369,11 +6375,10 @@ message AsiapayConfig {
   // Secure Hash secret: signs the payment request (`secureHash`) and verifies
   // the data-feed (webhook) hash. Never sent on the wire.
   SecretString secure_hash_secret = 4;
-  // Secure Hash algorithm of the merchant account (AsiaPay panel setting):
-  // "sha1" or "sha256". Drives both request signing and data-feed/redirect
-  // secureHash verification. Required explicitly: the gateway's SHA-1 default
-  // must not be inferred when this setting is missing.
-  optional string secure_hash_algorithm = 5;
+  // Secure Hash algorithm of the merchant account (AsiaPay panel setting).
+  // Required explicitly: missing or UNSPECIFIED values are rejected instead
+  // of inferring the gateway's SHA-1 default.
+  optional AsiapaySecureHashAlgorithm secure_hash_algorithm = 5;
   optional string base_url = 50;
 }
 

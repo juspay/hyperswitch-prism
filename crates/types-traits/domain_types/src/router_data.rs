@@ -1228,7 +1228,7 @@ pub enum ConnectorSpecificConfig {
         login_id: Secret<String>,
         password: Secret<String>,
         secure_hash_secret: Secret<String>,
-        secure_hash_algorithm: Option<String>,
+        secure_hash_algorithm: Option<i32>,
         base_url: Option<String>,
     },
     Fire {

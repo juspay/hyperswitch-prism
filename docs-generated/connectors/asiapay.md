@@ -28,7 +28,7 @@ config = sdk_config_pb2.ConnectorConfig(
             login_id=payment_methods_pb2.SecretString(value="YOUR_LOGIN_ID"),
             password=payment_methods_pb2.SecretString(value="YOUR_PASSWORD"),
             secure_hash_secret=payment_methods_pb2.SecretString(value="YOUR_SECURE_HASH_SECRET"),
-            secure_hash_algorithm="YOUR_SECURE_HASH_ALGORITHM",
+            secure_hash_algorithm=payment_pb2.AsiapaySecureHashAlgorithm.Value("SHA1"),  # SHA1 or SHA256; must match the merchant panel setting
             base_url="YOUR_BASE_URL",
         ),
     ),
@@ -56,7 +56,7 @@ const config = ConnectorConfig.create({
             loginId: { value: 'YOUR_LOGIN_ID' },
             password: { value: 'YOUR_PASSWORD' },
             secureHashSecret: { value: 'YOUR_SECURE_HASH_SECRET' },
-            secureHashAlgorithm: 'YOUR_SECURE_HASH_ALGORITHM',
+            secureHashAlgorithm: types.AsiapaySecureHashAlgorithm.SHA1,  // SHA1 or SHA256; must match the merchant panel setting
             baseUrl: 'YOUR_BASE_URL',
         }
     },
@@ -80,7 +80,7 @@ val config = ConnectorConfig.newBuilder()
                 .setLoginId(SecretString.newBuilder().setValue("YOUR_LOGIN_ID").build())
                 .setPassword(SecretString.newBuilder().setValue("YOUR_PASSWORD").build())
                 .setSecureHashSecret(SecretString.newBuilder().setValue("YOUR_SECURE_HASH_SECRET").build())
-                .setSecureHashAlgorithm("YOUR_SECURE_HASH_ALGORITHM")
+                .setSecureHashAlgorithm(types.Payment.AsiapaySecureHashAlgorithm.SHA1)  // SHA1 or SHA256; must match the merchant panel setting
                 .setBaseUrl("YOUR_BASE_URL")
                 .build())
             .build()
@@ -106,7 +106,7 @@ let config = ConnectorConfig {
                 login_id: Some(hyperswitch_masking::Secret::new("YOUR_LOGIN_ID".to_string())),  // Authentication credential
                 password: Some(hyperswitch_masking::Secret::new("YOUR_PASSWORD".to_string())),  // Authentication credential
                 secure_hash_secret: Some(hyperswitch_masking::Secret::new("YOUR_SECURE_HASH_SECRET".to_string())),  // Authentication credential
-                secure_hash_algorithm: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls
+                secure_hash_algorithm: Some(AsiapaySecureHashAlgorithm::Sha1.into()),  // SHA1 or SHA256; must match the merchant panel setting
                 base_url: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls
                 ..Default::default()
             })),

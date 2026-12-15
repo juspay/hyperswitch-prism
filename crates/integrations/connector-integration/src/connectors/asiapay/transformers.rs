@@ -31,6 +31,7 @@ use domain_types::{
     utils::CardIssuer,
 };
 use error_stack::ResultExt;
+use grpc_api_types::payments::AsiapaySecureHashAlgorithm;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
@@ -54,66 +55,61 @@ pub struct AsiapayAuthType {
     pub secure_hash_algorithm: AsiapaySecureHashAlgorithm,
 }
 
-/// Secure Hash algorithm for the merchant account (AsiaPay panel setting).
-/// AsiaPay's gateway default is SHA-1; SHA-256 is a supported alternative.
-/// The same construction is hashed in both cases (`a|b|c|...|secret`) — only
-/// the digest function changes, per the vendor's Transaction Security doc.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AsiapaySecureHashAlgorithm {
-    Sha1,
-    Sha256,
+fn missing_secure_hash_algorithm() -> IntegrationError {
+    IntegrationError::MissingRequiredField {
+        field_name: "secure_hash_algorithm",
+        context: IntegrationErrorContext {
+            additional_context: Some(
+                "asiapay: secure_hash_algorithm must match the merchant panel setting; \
+                 missing or UNSPECIFIED values are not inferred"
+                    .to_string(),
+            ),
+            suggested_action: Some(
+                "Set secure_hash_algorithm explicitly to SHA1 or SHA256.".to_string(),
+            ),
+            doc_url: None,
+        },
+    }
 }
 
-impl AsiapaySecureHashAlgorithm {
-    pub fn from_config(value: Option<&str>) -> Result<Self, error_stack::Report<IntegrationError>> {
-        match value.map(str::trim).filter(|value| !value.is_empty()) {
-            None => Err(IntegrationError::MissingRequiredField {
-                field_name: "secure_hash_algorithm",
-                context: IntegrationErrorContext {
-                    additional_context: Some(
-                        "asiapay: secure_hash_algorithm must match the merchant panel \
-                         setting; missing or blank values are not inferred"
-                            .to_string(),
-                    ),
-                    suggested_action: Some(
-                        "Set secure_hash_algorithm explicitly to sha1 or sha256.".to_string(),
-                    ),
-                    doc_url: None,
-                },
+fn secure_hash_algorithm_from_config(
+    value: Option<i32>,
+) -> Result<AsiapaySecureHashAlgorithm, error_stack::Report<IntegrationError>> {
+    match value {
+        None => Err(missing_secure_hash_algorithm().into()),
+        Some(value) => match AsiapaySecureHashAlgorithm::try_from(value) {
+            Ok(AsiapaySecureHashAlgorithm::Sha1) => Ok(AsiapaySecureHashAlgorithm::Sha1),
+            Ok(AsiapaySecureHashAlgorithm::Sha256) => Ok(AsiapaySecureHashAlgorithm::Sha256),
+            Ok(AsiapaySecureHashAlgorithm::Unspecified) => {
+                Err(missing_secure_hash_algorithm().into())
             }
-            .into()),
-            Some(value)
-                if value.eq_ignore_ascii_case("sha1") || value.eq_ignore_ascii_case("sha-1") =>
-            {
-                Ok(Self::Sha1)
-            }
-            Some(value)
-                if value.eq_ignore_ascii_case("sha256")
-                    || value.eq_ignore_ascii_case("sha-256") =>
-            {
-                Ok(Self::Sha256)
-            }
-            Some(other) => Err(IntegrationError::InvalidDataFormat {
+            Err(_) => Err(IntegrationError::InvalidDataFormat {
                 field_name: "secure_hash_algorithm",
                 context: IntegrationErrorContext {
                     additional_context: Some(format!(
-                        "asiapay: unsupported secure hash algorithm `{other}` \
-                         (expected `sha1` or `sha256`)"
+                        "asiapay: unsupported secure hash algorithm value `{value}` \
+                         (expected SHA1 or SHA256)"
                     )),
                     ..Default::default()
                 },
             }
             .into()),
-        }
+        },
     }
+}
 
-    /// Lowercase hex digest of the signing string, per the vendor docs.
-    pub fn digest(self, input: &str) -> String {
-        use sha2::Digest;
-        match self {
-            Self::Sha1 => hex::encode(sha1::Sha1::digest(input.as_bytes())),
-            Self::Sha256 => hex::encode(sha2::Sha256::digest(input.as_bytes())),
+/// Lowercase hex digest of the signing string, using the validated proto enum.
+fn secure_hash_digest(
+    secure_hash_algorithm: AsiapaySecureHashAlgorithm,
+    input: &str,
+) -> Result<String, error_stack::Report<IntegrationError>> {
+    use sha2::Digest;
+    match secure_hash_algorithm {
+        AsiapaySecureHashAlgorithm::Sha1 => Ok(hex::encode(sha1::Sha1::digest(input.as_bytes()))),
+        AsiapaySecureHashAlgorithm::Sha256 => {
+            Ok(hex::encode(sha2::Sha256::digest(input.as_bytes())))
         }
+        AsiapaySecureHashAlgorithm::Unspecified => Err(missing_secure_hash_algorithm().into()),
     }
 }
 
@@ -136,9 +132,7 @@ impl TryFrom<&ConnectorSpecificConfig> for AsiapayAuthType {
                 login_id: login_id.to_owned(),
                 password: password.to_owned(),
                 secure_hash_secret: secure_hash_secret.to_owned(),
-                secure_hash_algorithm: AsiapaySecureHashAlgorithm::from_config(
-                    secure_hash_algorithm.as_deref(),
-                )?,
+                secure_hash_algorithm: secure_hash_algorithm_from_config(*secure_hash_algorithm)?,
             }),
             _ => Err(error_stack::report!(
                 IntegrationError::FailedToObtainAuthType {
@@ -204,10 +198,10 @@ pub fn sign_payment_request(
     pay_type: &str,
     secure_hash_secret: &str,
     secure_hash_algorithm: AsiapaySecureHashAlgorithm,
-) -> String {
+) -> Result<String, error_stack::Report<IntegrationError>> {
     let signing_string =
         format!("{merchant_id}|{order_ref}|{curr_code}|{amount}|{pay_type}|{secure_hash_secret}");
-    secure_hash_algorithm.digest(&signing_string)
+    secure_hash_digest(secure_hash_algorithm, &signing_string)
 }
 
 // ============================================================================
@@ -631,7 +625,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             pay_type.as_str(),
             auth.secure_hash_secret.peek(),
             auth.secure_hash_algorithm,
-        );
+        )?;
 
         let billing = common.get_optional_billing();
         let billing_details = billing.and_then(|address| address.address.as_ref());
@@ -902,7 +896,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             pay_type.as_str(),
             auth.secure_hash_secret.peek(),
             auth.secure_hash_algorithm,
-        );
+        )?;
 
         Ok(Self {
             merchant_id: auth.merchant_id,
@@ -1143,7 +1137,7 @@ pub(crate) fn handle_authorize_response<
         order_ref,
         html_data,
         data.request.money.amount(),
-        data.request.currency,
+        data.request.money.currency(),
     );
 
     let mut router_data = data.clone();
@@ -1248,6 +1242,7 @@ pub enum AsiapayActionType {
 /// `EOC Query Successfully`. Both are success — anything else is an in-band
 /// error (order not found, bad credentials, ...).
 const ASIAPAY_QUERY_SUCCESS_MESSAGES: &[&str] = &["Query Successfully", "EOC Query Successfully"];
+const ASIAPAY_EMPTY_SYNC_RESPONSE_MESSAGE: &str = "AsiaPay returned an empty sync response";
 
 fn is_query_err_msg(err_msg: Option<&str>) -> bool {
     err_msg.is_some_and(|err_msg| {
@@ -1522,9 +1517,13 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
 
     fn try_from(item: ResponseRouterData<AsiapayPSyncResponse, Self>) -> Result<Self, Self::Error> {
         // `<records></records>` means the Query returned no payment result.
-        // Keep the normal in-band error routing for populated records; use
-        // non-terminal Pending and no fabricated identifiers for an empty one.
-        let response = item.response.record.unwrap_or_default();
+        // Surface a specific connector error through the normal in-band error
+        // path while keeping Pending as the non-terminal flow status.
+        let empty_response = item.response.record.is_none();
+        let mut response = item.response.record.unwrap_or_default();
+        if empty_response {
+            response.err_msg = Some(ASIAPAY_EMPTY_SYNC_RESPONSE_MESSAGE.to_string());
+        }
         let router_data = item.router_data;
         let http_code = item.http_code;
 
@@ -2104,12 +2103,12 @@ fn map_refund_sync_status(status: AsiapayOrderStatus, query_errored: bool) -> Re
 /// named response-type rule (NOT a type alias of `AsiapayPSyncResponse`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AsiapayRSyncResponse {
-    pub record: AsiapayRSyncRecord,
+    pub record: Option<AsiapayRSyncRecord>,
 }
 
 /// The result tags carried inside `<record>`; only the tags the integration
 /// needs are modelled and AsiaPay's card-info / MPS / VAS blocks are ignored.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AsiapayRSyncRecord {
     #[serde(rename = "merchantId")]
     pub merchant_id: Option<String>,
@@ -2151,7 +2150,13 @@ impl TryFrom<ResponseRouterData<AsiapayRSyncResponse, Self>>
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(item: ResponseRouterData<AsiapayRSyncResponse, Self>) -> Result<Self, Self::Error> {
-        let response = item.response.record;
+        // An empty envelope is a non-authoritative Query result. Surface a
+        // specific connector error instead of returning a successful Pending sync.
+        let empty_response = item.response.record.is_none();
+        let mut response = item.response.record.unwrap_or_default();
+        if empty_response {
+            response.err_msg = Some(ASIAPAY_EMPTY_SYNC_RESPONSE_MESSAGE.to_string());
+        }
         let router_data = item.router_data;
         let http_code = item.http_code;
 
@@ -2461,7 +2466,8 @@ pub fn compute_asiapay_webhook_secure_hash(
     let signing_string = format!(
         "{src}|{prc}|{success_code}|{order_ref}|{pay_ref}|{cur}|{amt}|{payer_auth}|{secure_hash_secret}"
     );
-    Ok(secure_hash_algorithm.digest(&signing_string))
+    secure_hash_digest(secure_hash_algorithm, &signing_string)
+        .change_context(WebhookError::WebhookSourceVerificationFailed)
 }
 
 /// Resolve the data feed's `Amt`/`Cur` pair into `Money` (major-unit string →

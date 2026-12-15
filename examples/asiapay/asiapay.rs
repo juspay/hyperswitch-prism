@@ -30,7 +30,7 @@ fn build_client() -> ConnectorClient {
                 secure_hash_secret: Some(hyperswitch_masking::Secret::new(
                     "YOUR_SECURE_HASH_SECRET".to_string(),
                 )), // Authentication credential
-                secure_hash_algorithm: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
+                secure_hash_algorithm: Some(AsiapaySecureHashAlgorithm::Sha1.into()),  // SHA1 or SHA256; must match the merchant panel setting
                 base_url: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
                 ..Default::default()
             })),

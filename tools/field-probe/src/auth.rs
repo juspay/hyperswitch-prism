@@ -944,7 +944,9 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             login_id: k(),
             password: k(),
             secure_hash_secret: k(),
-            secure_hash_algorithm: Some("sha1".to_string()),
+            secure_hash_algorithm: Some(
+                grpc_api_types::payments::AsiapaySecureHashAlgorithm::Sha1.into(),
+            ),
             base_url: None,
         },
         ConnectorEnum::Fire => ConnectorSpecificConfig::Fire {

@@ -22,7 +22,7 @@ _default_config = sdk_config_pb2.ConnectorConfig(
             login_id=payment_methods_pb2.SecretString(value="YOUR_LOGIN_ID"),
             password=payment_methods_pb2.SecretString(value="YOUR_PASSWORD"),
             secure_hash_secret=payment_methods_pb2.SecretString(value="YOUR_SECURE_HASH_SECRET"),
-            secure_hash_algorithm="YOUR_SECURE_HASH_ALGORITHM",
+            secure_hash_algorithm=payment_pb2.AsiapaySecureHashAlgorithm.Value("SHA1"),  # SHA1 or SHA256; must match the merchant panel setting
             base_url="YOUR_BASE_URL",
         ),
     ),
