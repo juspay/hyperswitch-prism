@@ -80,7 +80,6 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize> Eron
             }
             .into());
         }
-        crate::utils::url_utils::validate_api_root_url(base_url, "eron.base_url")?;
         Ok(format!("{base_url}{path}"))
     }
 

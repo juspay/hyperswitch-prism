@@ -29,7 +29,6 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde_json::Value;
 use std::{collections::HashMap, str::FromStr};
 pub use xml_utils::preprocess_xml_response_bytes;
-pub mod url_utils;
 pub mod validation;
 
 type Error = Report<IntegrationError>;

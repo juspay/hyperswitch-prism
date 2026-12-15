@@ -228,7 +228,6 @@ impl<T: PaymentMethodDataTypes>
             .ok_or_else(|| missing("merchant_request_id"))?;
         common::validate_external_id(external_id, "merchant_request_id")?;
         let webhook = request.get_webhook_url()?;
-        crate::utils::url_utils::validate_http_url(webhook, "webhook_url")?;
         let beneficiary = EronBeneficiary::try_from(request.get_payout_method_data()?)?;
         Ok(Self {
             login: auth.login.clone(),

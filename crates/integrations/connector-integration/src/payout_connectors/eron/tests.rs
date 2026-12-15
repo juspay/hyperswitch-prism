@@ -848,31 +848,22 @@ fn usd_amounts_use_exact_major_units_and_sign_the_wire_body() {
 }
 
 #[test]
-fn urls_reject_invalid_roots_and_unsupported_notification_ports() {
-    for root in [
-        "",
-        "   ",
-        "ftp://eron.example",
-        "https://eron.example/v3",
-        "https://eron.example?key=secret",
-        "https://user:secret@eron.example",
-        "https://eron.example/#fragment",
-    ] {
-        let mut data = transfer();
-        Arc::make_mut(&mut data.resource_common_data.connectors)
-            .eron
-            .base_url = root.into();
-        assert!(connector().build_request_v2(&data).is_err());
-    }
+fn notification_urls_are_forwarded_unchanged() {
     for callback in [
         "relative",
         "ftp://merchant.example/callback",
         "https://user:secret@merchant.example/callback",
         "https://merchant.example/callback#fragment",
+        "https://merchant.example:8443/callback",
     ] {
         let mut data = transfer();
         data.request.webhook_url = Some(callback.into());
-        assert!(connector().build_request_v2(&data).is_err());
+        let request = connector()
+            .build_request_v2(&data)
+            .expect("notification URL is forwarded")
+            .expect("HTTP request");
+        let value: Value = serde_json::from_slice(&body(&request)).expect("JSON");
+        assert_eq!(value.get("notification_url"), Some(&json!(callback)));
     }
     let mut data = transfer();
     Arc::make_mut(&mut data.resource_common_data.connectors)
