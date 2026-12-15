@@ -3798,18 +3798,35 @@ pub(super) fn build_three_ds_error_response(
 pub struct ElavonExportWebhook {
     // Absent on error exports (`errorCode`/`errorMessage` only).
     pub ssl_txn_id: Option<String>,
-    pub ssl_transaction_type: Option<String>,
+    pub ssl_transaction_type: Option<ElavonExportTransactionType>,
     pub ssl_result: Option<String>,
     pub ssl_result_message: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// `ssl_transaction_type` as Converge reports it: the bare name (`SALE`) or the request name
+/// (`ccsale`, either case).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum ElavonExportTransactionType {
+    #[serde(rename = "SALE", alias = "ccsale", alias = "CCSALE")]
     Sale,
+    #[serde(rename = "AUTHONLY", alias = "ccauthonly", alias = "CCAUTHONLY")]
     AuthOnly,
+    #[serde(
+        rename = "COMPLETE",
+        alias = "cccomplete",
+        alias = "CCCOMPLETE",
+        alias = "FORCE",
+        alias = "ccforce",
+        alias = "CCFORCE"
+    )]
     Complete,
+    #[serde(rename = "RETURN", alias = "ccreturn", alias = "CCRETURN")]
     Return,
+    #[serde(rename = "DELETE", alias = "ccdelete", alias = "CCDELETE")]
     Delete,
+    // A VOID (`ccvoid` of an unsettled sale) carries its own `ssl_txn_id`, which is not the
+    // payment's connector transaction id, so it cannot be matched to a payment.
+    #[serde(other)]
     Other,
 }
 
@@ -3827,25 +3844,8 @@ impl ElavonExportWebhook {
     }
 
     pub fn transaction_type(&self) -> ElavonExportTransactionType {
-        let transaction_type = self
-            .ssl_transaction_type
-            .as_deref()
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_uppercase();
-        match transaction_type
-            .strip_prefix("CC")
-            .unwrap_or(&transaction_type)
-        {
-            "SALE" => ElavonExportTransactionType::Sale,
-            "AUTHONLY" => ElavonExportTransactionType::AuthOnly,
-            "COMPLETE" | "FORCE" => ElavonExportTransactionType::Complete,
-            "RETURN" => ElavonExportTransactionType::Return,
-            "DELETE" => ElavonExportTransactionType::Delete,
-            // A VOID (`ccvoid` of an unsettled sale) carries its own `ssl_txn_id`, which is not
-            // the payment's connector transaction id, so it cannot be matched to a payment.
-            _ => ElavonExportTransactionType::Other,
-        }
+        self.ssl_transaction_type
+            .unwrap_or(ElavonExportTransactionType::Other)
     }
 
     pub fn transaction_id(&self) -> Result<String, error_stack::Report<WebhookError>> {

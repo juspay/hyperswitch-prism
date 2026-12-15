@@ -414,4 +414,17 @@ fn export_webhook_maps_results_and_ignores_gateway_errors() {
         export("ssl_txn_id=t&ssl_transaction_type=VOID&ssl_result=0").event_type(),
         EventType::IncomingWebhookEventUnspecified
     );
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=CCCOMPLETE&ssl_result=0").event_type(),
+        EventType::PaymentIntentCaptureSuccess
+    );
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=ccdelete&ssl_result=0").event_type(),
+        EventType::PaymentIntentCancelled
+    );
+    // An unknown or empty type is still a valid export, not a parse failure.
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=&ssl_result=0").event_type(),
+        EventType::IncomingWebhookEventUnspecified
+    );
 }
