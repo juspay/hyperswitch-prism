@@ -179,6 +179,7 @@ impl crate::utils::ForeignFrom<common_enums::PayoutStatus>
             common_enums::PayoutStatus::RequiresVendorAccountCreation => {
                 Self::RequiresVendorAccountCreation
             }
+            common_enums::PayoutStatus::ManualReview => Self::ManualReview,
         }
     }
 }

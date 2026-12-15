@@ -701,6 +701,7 @@ enum WebhookEventType {
   PAYOUT_CREATED = 34;    // Payout created
   PAYOUT_EXPIRED = 35;    // Payout expired
   PAYOUT_REVERSED = 36;   // Payout reversed
+  PAYOUT_REVIEW_REQUIRED = 47; // Payout requires manual review
 
   // Recovery events
   RECOVERY_PAYMENT_FAILURE = 37; // Recovery payment failure
