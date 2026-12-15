@@ -329,7 +329,8 @@ pub struct EronGetResponse {
     pub rejection_reason: Option<String>,
     pub provider_external_reference: Option<Secret<String>>,
     // Bank details are retained only in the explicitly masked typed response.
-    pub bank: Option<Secret<serde_json::Value>>,
+    pub bank: Option<Secret<EronBank>>,
+    cashout_id: Option<EronCode>,
 }
 
 impl TryFrom<&ResponseRouterData<EronGetResponse, EronGetRouterData>> for PayoutStatus {
@@ -365,9 +366,33 @@ pub(super) struct EronError {
     pub description: Option<String>,
     pub reason: Option<String>,
     pub reason_code: Option<EronCode>,
-    pub details: Option<Secret<serde_json::Value>>,
+    pub details: Option<Secret<EronErrorDetails>>,
     pub error: Option<Box<Self>>,
 }
+
+/// Beneficiary bank information returned by cashout status retrieval.
+/// The enclosing Secret masks this entire object in logs and typed responses.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct EronBank {
+    code: Option<String>,
+    name: Option<String>,
+    branch: Option<String>,
+    account: Option<String>,
+    beneficiary_name: Option<String>,
+}
+
+impl hyperswitch_masking::SerializableSecret for EronBank {}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+pub(super) enum EronErrorDetails {
+    // The documented error schema returns a nullable string.
+    Text(String),
+    // Retain compatibility with structured details without exposing their contents.
+    Structured(serde_json::Value),
+}
+
+impl hyperswitch_masking::SerializableSecret for EronErrorDetails {}
 
 /// Submission errors can be terminal only when Eron explicitly declined to
 /// create the cashout. The same code during Get must not change payout state.
@@ -562,6 +587,19 @@ impl TryFrom<ResponseRouterData<EronGetResponse, Self>> for EronGetRouterData {
             return Ok(router_data);
         }
         let status = PayoutStatus::try_from(&value)?;
+        let connector_payout_id = match value.response.cashout_id.as_ref() {
+            Some(id) => {
+                let id = id.to_string();
+                if parse_positive_u64(&id).is_none() {
+                    return Err(Report::new(crate::utils::response_handling_fail(
+                        value.http_code,
+                        "Eron cashout status response contains an invalid cashout_id",
+                    )));
+                }
+                Some(id)
+            }
+            None => value.router_data.request.connector_payout_id.clone(),
+        };
         let ResponseRouterData {
             response,
             mut router_data,
@@ -582,7 +620,7 @@ impl TryFrom<ResponseRouterData<EronGetResponse, Self>> for EronGetRouterData {
                     .cloned()
                     .unwrap_or_else(|| "Eron cashout rejected".into()),
                 attempt_status: Some(FlowStatus::Payout(status)),
-                connector_transaction_id: router_data.request.connector_payout_id.clone(),
+                connector_transaction_id: connector_payout_id,
                 typed_connector_response:
                     crate::connectors::macros::serialize_typed_connector_payload(
                         &response,
@@ -594,7 +632,7 @@ impl TryFrom<ResponseRouterData<EronGetResponse, Self>> for EronGetRouterData {
             Ok(PayoutGetResponse {
                 merchant_payout_id: router_data.request.merchant_payout_id.clone(),
                 payout_status: status,
-                connector_payout_id: router_data.request.connector_payout_id.clone(),
+                connector_payout_id,
                 status_code: http_code,
             })
         };

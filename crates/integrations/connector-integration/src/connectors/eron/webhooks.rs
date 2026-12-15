@@ -17,8 +17,9 @@ use super::Eron;
 use crate::payout_connectors::EronPayouts;
 
 // EventService resolves the shared Eron connector through the payment registry.
-// Cashouts notifications retain their payout parser and verification behavior;
-// deposit notifications are not supported by this integration.
+// Every delegated operation first validates the cashout notification shape:
+// form data containing cashout_id and no deposit_id. JSON deposits and ambiguous
+// external_id/control-only payloads are rejected before classifying a payout.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> IncomingWebhook
     for Eron<T>
 {

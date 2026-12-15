@@ -48,33 +48,11 @@ pub(super) fn unsupported(message: &str) -> Report<IntegrationError> {
 pub(super) fn validate_transfer_request<T: PaymentMethodDataTypes>(
     request: &PayoutTransferRequest<T>,
 ) -> Result<(), Report<IntegrationError>> {
-    for (provided, field) in [
-        (request.priority.is_some(), "priority"),
-        (request.source_bank_data.is_some(), "source_bank_data"),
-        (request.purpose.is_some(), "purpose"),
-        (request.funds_transfer_type.is_some(), "funds_transfer_type"),
-        (request.connector_quote_id.is_some(), "connector_quote_id"),
-        (
-            request.connector_payout_method_id.is_some(),
-            "connector_payout_method_id",
-        ),
-        (
-            request.vendor_account_details.is_some(),
-            "vendor_account_details",
-        ),
-    ] {
-        if provided {
-            return Err(unsupported(&format!(
-                "Eron cashouts do not support `{field}`"
-            )));
-        }
-    }
     if request.connector_payout_id.is_some() {
         return Err(unsupported(
             "A submitted Eron cashout must be queried with Get, not submitted again",
         ));
     }
-    request.get_customer()?.get_merchant_customer_id()?;
     Ok(())
 }
 

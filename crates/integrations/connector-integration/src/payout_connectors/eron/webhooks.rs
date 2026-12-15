@@ -20,8 +20,10 @@ use super::EronPayouts;
 struct EronNotification {
     external_id: String,
     control: Secret<String>,
-    // Other fields are unsigned. Deliberately do not expose their identifiers,
-    // timestamps or status_reason as authoritative data to downstream callers.
+    // Cashouts use form data with cashout_id; deposits use deposit_id. These
+    // unsigned fields identify the payload shape, never the lookup reference.
+    cashout_id: Secret<String>,
+    deposit_id: Option<Secret<String>>,
 }
 
 impl TryFrom<&RequestDetails> for EronNotification {
@@ -31,6 +33,9 @@ impl TryFrom<&RequestDetails> for EronNotification {
         // Serde rejects duplicate known fields, including percent-encoded names.
         let notification: Self = serde_urlencoded::from_bytes(&request.body)
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+        if notification.deposit_id.is_some() || notification.cashout_id.peek().trim().is_empty() {
+            return Err(WebhookError::WebhookEventTypeNotFound.into());
+        }
         super::common::validate_external_id(&notification.external_id, "external_id")
             .change_context(WebhookError::WebhookReferenceIdNotFound)?;
         Ok(notification)
@@ -61,11 +66,7 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize> Inco
             return Err(WebhookError::WebhookVerificationSecretInvalid.into());
         }
         let control = notification.control.peek();
-        if control.len() != 64
-            || !control
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
-        {
+        if control.len() != 64 || !control.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(false);
         }
         let Ok(signature) = hex::decode(control) else {
