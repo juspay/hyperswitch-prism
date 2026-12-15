@@ -22,8 +22,14 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
   },
   sandboxCardFixtures: {
     billingDescriptor: {
+      descriptor: {
+        statement_descriptor: "QA-BillingDesc",
+        statement_descriptor_suffix: "SUFFIX1",
+      },
       auditNameField: "statement_descriptor",
+      auditNameValue: "QA-BillingDesc",
       auditSuffixField: "statement_descriptor_suffix",
+      auditSuffixValue: "SUFFIX1",
     },
   },
   overrides: {
@@ -57,6 +63,9 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
   exclude: {
     "payments/01-create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm": {
       reason: "The Stripe sandbox returns HTTP 400 in the saved-card repeat CIT journey. Stripe certification is deferred.",
+    },
+    "payments/01-create-confirm/card/repeat-cit/no3ds/saved-card-resubmit-create-confirm": {
+      reason: "Stripe uses the payment-token saved-card flow; the card-resubmit variant is owned by Checkout.",
     },
     "payments/02-capture/overcapture-authorized-payment": {
       reason: "The current Stripe sandbox setup rejects capture above the authorization with HTTP 422.",
