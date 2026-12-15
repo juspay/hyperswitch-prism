@@ -355,7 +355,9 @@ impl TryFrom<&WalletData> for RazorpayWalletType {
             | WalletData::Paypay(_)
             | WalletData::Naverpay(_)
             | WalletData::TruemoneyWallet(_)
-            | WalletData::RabbitLinePay(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 format!("Payment Method {wallet_data:?} not supported for Razorpay"),
                 Default::default(),
             )),

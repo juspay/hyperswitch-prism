@@ -450,7 +450,9 @@ pub(crate) fn build_noon_payment_data<
             | WalletData::Paypay(_)
             | WalletData::Naverpay(_)
             | WalletData::TruemoneyWallet(_)
-            | WalletData::RabbitLinePay(_) => Err(noon_payment_method_not_supported(
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayQr(_) => Err(noon_payment_method_not_supported(
                 PaymentMethodDataType::from(payment_method_data.clone()),
             )),
         },

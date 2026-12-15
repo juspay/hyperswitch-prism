@@ -174,6 +174,7 @@ impl TryFrom<ResponseRouterData<PingpongPaymentQueryResponse, Self>>
             &envelope,
             http_code,
             router_data.resource_common_data.status,
+            None,
         )?;
 
         Ok(Self {

@@ -1915,7 +1915,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | WalletData::Paypay(_)
             | WalletData::Naverpay(_)
             | WalletData::TruemoneyWallet(_)
-            | WalletData::RabbitLinePay(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 ("payment_method").into(),
                 Default::default(),
             )

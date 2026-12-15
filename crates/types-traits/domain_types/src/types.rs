@@ -2565,6 +2565,16 @@ impl<
                         payment_method_data::RabbitLinePayData {},
                     )),
                 ),
+                grpc_api_types::payments::payment_method::PaymentMethod::TruemoneyWalletQr(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::TruemoneyWalletQr(
+                        payment_method_data::TruemoneyWalletQrData {},
+                    )),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayQr(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::RabbitLinePayQr(
+                        payment_method_data::RabbitLinePayQrData {},
+                    )),
+                ),
                 grpc_api_types::payments::payment_method::PaymentMethod::PazeSdk(paze_wallet) => {
                     let paze_wallet_data = match paze_wallet.paze_data {
                         Some(grpc_api_types::payments::paze_wallet::PazeData::CompleteResponse(
@@ -3548,7 +3558,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::Neteller => {
                 Ok(PaymentMethodType::Neteller)
             }
-            grpc_api_types::payments::PaymentMethodType::PaypayWallet => Ok(PaymentMethodType::Paypay),
+            grpc_api_types::payments::PaymentMethodType::PaypayWallet => {
+                Ok(PaymentMethodType::Paypay)
+            }
             grpc_api_types::payments::PaymentMethodType::NaverpayWallet => {
                 Ok(PaymentMethodType::Naverpay)
             }
@@ -3897,7 +3909,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::PaypayRedirect(_) => Ok(Some(PaymentMethodType::Paypay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::NaverpayRedirect(_) => Ok(Some(PaymentMethodType::Naverpay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::TruemoneyWalletRedirect(_) => Ok(Some(PaymentMethodType::TruemoneyWallet)),
+                grpc_api_types::payments::payment_method::PaymentMethod::TruemoneyWalletQr(_) => Ok(Some(PaymentMethodType::TruemoneyWallet)),
                 grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayRedirect(_) => Ok(Some(PaymentMethodType::RabbitLinePay)),
+                grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayQr(_) => Ok(Some(PaymentMethodType::RabbitLinePay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PayseraRedirect(_) => Ok(Some(PaymentMethodType::Paysera)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PaymayaRedirect(_) => Ok(Some(PaymentMethodType::Paymaya)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PayhereRedirect(_) => Ok(Some(PaymentMethodType::Payhere)),
@@ -8976,7 +8990,15 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::TruemoneyWalletQr(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayRedirect(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayQr(_)),
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
@@ -16056,6 +16078,8 @@ pub enum PaymentMethodDataType {
     Naverpay,
     TruemoneyWallet,
     RabbitLinePay,
+    TruemoneyWalletQr,
+    RabbitLinePayQr,
     CardWithNoCvc,
 }
 
@@ -24041,6 +24065,58 @@ mod sender_details_conversion_tests {
                 assert!(individual.last_name.is_none(), "blank is treated as absent");
             }
             connector_types::SenderDetails::Corporate(_) => panic!("expected individual"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod wallet_qr_variants_tests {
+    use super::*;
+    use grpc_api_types::payments::{
+        payment_method::PaymentMethod as ProtoWallet, PaymentMethod as ProtoMethod,
+    };
+
+    #[test]
+    fn redirect_and_qr_wallets_convert_to_distinct_experiences_with_the_same_brand() {
+        for (wallet, experience, brand) in [
+            (
+                ProtoWallet::TruemoneyWalletRedirect(
+                    grpc_api_types::payments::TruemoneyRedirectWallet {},
+                ),
+                PaymentMethodDataType::TruemoneyWallet,
+                PaymentMethodType::TruemoneyWallet,
+            ),
+            (
+                ProtoWallet::TruemoneyWalletQr(grpc_api_types::payments::TruemoneyQrWallet {}),
+                PaymentMethodDataType::TruemoneyWalletQr,
+                PaymentMethodType::TruemoneyWallet,
+            ),
+            (
+                ProtoWallet::RabbitLinePayRedirect(
+                    grpc_api_types::payments::RabbitLinePayRedirectWallet {},
+                ),
+                PaymentMethodDataType::RabbitLinePay,
+                PaymentMethodType::RabbitLinePay,
+            ),
+            (
+                ProtoWallet::RabbitLinePayQr(grpc_api_types::payments::RabbitLinePayQrWallet {}),
+                PaymentMethodDataType::RabbitLinePayQr,
+                PaymentMethodType::RabbitLinePay,
+            ),
+        ] {
+            let proto = ProtoMethod {
+                payment_method: Some(wallet),
+            };
+            assert_eq!(
+                PaymentMethod::foreign_try_from(proto.clone()).unwrap(),
+                PaymentMethod::Wallet
+            );
+            assert_eq!(
+                Option::<PaymentMethodType>::foreign_try_from(proto.clone()).unwrap(),
+                Some(brand)
+            );
+            let data = PaymentMethodData::<DefaultPCIHolder>::foreign_try_from(proto).unwrap();
+            assert_eq!(PaymentMethodDataType::from(data), experience);
         }
     }
 }

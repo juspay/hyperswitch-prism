@@ -456,7 +456,9 @@ fn get_wallet_details<
         | WalletData::Paypay(_)
         | WalletData::Naverpay(_)
         | WalletData::TruemoneyWallet(_)
-        | WalletData::RabbitLinePay(_) => Err(IntegrationError::NotImplemented(
+        | WalletData::TruemoneyWalletQr(_)
+        | WalletData::RabbitLinePay(_)
+        | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
             utils::get_unimplemented_payment_method_error_message("nexinets"),
             Default::default(),
         ))?,

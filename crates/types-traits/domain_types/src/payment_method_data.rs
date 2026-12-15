@@ -1068,6 +1068,10 @@ pub enum WalletData {
     TruemoneyWallet(TruemoneyWalletData),
     /// Rabbit LINE Pay redirect wallet — Thai wallet.
     RabbitLinePay(RabbitLinePayData),
+    /// TrueMoney Wallet merchant-displayed QR wallet — Thai wallet.
+    TruemoneyWalletQr(TruemoneyWalletQrData),
+    /// Rabbit LINE Pay merchant-displayed QR wallet — Thai wallet.
+    RabbitLinePayQr(RabbitLinePayQrData),
 }
 
 impl WalletData {
@@ -1153,6 +1157,12 @@ pub struct TruemoneyWalletData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct RabbitLinePayData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct TruemoneyWalletQrData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct RabbitLinePayQrData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct RevolutPayData {}

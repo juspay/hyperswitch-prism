@@ -4695,6 +4695,8 @@ impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for PaymentMethodData
                 payment_method_data::WalletData::Naverpay(_) => Self::Naverpay,
                 payment_method_data::WalletData::TruemoneyWallet(_) => Self::TruemoneyWallet,
                 payment_method_data::WalletData::RabbitLinePay(_) => Self::RabbitLinePay,
+                payment_method_data::WalletData::TruemoneyWalletQr(_) => Self::TruemoneyWalletQr,
+                payment_method_data::WalletData::RabbitLinePayQr(_) => Self::RabbitLinePayQr,
             },
             PaymentMethodData::PayLater(pay_later_data) => match pay_later_data {
                 payment_method_data::PayLaterData::KlarnaRedirect { .. } => Self::KlarnaRedirect,

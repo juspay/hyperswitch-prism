@@ -516,7 +516,9 @@ fn wallet_source<T: PaymentMethodDataTypes>(
         | WalletData::Paypay(_)
         | WalletData::Naverpay(_)
         | WalletData::TruemoneyWallet(_)
-        | WalletData::RabbitLinePay(_) => Err(unimplemented_payment_method(
+        | WalletData::TruemoneyWalletQr(_)
+        | WalletData::RabbitLinePay(_)
+        | WalletData::RabbitLinePayQr(_) => Err(unimplemented_payment_method(
             SALE_DOC_URL,
             "Ecommpay Gate wallets are implemented for Apple Pay and Google Pay only",
         )),

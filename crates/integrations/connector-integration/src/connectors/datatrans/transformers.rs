@@ -929,8 +929,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::Neteller(_)
                 | WalletData::Paypay(_)
                 | WalletData::Naverpay(_)
-                | WalletData::TruemoneyWallet(_)
-                | WalletData::RabbitLinePay(_)
+                | WalletData::TruemoneyWallet(_) | WalletData::TruemoneyWalletQr(_)
+                | WalletData::RabbitLinePay(_) | WalletData::RabbitLinePayQr(_)
                 | WalletData::PaymayaRedirect(_)
                 | WalletData::AliPayPlusRedirect {}
                 | WalletData::BoostRedirect {}

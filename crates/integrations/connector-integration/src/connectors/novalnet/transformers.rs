@@ -372,7 +372,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletDataPaymentMethod::Paypay(_)
                 | WalletDataPaymentMethod::Naverpay(_)
                 | WalletDataPaymentMethod::TruemoneyWallet(_)
-                | WalletDataPaymentMethod::RabbitLinePay(_) => {
+                | WalletDataPaymentMethod::TruemoneyWalletQr(_)
+                | WalletDataPaymentMethod::RabbitLinePay(_)
+                | WalletDataPaymentMethod::RabbitLinePayQr(_) => {
                     Err(IntegrationError::NotImplemented(
                         utils::get_unimplemented_payment_method_error_message("novalnet"),
                         Default::default(),
@@ -1095,7 +1097,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletDataPaymentMethod::Paypay(_)
                 | WalletDataPaymentMethod::Naverpay(_)
                 | WalletDataPaymentMethod::TruemoneyWallet(_)
-                | WalletDataPaymentMethod::RabbitLinePay(_) => {
+                | WalletDataPaymentMethod::TruemoneyWalletQr(_)
+                | WalletDataPaymentMethod::RabbitLinePay(_)
+                | WalletDataPaymentMethod::RabbitLinePayQr(_) => {
                     Err(IntegrationError::NotImplemented(
                         utils::get_unimplemented_payment_method_error_message("novalnet"),
                         Default::default(),

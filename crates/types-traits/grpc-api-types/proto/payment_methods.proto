@@ -106,11 +106,6 @@ message PaymentMethod {
     SkrillRedirectWallet skrill_redirect = 174;          // Skrill
     PayseraRedirectWallet paysera_redirect = 175;        // Paysera
     PaymayaRedirectWallet paymaya_redirect = 186;      // Paymaya Redirect
-
-    // --- DIRECT WALLETS --- (server-to-server; wallet id rides on the payment_method itself)
-    QwikcilverDirectWallet qwikcilver_wallet_direct = 185; // Qwikcilver / Pine Labs stored-value wallet
-
-    // --- GRABPAY WALLET ---
     GrabpayRedirectWallet grabpay_redirect = 187;          // GrabPay one-time-charge redirect wallet
     NetellerRedirectWallet neteller_redirect = 188;      // Neteller
     PayhereRedirectWallet payhere_redirect = 189;        // PayHere redirect wallet
@@ -120,6 +115,9 @@ message PaymentMethod {
     NaverpayRedirectWallet naverpay_redirect = 197;      // Naver Pay
     TruemoneyRedirectWallet truemoney_wallet_redirect = 198; // TrueMoney Wallet
     RabbitLinePayRedirectWallet rabbit_line_pay_redirect = 199;    // Rabbit LINE Pay
+
+    // --- DIRECT WALLETS --- (server-to-server; wallet id rides on the payment_method itself)
+    QwikcilverDirectWallet qwikcilver_wallet_direct = 185; // Qwikcilver / Pine Labs stored-value wallet
 
     // --- DEPRECATED REDIRECT WALLETS ---
     RevolutPayWallet revolut_pay = 181;                   // Revolut Pay
@@ -133,6 +131,8 @@ message PaymentMethod {
     WeChatPayQrWallet we_chat_pay_qr = 179;               // WeChat Pay QR
     SwishQrWallet swish_qr = 180;                         // Swish QR
     SatispayQr satispay_qr = 191;                         // Satispay QR (scan-to-pay)
+    TruemoneyQrWallet truemoney_wallet_qr = 200;         // TrueMoney Wallet merchant-displayed QR
+    RabbitLinePayQrWallet rabbit_line_pay_qr = 201;     // Rabbit LINE Pay merchant-displayed QR
 
     // --- DEEPLINK / INTENT WALLETS ---
     // User redirects to wallet's app to complete payment
@@ -800,6 +800,12 @@ message TruemoneyRedirectWallet {
 message RabbitLinePayRedirectWallet {
   // Fields will be added as needed for Rabbit LINE Pay integration
 }
+
+// TrueMoney Wallet QR - merchant displays the gateway QR payload.
+message TruemoneyQrWallet {}
+
+// Rabbit LINE Pay QR - merchant displays the gateway QR payload.
+message RabbitLinePayQrWallet {}
 
 // Paysera Redirect - European digital wallet and payment service
 message PayseraRedirectWallet {

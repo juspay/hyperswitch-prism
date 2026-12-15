@@ -170,7 +170,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | WalletData::Paypay(_)
             | WalletData::Naverpay(_)
             | WalletData::TruemoneyWallet(_)
-            | WalletData::RabbitLinePay(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 "Payment method".to_string(),
                 Default::default(),
             ))?,

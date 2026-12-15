@@ -1845,7 +1845,9 @@ fn get_stripe_payment_method_type_from_wallet_data(
         | WalletData::Paypay(_)
         | WalletData::Naverpay(_)
         | WalletData::TruemoneyWallet(_)
-        | WalletData::RabbitLinePay(_) => Err(IntegrationError::NotImplemented(
+        | WalletData::TruemoneyWalletQr(_)
+        | WalletData::RabbitLinePay(_)
+        | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
             get_unimplemented_payment_method_error_message("stripe"),
             Default::default(),
         )),
@@ -2672,7 +2674,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | WalletData::Paypay(_)
             | WalletData::Naverpay(_)
             | WalletData::TruemoneyWallet(_)
-            | WalletData::RabbitLinePay(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 get_unimplemented_payment_method_error_message("stripe"),
                 Default::default(),
             )

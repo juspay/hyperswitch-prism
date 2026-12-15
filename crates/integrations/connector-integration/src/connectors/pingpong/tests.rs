@@ -154,7 +154,7 @@ mod authorize {
         };
 
         let (kind, redirect, meta) =
-            build_next_action(&response, PingpongPaymentStatus::Failed).unwrap();
+            build_next_action(&response, PingpongPaymentStatus::Failed, None).unwrap();
         assert_eq!(kind, CustomerAction::None);
         assert!(redirect.is_none());
         assert!(meta.is_none());
@@ -189,7 +189,7 @@ mod authorize {
         };
 
         let (kind, redirect, _meta) =
-            build_next_action(&response, PingpongPaymentStatus::Processing).unwrap();
+            build_next_action(&response, PingpongPaymentStatus::Processing, None).unwrap();
         assert_eq!(kind, CustomerAction::Redirect);
         let form = redirect.expect("redirect");
         match form.as_ref() {
@@ -233,7 +233,7 @@ mod authorize {
         };
 
         let (kind, redirect, _meta) =
-            build_next_action(&response, PingpongPaymentStatus::Processing).unwrap();
+            build_next_action(&response, PingpongPaymentStatus::Processing, None).unwrap();
         assert_eq!(kind, CustomerAction::Redirect);
         let form = redirect.expect("redirect");
         match form.as_ref() {
@@ -244,6 +244,115 @@ mod authorize {
             }
             other => panic!("expected RedirectForm::Form, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn rabbit_and_truemoney_variants_keep_the_requested_experience() {
+        use domain_types::payment_method_data::{
+            DefaultPCIHolder, PaymentMethodData, RabbitLinePayData, RabbitLinePayQrData,
+            TruemoneyWalletData, TruemoneyWalletQrData, WalletData,
+        };
+        let response: PingpongUnifiedPayBizResponse = serde_json::from_value(serde_json::json!({
+            "status": "PROCESSING",
+            "action": {
+                "type": "PAYMENT_REDIRECT_URL",
+                "qrCode": "test-only-wallet-qr",
+                "paymentRedirectUrl": "https://merchant.example/hosted-qr"
+            }
+        }))
+        .unwrap();
+        for (wallet, expected) in [
+            (
+                WalletData::RabbitLinePay(RabbitLinePayData {}),
+                CustomerAction::Redirect,
+            ),
+            (
+                WalletData::RabbitLinePayQr(RabbitLinePayQrData {}),
+                CustomerAction::Qr,
+            ),
+            (
+                WalletData::TruemoneyWallet(TruemoneyWalletData {}),
+                CustomerAction::Redirect,
+            ),
+            (
+                WalletData::TruemoneyWalletQr(TruemoneyWalletQrData {}),
+                CustomerAction::Qr,
+            ),
+        ] {
+            let payment = PaymentMethodData::<DefaultPCIHolder>::Wallet(wallet);
+            let preferred = requested_wallet_action(&payment);
+            assert_eq!(preferred, Some(expected));
+            let (kind, redirect, metadata) =
+                build_next_action(&response, response.status, preferred).unwrap();
+            assert_eq!(kind, expected);
+            if expected == CustomerAction::Qr {
+                assert!(redirect.is_none());
+                assert_eq!(metadata.unwrap()["qr_code_data"], "test-only-wallet-qr");
+            } else {
+                let RedirectForm::Form { endpoint, .. } = *redirect.unwrap() else {
+                    panic!("expected redirect form");
+                };
+                assert_eq!(endpoint, "https://merchant.example/hosted-qr");
+                assert!(metadata.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn wechat_requested_experience_selects_the_corresponding_payload() {
+        let mut response: PingpongUnifiedPayBizResponse =
+            serde_json::from_value(serde_json::json!({
+                "status": "PROCESSING",
+                "action": {
+                    "type": "PAYMENT_REDIRECT_URL",
+                    "qrCode": "weixin://wxpay/test-only",
+                    "paymentRedirectUrl": "https://merchant.example/hosted-qr"
+                }
+            }))
+            .unwrap();
+        let (kind, redirect, metadata) =
+            build_next_action(&response, response.status, Some(CustomerAction::Qr)).unwrap();
+        assert_eq!(kind, CustomerAction::Qr);
+        assert!(redirect.is_none());
+        assert_eq!(
+            metadata.unwrap()["qr_code_data"],
+            "weixin://wxpay/test-only"
+        );
+
+        let (kind, redirect, metadata) =
+            build_next_action(&response, response.status, Some(CustomerAction::Redirect)).unwrap();
+        assert_eq!(kind, CustomerAction::Redirect);
+        assert!(redirect.is_some());
+        assert!(metadata.is_none());
+
+        response.action.as_mut().unwrap().qr_code = None;
+        assert!(build_next_action(&response, response.status, Some(CustomerAction::Qr)).is_err());
+        response.status = PingpongPaymentStatus::Success;
+        assert_eq!(
+            build_next_action(&response, response.status, Some(CustomerAction::Qr))
+                .unwrap()
+                .0,
+            CustomerAction::None,
+        );
+        response.status = PingpongPaymentStatus::Processing;
+        response.action = None;
+        assert!(build_next_action(&response, response.status, Some(CustomerAction::Qr)).is_err());
+        assert!(
+            build_next_action(&response, response.status, Some(CustomerAction::Redirect)).is_err()
+        );
+        response.status = PingpongPaymentStatus::Success;
+        assert_eq!(
+            build_next_action(&response, response.status, Some(CustomerAction::Qr))
+                .unwrap()
+                .0,
+            CustomerAction::None,
+        );
+        response.status = PingpongPaymentStatus::Failed;
+        let (kind, redirect, metadata) =
+            build_next_action(&response, response.status, Some(CustomerAction::Qr)).unwrap();
+        assert_eq!(kind, CustomerAction::None);
+        assert!(redirect.is_none());
+        assert!(metadata.is_none());
     }
 
     #[test]
@@ -271,7 +380,7 @@ mod authorize {
         };
 
         let (kind, redirect, meta) =
-            build_next_action(&response, PingpongPaymentStatus::Processing).unwrap();
+            build_next_action(&response, PingpongPaymentStatus::Processing, None).unwrap();
         assert_eq!(kind, CustomerAction::Qr);
         assert!(redirect.is_none());
         let meta = meta.expect("qr metadata");
@@ -641,7 +750,8 @@ mod psync {
         };
         assert!(envelope.is_accepted());
         let (_, response) =
-            map_payment_envelope(&envelope, 200, common_enums::AttemptStatus::Pending).unwrap();
+            map_payment_envelope(&envelope, 200, common_enums::AttemptStatus::Pending, None)
+                .unwrap();
         match response {
             Err(err) => {
                 assert_eq!(
@@ -675,7 +785,8 @@ mod psync {
             )),
         };
         let (_, response) =
-            map_payment_envelope(&envelope, 200, common_enums::AttemptStatus::Pending).unwrap();
+            map_payment_envelope(&envelope, 200, common_enums::AttemptStatus::Pending, None)
+                .unwrap();
         let Err(err) = response else {
             panic!("expected error response");
         };
@@ -1101,7 +1212,7 @@ fn rejected_query_preserves_existing_payment_status() {
     }))
     .unwrap();
     for previous in [AttemptStatus::Charged, AttemptStatus::Authorized] {
-        let (status, response) = map_payment_envelope(&envelope, 200, previous).unwrap();
+        let (status, response) = map_payment_envelope(&envelope, 200, previous, None).unwrap();
         assert_eq!(status, previous);
         assert!(response.unwrap_err().attempt_status.is_none());
     }

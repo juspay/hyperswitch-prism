@@ -168,7 +168,9 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::Paypay(_)
             | WalletData::Naverpay(_)
             | WalletData::TruemoneyWallet(_)
-            | WalletData::RabbitLinePay(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
             ))
@@ -390,7 +392,9 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::Paypay(_)
             | WalletData::Naverpay(_)
             | WalletData::TruemoneyWallet(_)
-            | WalletData::RabbitLinePay(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
             ))

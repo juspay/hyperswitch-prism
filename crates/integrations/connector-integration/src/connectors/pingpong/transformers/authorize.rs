@@ -338,7 +338,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
                     | WalletData::Paypay(_)
                     | WalletData::Naverpay(_)
                     | WalletData::TruemoneyWallet(_)
+                    | WalletData::TruemoneyWalletQr(_)
                     | WalletData::RabbitLinePay(_)
+                    | WalletData::RabbitLinePayQr(_)
             )
         );
         let capture_delay_hours = if is_local_wallet {
@@ -417,9 +419,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
         let terminal = match &request.payment_method_data {
             // WeChat S2S documents PC terminal 02 for QR generation.
             // A QR wallet variant does not imply terminal 09.
-            PaymentMethodData::Wallet(WalletData::WeChatPayQr(_) | WalletData::AliPayQr(_)) => {
-                order_terminal::WEB
-            }
+            PaymentMethodData::Wallet(
+                WalletData::WeChatPayQr(_)
+                | WalletData::AliPayQr(_)
+                | WalletData::TruemoneyWalletQr(_)
+                | WalletData::RabbitLinePayQr(_),
+            ) => order_terminal::WEB,
             PaymentMethodData::Wallet(WalletData::WeChatPayRedirect(_)) => {
                 if user_agent.contains("iphone") || user_agent.contains("ipad") {
                     order_terminal::IOS_SDK
@@ -570,7 +575,9 @@ fn wallet_type_string(
         WalletData::Paypay(_) => payment_method_type::PAYPAY,
         WalletData::Naverpay(_) => payment_method_type::NAVERPAY,
         WalletData::TruemoneyWallet(_) => payment_method_type::TRUEMONEY_WALLET,
+        WalletData::TruemoneyWalletQr(_) => payment_method_type::TRUEMONEY_WALLET,
         WalletData::RabbitLinePay(_) => payment_method_type::RABBIT_LINE_PAY,
+        WalletData::RabbitLinePayQr(_) => payment_method_type::RABBIT_LINE_PAY,
         other => {
             return Err(error_stack::report!(IntegrationError::NotSupported {
                 message: format!("wallet {other:?}"),
@@ -818,6 +825,23 @@ pub(crate) type NextAction = (
     Option<serde_json::Value>,
 );
 
+/// Select the customer experience requested by explicit wallet variants.
+pub(super) fn requested_wallet_action<T: PaymentMethodDataTypes>(
+    payment_method: &PaymentMethodData<T>,
+) -> Option<CustomerAction> {
+    match payment_method {
+        PaymentMethodData::Wallet(WalletData::WeChatPayQr(_)) => Some(CustomerAction::Qr),
+        PaymentMethodData::Wallet(WalletData::TruemoneyWalletQr(_)) => Some(CustomerAction::Qr),
+        PaymentMethodData::Wallet(WalletData::RabbitLinePayQr(_)) => Some(CustomerAction::Qr),
+        PaymentMethodData::Wallet(WalletData::WeChatPayRedirect(_)) => {
+            Some(CustomerAction::Redirect)
+        }
+        PaymentMethodData::Wallet(WalletData::TruemoneyWallet(_)) => Some(CustomerAction::Redirect),
+        PaymentMethodData::Wallet(WalletData::RabbitLinePay(_)) => Some(CustomerAction::Redirect),
+        _ => None,
+    }
+}
+
 /// Build the UCS next-action from the vendor's `action` / 3DS fields.
 ///
 /// Rules encoded here (from the technical specification):
@@ -827,6 +851,7 @@ pub(crate) type NextAction = (
 pub(crate) fn build_next_action(
     response: &PingpongUnifiedPayBizResponse,
     status: PingpongPaymentStatus,
+    preferred_action: Option<CustomerAction>,
 ) -> Result<NextAction, error_stack::Report<ConnectorError>> {
     // FAILED / CANCEL / CLOSED: never surface the action.
     if matches!(
@@ -835,6 +860,11 @@ pub(crate) fn build_next_action(
             | PingpongPaymentStatus::Cancel
             | PingpongPaymentStatus::Closed
     ) {
+        return Ok((CustomerAction::None, None, None));
+    }
+
+    // A completed wallet payment needs no additional customer action.
+    if preferred_action.is_some() && status == PingpongPaymentStatus::Success {
         return Ok((CustomerAction::None, None, None));
     }
 
@@ -861,26 +891,46 @@ pub(crate) fn build_next_action(
     }
 
     let Some(action) = response.action.as_ref() else {
+        if preferred_action.is_some()
+            && matches!(
+                status,
+                PingpongPaymentStatus::Init | PingpongPaymentStatus::Processing | PingpongPaymentStatus::AuthSuccess
+            )
+        {
+            return Err(ConnectorError::ResponseDeserializationFailed {
+                context: ResponseTransformationErrorContext {
+                    http_status_code: None,
+                    additional_context: Some(
+                        "PingPong pending wallet response is missing action for the requested QR or redirect experience".to_string(),
+                    ),
+                },
+            }.into());
+        }
         return Ok((CustomerAction::None, None, None));
     };
 
-    match action.type_.as_deref() {
+    // WeChat can return both fields while labelling the action as a redirect.
+    // Honor the requested UCS experience rather than silently switching flows.
+    let action_type = match preferred_action {
+        Some(CustomerAction::Qr) => Some("QR_CODE"),
+        Some(CustomerAction::Redirect) => Some("PAYMENT_REDIRECT_URL"),
+        _ => action.type_.as_deref(),
+    };
+    match action_type {
         Some("PAYMENT_REDIRECT_URL") => {
             let url = action
                 .payment_redirect_url
                 .as_ref()
                 .map(|u| u.peek().trim())
                 .filter(|u| !u.is_empty())
-                .ok_or_else(|| {
-                    ConnectorError::ResponseDeserializationFailed {
-                        context: ResponseTransformationErrorContext {
-                            http_status_code: None,
-                            additional_context: Some(
-                                "PingPong action.type=PAYMENT_REDIRECT_URL but paymentRedirectUrl is empty"
-                                    .to_string(),
-                            ),
-                        },
-                    }
+                .ok_or_else(|| ConnectorError::ResponseDeserializationFailed {
+                    context: ResponseTransformationErrorContext {
+                        http_status_code: None,
+                        additional_context: Some(
+                            "PingPong redirect experience requires a non-empty paymentRedirectUrl"
+                                .to_string(),
+                        ),
+                    },
                 })?;
             Ok((
                 CustomerAction::Redirect,
@@ -904,7 +954,7 @@ pub(crate) fn build_next_action(
                         context: ResponseTransformationErrorContext {
                             http_status_code: None,
                             additional_context: Some(
-                                "PingPong action.type is QR_* but neither qrCode nor qrUrl is populated"
+                                "PingPong QR experience requires a non-empty qrCode (or qrUrl for a gateway-selected QR_URL action)"
                                     .to_string(),
                             ),
                         },
@@ -913,7 +963,7 @@ pub(crate) fn build_next_action(
             // Surfaced through `connector_metadata` so the frontend can render
             // the QR. `QrCodeInformation` is serialised as the untagged variant
             // the shared QR utilities understand.
-            let qr = if action.type_.as_deref() == Some("QR_URL") {
+            let qr = if action_type == Some("QR_URL") {
                 serde_json::json!({
                     "qr_code_url": payload,
                     "display_to_timestamp": null,
@@ -941,6 +991,7 @@ pub(crate) fn map_payment_envelope(
     envelope: &PingpongResponseEnvelope,
     http_code: u16,
     previous_status: common_enums::AttemptStatus,
+    preferred_action: Option<CustomerAction>,
 ) -> Result<
     (
         common_enums::AttemptStatus,
@@ -993,7 +1044,8 @@ pub(crate) fn map_payment_envelope(
         }
     };
 
-    let (action_kind, redirection_data, connector_metadata) = build_next_action(&biz, biz.status)?;
+    let (action_kind, redirection_data, connector_metadata) =
+        build_next_action(&biz, biz.status, preferred_action)?;
     let status = resolve_attempt_status(biz.status, action_kind);
 
     let transaction_id = biz.transaction_id.clone().ok_or_else(|| {
@@ -1080,6 +1132,7 @@ impl<T: PaymentMethodDataTypes>
             &envelope,
             http_code,
             router_data.resource_common_data.status,
+            requested_wallet_action(&router_data.request.payment_method_data),
         )?;
 
         Ok(Self {

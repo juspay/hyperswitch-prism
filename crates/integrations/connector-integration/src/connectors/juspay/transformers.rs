@@ -624,7 +624,9 @@ fn wallet_to_juspay(
         | WalletData::Paypay(_)
         | WalletData::Naverpay(_)
         | WalletData::TruemoneyWallet(_)
+        | WalletData::TruemoneyWalletQr(_)
         | WalletData::RabbitLinePay(_)
+        | WalletData::RabbitLinePayQr(_)
         | WalletData::PaymayaRedirect(_)
         | WalletData::AliPayPlusRedirect {}
         | WalletData::BoostRedirect {}

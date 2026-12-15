@@ -526,7 +526,9 @@ impl<T: PaymentMethodDataTypes> TryFrom<&WalletData> for PaymentDetails<T> {
             | WalletData::Paypay(_)
             | WalletData::Naverpay(_)
             | WalletData::TruemoneyWallet(_)
-            | WalletData::RabbitLinePay(_) => {
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayQr(_) => {
                 Err(error_stack::report!(IntegrationError::NotImplemented(
                     get_unimplemented_payment_method_error_message("authorizedotnet"),
                     Default::default(),
@@ -646,7 +648,9 @@ fn get_decrypted_wallet_card(
         | WalletData::Paypay(_)
         | WalletData::Naverpay(_)
         | WalletData::TruemoneyWallet(_)
-        | WalletData::RabbitLinePay(_) => Ok(None),
+        | WalletData::TruemoneyWalletQr(_)
+        | WalletData::RabbitLinePay(_)
+        | WalletData::RabbitLinePayQr(_) => Ok(None),
     }
 }
 

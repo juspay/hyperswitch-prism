@@ -420,7 +420,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::Paypay(_)
                 | WalletData::Naverpay(_)
                 | WalletData::TruemoneyWallet(_)
-                | WalletData::RabbitLinePay(_) => Err(IntegrationError::NotImplemented(
+                | WalletData::TruemoneyWalletQr(_)
+                | WalletData::RabbitLinePay(_)
+                | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                     utils::get_unimplemented_payment_method_error_message("fiuu"),
                     Default::default(),
                 )
@@ -795,7 +797,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::Paypay(_)
                 | WalletData::Naverpay(_)
                 | WalletData::TruemoneyWallet(_)
+                | WalletData::TruemoneyWalletQr(_)
                 | WalletData::RabbitLinePay(_)
+                | WalletData::RabbitLinePayQr(_)
                 | WalletData::PaymayaRedirect(_)
                 | WalletData::AliPayPlusRedirect {}
                 | WalletData::BoostRedirect {}
