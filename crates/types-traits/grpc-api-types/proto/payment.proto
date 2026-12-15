@@ -47,6 +47,8 @@ syntax = "proto3";
 
 package types;
 
+import "secret_fields.proto";
+
 import "google/protobuf/empty.proto";
 import "common_types.proto";
 import "domain.proto";
@@ -1371,9 +1373,9 @@ message BrowserInformation {
 }
 
 message MandateReferenceDetails {
-  optional string connector_mandate_id = 1;
-  optional string payment_method_id = 2;
-  optional string connector_mandate_request_reference_id = 3;
+  optional string connector_mandate_id = 1 [(secret) = true];
+  optional string payment_method_id = 2 [(secret) = true];
+  optional string connector_mandate_request_reference_id = 3 [(secret) = true];
   optional SecretString mandate_metadata = 4;
 }
 
@@ -1393,9 +1395,9 @@ message MandateReference {
 }
 
 message ConnectorMandateReferenceId {
-  optional string connector_mandate_id = 1;
-  optional string payment_method_id = 2;
-  optional string connector_mandate_request_reference_id = 3;
+  optional string connector_mandate_id = 1 [(secret) = true];
+  optional string payment_method_id = 2 [(secret) = true];
+  optional string connector_mandate_request_reference_id = 3 [(secret) = true];
   optional SecretString mandate_metadata = 4;
   optional string network_transaction_id = 5;
   optional string transaction_link_id = 6;
@@ -4257,8 +4259,8 @@ message RecurringPaymentServiceRevokeRequest {
   optional string merchant_revoke_id = 1;
 
   // Mandate Details
-  string mandate_id = 2;
-  optional string connector_mandate_id = 3;
+  string mandate_id = 2 [(secret) = true];
+  optional string connector_mandate_id = 3 [(secret) = true];
 }
 
 // Response message for a mandate revoke operation

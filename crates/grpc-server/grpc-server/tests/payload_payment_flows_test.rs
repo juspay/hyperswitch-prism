@@ -4,7 +4,7 @@
 #![allow(clippy::panic)]
 
 use grpc_server::app;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use ucs_env::configs;
 mod common;
 mod utils;
@@ -239,7 +239,9 @@ fn extract_transaction_id(response: &PaymentServiceAuthorizeResponse) -> String 
 }
 
 #[allow(clippy::field_reassign_with_default)]
-fn create_repeat_payment_request(mandate_id: &str) -> RecurringPaymentServiceChargeRequest {
+fn create_repeat_payment_request(
+    mandate_id: &Secret<String>,
+) -> RecurringPaymentServiceChargeRequest {
     // Use random amount to avoid duplicates
     let mut rng = rand::thread_rng();
     let unique_amount = rng.gen_range(1000..10000); // Amount between $10.00 and $100.00
@@ -248,7 +250,7 @@ fn create_repeat_payment_request(mandate_id: &str) -> RecurringPaymentServiceCha
         mandate_id_type: Some(MandateIdType::ConnectorMandateId(
             ConnectorMandateReferenceId {
                 connector_mandate_request_reference_id: None,
-                connector_mandate_id: Some(mandate_id.to_string()),
+                connector_mandate_id: Some(mandate_id.clone()),
                 payment_method_id: None,
                 mandate_metadata: None,
                 network_transaction_id: None,
@@ -600,11 +602,17 @@ async fn test_setup_mandate() {
             );
 
             if let Some(mandate_id) = &mandate_ref.connector_mandate_id {
-                assert!(!mandate_id.is_empty(), "Mandate ID should not be empty");
+                assert!(
+                    !mandate_id.peek().is_empty(),
+                    "Mandate ID should not be empty"
+                );
             }
 
             if let Some(pm_id) = &mandate_ref.payment_method_id {
-                assert!(!pm_id.is_empty(), "Payment method ID should not be empty");
+                assert!(
+                    !pm_id.peek().is_empty(),
+                    "Payment method ID should not be empty"
+                );
             }
         }
 
@@ -653,7 +661,7 @@ async fn test_repeat_payment() {
 
         let mandate_id = mandate_ref
             .connector_mandate_id
-            .as_deref()
+            .as_ref()
             .expect("mandate_id should be present");
 
         tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;

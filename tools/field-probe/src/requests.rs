@@ -198,7 +198,7 @@ pub(crate) fn base_recurring_charge_request() -> RecurringPaymentServiceChargeRe
         connector_recurring_payment_id: Some(MandateReference {
             mandate_id_type: Some(MandateIdType::ConnectorMandateId(
                 ConnectorMandateReferenceId {
-                    connector_mandate_id: Some("probe-mandate-123".to_string()),
+                    connector_mandate_id: Some(Secret::new("probe-mandate-123".to_string())),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,
@@ -503,8 +503,8 @@ pub(crate) fn base_refund_get_request() -> RefundServiceGetRequest {
 pub(crate) fn base_recurring_revoke_request() -> RecurringPaymentServiceRevokeRequest {
     RecurringPaymentServiceRevokeRequest {
         merchant_revoke_id: Some("probe_revoke_001".to_string()),
-        mandate_id: "probe_mandate_001".to_string(),
-        connector_mandate_id: Some("probe_connector_mandate_001".to_string()),
+        mandate_id: Secret::new("probe_mandate_001".to_string()),
+        connector_mandate_id: Some(Secret::new("probe_connector_mandate_001".to_string())),
     }
 }
 

@@ -6,7 +6,7 @@
 #![allow(dead_code)]
 
 use grpc_server::app;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use ucs_env::configs;
 mod common;
 mod utils;
@@ -153,12 +153,14 @@ fn extract_transaction_id(response: &PaymentServiceAuthorizeResponse) -> String 
 
 // Helper function to create a repeat payment request (matching your JSON format)
 #[allow(clippy::field_reassign_with_default)]
-fn create_repeat_payment_request(mandate_id: &str) -> RecurringPaymentServiceChargeRequest {
+fn create_repeat_payment_request(
+    mandate_id: &Secret<String>,
+) -> RecurringPaymentServiceChargeRequest {
     let mandate_reference = MandateReference {
         mandate_id_type: Some(MandateIdType::ConnectorMandateId(
             ConnectorMandateReferenceId {
                 connector_mandate_request_reference_id: None,
-                connector_mandate_id: Some(mandate_id.to_string()),
+                connector_mandate_id: Some(mandate_id.clone()),
                 payment_method_id: None,
                 mandate_metadata: None,
                 network_transaction_id: None,
@@ -1024,7 +1026,7 @@ async fn test_register() {
             );
             if let Some(mandate_id) = mandate_ref.connector_mandate_id.as_ref() {
                 assert!(
-                    mandate_id.contains('-') || !mandate_id.is_empty(),
+                    mandate_id.peek().contains('-') || !mandate_id.peek().is_empty(),
                     "Mandate ID should be either a composite ID or a profile ID"
                 );
             }

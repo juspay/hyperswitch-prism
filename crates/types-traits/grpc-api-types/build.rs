@@ -5,6 +5,8 @@ use std::{
 
 #[path = "codegen/auto_populate.rs"]
 mod auto_populate;
+#[path = "codegen/secret_fields.rs"]
+mod secret_fields;
 
 /// Reorders item-level `#[serde(...)]` helper attributes so they follow the
 /// `#[derive(...)]` attributes that introduce them.
@@ -55,6 +57,7 @@ fn reorder_serde_helper_attrs(path: &Path) -> Result<(), Box<dyn std::error::Err
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=codegen/auto_populate.rs");
+    println!("cargo:rerun-if-changed=codegen/secret_fields.rs");
     println!("cargo:rerun-if-changed=proto");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
@@ -141,30 +144,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "#[serde(default)]",
     );
 
-    // Use compile_protos_with_config which handles everything internally
-    // including string enum support, serde derives, and descriptor set writing
-    bridge_generator.compile_protos_with_config(
-        config,
-        &[
-            "proto/services.proto",
-            "proto/health_check.proto",
-            "proto/internal/dependency_health.proto",
-            "proto/common_types.proto",
-            "proto/domain.proto",
-            "proto/payment.proto",
-            "proto/dispute.proto",
-            "proto/events.proto",
-            "proto/composite_services.proto",
-            "proto/composite_payment.proto",
-            "proto/composite_frm.proto",
-            "proto/payment_methods.proto",
-            "proto/sdk_config.proto",
-            "proto/payouts.proto",
-            "proto/surcharge.proto",
-            "proto/frm.proto",
-        ],
-        &["proto"],
-    )?;
+    let protos = [
+        "proto/services.proto",
+        "proto/health_check.proto",
+        "proto/internal/dependency_health.proto",
+        "proto/common_types.proto",
+        "proto/domain.proto",
+        "proto/payment.proto",
+        "proto/dispute.proto",
+        "proto/events.proto",
+        "proto/composite_services.proto",
+        "proto/composite_payment.proto",
+        "proto/composite_frm.proto",
+        "proto/payment_methods.proto",
+        "proto/sdk_config.proto",
+        "proto/payouts.proto",
+        "proto/surcharge.proto",
+        "proto/frm.proto",
+    ];
+    let includes = &["proto"];
+    secret_fields::generate(&mut config, &out_dir, &protos, includes)?;
+    bridge_generator.compile_protos_with_config(config, &protos, includes)?;
 
     // Rewrite pass: move item-level `#[serde(...)]` helper attributes behind the
     // `#[derive(...)]` lines that introduce them (see the doc comment above).
