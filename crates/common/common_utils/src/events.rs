@@ -55,6 +55,74 @@ impl MaskedSerdeValue {
     }
 }
 
+/// Typed (deserialized) connector response, carried in two forms:
+///
+/// - a **masked** JSON value — the only form emitted by `Debug` and `Serialize`, so logs,
+///   events and debug prints keep showing the field-level masked response (PII fields as
+///   `*** ***`, everything else readable);
+/// - an **unmasked** JSON string — reachable only through [`Self::expose_for_api`], used
+///   when building the API response returned to the caller.
+#[derive(Clone)]
+pub struct TypedConnectorResponse {
+    masked: MaskedSerdeValue,
+    exposed: hyperswitch_masking::Secret<String>,
+}
+
+impl TypedConnectorResponse {
+    /// Serialize `value` into both masked and unmasked forms.
+    /// Returns `None` (and logs an error) if either serialization fails.
+    pub fn from_serializable<T: Serialize>(value: &T, context: &str) -> Option<Self> {
+        let masked = MaskedSerdeValue::from_masked_optional(value, context)?;
+        Self::from_masked(masked, value, context)
+    }
+
+    /// Build from an already-computed masked value (avoids masking twice when the caller
+    /// also needs the masked value for event logging).
+    pub fn from_masked<T: Serialize>(
+        masked: MaskedSerdeValue,
+        value: &T,
+        context: &str,
+    ) -> Option<Self> {
+        serde_json::to_string(value)
+            .inspect_err(|e| {
+                tracing::error!(
+                    error_category = ?e.classify(),
+                    context = context,
+                    "Failed to serialize unmasked typed connector response"
+                );
+            })
+            .ok()
+            .map(|exposed| Self {
+                masked,
+                exposed: hyperswitch_masking::Secret::new(exposed),
+            })
+    }
+
+    /// Masked form, safe for logs and events.
+    pub fn masked(&self) -> &MaskedSerdeValue {
+        &self.masked
+    }
+
+    /// Unmasked JSON string (still wrapped in `Secret`). Only for the API response returned
+    /// to the caller — never log the exposed value.
+    pub fn for_api_response(&self) -> hyperswitch_masking::Secret<String> {
+        self.exposed.clone()
+    }
+}
+
+impl std::fmt::Debug for TypedConnectorResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.masked.inner())
+    }
+}
+
+impl Serialize for TypedConnectorResponse {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // Serialized as the masked JSON string, matching the previous `Option<String>` shape.
+        serializer.serialize_str(&self.masked.inner().to_string())
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "flow_type", rename_all = "snake_case")]
 pub enum ApiEventsType {
@@ -1314,5 +1382,57 @@ mod runtime_metadata_tests {
         };
         let value = serde_json::to_value(sample_event(rm)).expect("event serializes");
         assert_eq!(value.get("version").and_then(|v| v.as_str()), Some("v"));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
+mod typed_connector_response_tests {
+    use hyperswitch_masking::{PeekInterface, Secret};
+    use serde::Serialize;
+
+    use super::TypedConnectorResponse;
+
+    #[derive(Serialize)]
+    struct SampleResponse {
+        id: String,
+        client_secret: Secret<String>,
+    }
+
+    fn sample() -> TypedConnectorResponse {
+        TypedConnectorResponse::from_serializable(
+            &SampleResponse {
+                id: "pi_123".to_string(),
+                client_secret: Secret::new("super_secret_value".to_string()),
+            },
+            "test",
+        )
+        .expect("serializable")
+    }
+
+    #[test]
+    fn api_value_is_unmasked() {
+        let api: serde_json::Value =
+            serde_json::from_str(sample().for_api_response().peek()).expect("valid JSON");
+        assert_eq!(api["id"], "pi_123");
+        assert_eq!(api["client_secret"], "super_secret_value");
+    }
+
+    #[test]
+    fn debug_and_serialize_stay_masked_but_readable() {
+        let typed = sample();
+        let debug = format!("{typed:?}");
+        let serialized = serde_json::to_string(&typed).expect("serializes");
+        let masked = hyperswitch_masking::masked_serialize(&typed).expect("masked serializes");
+        for rendered in [debug, serialized, masked.to_string()] {
+            assert!(
+                !rendered.contains("super_secret_value"),
+                "leaked: {rendered}"
+            );
+            assert!(
+                rendered.contains("pi_123"),
+                "non-PII field lost: {rendered}"
+            );
+        }
     }
 }

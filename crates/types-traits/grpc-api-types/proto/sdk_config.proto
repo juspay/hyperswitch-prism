@@ -186,7 +186,7 @@ message ConnectorError {
   optional ErrorInfo error_info = 4; // Standard structured error metadata
   optional SecretString raw_connector_response = 5;    // Raw connector HTTP response body
   optional SecretString raw_connector_request = 6;     // Raw connector HTTP request body
-  optional string typed_connector_response = 7;  // Typed (masked) connector response
+  optional SecretString typed_connector_response = 7;  // Typed connector response (unmasked)
   optional string typed_connector_request = 8;   // Typed (masked) connector request
 }
 

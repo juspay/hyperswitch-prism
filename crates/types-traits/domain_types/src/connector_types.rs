@@ -547,8 +547,12 @@ pub trait RawConnectorRequestResponse {
     fn get_raw_connector_response(&self) -> Option<Secret<String>>;
     fn set_raw_connector_request(&mut self, request: Option<Secret<String>>);
     fn get_raw_connector_request(&self) -> Option<Secret<String>>;
-    fn set_typed_connector_response(&mut self, response: Option<String>);
-    fn get_typed_connector_response(&self) -> Option<String>;
+    fn set_typed_connector_response(
+        &mut self,
+        response: Option<common_utils::events::TypedConnectorResponse>,
+    );
+    fn get_typed_connector_response(&self)
+        -> Option<&common_utils::events::TypedConnectorResponse>;
     fn set_typed_connector_request(&mut self, request: Option<String>);
     fn get_typed_connector_request(&self) -> Option<String>;
 }
@@ -796,7 +800,7 @@ pub struct PaymentFlowData {
     pub external_latency: Option<u128>,
     pub connectors: Arc<Connectors>,
     pub raw_connector_response: Option<Secret<String>>,
-    pub typed_connector_response: Option<String>,
+    pub typed_connector_response: Option<common_utils::events::TypedConnectorResponse>,
     pub raw_connector_request: Option<Secret<String>>,
     pub typed_connector_request: Option<String>,
     pub vault_headers: Option<HashMap<String, Secret<String>>>,
@@ -1550,12 +1554,17 @@ impl RawConnectorRequestResponse for PaymentFlowData {
         self.raw_connector_request = request;
     }
 
-    fn set_typed_connector_response(&mut self, response: Option<String>) {
+    fn set_typed_connector_response(
+        &mut self,
+        response: Option<common_utils::events::TypedConnectorResponse>,
+    ) {
         self.typed_connector_response = response;
     }
 
-    fn get_typed_connector_response(&self) -> Option<String> {
-        self.typed_connector_response.clone()
+    fn get_typed_connector_response(
+        &self,
+    ) -> Option<&common_utils::events::TypedConnectorResponse> {
+        self.typed_connector_response.as_ref()
     }
 
     fn set_typed_connector_request(&mut self, request: Option<String>) {
@@ -3042,7 +3051,7 @@ pub struct RefundFlowData {
     pub connectors: Arc<Connectors>,
     pub connector_request_reference_id: String,
     pub raw_connector_response: Option<Secret<String>>,
-    pub typed_connector_response: Option<String>,
+    pub typed_connector_response: Option<common_utils::events::TypedConnectorResponse>,
     pub connector_response_headers: Option<http::HeaderMap>,
     pub raw_connector_request: Option<Secret<String>>,
     pub typed_connector_request: Option<String>,
@@ -3075,12 +3084,17 @@ impl RawConnectorRequestResponse for RefundFlowData {
         self.raw_connector_request = request;
     }
 
-    fn set_typed_connector_response(&mut self, response: Option<String>) {
+    fn set_typed_connector_response(
+        &mut self,
+        response: Option<common_utils::events::TypedConnectorResponse>,
+    ) {
         self.typed_connector_response = response;
     }
 
-    fn get_typed_connector_response(&self) -> Option<String> {
-        self.typed_connector_response.clone()
+    fn get_typed_connector_response(
+        &self,
+    ) -> Option<&common_utils::events::TypedConnectorResponse> {
+        self.typed_connector_response.as_ref()
     }
 
     fn set_typed_connector_request(&mut self, request: Option<String>) {
@@ -4350,7 +4364,7 @@ pub struct DisputeFlowData {
     pub defense_reason_code: Option<String>,
     pub connector_request_reference_id: String,
     pub raw_connector_response: Option<Secret<String>>,
-    pub typed_connector_response: Option<String>,
+    pub typed_connector_response: Option<common_utils::events::TypedConnectorResponse>,
     pub raw_connector_request: Option<Secret<String>>,
     pub typed_connector_request: Option<String>,
     pub connector_response_headers: Option<http::HeaderMap>,
@@ -4373,12 +4387,17 @@ impl RawConnectorRequestResponse for DisputeFlowData {
         self.raw_connector_request.clone()
     }
 
-    fn set_typed_connector_response(&mut self, response: Option<String>) {
+    fn set_typed_connector_response(
+        &mut self,
+        response: Option<common_utils::events::TypedConnectorResponse>,
+    ) {
         self.typed_connector_response = response;
     }
 
-    fn get_typed_connector_response(&self) -> Option<String> {
-        self.typed_connector_response.clone()
+    fn get_typed_connector_response(
+        &self,
+    ) -> Option<&common_utils::events::TypedConnectorResponse> {
+        self.typed_connector_response.as_ref()
     }
 
     fn set_typed_connector_request(&mut self, request: Option<String>) {
@@ -4405,7 +4424,7 @@ pub struct VerifyWebhookSourceFlowData {
     pub connectors: Arc<Connectors>,
     pub connector_request_reference_id: String,
     pub raw_connector_response: Option<Secret<String>>,
-    pub typed_connector_response: Option<String>,
+    pub typed_connector_response: Option<common_utils::events::TypedConnectorResponse>,
     pub raw_connector_request: Option<Secret<String>>,
     pub typed_connector_request: Option<String>,
     pub connector_response_headers: Option<http::HeaderMap>,
@@ -4428,12 +4447,17 @@ impl RawConnectorRequestResponse for VerifyWebhookSourceFlowData {
         self.raw_connector_request = request;
     }
 
-    fn set_typed_connector_response(&mut self, response: Option<String>) {
+    fn set_typed_connector_response(
+        &mut self,
+        response: Option<common_utils::events::TypedConnectorResponse>,
+    ) {
         self.typed_connector_response = response;
     }
 
-    fn get_typed_connector_response(&self) -> Option<String> {
-        self.typed_connector_response.clone()
+    fn get_typed_connector_response(
+        &self,
+    ) -> Option<&common_utils::events::TypedConnectorResponse> {
+        self.typed_connector_response.as_ref()
     }
 
     fn set_typed_connector_request(&mut self, request: Option<String>) {
@@ -4461,7 +4485,7 @@ pub struct RefreshPaymentMethodFlowData {
     pub connector_request_reference_id: String,
     /// Provider's encrypted form only — never decrypted payment method data.
     pub raw_connector_response: Option<Secret<String>>,
-    pub typed_connector_response: Option<String>,
+    pub typed_connector_response: Option<common_utils::events::TypedConnectorResponse>,
     pub raw_connector_request: Option<Secret<String>>,
     pub typed_connector_request: Option<String>,
     pub connector_response_headers: Option<http::HeaderMap>,
@@ -4484,12 +4508,17 @@ impl RawConnectorRequestResponse for RefreshPaymentMethodFlowData {
         self.raw_connector_request = request;
     }
 
-    fn set_typed_connector_response(&mut self, response: Option<String>) {
+    fn set_typed_connector_response(
+        &mut self,
+        response: Option<common_utils::events::TypedConnectorResponse>,
+    ) {
         self.typed_connector_response = response;
     }
 
-    fn get_typed_connector_response(&self) -> Option<String> {
-        self.typed_connector_response.clone()
+    fn get_typed_connector_response(
+        &self,
+    ) -> Option<&common_utils::events::TypedConnectorResponse> {
+        self.typed_connector_response.as_ref()
     }
 
     fn set_typed_connector_request(&mut self, request: Option<String>) {

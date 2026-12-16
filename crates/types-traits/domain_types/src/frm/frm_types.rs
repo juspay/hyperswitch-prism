@@ -20,7 +20,7 @@ pub struct FrmFlowData {
     pub connectors: Arc<Connectors>,
     pub access_token: Option<ServerAuthenticationTokenResponseData>,
     pub raw_connector_response: Option<Secret<String>>,
-    pub typed_connector_response: Option<String>,
+    pub typed_connector_response: Option<common_utils::events::TypedConnectorResponse>,
     pub raw_connector_request: Option<Secret<String>>,
     pub typed_connector_request: Option<String>,
     pub connector_response_headers: Option<http::HeaderMap>,
@@ -43,12 +43,17 @@ impl RawConnectorRequestResponse for FrmFlowData {
         self.raw_connector_request = request;
     }
 
-    fn set_typed_connector_response(&mut self, response: Option<String>) {
+    fn set_typed_connector_response(
+        &mut self,
+        response: Option<common_utils::events::TypedConnectorResponse>,
+    ) {
         self.typed_connector_response = response;
     }
 
-    fn get_typed_connector_response(&self) -> Option<String> {
-        self.typed_connector_response.clone()
+    fn get_typed_connector_response(
+        &self,
+    ) -> Option<&common_utils::events::TypedConnectorResponse> {
+        self.typed_connector_response.as_ref()
     }
 
     fn set_typed_connector_request(&mut self, request: Option<String>) {

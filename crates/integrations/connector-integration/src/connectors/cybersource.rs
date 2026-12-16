@@ -1542,6 +1542,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 &synthetic_response,
                 "connector_response",
             );
+            let typed_response = masked.clone().and_then(|msv| {
+                events::TypedConnectorResponse::from_masked(
+                    msv,
+                    &synthetic_response,
+                    "typed_connector_response",
+                )
+            });
             if let Some(ref msv) = masked {
                 if let Some(evt) = event_builder {
                     evt.response_data = Some(msv.clone());
@@ -1556,7 +1563,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             };
             result
                 .resource_common_data
-                .set_typed_connector_response(masked.as_ref().map(|m| m.inner().to_string()));
+                .set_typed_connector_response(typed_response);
             Ok(result)
         } else {
             // If http_code != 204 || http_code != 4xx, we dont know any other response scenario yet.
@@ -1573,6 +1580,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 &synthetic_response,
                 "connector_response",
             );
+            let typed_response = masked.clone().and_then(|msv| {
+                events::TypedConnectorResponse::from_masked(
+                    msv,
+                    &synthetic_response,
+                    "typed_connector_response",
+                )
+            });
             if let Some(ref msv) = masked {
                 if let Some(evt) = event_builder {
                     evt.response_data = Some(msv.clone());
@@ -1600,7 +1614,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             };
             result
                 .resource_common_data
-                .set_typed_connector_response(masked.as_ref().map(|m| m.inner().to_string()));
+                .set_typed_connector_response(typed_response);
             Ok(result)
         }
     }
