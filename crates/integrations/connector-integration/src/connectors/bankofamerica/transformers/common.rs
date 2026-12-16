@@ -1439,7 +1439,7 @@ pub enum BankofamericaPaymentStatus {
     Accepted,
     Cancelled,
     StatusNotReceived,
-    PartialAuthorized,
+    // PartialAuthorized,
     /// Any status this connector does not list. It parses instead of failing the
     /// whole payment / sync response, and is never mapped to a terminal status.
     #[serde(other)]
@@ -1806,7 +1806,6 @@ pub fn map_boa_attempt_status(
         | BankofamericaPaymentStatus::Accepted
         | BankofamericaPaymentStatus::Pending
         | BankofamericaPaymentStatus::AuthorizedPendingReview
-        | BankofamericaPaymentStatus::PartialAuthorized
         | BankofamericaPaymentStatus::Unknown => common_enums::AttemptStatus::Pending,
     }
 }
@@ -1834,7 +1833,6 @@ pub fn map_boa_void_pc_status(
         | BankofamericaPaymentStatus::PendingReview
         | BankofamericaPaymentStatus::Accepted
         | BankofamericaPaymentStatus::StatusNotReceived
-        | BankofamericaPaymentStatus::PartialAuthorized
         | BankofamericaPaymentStatus::Unknown => common_enums::PostCaptureVoidStatus::Pending,
     }
 }
@@ -1902,8 +1900,8 @@ pub fn convert_to_additional_payment_method_connector_response(
     consumer_authentication_information: &ConsumerAuthenticationInformation,
 ) -> domain_types::router_data::AdditionalPaymentMethodConnectorResponse {
     let payment_checks = Some(serde_json::json!({
-            "avs_response": processor_information.avs,
-            "card_verification": processor_information.card_verification,
+            "avs_result": processor_information.avs,
+            "card_validation_result": processor_information.card_verification,
             "approval_code": processor_information.approval_code,
             "consumer_authentication_response": processor_information.consumer_authentication_response,
             "cavv": consumer_authentication_information.cavv,
@@ -2778,8 +2776,8 @@ pub enum BankOfAmericaWebhookEventType {
     AuthorizationRejected,
     #[serde(rename = "payments.authorization.status.reviewed")]
     AuthorizationReviewed,
-    #[serde(rename = "payments.authorization.status.partiallyApproved")]
-    AuthorizationPartiallyApproved,
+    // #[serde(rename = "payments.authorization.status.partiallyApproved")]
+    // AuthorizationPartiallyApproved,
     #[serde(rename = "payments.capture.status.accepted")]
     CaptureAccepted,
     #[serde(rename = "payments.capture.status.updated")]
@@ -2806,7 +2804,6 @@ impl BankOfAmericaWebhookEventType {
             Self::AuthorizationAccepted
             | Self::AuthorizationRejected
             | Self::AuthorizationReviewed
-            | Self::AuthorizationPartiallyApproved
             | Self::CaptureAccepted
             | Self::CaptureUpdated
             | Self::VoidAccepted
@@ -2846,9 +2843,9 @@ impl BankOfAmericaWebhookEventType {
                 common_enums::AttemptStatus::Authorized
             }),
             Self::AuthorizationRejected => Some(common_enums::AttemptStatus::Failure),
-            Self::AuthorizationReviewed
-            | Self::AuthorizationPartiallyApproved
-            | Self::CaptureAccepted => Some(common_enums::AttemptStatus::Pending),
+            Self::AuthorizationReviewed | Self::CaptureAccepted => {
+                Some(common_enums::AttemptStatus::Pending)
+            }
             Self::CaptureUpdated => Some(common_enums::AttemptStatus::Charged),
             Self::VoidAccepted | Self::ReversalAccepted => {
                 Some(common_enums::AttemptStatus::Voided)
@@ -2867,7 +2864,6 @@ impl BankOfAmericaWebhookEventType {
             Self::AuthorizationAccepted
             | Self::AuthorizationRejected
             | Self::AuthorizationReviewed
-            | Self::AuthorizationPartiallyApproved
             | Self::CaptureAccepted
             | Self::CaptureUpdated
             | Self::VoidAccepted
@@ -2889,7 +2885,6 @@ impl TryFrom<BankOfAmericaWebhookEventType> for domain_types::connector_types::E
             }
             BankOfAmericaWebhookEventType::AuthorizationRejected => Ok(Self::PaymentIntentFailure),
             BankOfAmericaWebhookEventType::AuthorizationReviewed
-            | BankOfAmericaWebhookEventType::AuthorizationPartiallyApproved
             | BankOfAmericaWebhookEventType::CaptureAccepted => Ok(Self::PaymentIntentProcessing),
             BankOfAmericaWebhookEventType::CaptureUpdated => Ok(Self::PaymentIntentCaptureSuccess),
             BankOfAmericaWebhookEventType::VoidAccepted

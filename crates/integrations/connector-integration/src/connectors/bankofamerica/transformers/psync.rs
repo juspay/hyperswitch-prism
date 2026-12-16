@@ -113,6 +113,7 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaSetupMandatesResponse, Self>>
                     false,
                 ));
                 if matches!(mandate_status, common_enums::AttemptStatus::Authorized) {
+                    //In case of zero auth mandates we want to make the payment reach the terminal status so we are converting the authorized status to charged as well.
                     mandate_status = common_enums::AttemptStatus::Charged
                 }
                 let error_response =
@@ -142,6 +143,10 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaSetupMandatesResponse, Self>>
                             splits: None,
                             payment_account_reference: None,
                         }),
+                    },
+                    resource_common_data: PaymentFlowData {
+                        status: mandate_status,
+                        ..item.router_data.resource_common_data
                     },
                     ..item.router_data
                 })
@@ -210,6 +215,10 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaTransactionResponse, Self>>
                             splits: None,
                             payment_account_reference: None,
                         }),
+                        resource_common_data: PaymentFlowData {
+                            status,
+                            ..router_data.resource_common_data
+                        },
                         ..router_data
                     })
                 }

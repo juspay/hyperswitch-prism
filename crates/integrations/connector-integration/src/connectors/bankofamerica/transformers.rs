@@ -1673,6 +1673,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     .map_err(|err| *err);
                 Ok(Self {
                     response,
+                    resource_common_data: PaymentFlowData {
+                        status,
+                        ..item.router_data.resource_common_data
+                    },
                     ..item.router_data
                 })
             }

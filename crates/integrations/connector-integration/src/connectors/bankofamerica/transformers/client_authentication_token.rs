@@ -17,14 +17,12 @@ use serde::{Deserialize, Serialize};
 pub const FLEX_MICROFORM_CLIENT_VERSION: &str = "v2.0";
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
 pub enum BankofamericaFlexCardNetwork {
-    #[serde(rename = "VISA")]
     Visa,
-    #[serde(rename = "MASTERCARD")]
     Mastercard,
     #[serde(rename = "AMEX")]
     AmericanExpress,
-    #[serde(rename = "DISCOVER")]
     Discover,
 }
 
