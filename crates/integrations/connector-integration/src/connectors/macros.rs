@@ -1694,6 +1694,21 @@ pub(crate) use expand_imports;
 macro_rules! create_amount_converter_wrapper {
     (connector_name: $connector_name:ident, amount_type: $amount_type:ty) => {
         paste::paste! {
+            $crate::connectors::macros::create_amount_converter_wrapper!(
+                connector_name: $connector_name,
+                amount_type: $amount_type,
+                amount_convertor: common_utils::types::[<$amount_type ForConnector>]
+            );
+        }
+    };
+    // `amount_convertor` lets a connector write amounts its own way, such as with its own
+    // currency decimals (`common_utils::types::MinorUnitInConnectorDecimals`)
+    (
+        connector_name: $connector_name:ident,
+        amount_type: $amount_type:ty,
+        amount_convertor: $amount_convertor:expr
+    ) => {
+        paste::paste! {
             #[derive(Default, Debug, Clone, Copy, PartialEq)]
             pub struct [<$connector_name AmountConvertor>];
 
@@ -1705,7 +1720,7 @@ macro_rules! create_amount_converter_wrapper {
                     error_stack::Report<domain_types::errors::IntegrationError>,
                 > {
                     domain_types::utils::convert_amount(
-                        &common_utils::types::[<$amount_type ForConnector>],
+                        &$amount_convertor,
                         money,
                     ).change_context(domain_types::errors::IntegrationError::InvalidDataFormat {
                         field_name: "amount",
@@ -1728,7 +1743,7 @@ macro_rules! create_amount_converter_wrapper {
                     error_stack::Report<common_utils::errors::ParsingError>,
                 > {
                     domain_types::utils::convert_back_amount_to_money(
-                        &common_utils::types::[<$amount_type ForConnector>],
+                        &$amount_convertor,
                         amount,
                         currency,
                     )
@@ -1752,10 +1767,7 @@ macro_rules! create_amount_converter_wrapper {
                     Self::Output,
                     error_stack::Report<common_utils::errors::ParsingError>,
                 > {
-                    <common_utils::types::[<$amount_type ForConnector>] as common_utils::types::AmountConvertor>::convert(
-                        &common_utils::types::[<$amount_type ForConnector>],
-                        money,
-                    )
+                    common_utils::types::AmountConvertor::convert(&$amount_convertor, money)
                 }
 
                 fn convert_back(
@@ -1766,8 +1778,8 @@ macro_rules! create_amount_converter_wrapper {
                     common_utils::types::Money,
                     error_stack::Report<common_utils::errors::ParsingError>,
                 > {
-                    <common_utils::types::[<$amount_type ForConnector>] as common_utils::types::AmountConvertor>::convert_back(
-                        &common_utils::types::[<$amount_type ForConnector>],
+                    common_utils::types::AmountConvertor::convert_back(
+                        &$amount_convertor,
                         amount,
                         currency,
                     )

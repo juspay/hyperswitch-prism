@@ -12,9 +12,10 @@ use utoipa::ToSchema;
 use crate::errors::ParsingError;
 
 pub use crate::money::{
-    AmountConvertor, ConnectorMinorUnit, ConnectorMinorUnitForConnector, FloatMajorUnit,
-    FloatMajorUnitForConnector, MinorUnit, MinorUnitForConnector, Money, StringMajorUnit,
-    StringMajorUnitForConnector, StringMajorUnitForCore, StringMajorUnitWithTwoDecimals,
+    AmountConvertor, ConnectorCurrencyDecimals, ConnectorMinorUnit, ConnectorMinorUnitForConnector,
+    FloatMajorUnit, FloatMajorUnitForConnector, MinorUnit, MinorUnitForConnector,
+    MinorUnitInConnectorDecimals, Money, StringMajorUnit, StringMajorUnitForConnector,
+    StringMajorUnitForCore, StringMajorUnitWithTwoDecimals,
     StringMajorUnitWithTwoDecimalsForConnector, StringMinorUnit, StringMinorUnitForConnector,
     StringTwoDecimalUnit, StringTwoDecimalUnitForConnector,
 };

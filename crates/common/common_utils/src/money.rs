@@ -162,6 +162,118 @@ impl AmountConvertor for ConnectorMinorUnitForConnector {
     }
 }
 
+/// How a connector writes amounts of each currency in minor units. The defaults follow core
+/// (`Currency::number_of_digits_after_decimal_point`), so a connector overrides only the currencies
+/// it writes differently
+pub trait ConnectorCurrencyDecimals {
+    /// Digits after the decimal point in the connector's minor-unit amounts of `currency`
+    fn number_of_digits_after_decimal_point(
+        &self,
+        currency: enums::Currency,
+    ) -> Result<u8, enums::CurrencyError> {
+        currency.number_of_digits_after_decimal_point()
+    }
+
+    /// Whether the connector accepts only whole units of `currency` (no fractional amount)
+    fn is_whole_units_only(&self, _currency: enums::Currency) -> bool {
+        false
+    }
+}
+
+/// Connector required amount in minor units, written with the decimal digits of the connector's
+/// `ConnectorCurrencyDecimals` and rejecting fractional amounts where it accepts only whole units
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MinorUnitInConnectorDecimals<T>(T);
+
+impl<T> MinorUnitInConnectorDecimals<T> {
+    /// Convertor applying the currency decimals of `decimals`
+    pub const fn new(decimals: T) -> Self {
+        Self(decimals)
+    }
+
+    /// Rewrites `amount` from `from_digits` to `to_digits` digits after the decimal point
+    fn rescale(
+        amount: MinorUnit,
+        from_digits: u8,
+        to_digits: u8,
+    ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
+        let factor = 10_i64
+            .checked_pow(u32::from(from_digits.abs_diff(to_digits)))
+            .ok_or(ParsingError::IntegerOverflow)?;
+        if to_digits >= from_digits {
+            amount
+                .0
+                .checked_mul(factor)
+                .map(MinorUnit)
+                .ok_or_else(|| error_stack::report!(ParsingError::IntegerOverflow))
+        } else if amount.0.checked_rem(factor) == Some(0) {
+            amount
+                .0
+                .checked_div(factor)
+                .map(MinorUnit)
+                .ok_or_else(|| error_stack::report!(ParsingError::IntegerOverflow))
+        } else {
+            Err(error_stack::report!(
+                ParsingError::FractionalAmountNotSupported
+            ))
+        }
+    }
+}
+
+impl<T: ConnectorCurrencyDecimals> MinorUnitInConnectorDecimals<T> {
+    /// Core and connector digits after the decimal point for `currency`
+    fn digits(
+        &self,
+        currency: enums::Currency,
+    ) -> Result<(u8, u8), error_stack::Report<ParsingError>> {
+        let to_parsing_error =
+            |_| ParsingError::StructParseFailure("currency decimal configuration");
+        let core = currency
+            .number_of_digits_after_decimal_point()
+            .map_err(to_parsing_error)?;
+        let connector = self
+            .0
+            .number_of_digits_after_decimal_point(currency)
+            .map_err(to_parsing_error)?;
+        Ok((core, connector))
+    }
+
+    /// Converts a core amount of `currency` that does not come as `Money` (such as L2/L3 or split
+    /// payment amounts) to the connector's amount
+    pub fn convert_minor_unit(
+        &self,
+        amount: MinorUnit,
+        currency: enums::Currency,
+    ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
+        let (core_digits, connector_digits) = self.digits(currency)?;
+        if self.0.is_whole_units_only(currency) {
+            // Dropping the decimals fails if there are any
+            Self::rescale(amount, core_digits, 0)?;
+        }
+        Self::rescale(amount, core_digits, connector_digits)
+    }
+}
+
+impl<T: ConnectorCurrencyDecimals + Send> AmountConvertor for MinorUnitInConnectorDecimals<T> {
+    type Output = MinorUnit;
+
+    fn convert(&self, money: &Money) -> Result<Self::Output, error_stack::Report<ParsingError>> {
+        self.convert_minor_unit(money.amount, money.currency)
+    }
+
+    fn convert_back(
+        &self,
+        amount: MinorUnit,
+        currency: enums::Currency,
+    ) -> Result<Money, error_stack::Report<ParsingError>> {
+        let (core_digits, connector_digits) = self.digits(currency)?;
+        Ok(Money::from_minor_unit(
+            Self::rescale(amount, connector_digits, core_digits)?,
+            currency,
+        ))
+    }
+}
+
 /// This Unit struct represents MinorUnit in which core amount works
 #[derive(
     Default,

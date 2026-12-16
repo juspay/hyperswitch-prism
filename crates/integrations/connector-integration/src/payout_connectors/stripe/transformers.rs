@@ -2,7 +2,7 @@
 
 use std::fmt::Debug;
 
-use common_utils::types::{MinorUnit, Money};
+use common_utils::types::{MinorUnit, MinorUnitInConnectorDecimals, Money};
 use domain_types::{
     connector_flow::{
         PayoutCreate, PayoutCreateRecipient, PayoutEnrollDisburseAccount, PayoutGet,
@@ -24,7 +24,17 @@ use error_stack::report;
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
-use crate::{connectors::stripe::StripeAmountConvertor, types::ResponseRouterData};
+use crate::{connectors::stripe::transformers::StripeCurrencyDecimals, types::ResponseRouterData};
+
+/// Converts payout amounts between core and Stripe, which takes whole units only for HUF and TWD
+const STRIPE_PAYOUT_AMOUNT_CONVERTOR: MinorUnitInConnectorDecimals<StripeCurrencyDecimals> =
+    MinorUnitInConnectorDecimals::new(StripeCurrencyDecimals::Payouts);
+
+fn payout_amount_to_stripe(
+    money: &Money,
+) -> Result<MinorUnit, error_stack::Report<IntegrationError>> {
+    domain_types::utils::convert_amount(&STRIPE_PAYOUT_AMOUNT_CONVERTOR, money)
+}
 
 // =============================================================================
 // AUTH
@@ -154,7 +164,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let router_data = &item.router_data;
         let request = &router_data.request;
         validate_payout_currency(&request.money, request.destination_currency)?;
-        let amount = StripeAmountConvertor::convert(&request.money)?;
+        let amount = payout_amount_to_stripe(&request.money)?;
         let currency = request.money.currency();
 
         let destination = request
@@ -262,7 +272,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let router_data = &item.router_data;
         let request = &router_data.request;
         validate_payout_currency(&request.money, request.destination_currency)?;
-        let amount = StripeAmountConvertor::convert(&request.money)?;
+        let amount = payout_amount_to_stripe(&request.money)?;
         let currency = request.money.currency();
         Ok(Self { amount, currency })
     }
