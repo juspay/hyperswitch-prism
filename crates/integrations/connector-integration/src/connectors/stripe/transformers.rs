@@ -74,9 +74,6 @@ pub mod auth_headers {
     pub const STRIPE_VERSION: &str = "2022-11-15";
 }
 
-const OFF_SESSION_MANDATE_PAYMENT_METHODS: &[StripePaymentMethodType] =
-    &[StripePaymentMethodType::Klarna];
-
 trait GetRequestIncrementalAuthorization {
     fn get_request_incremental_authorization(&self) -> Option<bool>;
 }
@@ -3347,13 +3344,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             (None, None) => None,
         };
 
-        validate_off_session_mandate(
-            payment_method_types.as_ref(),
-            setup_future_usage,
-            setup_mandate_details.as_ref(),
-            "customer_acceptance",
-        )?;
-
         let error_on_requires_action =
             get_external_three_ds_error_on_requires_action(payment_data.as_ref());
 
@@ -6510,8 +6500,9 @@ fn get_setup_intent_payment_method_type<T: PaymentMethodDataTypes>(
     }
 }
 
+/// Klarna is the only payment method that takes a mandate from the request-level acceptance.
 fn uses_off_session_mandate(payment_method_type: Option<&StripePaymentMethodType>) -> bool {
-    payment_method_type.is_some_and(|method| OFF_SESSION_MANDATE_PAYMENT_METHODS.contains(method))
+    payment_method_type == Some(&StripePaymentMethodType::Klarna)
 }
 
 fn get_stripe_mandate_request(
@@ -6536,9 +6527,8 @@ fn get_stripe_mandate_request(
         .or_else(|| get_saved_bank_debit_mandate(payment_method_type, is_saved_payment_method)))
 }
 
-/// Mandate from the request-level `customer_acceptance`, for a payment method in
-/// `OFF_SESSION_MANDATE_PAYMENT_METHODS` saved for off-session use. An incomplete online
-/// acceptance gives no mandate here; `validate_off_session_mandate` reports it.
+/// Mandate from the request-level `customer_acceptance`, for Klarna saved for off-session use.
+/// Without a complete acceptance no mandate is sent and the request goes ahead.
 fn get_off_session_customer_acceptance_mandate(
     payment_method_type: Option<&StripePaymentMethodType>,
     future_usage: Option<common_enums::FutureUsage>,
@@ -6567,38 +6557,6 @@ fn get_saved_bank_debit_mandate(
             mandate_type: StripeMandateType::Offline,
         }),
         _ => None,
-    }
-}
-
-fn validate_off_session_mandate(
-    payment_method_type: Option<&StripePaymentMethodType>,
-    future_usage: Option<common_enums::FutureUsage>,
-    mandate: Option<&StripeMandateRequest>,
-    acceptance_field: &'static str,
-) -> Result<(), error_stack::Report<IntegrationError>> {
-    let saves_for_off_session_use = uses_off_session_mandate(payment_method_type)
-        && future_usage == Some(common_enums::FutureUsage::OffSession);
-    if saves_for_off_session_use && mandate.is_none() {
-        Err(IntegrationError::MissingRequiredField {
-            field_name: acceptance_field,
-            context: IntegrationErrorContext {
-                suggested_action: Some(
-                    "send setup_mandate_details with customer_acceptance; online acceptance needs ip_address and user_agent"
-                        .to_string(),
-                ),
-                doc_url: Some(
-                    "https://docs.stripe.com/api/setup_intents/create#create_setup_intent-mandate_data"
-                        .to_string(),
-                ),
-                additional_context: Some(
-                    "Stripe needs a mandate to charge this saved payment method off-session"
-                        .to_string(),
-                ),
-            },
-        }
-        .into())
-    } else {
-        Ok(())
     }
 }
 
@@ -6823,12 +6781,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         } else {
             None
         };
-        validate_off_session_mandate(
-            payment_method_types.as_ref(),
-            setup_future_usage,
-            setup_mandate_details.as_ref(),
-            "customer_acceptance",
-        )?;
         let klarna_currency = get_setup_intent_klarna_currency(
             &item.router_data.request,
             payment_method_types.as_ref(),
