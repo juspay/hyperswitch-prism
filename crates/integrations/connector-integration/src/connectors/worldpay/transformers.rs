@@ -203,6 +203,7 @@ fn fetch_payment_instrument<
             WalletDataPaymentMethod::AliPayQr(_)
             | WalletDataPaymentMethod::AliPayRedirect(_)
             | WalletDataPaymentMethod::AliPayHkRedirect(_)
+            | WalletDataPaymentMethod::AliPayHkQr(_)
             | WalletDataPaymentMethod::AmazonPayRedirect(_)
             | WalletDataPaymentMethod::MomoRedirect(_)
             | WalletDataPaymentMethod::KakaoPayRedirect(_)

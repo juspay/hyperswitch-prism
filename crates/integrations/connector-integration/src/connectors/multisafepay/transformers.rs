@@ -122,6 +122,7 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
             WalletData::MbWayRedirect(_) => Type::Redirect,
             WalletData::AliPayQr(_)
             | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::AmazonPayRedirect(_)
             | WalletData::BluecodeRedirect {}
             | WalletData::MomoRedirect(_)
@@ -346,6 +347,7 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
             WalletData::MbWayRedirect(_) => Gateway::MbWay,
             WalletData::AliPayQr(_)
             | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::AmazonPayRedirect(_)
             | WalletData::BluecodeRedirect {}
             | WalletData::MomoRedirect(_)

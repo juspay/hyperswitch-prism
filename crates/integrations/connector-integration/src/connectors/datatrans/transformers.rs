@@ -886,6 +886,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 WalletData::AliPayQr(_)
                 | WalletData::AliPayRedirect(_)
                 | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
                 | WalletData::BluecodeRedirect {}
                 | WalletData::AmazonPayRedirect(_)
                 | WalletData::MomoRedirect(_)

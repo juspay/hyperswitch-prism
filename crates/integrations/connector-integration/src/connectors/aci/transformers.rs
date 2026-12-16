@@ -120,6 +120,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 account_id: None,
             })),
             WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::AmazonPayRedirect(_)
             | WalletData::MomoRedirect(_)
             | WalletData::KakaoPayRedirect(_)

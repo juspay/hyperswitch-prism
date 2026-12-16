@@ -133,6 +133,7 @@ message PaymentMethod {
     SatispayQr satispay_qr = 191;                         // Satispay QR (scan-to-pay)
     TruemoneyQrWallet truemoney_wallet_qr = 200;         // TrueMoney Wallet merchant-displayed QR
     RabbitLinePayQrWallet rabbit_line_pay_qr = 201;     // Rabbit LINE Pay merchant-displayed QR
+    AliPayHKQrWallet ali_pay_hk_qr = 202;                 // AliPay HK QR
 
     // --- DEEPLINK / INTENT WALLETS ---
     // User redirects to wallet's app to complete payment
@@ -532,6 +533,11 @@ message AliPayWallet {
 // Alipay Hong Kong - Hong Kong version of Alipay
 message AliPayHKRedirectWallet {
   // Fields will be added as needed for Alipay HK integration
+}
+
+// Alipay Hong Kong QR - merchant-displayed QR code payment
+message AliPayHKQrWallet {
+  // Fields will be added as needed for Alipay HK QR integration
 }
 
 // WeChat Pay - Chinese digital wallet service by Tencent

@@ -332,6 +332,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
             PaymentMethodData::Wallet(
                 WalletData::AliPayRedirect(_)
                     | WalletData::AliPayQr(_)
+                    | WalletData::AliPayHkRedirect(_)
+                    | WalletData::AliPayHkQr(_)
                     | WalletData::WeChatPayRedirect(_)
                     | WalletData::WeChatPayQr(_)
                     | WalletData::KakaoPayRedirect(_)
@@ -422,6 +424,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
             PaymentMethodData::Wallet(
                 WalletData::WeChatPayQr(_)
                 | WalletData::AliPayQr(_)
+                | WalletData::AliPayHkQr(_)
                 | WalletData::TruemoneyWalletQr(_)
                 | WalletData::RabbitLinePayQr(_),
             ) => order_terminal::WEB,
@@ -568,6 +571,9 @@ fn wallet_type_string(
 ) -> Result<String, error_stack::Report<IntegrationError>> {
     let type_ = match wallet {
         WalletData::AliPayRedirect(_) | WalletData::AliPayQr(_) => payment_method_type::ALIPAY,
+        WalletData::AliPayHkRedirect(_) | WalletData::AliPayHkQr(_) => {
+            payment_method_type::ALIPAY_HK
+        }
         WalletData::WeChatPayRedirect(_) | WalletData::WeChatPayQr(_) => {
             payment_method_type::WECHAT_PAY
         }
@@ -831,11 +837,13 @@ pub(super) fn requested_wallet_action<T: PaymentMethodDataTypes>(
 ) -> Option<CustomerAction> {
     match payment_method {
         PaymentMethodData::Wallet(WalletData::WeChatPayQr(_)) => Some(CustomerAction::Qr),
+        PaymentMethodData::Wallet(WalletData::AliPayHkQr(_)) => Some(CustomerAction::Qr),
         PaymentMethodData::Wallet(WalletData::TruemoneyWalletQr(_)) => Some(CustomerAction::Qr),
         PaymentMethodData::Wallet(WalletData::RabbitLinePayQr(_)) => Some(CustomerAction::Qr),
         PaymentMethodData::Wallet(WalletData::WeChatPayRedirect(_)) => {
             Some(CustomerAction::Redirect)
         }
+        PaymentMethodData::Wallet(WalletData::AliPayHkRedirect(_)) => Some(CustomerAction::Redirect),
         PaymentMethodData::Wallet(WalletData::TruemoneyWallet(_)) => Some(CustomerAction::Redirect),
         PaymentMethodData::Wallet(WalletData::RabbitLinePay(_)) => Some(CustomerAction::Redirect),
         _ => None,

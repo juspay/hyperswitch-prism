@@ -1804,6 +1804,7 @@ fn get_stripe_payment_method_type_from_wallet_data(
         | WalletData::AliPayQr(_)
         | WalletData::BluecodeRedirect {}
         | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
         | WalletData::MomoRedirect(_)
         | WalletData::KakaoPayRedirect(_)
         | WalletData::GoPayRedirect(_)
@@ -2633,6 +2634,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             WalletData::AliPayQr(_)
             | WalletData::BluecodeRedirect {}
             | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::MomoRedirect(_)
             | WalletData::KakaoPayRedirect(_)
             | WalletData::GoPayRedirect(_)

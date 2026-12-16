@@ -479,6 +479,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<&WalletData> for PaymentDetails<T> {
             | WalletData::AliPayQr(_)
             | WalletData::AliPayRedirect(_)
             | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::BluecodeRedirect {}
             | WalletData::AmazonPayRedirect(_)
             | WalletData::MomoRedirect(_)
@@ -601,6 +602,7 @@ fn get_decrypted_wallet_card(
         | WalletData::AliPayQr(_)
         | WalletData::AliPayRedirect(_)
         | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
         | WalletData::BluecodeRedirect {}
         | WalletData::AmazonPayRedirect(_)
         | WalletData::MomoRedirect(_)

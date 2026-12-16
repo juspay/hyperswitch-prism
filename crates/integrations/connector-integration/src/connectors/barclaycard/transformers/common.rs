@@ -75,6 +75,7 @@ fn wallet_data_label(wallet_data: &WalletData) -> &'static str {
         WalletData::AliPayQr(_) => "alipay_qr",
         WalletData::AliPayRedirect(_) => "alipay_redirect",
         WalletData::AliPayHkRedirect(_) => "alipay_hk_redirect",
+        WalletData::AliPayHkQr(_) => "alipay_hk_qr",
         WalletData::BluecodeRedirect {} => "bluecode_redirect",
         WalletData::AmazonPayRedirect(_) => "amazon_pay_redirect",
         WalletData::MomoRedirect(_) => "momo_redirect",

@@ -402,6 +402,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 }
                 WalletData::AliPayRedirect(_)
                 | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
                 | WalletData::DanaRedirect {} | WalletData::GrabpayRedirect {}
                 | WalletData::GcashRedirect(_)
                 | WalletData::GoPayRedirect(_)
