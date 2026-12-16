@@ -661,10 +661,20 @@ domain_types::impl_flow_status_mapping! {
                 success!(Charged)
             }
             (nexinets::NexinetsPaymentStatus::Success, _) => non_terminal!(Pending),
-            (nexinets::NexinetsPaymentStatus::Declined, _)
-            | (nexinets::NexinetsPaymentStatus::Failure, _)
-            | (nexinets::NexinetsPaymentStatus::Expired, _)
-            | (nexinets::NexinetsPaymentStatus::Aborted, _) => failure!(AuthorizationFailed),
+            (
+                nexinets::NexinetsPaymentStatus::Declined
+                | nexinets::NexinetsPaymentStatus::Failure
+                | nexinets::NexinetsPaymentStatus::Expired
+                | nexinets::NexinetsPaymentStatus::Aborted,
+                NexinetsTransactionType::Capture | NexinetsTransactionType::Debit,
+            ) => failure!(CaptureFailed),
+            (
+                nexinets::NexinetsPaymentStatus::Declined
+                | nexinets::NexinetsPaymentStatus::Failure
+                | nexinets::NexinetsPaymentStatus::Expired
+                | nexinets::NexinetsPaymentStatus::Aborted,
+                _,
+            ) => failure!(AuthorizationFailed),
             (nexinets::NexinetsPaymentStatus::Ok, NexinetsTransactionType::Preauth) => {
                 success!(Authorized)
             }
@@ -678,7 +688,7 @@ domain_types::impl_flow_status_mapping! {
     runtime: {
         request: PaymentsAuthorizeData<T>,
         response: NexinetsPreAuthOrDebitResponse,
-        source: |_common_data, _request, response, _http_status_code| Ok(response.status()),
+        source: |_common_data, _request, response, http_status_code| response.status(http_status_code),
         context: |_common_data, _request, response, _http_status_code| {
             Ok(response.transaction_type())
         },

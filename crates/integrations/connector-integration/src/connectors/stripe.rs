@@ -126,7 +126,7 @@ domain_types::impl_flow_status_mapping! {
         stripe::StripePaymentStatus::Canceled => success!(Voided),
         stripe::StripePaymentStatus::Failed
         | stripe::StripePaymentStatus::RequiresPaymentMethod => failure!(Failure),
-        stripe::StripePaymentStatus::RequiresCapture => non_terminal!(Pending),
+        stripe::StripePaymentStatus::RequiresCapture => non_terminal!(Authorized),
         stripe::StripePaymentStatus::Processing
         | stripe::StripePaymentStatus::Chargeable
         | stripe::StripePaymentStatus::Consumed => non_terminal!(Authorizing),

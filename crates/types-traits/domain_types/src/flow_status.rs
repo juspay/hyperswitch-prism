@@ -251,6 +251,7 @@ pub mod __status_mapping {
         AuthenticationFailed,
         Failure,
         IntegrityFailure,
+        CaptureFailed,
     }
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, strum::EnumIter)]
@@ -290,6 +291,7 @@ pub mod __status_mapping {
                 AuthorizeFailureStatus::AuthenticationFailed => Self::AuthenticationFailed,
                 AuthorizeFailureStatus::Failure => Self::Failure,
                 AuthorizeFailureStatus::IntegrityFailure => Self::IntegrityFailure,
+                AuthorizeFailureStatus::CaptureFailed => Self::CaptureFailed,
             }
         }
     }
@@ -855,7 +857,6 @@ pub mod __status_mapping {
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, strum::EnumIter)]
     pub enum PSyncSuccessStatus {
-        Authorized,
         Charged,
         PartialCharged,
         PartiallyAuthorized,
@@ -876,6 +877,7 @@ pub mod __status_mapping {
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, strum::EnumIter)]
     pub enum PSyncNonTerminalStatus {
+        Authorized,
         Started,
         AuthenticationPending,
         AuthenticationSuccessful,
@@ -898,7 +900,6 @@ pub mod __status_mapping {
     impl From<PSyncSuccessStatus> for AttemptStatus {
         fn from(status: PSyncSuccessStatus) -> Self {
             match status {
-                PSyncSuccessStatus::Authorized => Self::Authorized,
                 PSyncSuccessStatus::Charged => Self::Charged,
                 PSyncSuccessStatus::PartialCharged => Self::PartialCharged,
                 PSyncSuccessStatus::PartiallyAuthorized => Self::PartiallyAuthorized,
@@ -925,6 +926,7 @@ pub mod __status_mapping {
     impl From<PSyncNonTerminalStatus> for AttemptStatus {
         fn from(status: PSyncNonTerminalStatus) -> Self {
             match status {
+                PSyncNonTerminalStatus::Authorized => Self::Authorized,
                 PSyncNonTerminalStatus::Started => Self::Started,
                 PSyncNonTerminalStatus::AuthenticationPending => Self::AuthenticationPending,
                 PSyncNonTerminalStatus::AuthenticationSuccessful => Self::AuthenticationSuccessful,
