@@ -152,6 +152,8 @@ pub struct PaysafePaymentMethodDetails {
     pub apple_pay: Option<HashMap<common_enums::enums::Currency, PaysafeApplePayAccountId>>,
     /// Skrill wallet processing accounts, keyed by currency.
     pub skrill: Option<HashMap<common_enums::enums::Currency, PaysafeRedirectAccountId>>,
+    /// Skrill 1-Tap processing accounts, keyed by currency.
+    pub skrill_one_tap: Option<HashMap<common_enums::enums::Currency, PaysafeRedirectAccountId>>,
     /// Neteller wallet processing accounts, keyed by currency.
     pub neteller: Option<HashMap<common_enums::enums::Currency, PaysafeRedirectAccountId>>,
     /// paysafecard processing accounts, keyed by currency.
@@ -212,6 +214,7 @@ pub enum PaysafeAccountKind {
     Interac,
     ApplePay(PaysafeApplePayFlow),
     Skrill,
+    SkrillOneTap,
     Neteller,
     PaysafeGiftCard,
 }
@@ -273,6 +276,13 @@ impl PaysafePaymentMethodDetails {
                     .and_then(|skrill| skrill.get(&currency))
                     .and_then(|skrill| skrill.three_ds.clone()),
                 "Missing skrill account_id",
+            ),
+            PaysafeAccountKind::SkrillOneTap => (
+                self.skrill_one_tap
+                    .as_ref()
+                    .and_then(|accounts| accounts.get(&currency))
+                    .and_then(|account| account.three_ds.clone()),
+                "Missing skrill_one_tap account_id",
             ),
             PaysafeAccountKind::Neteller => (
                 self.neteller
