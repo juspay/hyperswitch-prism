@@ -10,7 +10,7 @@ use common_utils::{
     pii::SecretSerdeValue,
     request::{
         Method, ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat,
-        ProxySignScheme, ProxyTransformInstruction, ProxyTransformation,
+        ProxySignEncoding, ProxySignScheme, ProxyTransformInstruction, ProxyTransformation,
     },
     types::FloatMajorUnitForConnector,
     Email, FloatMajorUnit,
@@ -259,7 +259,7 @@ pub(super) fn vault_proxy_transformation<T: PaymentMethodDataTypes>(
                             ],
                             scheme: ProxySignScheme::HmacSha256,
                             key: auth.api_secret,
-                            encoding: ProxyEncoding::Base64,
+                            encoding: ProxySignEncoding::Single(ProxyEncoding::Base64),
                             header: super::headers::AUTHORIZATION.to_owned(),
                         },
                     ],

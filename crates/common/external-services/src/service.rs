@@ -10,8 +10,9 @@ use common_utils::{
     events::{maskable_headers_to_json, EventStage, MaskedSerdeValue},
     fp_utils::when,
     request::{
-        ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
-        ProxyTransformInstruction, ProxyTransformation, TransportType,
+        ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat,
+        ProxySignEncoding, ProxySignScheme, ProxyTransformInstruction, ProxyTransformation,
+        TransportType,
     },
 };
 use common_utils::{
@@ -2364,9 +2365,8 @@ fn to_injector_transformation(
 ) -> injector::ProxyTransformation {
     let encoding = |encoding| match encoding {
         ProxyEncoding::Base64 => injector::ProxyEncoding::Base64,
-        ProxyEncoding::LowerHexThenBase64UrlPadded => {
-            injector::ProxyEncoding::LowerHexThenBase64UrlPadded
-        }
+        ProxyEncoding::LowerHex => injector::ProxyEncoding::LowerHex,
+        ProxyEncoding::Base64UrlPadded => injector::ProxyEncoding::Base64UrlPadded,
     };
     injector::ProxyTransformation {
         steps: transformation
@@ -2419,7 +2419,16 @@ fn to_injector_transformation(
                         ProxySignScheme::HmacSha256 => injector::ProxySignScheme::HmacSha256,
                     },
                     key,
-                    encoding: encoding(signature_encoding),
+                    encoding: match signature_encoding {
+                        ProxySignEncoding::Single(value) => {
+                            injector::ProxySignEncoding::Single(encoding(value))
+                        }
+                        ProxySignEncoding::Multiple(values) => {
+                            injector::ProxySignEncoding::Multiple(
+                                values.into_iter().map(encoding).collect(),
+                            )
+                        }
+                    },
                     header,
                 },
             })

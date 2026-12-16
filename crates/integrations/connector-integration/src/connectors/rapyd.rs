@@ -10,7 +10,7 @@ use common_utils::{
     events,
     ext_traits::ByteSliceExt,
     request::{
-        ProxyEncoding, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
+        ProxyEncoding, ProxyMessagePart, ProxySerializeFormat, ProxySignEncoding, ProxySignScheme,
         ProxyTransformInstruction, ProxyTransformation,
     },
     StringMajorUnit,
@@ -665,7 +665,10 @@ macros::macro_connector_implementation!(
                         ],
                         scheme: ProxySignScheme::HmacSha256,
                         key: auth.secret_key,
-                        encoding: ProxyEncoding::LowerHexThenBase64UrlPadded,
+                        encoding: ProxySignEncoding::Multiple(vec![
+                            ProxyEncoding::LowerHex,
+                            ProxyEncoding::Base64UrlPadded,
+                        ]),
                         header: "signature".to_owned(),
                     },
                 ],
