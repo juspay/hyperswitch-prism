@@ -14,7 +14,7 @@
 
 import { Dispatcher } from "undici";
 import { UniffiClient } from "./uniffi_client";
-import { execute, createDispatcher, HttpRequest, NetworkError, generateProxyCacheKey } from "../http_client";
+import { execute, createDispatcher, HttpRequest, HttpTransportConfig, NetworkError, generateProxyCacheKey } from "../http_client";
 // @ts-ignore - protobuf generated files might not have types yet
 import { types } from "./generated/proto";
 
@@ -23,11 +23,17 @@ const v2 = types;
 // Re-export error classes from errors.ts
 export { IntegrationError, ConnectorError } from "./errors";
 
+/** Local JavaScript defaults; the policy is never sent to the FFI. */
+export type ConnectorClientDefaults = Omit<types.IRequestConfig, "http"> & {
+  http?: HttpTransportConfig | null;
+};
+
 export class ConnectorClient {
   private uniffi: UniffiClient;
   private config: types.ConnectorConfig;
-  private defaults: types.IRequestConfig;
+  private defaults: ConnectorClientDefaults;
   private baseHttpConfig: types.IHttpConfig;
+  private readonly requireHybridTls: boolean;
   private dispatcherCache: Map<string, Dispatcher>;
 
   /**
@@ -39,9 +45,18 @@ export class ConnectorClient {
    */
   constructor(
     config: types.IConnectorConfig,
-    defaults: types.IRequestConfig = {},
+    defaults: ConnectorClientDefaults = {},
     libPath?: string
   ) {
+    const requireHybridTls = defaults.http?.requireHybridTls;
+    if (requireHybridTls !== undefined && typeof requireHybridTls !== "boolean") {
+      throw new NetworkError(
+        "requireHybridTls must be a boolean",
+        types.NetworkErrorCode.CLIENT_INITIALIZATION_FAILURE,
+        400
+      );
+    }
+    this.requireHybridTls = requireHybridTls === true;
     this.uniffi = new UniffiClient(libPath);
     this.config = types.ConnectorConfig.create(config);
     this.defaults = defaults;
@@ -67,12 +82,14 @@ export class ConnectorClient {
    */
   private _resolveConfig(overrides?: types.IRequestConfig | null): {
     ffi: types.FfiOptions;
-    http: types.IHttpConfig;
+    http: HttpTransportConfig;
   } {
     const opt = overrides || {};
     const overrideHttp = opt.http || {};
 
-    const http: types.IHttpConfig = {
+    const http: HttpTransportConfig = {
+      // One immutable mode per client keeps this instance's pools isolated.
+      requireHybridTls: this.requireHybridTls,
       totalTimeoutMs: overrideHttp.totalTimeoutMs ?? this.baseHttpConfig.totalTimeoutMs,
       connectTimeoutMs: overrideHttp.connectTimeoutMs ?? this.baseHttpConfig.connectTimeoutMs,
       responseTimeoutMs: overrideHttp.responseTimeoutMs ?? this.baseHttpConfig.responseTimeoutMs,
@@ -92,7 +109,7 @@ export class ConnectorClient {
   /**
    * Get or create a cached dispatcher based on the effective proxy configuration.
    */
-  private _getOrCreateDispatcher(httpConfig: types.IHttpConfig): Dispatcher {
+  private _getOrCreateDispatcher(httpConfig: HttpTransportConfig): Dispatcher {
     const cacheKey = generateProxyCacheKey(httpConfig.proxy);
 
     // Fast path - check cache
