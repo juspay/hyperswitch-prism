@@ -166,6 +166,8 @@ pub struct TamaraPaymentsRequest {
     pub country_code: String,
     pub description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<TamaraLineItem>>,
     pub consumer: TamaraConsumer,
     pub merchant_url: TamaraMerchantUrl,
@@ -934,6 +936,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             order_reference_id: order_ref.clone(),
             country_code,
             description: description.clone(),
+            locale: router_data.request.locale.clone(),
             items,
             consumer: TamaraConsumer {
                 first_name: first_name.clone(),
