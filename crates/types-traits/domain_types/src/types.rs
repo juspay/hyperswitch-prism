@@ -7581,7 +7581,9 @@ impl
             raw_connector_status: None,
             merchant_id: merchant_id_from_header,
             payment_id: "IRRELEVANT_PAYMENT_ID".to_string(),
-            attempt_id: "IRRELEVANT_ATTEMPT_ID".to_string(),
+            attempt_id: metadata
+                .get_raw(common_utils::consts::X_RESOURCE_ID)
+                .unwrap_or_default(),
             status: common_enums::AttemptStatus::Unknown,
             payment_method: PaymentMethod::Card, //TODO
             payment_method_type: None,
@@ -9557,6 +9559,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceGetRequest> for Paym
 
         Ok(Self {
             connector_transaction_id,
+            additional_connector_details: value
+                .additional_connector_details
+                .map(connector_types::AdditionalConnectorDetails::foreign_from),
             card_type,
             encoded_data: value.encoded_data,
             capture_method,

@@ -475,7 +475,43 @@ impl TryFrom<ResponseRouterData<RapydPSyncResponse, Self>>
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(item: ResponseRouterData<RapydPSyncResponse, Self>) -> Result<Self, Self::Error> {
-        let RapydPSyncResponse(response) = item.response;
+        let by_reference = matches!(
+            item.router_data.request.connector_transaction_id,
+            ResponseId::NoResponseId
+        );
+        let response = match item.response {
+            RapydPSyncResponse::Single(response) if by_reference && response.data.is_some() => {
+                return Ok(unresolved_sync(item.router_data, item.http_code));
+            }
+            RapydPSyncResponse::Single(response) => *response,
+            RapydPSyncResponse::List { status, .. }
+                if status.status.as_deref() != Some("SUCCESS") || !status.error_code.is_empty() =>
+            {
+                RapydPaymentsResponse { status, data: None }
+            }
+            RapydPSyncResponse::List { status, data } => {
+                let reference = &item
+                    .router_data
+                    .resource_common_data
+                    .connector_request_reference_id;
+                let Ok([payment]) = <[_; 1]>::try_from(data) else {
+                    return Ok(unresolved_sync(item.router_data, item.http_code));
+                };
+                if !by_reference
+                    || payment.id.trim().is_empty()
+                    || !payment
+                        .merchant_reference_id
+                        .as_deref()
+                        .is_some_and(|id| id.eq_ignore_ascii_case(reference))
+                {
+                    return Ok(unresolved_sync(item.router_data, item.http_code));
+                }
+                RapydPaymentsResponse {
+                    status,
+                    data: Some(payment),
+                }
+            }
+        };
         let is_zero_setup = item.router_data.request.money.amount() == MinorUnit::zero()
             && item.router_data.request.is_mandate_payment()
             && response
@@ -495,6 +531,33 @@ impl TryFrom<ResponseRouterData<RapydPSyncResponse, Self>>
             mapped.resource_common_data.status = common_enums::AttemptStatus::Charged;
         }
         Ok(mapped)
+    }
+}
+
+// An inconclusive lookup must not replace the caller's previous payment status.
+fn unresolved_sync(
+    data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+    http_code: u16,
+) -> RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData> {
+    RouterDataV2 {
+        resource_common_data: PaymentFlowData {
+            status: common_enums::AttemptStatus::Unknown,
+            ..data.resource_common_data
+        },
+        response: Ok(PaymentsResponseData::TransactionResponse {
+            resource_id: ResponseId::NoResponseId,
+            redirection_data: None,
+            mandate_reference: None,
+            connector_metadata: None,
+            network_txn_id: None,
+            network_txn_link_id: None,
+            connector_response_reference_id: None,
+            incremental_authorization_allowed: None,
+            status_code: http_code,
+            splits: None,
+            payment_account_reference: None,
+        }),
+        ..data
     }
 }
 
@@ -1891,8 +1954,14 @@ pub struct RapydErrorResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct RapydPSyncResponse(pub RapydPaymentsResponse);
+#[serde(untagged)]
+pub enum RapydPSyncResponse {
+    Single(Box<RapydPaymentsResponse>),
+    List {
+        status: Status,
+        data: Vec<ResponseData>,
+    },
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Status {

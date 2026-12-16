@@ -20,7 +20,8 @@ use domain_types::{
         PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData,
         PaymentsSyncData, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
         RefundWebhookReference, RefundsData, RefundsResponseData, RepeatPaymentData,
-        RequestDetails, SetupMandateRequestData, WebhookDetailsResponse, WebhookResourceReference,
+        RequestDetails, ResponseId, SetupMandateRequestData, WebhookDetailsResponse,
+        WebhookResourceReference,
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::PaymentMethodDataTypes,
@@ -79,15 +80,49 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentAuthorizeV2<T> for Rapyd<T>
 {
 }
+
+enum SyncLookup<'a> {
+    Payment(&'a str),
+    Reference {
+        wallet: Option<&'a str>,
+        reference: &'a str,
+    },
+}
+
+fn sync_lookup<'a>(
+    data: &'a PaymentsSyncData,
+    flow: &'a PaymentFlowData,
+) -> CustomResult<SyncLookup<'a>, IntegrationError> {
+    if let ResponseId::ConnectorTransactionId(id) = &data.connector_transaction_id {
+        return Ok(SyncLookup::Payment(id));
+    }
+
+    // A payment-level reference can match an earlier attempt after a retry.
+    let reference = &flow.connector_request_reference_id;
+    if reference.trim().is_empty() || reference != &flow.attempt_id {
+        return Err(IntegrationError::MissingConnectorTransactionID {
+            context: Default::default(),
+        }
+        .into());
+    }
+    let wallet = data
+        .additional_connector_details
+        .as_ref()
+        .and_then(|details| details.ewallet.as_ref())
+        .map(|wallet| wallet.peek().as_str())
+        .filter(|wallet| !wallet.trim().is_empty());
+    Ok(SyncLookup::Reference { wallet, reference })
+}
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for Rapyd<T>
 {
     fn validate_psync_reference_id(
         &self,
         data: &PaymentsSyncData,
-        _payment_flow_data: &PaymentFlowData,
+        payment_flow_data: &PaymentFlowData,
     ) -> CustomResult<(), IntegrationError> {
-        connector_types::validate_psync_connector_transaction_id(data)
+        sync_lookup(data, payment_flow_data).map(|_| ())
     }
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -658,8 +693,22 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ) -> CustomResult<String, IntegrationError> {
-            let id = req.request.get_connector_transaction_id()?;
-            Ok(format!("{}/v1/payments/{}", self.connector_base_url_payments(req), id))
+            let base = self.connector_base_url_payments(req);
+            Ok(match sync_lookup(&req.request, &req.resource_common_data)? {
+                SyncLookup::Payment(id) => format!("{base}/v1/payments/{id}"),
+                SyncLookup::Reference { wallet: Some(wallet), reference } => format!(
+                    "{base}/v1/payments?ewallet={}&merchant_reference_id={}",
+                    urlencoding::encode(wallet),
+                    urlencoding::encode(reference),
+                ),
+                SyncLookup::Reference { wallet: None, reference } => format!(
+                    "{base}/v1/payments?merchant_reference_id={}",
+                    urlencoding::encode(reference),
+                ),
+            })
+        }
+        fn sanitize_url_for_logs<'a>(&self, url: &'a str) -> std::borrow::Cow<'a, str> {
+            std::borrow::Cow::Borrowed(url.split_once('?').map_or(url, |(path, _)| path))
         }
     }
 );

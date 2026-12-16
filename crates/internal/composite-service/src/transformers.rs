@@ -441,6 +441,7 @@ impl
             is_overcapture_enabled: item.is_overcapture_enabled,
             enable_partial_authorization: item.enable_partial_authorization,
             connector_transaction_id: item.connector_transaction_id.clone(),
+            additional_connector_details: None,
             merchant_transaction_id: item.merchant_transaction_id.clone(),
             encoded_data: item.encoded_data.clone(),
             capture_method: item.capture_method,
