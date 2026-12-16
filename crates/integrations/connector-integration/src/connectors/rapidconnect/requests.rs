@@ -396,13 +396,20 @@ pub struct AmexGroup {
     pub stored_credential: Option<StoredCredential>,
 }
 
-/// AVS data: both fields or neither.
+/// AVS data (both fields or neither) and, for name matching, the cardholder name in XSD order.
+#[skip_serializing_none]
 #[derive(Debug, Serialize)]
 pub struct CustomerInfoGroup {
     #[serde(rename = "AVSBillingAddr")]
     pub billing_address: Secret<String>,
     #[serde(rename = "AVSBillingPostalCode")]
     pub billing_postal_code: Secret<String>,
+    #[serde(rename = "CHFirstNm")]
+    pub first_name: Option<Secret<String>>,
+    #[serde(rename = "CHLastNm")]
+    pub last_name: Option<Secret<String>>,
+    #[serde(rename = "CHMidNm")]
+    pub middle_name: Option<Secret<String>>,
 }
 
 impl BrandGroup {

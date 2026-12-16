@@ -11,15 +11,16 @@ mod tests {
     use hyperswitch_masking::PeekInterface;
 
     use crate::connectors::rapidconnect::{
-        requests::{BillPaymentIndicator, CardType},
+        requests::{BillPaymentIndicator, CardType, CustomerInfoGroup},
         responses::{
             CvvResult, DatawireResponse, GmfMessage, GmfPayload, GmfResponse, RejectResponse,
             ResponseCode, VisaFundingSource,
         },
         transformers::{
             currency_from_numeric, reject_card_three_ds, saved_card_network, saved_expiry_date,
-            wire_amount, MerchantInitiatedPlan, ReferenceNumber, Stan, WalletChannel,
-            WalletNetwork, BILLING_LINE1, BILLING_ZIP, WEBSITE_URL_VISA_DISCOVER,
+            wire_amount, with_name_verification, CardholderName, MerchantInitiatedPlan,
+            ReferenceNumber, Stan, WalletChannel, WalletNetwork, BILLING_LINE1, BILLING_ZIP,
+            WEBSITE_URL_VISA_DISCOVER,
         },
     };
 
@@ -306,5 +307,79 @@ mod tests {
         };
         let response_group = reversal.response.expect("RespGrp");
         assert_eq!(response_group.response_code, Some(ResponseCode::Approved));
+    }
+
+    fn split_name(full_name: &str) -> Option<(String, Option<String>, String)> {
+        CardholderName::split(full_name)
+            .expect("valid name")
+            .map(|name| {
+                (
+                    name.first.peek().clone(),
+                    name.middle.map(|middle| middle.peek().clone()),
+                    name.last.peek().clone(),
+                )
+            })
+    }
+
+    #[test]
+    fn cardholder_name_splits_first_middle_last() {
+        let three = Some((
+            "fname".to_string(),
+            Some("mname".to_string()),
+            "lname".to_string(),
+        ));
+        assert_eq!(split_name("fname mname lname"), three);
+        assert_eq!(split_name("  fname   mname  lname "), three);
+        assert_eq!(
+            split_name("fname m1 m2 lname"),
+            Some((
+                "fname".to_string(),
+                Some("m1 m2".to_string()),
+                "lname".to_string()
+            ))
+        );
+        assert_eq!(
+            split_name("fname lname"),
+            Some(("fname".to_string(), None, "lname".to_string()))
+        );
+        assert_eq!(split_name("fname"), None);
+        assert_eq!(split_name(""), None);
+    }
+
+    #[test]
+    fn cardholder_name_rejects_a_part_over_35_characters() {
+        assert!(CardholderName::split(&format!("fname {} lname", "m".repeat(36))).is_err());
+    }
+
+    fn avs() -> Option<CustomerInfoGroup> {
+        Some(CustomerInfoGroup {
+            billing_address: "1307 Walt Whitman Road".to_string().into(),
+            billing_postal_code: "11747".to_string().into(),
+            first_name: None,
+            last_name: None,
+            middle_name: None,
+        })
+    }
+
+    #[test]
+    fn name_verification_goes_in_xsd_order_for_visa_and_mastercard() {
+        for card_type in [CardType::Visa, CardType::MasterCard] {
+            let name = CardholderName::split("fname mname lname").expect("valid name");
+            let info = with_name_verification(avs(), card_type, name).expect("AVS group");
+            let xml = quick_xml::se::to_string_with_root("CustInfoGrp", &info).expect("xml");
+            assert!(xml.contains(
+                "<AVSBillingPostalCode>11747</AVSBillingPostalCode><CHFirstNm>fname</CHFirstNm><CHLastNm>lname</CHLastNm><CHMidNm>mname</CHMidNm>"
+            ));
+        }
+    }
+
+    #[test]
+    fn name_verification_needs_avs_and_a_visa_or_mastercard() {
+        let name = || CardholderName::split("fname mname lname").expect("valid name");
+        assert!(with_name_verification(None, CardType::Visa, name()).is_none());
+        let amex = with_name_verification(avs(), CardType::Amex, name()).expect("AVS group");
+        assert!(
+            amex.first_name.is_none() && amex.middle_name.is_none() && amex.last_name.is_none()
+        );
     }
 }
