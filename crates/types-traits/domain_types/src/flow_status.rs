@@ -115,14 +115,18 @@ impl<Flow: PayoutFlowSpec> From<ConnectorFlowStatus<Flow>> for PayoutStatus {
 /// struct is renamed the entry stops matching loudly instead of silently
 /// skipping shadow mode.
 pub const LIVE_STATUS_TRANSFORMER_CONNECTORS: &[&str] = &[
-    "Fiservcommercehub",
-    "Stripe",
-    "Adyen",
-    "Datatrans",
-    "Cybersource",
-    "Paypal",
     "Authorizedotnet",
+    "Cybersource",
+    "Fiservcommercehub",
+    "InterPayments",
     "TsysTransit",
+    "Paypal",
+    "Stripe",
+    "Checkout",
+    "Ilixium",
+    "Citigate",
+    "TwocTwopPaco",
+    "Tamara",
 ];
 
 /// `connector_type_name` is `std::any::type_name::<Connector>()` from the
@@ -1629,6 +1633,9 @@ pub mod __status_mapping {
         type NonTerminal = PayoutEligibilityNonTerminalStatus;
     }
 } // mod __status_mapping
+
+/// Marks a declared connector/flow mapping independently of extractor types.
+pub trait DeclaredFlowStatusMapping<Flow> {}
 
 pub trait ConnectorRuntimeStatusMapping<Flow: FlowSpec, Request, Response> {
     fn map_runtime_status<CommonData>(

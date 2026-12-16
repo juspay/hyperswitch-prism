@@ -240,6 +240,11 @@ macro_rules! impl_flow_status_mapping {
             $connector, $flow, $($mapping)*
         );
 
+        // Todo: remove DeclaredFlowStatusMapping once every applicable connector flow uses the framework
+        impl $(<$($generic)*>)? $crate::flow_status::DeclaredFlowStatusMapping<$flow>
+            for $connector
+        {}
+
         $crate::paste::paste! {
             impl $(<$($generic)*>)?
                 $crate::flow_status::ConnectorRuntimeStatusMapping<$flow, $request, $response>
@@ -330,6 +335,11 @@ macro_rules! impl_flow_status_mapping {
         $crate::__validate_flow_mapping_outcomes!(
             $connector, $flow, $($mapping)*
         );
+
+        // Todo: remove DeclaredFlowStatusMapping once every applicable connector flow uses the framework
+       impl $(<$($generic)*>)? $crate::flow_status::DeclaredFlowStatusMapping<$flow>
+            for $connector
+        {}
 
         $crate::paste::paste! {
             impl $(<$($generic)*>)?
