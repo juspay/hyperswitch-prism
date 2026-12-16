@@ -231,7 +231,14 @@ Once the basic plumbing is implemented you can leverage Prism's core benefit - *
   // Authorize call from previous step
 ```
 
-You may just swap the client with any business rules and smart retry logic for payment processor routing. Each flow uses the same unified schema regardless of the underlying processor's API differences.
+This example selects a processor **before** sending a new authorization. A timeout on an existing attempt is not a decline: the original processor may still complete that payment.
+
+| What you know | What to do |
+|---|---|
+| The original status is pending or unknown | Keep the original attempt open. Use the processor's supported status lookup, notification, or reconciliation flow. |
+| The original attempt is confirmed not to result in a charge | Consider another processor only if your retry policy allows it. |
+
+A merchant transaction ID or a processor-specific idempotency key is not a cross-processor deduplication guarantee. Prism normalizes the request schema; your application or orchestrator owns retry decisions. See [network error handling](docs/architecture/concepts/error-handling.md#network-errors).
 
 If you wish to learn more about routing logic and smart retries, you can checkout [intelligent routing](https://docs.hyperswitch.io/explore-hyperswitch/workflows/intelligent-routing) and [smart retries](https://docs.hyperswitch.io/explore-hyperswitch/workflows/smart-retries). It can help configure and manage diverse payment acceptance setup, as well as improve conversion rates.
 
