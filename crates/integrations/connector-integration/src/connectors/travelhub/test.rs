@@ -147,6 +147,7 @@ fn authorize_data() -> AuthorizeData {
             enable_avs_check: Default::default(),
             enable_account_name_verification: Default::default(),
             payment_expiry: None,
+            connector_location_id: None,
             is_stored_credential: Default::default(),
         },
         response: Err(ErrorResponse::default()),

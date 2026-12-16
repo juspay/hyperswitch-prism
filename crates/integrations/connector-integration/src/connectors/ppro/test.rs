@@ -1656,6 +1656,7 @@ mod satispay_request_tests {
                 enable_avs_check: None,
                 enable_account_name_verification: None,
                 payment_expiry: None,
+                connector_location_id: None,
             },
             response: Err(ErrorResponse::default()),
         })

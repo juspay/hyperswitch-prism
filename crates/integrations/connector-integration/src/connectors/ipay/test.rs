@@ -200,6 +200,7 @@ fn authorize_data() -> AuthorizeData {
             enable_account_name_verification: Default::default(),
             is_stored_credential: Default::default(),
             payment_expiry: Default::default(),
+            connector_location_id: None,
         },
         response: Err(ErrorResponse::default()),
     }

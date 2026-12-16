@@ -75,6 +75,9 @@ mod tests {
                     locale: None,
                     permissions: None,
                     native_app_identifier: None,
+                    connector_customer_id: None,
+                    connector_location_id: None,
+                    payment_expiry: None,
                 },
                 response: Err(ErrorResponse::default()),
             }

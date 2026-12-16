@@ -182,6 +182,8 @@ message CompositeAuthorizeRequest {
   // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
   // PaymentServiceAuthorizeRequest.
   optional uint64 payment_expiry = 73;
+  // Connector-assigned storefront/location identifier.
+  optional string connector_location_id = 74;
 }
 
 // Status of the composite authorize flow — indicates whether the flow is complete or needs a redirect.
@@ -944,6 +946,8 @@ message CompositeVerifyRedirectResponseRequest {
   // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
   // PaymentServiceAuthorizeRequest for authorization after redirect verification.
   optional uint64 payment_expiry = 68;
+  // Connector-assigned storefront/location identifier.
+  optional string connector_location_id = 69;
 }
 
 // Response message for composite verify redirect response flow.

@@ -2,12 +2,14 @@ mod transformers;
 use super::macros;
 
 use domain_types::{
-    connector_flow::{Authorize, Capture, ClientAuthenticationToken, PSync, RSync, Refund},
+    connector_flow::{Authorize, Capture, ClientAuthenticationToken, PSync, RSync, Refund, Void},
     connector_types::{
         ClientAuthenticationTokenRequestData, ConnectorWebhookSecrets, EventContext, EventType,
-        PaymentFlowData, PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData,
-        PaymentsSyncData, RedirectDetailsResponse, RefundFlowData, RefundSyncData, RefundsData,
-        RefundsResponseData, RequestDetails, WebhookDetailsResponse,
+        PaymentFlowData, PaymentVoidData, PaymentWebhookReference, PaymentsAuthorizeData,
+        PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData, RedirectDetailsResponse,
+        RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse, RefundWebhookReference,
+        RefundsData, RefundsResponseData, RequestDetails, ResponseId, WebhookDetailsResponse,
+        WebhookResourceReference,
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::PaymentMethodDataTypes,
@@ -249,6 +251,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .body
             .parse_struct("RevolutWebhookBody")
             .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+        if notif
+            .merchant_order_ext_ref
+            .as_deref()
+            .is_some_and(|reference| reference.starts_with(revolut::REFUND_REFERENCE_PREFIX))
+        {
+            return match notif.event {
+                revolut::RevolutWebhookEvent::OrderCompleted => Ok(EventType::RefundSuccess),
+                revolut::RevolutWebhookEvent::OrderCancelled
+                | revolut::RevolutWebhookEvent::OrderFailed
+                | revolut::RevolutWebhookEvent::OrderPaymentDeclined
+                | revolut::RevolutWebhookEvent::OrderPaymentFailed => Ok(EventType::RefundFailure),
+                _ => Err(WebhookError::WebhookEventTypeNotFound.into()),
+            };
+        }
         match notif.event {
             revolut::RevolutWebhookEvent::OrderCompleted => Ok(EventType::PaymentIntentSuccess),
             revolut::RevolutWebhookEvent::OrderAuthorised => {
@@ -271,6 +287,85 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             revolut::RevolutWebhookEvent::DisputeWon => Ok(EventType::DisputeWon),
             revolut::RevolutWebhookEvent::DisputeLost => Ok(EventType::DisputeLost),
         }
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Option<WebhookResourceReference>, error_stack::Report<WebhookError>> {
+        let body: revolut::RevolutWebhookBody = request
+            .body
+            .parse_struct("RevolutWebhookBody")
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+        if !matches!(
+            body.event,
+            revolut::RevolutWebhookEvent::OrderCompleted
+                | revolut::RevolutWebhookEvent::OrderAuthorised
+                | revolut::RevolutWebhookEvent::OrderCancelled
+                | revolut::RevolutWebhookEvent::OrderFailed
+                | revolut::RevolutWebhookEvent::OrderPaymentAuthenticated
+                | revolut::RevolutWebhookEvent::OrderPaymentDeclined
+                | revolut::RevolutWebhookEvent::OrderPaymentFailed
+        ) {
+            return Ok(None);
+        }
+        let refund_reference = body
+            .merchant_order_ext_ref
+            .as_deref()
+            .and_then(|reference| reference.strip_prefix(revolut::REFUND_REFERENCE_PREFIX));
+        Ok(Some(if let Some(reference) = refund_reference {
+            WebhookResourceReference::Refund(RefundWebhookReference {
+                connector_refund_id: Some(body.order_id),
+                merchant_refund_id: Some(reference.to_owned()),
+                connector_transaction_id: None,
+                merchant_transaction_id: None,
+            })
+        } else {
+            WebhookResourceReference::Payment(PaymentWebhookReference {
+                connector_transaction_id: Some(body.order_id),
+                merchant_transaction_id: body.merchant_order_ext_ref,
+                connector_preprocessing_id: None,
+            })
+        }))
+    }
+
+    fn process_refund_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<RefundWebhookDetailsResponse, error_stack::Report<WebhookError>> {
+        let body: revolut::RevolutWebhookBody = request
+            .body
+            .parse_struct("RevolutWebhookBody")
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+        let reference = body
+            .merchant_order_ext_ref
+            .as_deref()
+            .and_then(|reference| reference.strip_prefix(revolut::REFUND_REFERENCE_PREFIX))
+            .ok_or(WebhookError::WebhookEventTypeNotFound)?;
+        let status = match body.event {
+            revolut::RevolutWebhookEvent::OrderCompleted => common_enums::RefundStatus::Success,
+            revolut::RevolutWebhookEvent::OrderCancelled
+            | revolut::RevolutWebhookEvent::OrderFailed
+            | revolut::RevolutWebhookEvent::OrderPaymentDeclined
+            | revolut::RevolutWebhookEvent::OrderPaymentFailed => {
+                common_enums::RefundStatus::Failure
+            }
+            _ => return Err(WebhookError::WebhookEventTypeNotFound.into()),
+        };
+        Ok(RefundWebhookDetailsResponse {
+            raw_connector_status: None,
+            connector_refund_id: Some(body.order_id),
+            merchant_transaction_id: None,
+            connector_response_reference_id: Some(reference.to_owned()),
+            status,
+            error_code: None,
+            error_message: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            status_code: 200,
+            response_headers: None,
+        })
     }
 
     fn process_payment_webhook(
@@ -718,7 +813,6 @@ macros::macro_connector_flow_status_impls!(
         RepeatPayment,
         MandateRevoke,
         ServerSessionAuthenticationToken,
-        Void,
         CreateConnectorCustomer,
         GetConnectorCustomer,
     ],
@@ -728,3 +822,79 @@ macros::macro_connector_flow_status_impls!(
         PaymentMethodToken,
     ],
 );
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentVoidV2 for Revolut<T>
+{
+}
+
+// Cancel returns HTTP 200 without an order body. Do not run it through the
+// order JSON decoder, and never interpret an HTTP error as cancellation.
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    ConnectorIntegrationV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
+    for Revolut<T>
+{
+    fn get_headers(
+        &self,
+        req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+    ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+        self.build_headers(req)
+    }
+    fn get_url(
+        &self,
+        req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+    ) -> CustomResult<String, IntegrationError> {
+        let order_id = uuid::Uuid::parse_str(&req.request.connector_transaction_id)
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "connector_transaction_id",
+                context: Default::default(),
+            })?;
+        Ok(format!(
+            "{}/api/orders/{order_id}/cancel",
+            self.connector_base_url(req)
+        ))
+    }
+    fn get_error_response_v2(
+        &self,
+        res: Response,
+        event_builder: Option<&mut events::Event>,
+        config: &ConnectorSpecificConfig,
+    ) -> CustomResult<ErrorResponse, ConnectorError> {
+        self.build_error_response(res, event_builder, config)
+    }
+    fn handle_response_v2(
+        &self,
+        data: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        _event_builder: Option<&mut events::Event>,
+        res: Response,
+    ) -> CustomResult<
+        RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ConnectorError,
+    > {
+        if res.status_code != 200 {
+            return Err(ConnectorError::response_handling_failed(res.status_code).into());
+        }
+        Ok(RouterDataV2 {
+            resource_common_data: PaymentFlowData {
+                status: AttemptStatus::Voided,
+                ..data.resource_common_data.clone()
+            },
+            response: Ok(PaymentsResponseData::TransactionResponse {
+                resource_id: ResponseId::ConnectorTransactionId(
+                    data.request.connector_transaction_id.clone(),
+                ),
+                redirection_data: None,
+                mandate_reference: None,
+                connector_metadata: None,
+                network_txn_id: None,
+                network_txn_link_id: None,
+                connector_response_reference_id: None,
+                incremental_authorization_allowed: None,
+                status_code: res.status_code,
+                splits: None,
+                payment_account_reference: None,
+            }),
+            ..data.clone()
+        })
+    }
+}
