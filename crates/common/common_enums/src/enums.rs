@@ -1821,6 +1821,9 @@ pub enum PayoutStatus {
     RequiresPayoutMethodData,
     RequiresFulfillment,
     RequiresVendorAccountCreation,
+    /// Non-terminal: payout awaits manual acceptance or rejection. Mirrors
+    /// [`RefundStatus::ManualReview`].
+    ManualReview,
 }
 
 #[derive(
