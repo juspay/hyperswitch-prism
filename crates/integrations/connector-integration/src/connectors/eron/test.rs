@@ -211,3 +211,28 @@ fn deposit_notification_triggers_psync() {
         Some(ResponseId::ConnectorTransactionId(id)) if id == "301791492"
     ));
 }
+
+#[test]
+fn webpay_refunds_are_rejected_locally() {
+    use domain_types::{connector_types::RefundsData, payment_method_data::PaymentMethodData};
+    use interfaces::connector_integration_v2::ConnectorIntegrationV2;
+
+    let refund: RouterDataV2<_, RefundFlowData, RefundsData, RefundsResponseData> = RouterDataV2 {
+        flow: std::marker::PhantomData::<domain_types::connector_flow::Refund>,
+        resource_common_data: refund_flow(),
+        connector_config: config(),
+        request: RefundsData {
+            connector_transaction_id: "301791756".to_owned(),
+            payment_method_data: Some(PaymentMethodData::CardRedirect(
+                CardRedirectData::CardRedirect {},
+            )),
+            ..Default::default()
+        },
+        response: Err(Default::default()),
+    };
+    // Eron supports no refunds for Chile payment methods, WebPay included.
+    let error = Eron::<DefaultPCIHolder>::new()
+        .get_request_body(&refund)
+        .expect_err("WebPay refund must be rejected");
+    assert!(format!("{error:?}").contains("WebPay"));
+}
