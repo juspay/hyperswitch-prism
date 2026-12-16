@@ -283,7 +283,7 @@ connector_id: eron
 doc: docs/connectors/eron.md
 scenarios: checkout_autocapture, refund, get_payment
 payment_methods: LocalBankTransfer, Webpay
-flows: authorize, get, refund, refund_get
+flows: authorize, get, handle_event, parse_event, refund, refund_get
 examples_python: examples/eron/eron.py
 
 ## Etisalat
