@@ -833,9 +833,15 @@ pub(super) fn requested_wallet_action<T: PaymentMethodDataTypes>(
         PaymentMethodData::Wallet(WalletData::WeChatPayRedirect(_)) => {
             Some(CustomerAction::Redirect)
         }
-        PaymentMethodData::Wallet(WalletData::AliPayHkRedirect(_)) => Some(CustomerAction::Redirect),
-        PaymentMethodData::Wallet(WalletData::TruemoneyWalletRedirect(_)) => Some(CustomerAction::Redirect),
-        PaymentMethodData::Wallet(WalletData::RabbitLinePayRedirect(_)) => Some(CustomerAction::Redirect),
+        PaymentMethodData::Wallet(WalletData::AliPayHkRedirect(_)) => {
+            Some(CustomerAction::Redirect)
+        }
+        PaymentMethodData::Wallet(WalletData::TruemoneyWalletRedirect(_)) => {
+            Some(CustomerAction::Redirect)
+        }
+        PaymentMethodData::Wallet(WalletData::RabbitLinePayRedirect(_)) => {
+            Some(CustomerAction::Redirect)
+        }
         _ => None,
     }
 }
@@ -892,7 +898,9 @@ pub(crate) fn build_next_action(
         if preferred_action.is_some()
             && matches!(
                 status,
-                PingpongPaymentStatus::Init | PingpongPaymentStatus::Processing | PingpongPaymentStatus::AuthSuccess
+                PingpongPaymentStatus::Init
+                    | PingpongPaymentStatus::Processing
+                    | PingpongPaymentStatus::AuthSuccess
             )
         {
             return Err(ConnectorError::ResponseDeserializationFailed {
