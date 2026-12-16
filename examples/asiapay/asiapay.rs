@@ -63,7 +63,7 @@ pub fn build_handle_event_request() -> EventServiceHandleRequest {
             method: HttpMethod::Post.into(),  // HTTP method of the request (e.g., GET, POST).
             uri: Some("https://example.com/webhook".to_string()),  // URI of the request.
             headers: [].into_iter().collect::<HashMap<_, _>>(),  // Headers of the HTTP request.
-            body: "prc=0&src=0&Ord=12345678&Ref=probe_ord_001&PayRef=13907042&successcode=0&Amt=1.00&Cur=702&Holder=TEST+CARD&AuthId=907042&AlertCode=&remark=&eci=07&payerAuth=U&sourceIp=65.1.52.128&ipCountry=IN&payMethod=VISA&TxTime=2026-06-09+22%3A46%3A06.0&cardIssuingCountry=HK&channelType=DPS&MerchantId=12109740&secureHash=probe_secure_hash".as_bytes().to_vec(),  // Body of the HTTP request.
+            body: "prc=0&src=0&Ord=test_gateway_order&Ref=test_order&PayRef=test_pay_ref&successcode=0&Amt=1.00&Cur=702&Holder=TEST+CARD&AuthId=test_auth_id&AlertCode=&remark=&eci=07&payerAuth=U&sourceIp=192.0.2.10&ipCountry=IN&payMethod=VISA&TxTime=2026-01-01+00%3A00%3A00.0&cardIssuingCountry=HK&channelType=DPS&MerchantId=test_merchant&secureHash=probe_secure_hash".as_bytes().to_vec(),  // Body of the HTTP request.
             ..Default::default()
         }),
         ..Default::default()
@@ -76,7 +76,7 @@ pub fn build_parse_event_request() -> EventServiceParseRequest {
             method: HttpMethod::Post.into(),  // HTTP method of the request (e.g., GET, POST).
             uri: Some("https://example.com/webhook".to_string()),  // URI of the request.
             headers: [].into_iter().collect::<HashMap<_, _>>(),  // Headers of the HTTP request.
-            body: "prc=0&src=0&Ord=12345678&Ref=probe_ord_001&PayRef=13907042&successcode=0&Amt=1.00&Cur=702&Holder=TEST+CARD&AuthId=907042&AlertCode=&remark=&eci=07&payerAuth=U&sourceIp=65.1.52.128&ipCountry=IN&payMethod=VISA&TxTime=2026-06-09+22%3A46%3A06.0&cardIssuingCountry=HK&channelType=DPS&MerchantId=12109740&secureHash=probe_secure_hash".as_bytes().to_vec(),  // Body of the HTTP request.
+            body: "prc=0&src=0&Ord=test_gateway_order&Ref=test_order&PayRef=test_pay_ref&successcode=0&Amt=1.00&Cur=702&Holder=TEST+CARD&AuthId=test_auth_id&AlertCode=&remark=&eci=07&payerAuth=U&sourceIp=192.0.2.10&ipCountry=IN&payMethod=VISA&TxTime=2026-01-01+00%3A00%3A00.0&cardIssuingCountry=HK&channelType=DPS&MerchantId=test_merchant&secureHash=probe_secure_hash".as_bytes().to_vec(),  // Body of the HTTP request.
             ..Default::default()
         }),
     }

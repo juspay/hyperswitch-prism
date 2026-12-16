@@ -1,5 +1,8 @@
 pub mod transformers;
 
+#[cfg(test)]
+mod test;
+
 use std::fmt::Debug;
 
 use common_enums::{AttemptStatus, CurrencyUnit};
@@ -570,8 +573,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Inco
         )?;
 
         // Normalize both hex digests to lowercase before comparing because the
-        // docs do not pin the gateway's hex casing.
-        Ok(computed_hash.to_ascii_lowercase() == posted_hash.to_ascii_lowercase())
+        // docs do not pin the gateway's hex casing. Compare the bytes in
+        // constant time instead of using an early-exit string comparison.
+        let computed_hash = computed_hash.to_ascii_lowercase();
+        let posted_hash = posted_hash.to_ascii_lowercase();
+        Ok(common_utils::crypto::constant_time_equal(
+            computed_hash.as_bytes(),
+            posted_hash.as_bytes(),
+        ))
     }
 
     fn process_payment_webhook(
@@ -656,9 +665,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Inco
             } else {
                 None
             },
-            // AuthId echoes the acquirer authorization id (mirrors the
-            // Authorize/PSync handlers).
-            network_txn_id: body.auth_id.clone(),
+            network_txn_id: None,
             payment_method_update: None,
             sender_payment_instrument_id: None,
             connector_returned_payment_method_details: None,
@@ -698,7 +705,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Inco
     }
 
     fn sample_webhook_body(&self) -> &'static [u8] {
-        b"prc=0&src=0&Ord=12345678&Ref=probe_ord_001&PayRef=13907042&successcode=0&Amt=1.00&Cur=702&Holder=TEST+CARD&AuthId=907042&AlertCode=&remark=&eci=07&payerAuth=U&sourceIp=65.1.52.128&ipCountry=IN&payMethod=VISA&TxTime=2026-06-09+22%3A46%3A06.0&cardIssuingCountry=HK&channelType=DPS&MerchantId=12109740&secureHash=probe_secure_hash"
+        b"prc=0&src=0&Ord=test_gateway_order&Ref=test_order&PayRef=test_pay_ref&successcode=0&Amt=1.00&Cur=702&Holder=TEST+CARD&AuthId=test_auth_id&AlertCode=&remark=&eci=07&payerAuth=U&sourceIp=192.0.2.10&ipCountry=IN&payMethod=VISA&TxTime=2026-01-01+00%3A00%3A00.0&cardIssuingCountry=HK&channelType=DPS&MerchantId=test_merchant&secureHash=probe_secure_hash"
     }
 }
 

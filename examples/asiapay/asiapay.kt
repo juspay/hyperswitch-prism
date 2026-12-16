@@ -83,7 +83,7 @@ fun handleEvent(txnId: String, config: ConnectorConfig = _defaultConfig) {
             method = HttpMethod.HTTP_METHOD_POST  // HTTP method of the request (e.g., GET, POST).
             uri = "https://example.com/webhook"  // URI of the request.
             putAllHeaders(mapOf())  // Headers of the HTTP request.
-            body = com.google.protobuf.ByteString.copyFromUtf8("prc=0&src=0&Ord=12345678&Ref=probe_ord_001&PayRef=13907042&successcode=0&Amt=1.00&Cur=702&Holder=TEST+CARD&AuthId=907042&AlertCode=&remark=&eci=07&payerAuth=U&sourceIp=65.1.52.128&ipCountry=IN&payMethod=VISA&TxTime=2026-06-09+22%3A46%3A06.0&cardIssuingCountry=HK&channelType=DPS&MerchantId=12109740&secureHash=probe_secure_hash")  // Body of the HTTP request.
+            body = com.google.protobuf.ByteString.copyFromUtf8("prc=0&src=0&Ord=test_gateway_order&Ref=test_order&PayRef=test_pay_ref&successcode=0&Amt=1.00&Cur=702&Holder=TEST+CARD&AuthId=test_auth_id&AlertCode=&remark=&eci=07&payerAuth=U&sourceIp=192.0.2.10&ipCountry=IN&payMethod=VISA&TxTime=2026-01-01+00%3A00%3A00.0&cardIssuingCountry=HK&channelType=DPS&MerchantId=test_merchant&secureHash=probe_secure_hash")  // Body of the HTTP request.
         }
     }.build()
     val response = client.handle_event(request)
@@ -98,7 +98,7 @@ fun parseEvent(txnId: String, config: ConnectorConfig = _defaultConfig) {
             method = HttpMethod.HTTP_METHOD_POST  // HTTP method of the request (e.g., GET, POST).
             uri = "https://example.com/webhook"  // URI of the request.
             putAllHeaders(mapOf())  // Headers of the HTTP request.
-            body = com.google.protobuf.ByteString.copyFromUtf8("prc=0&src=0&Ord=12345678&Ref=probe_ord_001&PayRef=13907042&successcode=0&Amt=1.00&Cur=702&Holder=TEST+CARD&AuthId=907042&AlertCode=&remark=&eci=07&payerAuth=U&sourceIp=65.1.52.128&ipCountry=IN&payMethod=VISA&TxTime=2026-06-09+22%3A46%3A06.0&cardIssuingCountry=HK&channelType=DPS&MerchantId=12109740&secureHash=probe_secure_hash")  // Body of the HTTP request.
+            body = com.google.protobuf.ByteString.copyFromUtf8("prc=0&src=0&Ord=test_gateway_order&Ref=test_order&PayRef=test_pay_ref&successcode=0&Amt=1.00&Cur=702&Holder=TEST+CARD&AuthId=test_auth_id&AlertCode=&remark=&eci=07&payerAuth=U&sourceIp=192.0.2.10&ipCountry=IN&payMethod=VISA&TxTime=2026-01-01+00%3A00%3A00.0&cardIssuingCountry=HK&channelType=DPS&MerchantId=test_merchant&secureHash=probe_secure_hash")  // Body of the HTTP request.
         }
     }.build()
     val response = client.parse_event(request)

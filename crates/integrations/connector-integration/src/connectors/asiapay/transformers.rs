@@ -1626,7 +1626,7 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
                 redirection_data: None,
                 connector_metadata,
                 mandate_reference: None,
-                network_txn_id: response.auth_id.clone(),
+                network_txn_id: None,
                 network_txn_link_id: None,
                 connector_response_reference_id: psync_response_reference_id(
                     response.order_ref.clone(),
@@ -2318,8 +2318,7 @@ pub struct AsiapayWebhookBody {
     pub cur: Option<String>,
     /// Human-readable result remark — the error-message carrier on failure.
     pub remark: Option<String>,
-    /// Acquirer authorization id (present when approved; surfaced as
-    /// `network_txn_id`, mirroring the Authorize handler).
+    /// Acquirer authorization id.
     #[serde(rename = "AuthId", alias = "authId")]
     pub auth_id: Option<String>,
     pub eci: Option<String>,
