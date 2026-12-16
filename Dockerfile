@@ -74,7 +74,7 @@ ENV SCCACHE_CACHE_SIZE=5G
 # The cached layer is only ever consumed by the `grpc-server` build in the next
 # stage, so cooking the rest costs build time and peak memory for nothing.
 RUN --mount=type=cache,target=/sccache \
-    cargo chef cook --profile ${CARGO_BUILD_PROFILE} --features kafka,connector-request-kafka,otel,log-transformations,deja --recipe-path recipe.json -p grpc-server
+    cargo chef cook --profile ${CARGO_BUILD_PROFILE} --features kafka,connector-request-kafka,otel,log-transformations,deja,aws_kms --recipe-path recipe.json -p grpc-server
 
 # Install additional build-time dependencies
 RUN apt-get update \
@@ -87,7 +87,7 @@ RUN apt-get update \
 # Build only the binary shipped by the runtime stage; skips test/SDK crates.
 COPY . .
 RUN --mount=type=cache,target=/sccache \
-    cargo build --profile ${CARGO_BUILD_PROFILE} --features kafka,connector-request-kafka,otel,log-transformations,deja -p grpc-server
+    cargo build --profile ${CARGO_BUILD_PROFILE} --features kafka,connector-request-kafka,otel,log-transformations,deja,aws_kms -p grpc-server
 
 # Stage what the runtime stage ships under profile-independent paths: cargo
 # writes the `dev` profile to target/debug and every other profile to
