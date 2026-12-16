@@ -321,6 +321,9 @@
             }
           },
           "capture_method": "AUTOMATIC",
+          "customer": {
+            "connector_customer_id": "cust_probe_123"
+          },
           "address": {
             "billing_address": {
               "country_alpha2_code": "US"
@@ -337,7 +340,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"merchantId\":\"probe_key\",\"orderId\":\"probe_txn_001\",\"amount\":1000,\"currency\":\"USD\",\"capture\":true,\"payment\":{\"paymentMethod\":{\"code\":\"320\"},\"googlePay\":{\"card\":{\"authMethod\":\"CRYPTOGRAM_3DS\",\"pan\":\"4111111111111111\",\"expirationMonth\":3,\"expirationYear\":2030,\"cryptogram\":\"AAAAAA==\",\"eciIndicator\":\"05\"}},\"billingAddress\":{\"country\":\"US\"}}}"
+          "body": "{\"merchantId\":\"probe_key\",\"orderId\":\"probe_txn_001\",\"amount\":1000,\"currency\":\"USD\",\"capture\":true,\"customer\":{\"customerId\":\"cust_probe_123\"},\"payment\":{\"paymentMethod\":{\"code\":\"320\"},\"googlePay\":{\"card\":{\"authMethod\":\"CRYPTOGRAM_3DS\",\"pan\":\"4111111111111111\",\"expirationMonth\":3,\"expirationYear\":2030,\"cryptogram\":\"AAAAAA==\",\"eci\":\"05\"}},\"billingAddress\":{\"country\":\"US\"}}}"
         }
       },
       "GooglePayThirdPartySdk": {
