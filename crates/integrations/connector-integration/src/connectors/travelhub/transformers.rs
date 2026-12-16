@@ -666,24 +666,19 @@ fn build_travelhub_google_pay(
     })
 }
 
-fn require_travelhub_billing_country(
-    country: Option<common_enums::CountryAlpha2>,
-) -> Result<common_enums::CountryAlpha2, error_stack::Report<IntegrationError>> {
-    country.ok_or_else(|| IntegrationError::MissingRequiredField {
-        field_name: "billing_address.country",
-        context: IntegrationErrorContext {
-            additional_context: Some("TravelHub requires billing country for every payment method; supply billing_address.country as an ISO 3166-1 alpha-2 code".to_string()),
-            ..Default::default()
-        },
-    }.into())
-}
-
 fn build_travelhub_billing_address<T: PaymentMethodDataTypes>(
     item: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
 ) -> Result<TravelhubBillingAddress, error_stack::Report<IntegrationError>> {
-    let country = require_travelhub_billing_country(
-        item.resource_common_data.get_optional_billing_country(),
-    )?;
+    let country = item
+        .resource_common_data
+        .get_optional_billing_country()
+        .ok_or_else(|| IntegrationError::MissingRequiredField {
+            field_name: "billing_address.country",
+            context: IntegrationErrorContext {
+                additional_context: Some("TravelHub requires billing country for every payment method; supply billing_address.country as an ISO 3166-1 alpha-2 code".to_string()),
+                ..Default::default()
+            },
+        })?;
 
     Ok(TravelhubBillingAddress {
         number: None,
