@@ -19,6 +19,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.16.1
+
+### Features
+
+- **connector:** Add worldpay raft stp terminal id & stp bank id field ([#3082](https://github.com/juspay/connector-service/pull/3082)) ([`f42f065`](https://github.com/juspay/connector-service/commit/f42f0658dbd2909d17b938c132d97c79baf44b02))
+
+### Bug Fixes
+
+- **connector:** Keep issuer data on Worldpay XML declines ([#3080](https://github.com/juspay/connector-service/pull/3080)) ([`923bcc6`](https://github.com/juspay/connector-service/commit/923bcc6c4f6754d6a72f6b7f2bd128db62c1b0e2))
+
+**Full Changelog:** [`2026.12.16.0...2026.12.16.1`](https://github.com/juspay/connector-service/compare/2026.12.16.0...2026.12.16.1)
+
+- - -
+
 ## 2026.12.16.0
 
 ### Features
