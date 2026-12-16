@@ -11,6 +11,7 @@ config_patch_derive = { path = "../config_patch_derive" }
 anyhow = "1.0"
 rdkafka = { version = "0.36", optional = true }
 tracing-kafka = { path = "../tracing-kafka", optional = true }
+opentelemetry = { version = "0.32", optional = true, default-features = false, features = ["metrics"] }
 tracing = { workspace = true }
 log_utils = { git = "https://github.com/juspay/framework-libs-rs", rev = "3cdcc24b461917b29641942b04f3aef8110b1adf", package = "log_utils", features = ["tracing", "tracing-storage-api"], optional = true }
 # Registry access for `events::record_*_on_declaring_span` (walks the span scope).
@@ -55,6 +56,7 @@ deja = { git = "https://github.com/juspay/deja", rev = "8da135688c353e2536386274
 default = []
 logging = ["dep:log_utils", "dep:tracing-subscriber"]
 kafka = ["dep:rdkafka", "dep:tracing-kafka"]
+otel = ["dep:opentelemetry"]
 async_ext = ["dep:async-trait", "dep:futures"]
 superposition = ["dep:superposition_provider", "dep:superposition_core", "dep:async-trait"]
 log-transformations = ["logging"]

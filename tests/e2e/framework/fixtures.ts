@@ -1,4 +1,5 @@
 import { test as base, type Page, type TestType } from "@playwright/test";
+import { createCustomer } from "../test-data/index.js";
 import { HyperswitchClient } from "./api/client.js";
 import { CustomersApi } from "./api/customers.js";
 import { PaymentMethodsApi } from "./api/payment-methods.js";
@@ -26,10 +27,11 @@ export type ScenarioFixtures = {
   payments: PaymentsApi;
   paymentMethods: PaymentMethodsApi;
   customers: CustomersApi;
+  customer: CardCustomer;
   webhooks: WebhookReplay;
   refunds: RefundsApi;
   databaseEvidence: DatabaseEvidence;
-  report: Pick<Report, "step" | "check">;
+  report: Pick<Report, "step" | "check" | "checkUcs">;
   expected: <T extends JsonObject>(checkId: string, base: T) => T;
 };
 
@@ -47,6 +49,8 @@ type InternalFixtures = {
 type ConnectorEnvironment = {
   merchant: (hs: HyperswitchClient) => Promise<TestMerchant>;
 };
+
+type CardCustomer = Readonly<ReturnType<typeof createCustomer>>;
 
 type InternalWorkerFixtures = {
   _connectorEnvironment: ConnectorEnvironment;
@@ -80,16 +84,19 @@ const fixtures = base.extend<
         throw new Error("Scenario exclusions require a reason");
       }
       base.skip(!!exclusion, exclusion?.reason);
-      base.skip(
-        !!scenario.requirements.frictionlessThreeDs &&
-          !connector.threeDsFrictionlessCard,
-        "This sandbox has no validated frictionless 3DS test card and authentication evidence",
-      );
-      base.skip(
-        !!scenario.requirements.signedPaymentWebhook &&
-          !connector.webhookReplay,
-        "This connector has no certified signing and event profile for payment webhook replay",
-      );
+      if (
+        scenario.requirements.frictionlessThreeDs &&
+        !connector.threeDsFrictionlessCard
+      ) {
+        throw new Error(
+          `${connector.id}/${scenario.id} requires a frictionless 3DS sandbox card. Configure threeDsFrictionlessCard or explicitly exclude the scenario with a reason.`,
+        );
+      }
+      if (scenario.requirements.signedPaymentWebhook && !connector.webhookReplay) {
+        throw new Error(
+          `${connector.id}/${scenario.id} requires a signed webhook replay profile. Configure webhookReplay or explicitly exclude the scenario with a reason.`,
+        );
+      }
       info.annotations.push({
         type: "Target mode",
         description: process.env.E2E_TARGET_MODE ?? "Target mode not reported",
@@ -174,11 +181,14 @@ const fixtures = base.extend<
         () => _connectorEnvironment.merchant(_hs),
       );
       assertConnectorAccountSupportsScenario(connector, scenario);
-      base.skip(
-        !!scenario.requirements.signedPaymentWebhook &&
-          !merchant.webhookSigningSecret,
-        "Signed webhook replay on this HS target requires a sandbox webhook signing key",
-      );
+      if (
+        scenario.requirements.signedPaymentWebhook &&
+        !merchant.webhookSigningSecret
+      ) {
+        throw new Error(
+          `${connector.id}/${scenario.id} requires a sandbox webhook signing key in the connector credentials for this HS target.`,
+        );
+      }
       await use(merchant);
     },
     { auto: true },
@@ -201,6 +211,14 @@ const fixtures = base.extend<
   },
   customers: async ({ _hs, _merchant }, use) => {
     await use(new CustomersApi(_hs, _merchant));
+  },
+  customer: async ({ customers }, use) => {
+    const customer = await base.step("Create a customer for this test", async () => {
+      const { id, ...contact } = createCustomer();
+      const created = await customers.createCustomer({ customer_id: id, ...contact });
+      return { id: created.customer_id, ...contact };
+    });
+    await use(customer);
   },
   webhooks: async ({ _hs, _merchant, connector }, use) => {
     await use(

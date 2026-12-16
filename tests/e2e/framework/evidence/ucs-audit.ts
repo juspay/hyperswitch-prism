@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { TestInfo } from "@playwright/test";
 import type { CompletedApiCall } from "../api/client.js";
+import type { UnavailableEvidence } from "./database.js";
 
 const execFileAsync = promisify(execFile);
 type AuditEvent = Record<string, unknown> & {
@@ -10,6 +11,20 @@ type AuditEvent = Record<string, unknown> & {
   stage: "GrpcRequest" | "ConnectorCall";
   timestamp: number;
 };
+
+export type ConnectorCallQuery = {
+  method: CompletedApiCall["method"];
+  path: string;
+  flow: "Authorize" | "Psync" | "Refund" | "Rsync";
+  requestFields?: readonly string[];
+};
+
+export type ConnectorCallEvidence = {
+  found: boolean;
+  requestFields?: Record<string, string | undefined>;
+};
+
+type AuditRecord = { label: string; events: AuditEvent[]; reason?: string };
 
 // Parse only the processed, masked event emitted by UCS's event publisher.
 // The surrounding log record is never attached.
@@ -48,11 +63,8 @@ export function matchingEvents(lines: string, requestId: string): AuditEvent[] {
 }
 
 export class UcsAudit {
-  private readonly pending: {
-    label: string;
-    events: AuditEvent[];
-    reason?: string;
-  }[] = [];
+  private readonly pending: AuditRecord[] = [];
+  private readonly records = new Map<string, AuditRecord>();
 
   constructor(private readonly info: TestInfo) {}
 
@@ -60,8 +72,9 @@ export class UcsAudit {
     const route = call.path.split("?")[0];
     if (!["payments", "refunds"].includes(route.split("/")[1])) return;
     const label = `${call.method} ${route}`;
-    if (process.env.E2E_EXTERNAL_HS || process.env.E2E_UCS_BASE_URL) {
-      this.pending.push({
+    const logContainer = process.env.UCS_LOG_CONTAINER;
+    if (!logContainer && (process.env.E2E_EXTERNAL_HS || process.env.E2E_UCS_BASE_URL)) {
+      this.remember({
         label,
         events: [],
         reason: process.env.E2E_EXTERNAL_HS
@@ -73,14 +86,14 @@ export class UcsAudit {
     let reason = "HS response has no request ID";
     if (call.requestId) {
       try {
-        const container = process.env.UCS_LOG_CONTAINER ?? (await this.container());
+        const container = logContainer ?? (await this.container());
         const { stdout, stderr } = await execFileAsync(
           "docker", ["logs", "--since", call.since, "--", container],
           { encoding: "utf8", timeout: 5_000, maxBuffer: 16 * 1024 * 1024 },
         );
         const events = matchingEvents(`${stdout}\n${stderr}`, call.requestId);
         if (events.length) {
-          this.pending.push({ label, events });
+          this.remember({ label, events });
           return;
         }
         reason = "No matching masked UCS events were found for this API request";
@@ -89,7 +102,37 @@ export class UcsAudit {
         reason = "UCS audit collection could not complete within its Docker log limits";
       }
     }
-    this.pending.push({ label, events: [], reason });
+    this.remember({ label, events: [], reason });
+  }
+
+  connectorCall(query: ConnectorCallQuery): ConnectorCallEvidence | UnavailableEvidence {
+    const record = this.records.get(`${query.method} ${query.path}`);
+    const calls = record?.events.filter((event) => event.stage === "ConnectorCall");
+    if (!calls?.length) {
+      return {
+        evidenceUnavailable: true,
+        reason: record?.reason ?? "No correlated UCS connector call was collected",
+      };
+    }
+    const event = calls.find((call) => call.flow_type === query.flow);
+    const data = event?.request_data;
+    const fields = typeof data === "object" && data !== null
+      ? new Map(Object.entries(data))
+      : new Map<string, unknown>();
+    return {
+      found: event !== undefined,
+      ...(query.requestFields && {
+        requestFields: Object.fromEntries(query.requestFields.map((field) => {
+          const value: unknown = fields.get(field);
+          return [field, typeof value === "string" ? value : undefined];
+        })),
+      }),
+    };
+  }
+
+  private remember(record: AuditRecord): void {
+    this.pending.push(record);
+    this.records.set(record.label, record);
   }
 
   async attachPending(): Promise<void> {

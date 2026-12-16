@@ -39,6 +39,12 @@ fn build_client() -> ConnectorClient {
                     merchant_id: Some(hyperswitch_masking::Secret::new(
                         "YOUR_MERCHANT_ID".to_string(),
                     )), // Authentication credential
+                    stp_bank_id: Some(hyperswitch_masking::Secret::new(
+                        "YOUR_STP_BANK_ID".to_string(),
+                    )), // Authentication credential
+                    stp_terminal_id: Some(hyperswitch_masking::Secret::new(
+                        "YOUR_STP_TERMINAL_ID".to_string(),
+                    )), // Authentication credential
                     base_url: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
                     ..Default::default()
                 },
@@ -655,13 +661,7 @@ pub async fn process_capture(
     client: &ConnectorClient,
     _merchant_transaction_id: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let response = client
-        .capture(
-            build_capture_request("19260723171214000233", _merchant_transaction_id, "{}"),
-            &HashMap::new(),
-            None,
-        )
-        .await?;
+    let response = client.capture(build_capture_request("19260723171214000233", _merchant_transaction_id, "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"), &HashMap::new(), None).await?;
     Ok(format!("status: {:?}", response.status()))
 }
 
@@ -738,13 +738,7 @@ pub async fn process_reverse(
     client: &ConnectorClient,
     _merchant_transaction_id: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let response = client
-        .reverse(
-            build_reverse_request("19260723171214000233", _merchant_transaction_id, "{}"),
-            &HashMap::new(),
-            None,
-        )
-        .await?;
+    let response = client.reverse(build_reverse_request("19260723171214000233", _merchant_transaction_id, "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"}}"), &HashMap::new(), None).await?;
     Ok(format!("status: {:?}", response.status()))
 }
 
@@ -775,13 +769,7 @@ pub async fn process_void(
     client: &ConnectorClient,
     _merchant_transaction_id: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let response = client
-        .void(
-            build_void_request("19260723171214000233", _merchant_transaction_id, "{}"),
-            &HashMap::new(),
-            None,
-        )
-        .await?;
+    let response = client.void(build_void_request("19260723171214000233", _merchant_transaction_id, "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"), &HashMap::new(), None).await?;
     Ok(format!("status: {:?}", response.status()))
 }
 

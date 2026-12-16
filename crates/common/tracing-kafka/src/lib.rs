@@ -53,7 +53,7 @@ mod layer;
 mod writer;
 
 pub use layer::{KafkaLayer, KafkaLayerError};
-pub use writer::{KafkaWriter, KafkaWriterError};
+pub use writer::{KafkaEventOutcome, KafkaWriter, KafkaWriterError};
 
 #[cfg(feature = "kafka-metrics")]
 mod metrics;

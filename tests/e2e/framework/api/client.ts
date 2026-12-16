@@ -7,6 +7,8 @@ import {
 import type { Json } from "../json.js";
 import { configuration } from "../runtime/configuration.js";
 
+type Authentication = string | { adminApiKey: string };
+
 export type CompletedApiCall = {
   method: string;
   path: string;
@@ -44,13 +46,13 @@ export class HyperswitchClient {
   async call(
     method: "GET" | "POST",
     path: string,
-    apiKey: string,
+    authentication: Authentication,
     data?: Json,
   ): Promise<Json> {
     const route = path.split("?")[0];
     return test.step(`${method} ${route}`, async () => {
       const since = new Date().toISOString();
-      const response = await this.fetch(method, path, apiKey, data);
+      const response = await this.fetch(method, path, authentication, data);
       await this.onResponse?.({
         method,
         path,
@@ -83,13 +85,17 @@ export class HyperswitchClient {
   async fetch(
     method: "GET" | "POST",
     path: string,
-    apiKey: string,
+    authentication: Authentication,
     data?: Json,
   ): Promise<APIResponse> {
+    const headers: Record<string, string> =
+      typeof authentication === "string"
+        ? { "api-key": authentication }
+        : { Authorization: `admin-api-key=${authentication.adminApiKey}` };
     try {
       return await this.api.fetch(path, {
         method,
-        headers: { "api-key": apiKey },
+        headers,
         data,
         maxRetries: 0,
         maxRedirects: 0,
