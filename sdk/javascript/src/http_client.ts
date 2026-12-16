@@ -175,6 +175,9 @@ export async function execute(
     try {
       responseBody = new Uint8Array(await response.arrayBuffer());
     } catch (e: any) {
+      // The same request deadline covers headers and body. Let the outer
+      // handler classify its abort instead of reporting a decoding failure.
+      if (controller.signal.aborted && e?.name === "AbortError") throw e;
       throw new NetworkError(`Failed to read response body: ${e?.message || e}`, types.NetworkErrorCode.RESPONSE_DECODING_FAILED, response.status);
     }
 
