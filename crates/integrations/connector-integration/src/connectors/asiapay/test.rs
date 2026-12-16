@@ -66,6 +66,11 @@ fn connector_config(algorithm: AsiapaySecureHashAlgorithm) -> ConnectorSpecificC
     }
 }
 
+/// `Money::from_minor_unit` is disallowed in connector code; deserialize instead.
+fn money(amount: i64, currency: Currency) -> Money {
+    serde_json::from_value(json!({ "amount": amount, "currency": currency })).expect("money")
+}
+
 fn payment_flow_data() -> PaymentFlowData {
     PaymentFlowData {
         merchant_id: Default::default(),
@@ -123,7 +128,7 @@ fn psync_router_data() -> PSyncRouterData {
             connector_transaction_id: ResponseId::ConnectorTransactionId(
                 "test-pay-ref".to_string(),
             ),
-            money: Money::from_minor_unit(MinorUnit::new(1000), Currency::USD),
+            money: money(1000, Currency::USD),
             ..Default::default()
         },
         response: Err(ErrorResponse::default()),
@@ -174,8 +179,8 @@ fn refund_router_data() -> RefundRouterData {
             refund_id: "test-refund".to_string(),
             connector_transaction_id: "test-pay-ref".to_string(),
             currency: Currency::USD,
-            payment_money: Money::from_minor_unit(MinorUnit::new(1000), Currency::USD),
-            refund_money: Money::from_minor_unit(MinorUnit::new(250), Currency::USD),
+            payment_money: money(1000, Currency::USD),
+            refund_money: money(250, Currency::USD),
             ..Default::default()
         },
         response: Err(ErrorResponse::default()),
