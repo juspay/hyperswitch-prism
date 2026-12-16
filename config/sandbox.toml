@@ -25,6 +25,9 @@ type = "grpc"
 host = "0.0.0.0"
 port = 8080
 
+[health]
+proxy_probe_url = "https://api.stripe.com/healthcheck"
+
 [proxy]
 idle_pool_connection_timeout = 90
 connector_request_timeout = 30
@@ -43,7 +46,7 @@ kgp.base_url = "https://api.omise.co/"
 kgp.secondary_base_url = "https://vault.omise.co/"
 payhere.base_url = "https://sandbox.payhere.lk"
 travelhub.base_url = "https://preprod.travel.worldline-solutions.com/travelhub"
-d24.base_url = "https://api-stg.directa24.com"
+eron.base_url = "https://api-stg.eroninternational.com"
 elavon_pg.base_url = "https://api.sandbox.elavonpayments.com"
 citigate.base_url = "https://gw-test.cgate.tech"
 paynearme.base_url = "https://api.paynearme-sandbox.com/json-api"
@@ -122,6 +125,7 @@ razorpay.base_url = "https://api.razorpay.com/"
 razorpayv2.base_url = "https://api.razorpay.com/"
 fiserv.base_url = "https://cert.api.fiservapps.com/"
 elavon.base_url = "https://api.demo.convergepay.com/VirtualMerchantDemo/"
+elavon.secondary_base_url = "https://uat.gw.fraud.eu.elavonaws.com"
 xendit.base_url = "https://api.xendit.co/"
 checkout.base_url = "https://{{optional_client_id}}api.sandbox.checkout.com"
 authorizedotnet.base_url = "https://apitest.authorize.net/xml/v1/request.api"

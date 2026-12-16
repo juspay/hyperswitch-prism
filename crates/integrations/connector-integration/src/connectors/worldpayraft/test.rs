@@ -1,5 +1,5 @@
 use common_enums::{AttemptStatus, CardType, Currency};
-use common_utils::types::{MinorUnit, Money, StringMajorUnitForConnector};
+use common_utils::types::{Money, StringMajorUnitForConnector};
 
 use super::transformers::{
     is_sync_debit, psync_recovered_status, sync_api_transaction_id, WorldpayraftRefundTraceNumbers,
@@ -37,9 +37,16 @@ fn reversal_amounts_preserve_partial_and_full_reversal_contracts() -> TestResult
         ),
         (200, None, serde_json::json!({"TransactionAmount": "2.00"})),
     ] {
-        let reversal = Money::from_minor_unit(MinorUnit::new(reversal), Currency::USD);
-        let original =
-            original.map(|amount| Money::from_minor_unit(MinorUnit::new(amount), Currency::USD));
+        let reversal = serde_json::from_value::<Money>(
+            serde_json::json!({"amount": reversal, "currency": "USD"}),
+        )?;
+        let original = original
+            .map(|amount| {
+                serde_json::from_value::<Money>(
+                    serde_json::json!({"amount": amount, "currency": "USD"}),
+                )
+            })
+            .transpose()?;
         let amounts = WorldpayraftReversalAmounts::new(
             &reversal,
             original.as_ref(),
@@ -54,19 +61,24 @@ fn reversal_amounts_preserve_partial_and_full_reversal_contracts() -> TestResult
 }
 
 #[test]
-fn reversal_amounts_reject_negative_amounts_and_mismatched_currency() {
-    let original = Money::from_minor_unit(MinorUnit::new(13800), Currency::USD);
-    for reversal in [
-        Money::from_minor_unit(MinorUnit::new(-10000), Currency::USD),
-        Money::from_minor_unit(MinorUnit::new(10000), Currency::EUR),
-    ] {
-        assert!(WorldpayraftReversalAmounts::new(
-            &reversal,
-            Some(&original),
-            &StringMajorUnitForConnector,
-        )
-        .is_err());
+fn reversal_amounts_reject_negative_amounts_and_mismatched_currency() -> TestResult {
+    let original =
+        serde_json::from_value::<Money>(serde_json::json!({"amount": 13800, "currency": "USD"}))?;
+    for (amount, currency) in [(-10000, Currency::USD), (10000, Currency::EUR)] {
+        let reversal = serde_json::from_value::<Money>(
+            serde_json::json!({"amount": amount, "currency": currency}),
+        )?;
+        check(
+            WorldpayraftReversalAmounts::new(
+                &reversal,
+                Some(&original),
+                &StringMajorUnitForConnector,
+            )
+            .is_err(),
+            "invalid reversal amount was accepted",
+        )?;
     }
+    Ok(())
 }
 
 #[test]

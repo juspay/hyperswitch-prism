@@ -260,6 +260,7 @@ impl
             Option<common_enums::CountryAlpha2>,
         ),
     ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let supplied_iso_code = supplied_iso_code.filter(|code| !code.peek().trim().is_empty());
         let code = match supplied_iso_code.as_ref() {
             Some(code) => Some(normalize_state_code_iso(code.clone(), country)?),
             None => name.as_ref().and_then(|name| {
