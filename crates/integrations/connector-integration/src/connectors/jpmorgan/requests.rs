@@ -292,6 +292,45 @@ pub struct JpmorganThreeDs {
         skip_serializing_if = "Option::is_none"
     )]
     pub three_ds_program_protocol: Option<String>,
+    #[serde(flatten)]
+    pub cartes_bancaires: Option<JpmorganCartesBancairesThreeDs>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JpmorganCartesBancairesThreeDs {
+    pub version2: JpmorganThreeDsVersion2,
+    pub authentication_value_calculation_method: &'static str,
+    #[serde(rename = "threeDSChallengeType")]
+    pub three_ds_challenge_type: JpmorganThreeDsChallengeType,
+    pub issuer_assigned_authentication_exemption_encoded: String,
+    pub three_domain_secure_authentication_method_code: JpmorganThreeDsAuthenticationMethod,
+    pub issuer_assigned_authentication_fraud_score: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum JpmorganThreeDsAuthenticationMethod {
+    Challenged,
+    Frictionless,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum JpmorganThreeDsChallengeType {
+    ChallengeRequested,
+    NoChallenge,
+}
+
+#[derive(Debug, Serialize)]
+pub struct JpmorganThreeDsVersion2 {
+    #[serde(rename = "threeDSTransactionStatus")]
+    pub status: common_enums::TransactionStatus,
+    #[serde(
+        rename = "threeDSTransactionStatusReasonCode",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reason: Option<String>,
 }
 
 /// ACH Bank Debit payment method structure for JPMorgan

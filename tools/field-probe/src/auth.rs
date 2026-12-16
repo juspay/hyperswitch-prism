@@ -867,6 +867,8 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             license: k(),
             merchant_id: k(),
             base_url: None,
+            stp_bank_id: Some(Secret::new("0000".to_string())),
+            stp_terminal_id: Some(Secret::new("001".to_string())),
         },
         ConnectorEnum::Payhound => ConnectorSpecificConfig::Payhound {
             api_key: k(),
@@ -901,7 +903,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             merchant_id: k(),
             base_url: None,
         },
-        ConnectorEnum::D24 => ConnectorSpecificConfig::D24 {
+        ConnectorEnum::Eron => ConnectorSpecificConfig::Eron {
             api_key: k(),
             key1: k(),
             api_secret: k(),
