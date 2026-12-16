@@ -9,7 +9,7 @@ use common_utils::{
     consts::NO_ERROR_MESSAGE,
     ext_traits::Encode,
     pii::SecretSerdeValue,
-    types::{MinorUnit, Money, StringMajorUnit},
+    types::{AmountConvertor, MinorUnit, Money, StringMajorUnit},
 };
 
 use domain_types::{
