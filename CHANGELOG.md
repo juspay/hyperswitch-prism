@@ -19,6 +19,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.16.1
+
+### Features
+
+- **connector:** Add worldpay raft stp terminal id & stp bank id field ([#3082](https://github.com/juspay/connector-service/pull/3082)) ([`f42f065`](https://github.com/juspay/connector-service/commit/f42f0658dbd2909d17b938c132d97c79baf44b02))
+
+### Bug Fixes
+
+- **connector:** Keep issuer data on Worldpay XML declines ([#3080](https://github.com/juspay/connector-service/pull/3080)) ([`923bcc6`](https://github.com/juspay/connector-service/commit/923bcc6c4f6754d6a72f6b7f2bd128db62c1b0e2))
+
+**Full Changelog:** [`2026.12.16.0...2026.12.16.1`](https://github.com/juspay/connector-service/compare/2026.12.16.0...2026.12.16.1)
+
+- - -
+
+## 2026.12.16.0
+
+### Features
+
+- **connector:**
+  - [Eron] support Chile bank transfer and stop writing raw payment_info into connector_metadata ([#3063](https://github.com/juspay/connector-service/pull/3063)) ([`b4bebb9`](https://github.com/juspay/connector-service/commit/b4bebb9319cbeb8f081c2793f5c1e47df8fe12bd))
+  - Add Eron payout connector with tes bank transfer rail ([#3050](https://github.com/juspay/connector-service/pull/3050)) ([`85ee62d`](https://github.com/juspay/connector-service/commit/85ee62d94019d7d55b0a0986ddd5b7af729f7b91))
+
+### Bug Fixes
+
+- **vault:** [Proxy] formUrl vault proxy injector version bump changes ([#3076](https://github.com/juspay/connector-service/pull/3076)) ([`fe262d4`](https://github.com/juspay/connector-service/commit/fe262d4a5f149e31673e5bac9be800a6bfef444a))
+
+**Full Changelog:** [`2026.12.15.1...2026.12.16.0`](https://github.com/juspay/connector-service/compare/2026.12.15.1...2026.12.16.0)
+
+- - -
+
+## 2026.12.15.1
+
+### Features
+
+- **payouts:** Add manual review status and webhook event ([#3074](https://github.com/juspay/connector-service/pull/3074)) ([`c6250cb`](https://github.com/juspay/connector-service/commit/c6250cb050d6956c5850660b6f488302d63dd8a2))
+
+### Bug Fixes
+
+- **connector:** [ADYEN] Add Expire Webhook Event ([#3073](https://github.com/juspay/connector-service/pull/3073)) ([`89ef47e`](https://github.com/juspay/connector-service/commit/89ef47e153e1438bbcd260856f91bd807b459973))
+
+### Refactors
+
+- **config:** Scope request overrides ([#3020](https://github.com/juspay/connector-service/pull/3020)) ([`6d65cb6`](https://github.com/juspay/connector-service/commit/6d65cb600b1c2a2367c31982f3e6bff495878945))
+
+### Testing
+
+- **e2e:** Expand shared card sandbox coverage ([#3077](https://github.com/juspay/connector-service/pull/3077)) ([`955b674`](https://github.com/juspay/connector-service/commit/955b67468be4b80be344edc114fa6864e096189a))
+
+**Full Changelog:** [`2026.12.15.0...2026.12.15.1`](https://github.com/juspay/connector-service/compare/2026.12.15.0...2026.12.15.1)
+
+- - -
+
+## 2026.12.15.0
+
+### Features
+
+- **payment_methods:** Pay vault-held Apple Pay and Google Pay through the vault proxy ([#3032](https://github.com/juspay/connector-service/pull/3032)) ([`dc1ece0`](https://github.com/juspay/connector-service/commit/dc1ece0583bca622666e504797cd9223b1166f34))
+
+### Bug Fixes
+
+- **connector:** [Fiservcommercehub, Worldpayxml] fall back to billing name for cardholder name ([#3046](https://github.com/juspay/connector-service/pull/3046)) ([`67c6d6c`](https://github.com/juspay/connector-service/commit/67c6d6c161fb169187a4af2527a9d919a0574987))
+
+**Full Changelog:** [`2026.12.14.1...2026.12.15.0`](https://github.com/juspay/connector-service/compare/2026.12.14.1...2026.12.15.0)
+
+- - -
+
 ## 2026.12.14.1
 
 ### Bug Fixes

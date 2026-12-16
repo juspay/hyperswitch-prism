@@ -179,6 +179,7 @@ impl crate::utils::ForeignFrom<common_enums::PayoutStatus>
             common_enums::PayoutStatus::RequiresVendorAccountCreation => {
                 Self::RequiresVendorAccountCreation
             }
+            common_enums::PayoutStatus::ManualReview => Self::ManualReview,
         }
     }
 }
@@ -682,6 +683,44 @@ impl ForeignTryFrom<grpc_api_types::payouts::TrustlyBankTransferPayout>
                 .bank_number
                 .map(|n| ::hyperswitch_masking::Secret::new(n.peek().to_string())),
             bank_country_code,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payouts::TesBankTransferPayout>
+    for payouts::payout_method_data::TesBankTransfer
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        tes: grpc_api_types::payouts::TesBankTransferPayout,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            bank_account_number: tes.bank_account_number.ok_or_else(|| {
+                error_stack::report!(IntegrationError::MissingRequiredField {
+                    field_name: "payout_method_data.tes.bank_account_number",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "TES requires a Chilean bank account number".into()
+                        ),
+                        ..Default::default()
+                    },
+                })
+            })?,
+            bank_code: tes.bank_code,
+            bank_account_type: tes
+                .bank_account_type
+                .map(common_enums::BankType::foreign_try_from)
+                .transpose()
+                .change_context(IntegrationError::InvalidDataFormat {
+                    field_name: "payout_method_data.tes.bank_account_type",
+                    context: IntegrationErrorContext {
+                        additional_context: Some("Invalid TES bank account type".into()),
+                        ..Default::default()
+                    },
+                })?,
+            account_holder_name: tes.account_holder_name,
+            tax_id: tes.tax_id,
         })
     }
 }
@@ -1372,6 +1411,11 @@ impl ForeignTryFrom<grpc_api_types::payouts::PayoutMethod>
                     payouts::payout_method_data::SepaBankTransfer::foreign_try_from(sepa)?,
                 )))
             }
+            grpc_api_types::payouts::payout_method::PayoutMethodData::Tes(tes) => {
+                Ok(Self::Bank(payouts::payout_method_data::Bank::Tes(
+                    payouts::payout_method_data::TesBankTransfer::foreign_try_from(tes)?,
+                )))
+            }
             grpc_api_types::payouts::payout_method::PayoutMethodData::Pix(pix) => {
                 Ok(Self::Bank(payouts::payout_method_data::Bank::Pix(
                     payouts::payout_method_data::PixBankTransfer::foreign_try_from(pix)?,
@@ -1552,6 +1596,9 @@ impl ForeignTryFrom<grpc_api_types::payouts::SourceBankData> for payouts::payout
             }
             grpc_api_types::payouts::source_bank_data::SourceBankData::Ted(ted) => Ok(Self::Ted(
                 payouts::payout_method_data::TedBankTransfer::foreign_try_from(ted)?,
+            )),
+            grpc_api_types::payouts::source_bank_data::SourceBankData::Tes(tes) => Ok(Self::Tes(
+                payouts::payout_method_data::TesBankTransfer::foreign_try_from(tes)?,
             )),
         }
     }

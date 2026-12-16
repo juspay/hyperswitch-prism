@@ -755,26 +755,16 @@ jobs:
           tool: nextest
           checksum: true
 
-      - name: Download Encrypted Connector Credentials from S3 and Decrypt
+      - name: Download connector test credentials
         if: ${{ env.RUN_TESTS == 'true' }}
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.CONNECTOR_CREDS_AWS_ACCESS_KEY_ID }}
-          AWS_REGION: ${{ secrets.CONNECTOR_CREDS_AWS_REGION }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.CONNECTOR_CREDS_AWS_SECRET_ACCESS_KEY }}
-          CONNECTOR_AUTH_PASSPHRASE: ${{ secrets.CONNECTOR_AUTH_PASSPHRASE }}
-          CONNECTOR_CREDS_S3_BUCKET_URI: ${{ secrets.CONNECTOR_CREDS_S3_BUCKET_URI}}
-          DESTINATION_FILE_NAME: "creds.json.gpg"
-          # Proto-native ConnectorSpecificConfig shape — the same file the
-          # connector-service report pipeline reads. Both consumers now expect
-          # it: the harness loader, and the grpc-server tests via
-          # credential_utils, which forward it as x-connector-config.
-          S3_SOURCE_FILE_NAME: "55605c10-0f34-45d7-b89e-482c6fc7a64f.json.gpg"
-        shell: bash
-        run: |
-          mkdir -p ".github/secrets" ".github/test"
-
-          aws s3 cp "${CONNECTOR_CREDS_S3_BUCKET_URI}/${S3_SOURCE_FILE_NAME}" ".github/secrets/${DESTINATION_FILE_NAME}"
-          gpg --quiet --batch --yes --decrypt --passphrase="${CONNECTOR_AUTH_PASSPHRASE}" --output ".github/test/creds.json" ".github/secrets/${DESTINATION_FILE_NAME}"
+        uses: $/.github/actions/download-connector-credentials
+        with:
+          aws-access-key-id: ${{ secrets.CONNECTOR_CREDS_AWS_ACCESS_KEY_ID }}
+          aws-region: ${{ secrets.CONNECTOR_CREDS_AWS_REGION }}
+          aws-secret-access-key: ${{ secrets.CONNECTOR_CREDS_AWS_SECRET_ACCESS_KEY }}
+          passphrase: ${{ secrets.CONNECTOR_AUTH_PASSPHRASE }}
+          bucket-uri: ${{ secrets.CONNECTOR_CREDS_S3_BUCKET_URI }}
+          destination: .github/test/creds.json
 
       - name: Set connector credentials path in environment
         if: ${{ env.RUN_TESTS == 'true' }}
@@ -1080,7 +1070,7 @@ jobs:
   sdk-test:
     name: SDK Tests (${{ matrix.name }})
     needs: [sdk-build]
-    if: needs.sdk-build.result == 'success'
+    if: ${{ !cancelled() && needs.sdk-build.result == 'success' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name != github.repository &&
@@ -1118,6 +1108,10 @@ jobs:
     env:
       RUSTFLAGS: "-D warnings"
       PROFILE: release-fast
+      RUN_LIVE_SDK_TESTS: >-
+        ${{ github.event_name != 'pull_request' ||
+            (github.event.pull_request.head.repo.full_name == github.repository &&
+             github.actor != 'dependabot[bot]') }}
 
     steps:
       - name: Checkout code
@@ -1195,19 +1189,27 @@ jobs:
           key: ${{ needs.sdk-build.outputs.cache-key }}
           fail-on-cache-miss: true
 
-      - name: Create connector credentials
-        shell: bash
-        env:
-          CONNECTOR_SPECIFIC_AUTH: ${{ secrets.CONNECTOR_SPECIFIC_AUTH }}
-        run: |
-          if [[ -n "${CONNECTOR_SPECIFIC_AUTH}" ]]; then
-            echo "${CONNECTOR_SPECIFIC_AUTH}" > creds.json
-            echo "Connector credentials created"
-          else
-            echo "No CONNECTOR_SPECIFIC_AUTH secret found, running in dry-run mode"
-          fi
+      - name: Set up mock connector credentials
+        if: matrix.name == 'Mock'
+        run: cp creds_dummy.json creds.json
+
+      - name: Download connector test credentials
+        if: matrix.name != 'Mock' && env.RUN_LIVE_SDK_TESTS == 'true'
+        uses: $/.github/actions/download-connector-credentials
+        with:
+          aws-access-key-id: ${{ secrets.CONNECTOR_CREDS_AWS_ACCESS_KEY_ID }}
+          aws-region: ${{ secrets.CONNECTOR_CREDS_AWS_REGION }}
+          aws-secret-access-key: ${{ secrets.CONNECTOR_CREDS_AWS_SECRET_ACCESS_KEY }}
+          passphrase: ${{ secrets.CONNECTOR_AUTH_PASSPHRASE }}
+          bucket-uri: ${{ secrets.CONNECTOR_CREDS_S3_BUCKET_URI }}
+          destination: creds.json
+
+      - name: Skip live SDK tests without access to connector credentials
+        if: matrix.name != 'Mock' && env.RUN_LIVE_SDK_TESTS == 'false'
+        run: echo 'Live SDK tests require connector credentials.'
 
       - name: Run ${{ matrix.name }} tests
+        if: matrix.name == 'Mock' || env.RUN_LIVE_SDK_TESTS == 'true'
         shell: bash
         run: ${{ matrix.run }}
 
