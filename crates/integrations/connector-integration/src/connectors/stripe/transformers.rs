@@ -51,7 +51,7 @@ use domain_types::{
     router_response_types::RedirectForm,
     utils::{
         get_unimplemented_payment_method_error_message, is_payment_failure,
-        MinorUnitInConnectorDecimals,
+        MinorUnitInIso4217Version,
     },
 };
 use error_stack::{report, ResultExt};
@@ -72,9 +72,10 @@ use crate::{
     },
 };
 
-/// Converts amounts between domain and Stripe, using Stripe's decimal digits for each currency
-pub const STRIPE_AMOUNT_CONVERTOR: MinorUnitInConnectorDecimals =
-    MinorUnitInConnectorDecimals::new(domain_types::connector_types::ConnectorEnum::Stripe);
+/// Converts amounts between domain and Stripe, which follows ISO 4217 before Amendment 155
+/// (https://docs.stripe.com/currencies#special-cases)
+pub const STRIPE_AMOUNT_CONVERTOR: MinorUnitInIso4217Version =
+    MinorUnitInIso4217Version::new(Some(common_enums::Iso4217Version::BeforeAmendment155));
 
 /// Converts a minor-unit amount in `currency` to the amount Stripe expects
 pub fn to_stripe(

@@ -26,13 +26,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::types::ResponseRouterData;
 
-/// Converts payout amounts to Stripe, using Stripe's decimal digits and whole-unit rules for each
-/// currency
-const STRIPE_PAYOUT_AMOUNT_CONVERTOR: domain_types::utils::MinorUnitInConnectorDecimals =
-    domain_types::utils::MinorUnitInConnectorDecimals::for_payouts(
-        domain_types::connector_types::ConnectorEnum::Stripe,
-    );
-
 // =============================================================================
 // AUTH
 // =============================================================================
@@ -136,17 +129,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         let request = &router_data.request;
-        let amount = domain_types::utils::convert_amount(&STRIPE_PAYOUT_AMOUNT_CONVERTOR, &{
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "Temporary payout currency contract: stripe-create; see PR #2642"
-            )]
-            let legacy_money = common_utils::types::Money::from_minor_unit(
-                request.money.amount(),
-                request.destination_currency,
-            );
-            legacy_money
-        })?;
+        let amount = domain_types::utils::convert_amount(
+            &crate::connectors::stripe::transformers::STRIPE_AMOUNT_CONVERTOR,
+            &{
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "Temporary payout currency contract: stripe-create; see PR #2642"
+                )]
+                let legacy_money = common_utils::types::Money::from_minor_unit(
+                    request.money.amount(),
+                    request.destination_currency,
+                );
+                legacy_money
+            },
+        )?;
         let currency = request.destination_currency;
 
         let destination = request
@@ -253,17 +249,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         let request = &router_data.request;
-        let amount = domain_types::utils::convert_amount(&STRIPE_PAYOUT_AMOUNT_CONVERTOR, &{
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "Temporary payout currency contract: stripe-transfer; see PR #2642"
-            )]
-            let legacy_money = common_utils::types::Money::from_minor_unit(
-                request.money.amount(),
-                request.destination_currency,
-            );
-            legacy_money
-        })?;
+        let amount = domain_types::utils::convert_amount(
+            &crate::connectors::stripe::transformers::STRIPE_AMOUNT_CONVERTOR,
+            &{
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "Temporary payout currency contract: stripe-transfer; see PR #2642"
+                )]
+                let legacy_money = common_utils::types::Money::from_minor_unit(
+                    request.money.amount(),
+                    request.destination_currency,
+                );
+                legacy_money
+            },
+        )?;
         let currency = request.destination_currency;
         Ok(Self { amount, currency })
     }

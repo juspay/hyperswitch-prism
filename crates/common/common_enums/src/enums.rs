@@ -9,6 +9,13 @@ pub enum CurrencyError {
     UnsupportedCurrency { currency: String },
 }
 
+/// A revision of the ISO 4217 minor-unit table that differs from the one core follows
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Iso4217Version {
+    /// The table before Amendment 155 (2013), which changed UGX from two decimals to zero
+    BeforeAmendment155,
+}
+
 /// The three-letter ISO 4217 currency code (e.g., "USD", "EUR") for the payment amount. This field is mandatory for creating a payment.
 #[allow(clippy::upper_case_acronyms)]
 #[derive(
@@ -1259,6 +1266,18 @@ impl Currency {
             Err(CurrencyError::UnsupportedCurrency {
                 currency: format!("{self:?}"),
             })
+        }
+    }
+
+    /// Digits after the decimal point in `version` of ISO 4217, or
+    /// `number_of_digits_after_decimal_point` when no version is given
+    pub fn number_of_digits_after_decimal_point_in(
+        self,
+        version: Option<Iso4217Version>,
+    ) -> Result<u8, CurrencyError> {
+        match (version, self) {
+            (Some(Iso4217Version::BeforeAmendment155), Self::UGX) => Ok(2),
+            _ => self.number_of_digits_after_decimal_point(),
         }
     }
 

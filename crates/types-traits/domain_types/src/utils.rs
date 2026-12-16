@@ -17,7 +17,6 @@ use serde_json::Value;
 use time::PrimitiveDateTime;
 
 use crate::{
-    connector_types::ConnectorEnum,
     errors::{self, ConnectorError, IntegrationError, IntegrationErrorContext, ParsingError},
     payment_method_data::{Card, PaymentMethodData, PaymentMethodDataTypes},
     router_data::ErrorResponse,
@@ -375,58 +374,15 @@ pub fn convert_back_amount_to_money<T>(
     amount_convertor.convert_back(amount, currency)
 }
 
-/// Digits after the decimal point that `connector` expects in minor-unit amounts of `currency`,
-/// which differs from `Currency::number_of_digits_after_decimal_point` only where the connector
-/// keeps its own representation (Stripe sends UGX with two decimals: 5 UGX is `500`)
-pub fn number_of_digits_after_decimal_point_for_connector(
-    currency: common_enums::Currency,
-    connector: ConnectorEnum,
-) -> core::result::Result<u8, common_enums::CurrencyError> {
-    match (connector, currency) {
-        (ConnectorEnum::Stripe, common_enums::Currency::UGX) => Ok(2),
-        _ => currency.number_of_digits_after_decimal_point(),
-    }
-}
-
-/// Whether `connector` accepts only whole units of `currency` (no fractional amount)
-pub fn is_whole_units_only_for_connector(
-    currency: common_enums::Currency,
-    connector: ConnectorEnum,
-    is_payout: bool,
-) -> bool {
-    match (connector, currency) {
-        (ConnectorEnum::Stripe, common_enums::Currency::UGX | common_enums::Currency::ISK) => true,
-        (ConnectorEnum::Stripe, common_enums::Currency::HUF | common_enums::Currency::TWD) => {
-            is_payout
-        }
-        _ => false,
-    }
-}
-
-/// Connector required amount in minor units, written with the connector's own decimal digits for
-/// the currency (`number_of_digits_after_decimal_point_for_connector`) and rejecting fractional
-/// amounts where the connector accepts only whole units
+/// Connector required amount in minor units, written with the decimal digits of an ISO 4217
+/// version (`Currency::number_of_digits_after_decimal_point_in`)
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MinorUnitInConnectorDecimals {
-    connector: ConnectorEnum,
-    is_payout: bool,
-}
+pub struct MinorUnitInIso4217Version(Option<common_enums::Iso4217Version>);
 
-impl MinorUnitInConnectorDecimals {
-    /// Convertor for payment amounts of `connector`
-    pub const fn new(connector: ConnectorEnum) -> Self {
-        Self {
-            connector,
-            is_payout: false,
-        }
-    }
-
-    /// Convertor for payout amounts of `connector`
-    pub const fn for_payouts(connector: ConnectorEnum) -> Self {
-        Self {
-            connector,
-            is_payout: true,
-        }
+impl MinorUnitInIso4217Version {
+    /// Convertor writing amounts with the decimal digits of `version`
+    pub const fn new(version: Option<common_enums::Iso4217Version>) -> Self {
+        Self(version)
     }
 
     /// Rewrites `amount` from `from_digits` to `to_digits` digits after the decimal point
@@ -464,15 +420,11 @@ impl MinorUnitInConnectorDecimals {
         currency: common_enums::Currency,
     ) -> core::result::Result<MinorUnit, error_stack::Report<common_utils::errors::ParsingError>>
     {
-        let (digits, connector_digits) = self.digits(currency)?;
-        if is_whole_units_only_for_connector(currency, self.connector, self.is_payout) {
-            // Dropping the decimals fails if there are any
-            Self::rescale(amount, digits, 0)?;
-        }
-        Self::rescale(amount, digits, connector_digits)
+        let (digits, version_digits) = self.digits(currency)?;
+        Self::rescale(amount, digits, version_digits)
     }
 
-    /// Our digits and the connector's digits for `currency`
+    /// Our digits and the version's digits for `currency`
     fn digits(
         &self,
         currency: common_enums::Currency,
@@ -485,13 +437,14 @@ impl MinorUnitInConnectorDecimals {
             currency
                 .number_of_digits_after_decimal_point()
                 .change_context(parsing_error())?,
-            number_of_digits_after_decimal_point_for_connector(currency, self.connector)
+            currency
+                .number_of_digits_after_decimal_point_in(self.0)
                 .change_context(parsing_error())?,
         ))
     }
 }
 
-impl AmountConvertor for MinorUnitInConnectorDecimals {
+impl AmountConvertor for MinorUnitInIso4217Version {
     type Output = MinorUnit;
 
     fn convert(
@@ -507,9 +460,9 @@ impl AmountConvertor for MinorUnitInConnectorDecimals {
         amount: MinorUnit,
         currency: common_enums::Currency,
     ) -> core::result::Result<Money, error_stack::Report<common_utils::errors::ParsingError>> {
-        let (digits, connector_digits) = self.digits(currency)?;
+        let (digits, version_digits) = self.digits(currency)?;
         Ok(Money::from_minor_unit(
-            Self::rescale(amount, connector_digits, digits)?,
+            Self::rescale(amount, version_digits, digits)?,
             currency,
         ))
     }
