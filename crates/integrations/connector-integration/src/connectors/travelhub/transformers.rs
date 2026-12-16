@@ -378,6 +378,7 @@ pub struct TravelhubGooglePayCard {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cryptogram: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "eci")]
     pub eci_indicator: Option<String>,
 }
 
@@ -428,12 +429,43 @@ pub struct TravelhubActionRedirect {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TravelhubCustomer {
+    pub customer_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<TravelhubDevice>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TravelhubDevice {
+    pub accept_header: String,
+    pub user_agent: String,
+    pub locale: String,
+    pub ip_address: Secret<String>,
+    pub timezone_offset_utc_minutes: i32,
+    pub browser_data: TravelhubBrowserData,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TravelhubBrowserData {
+    pub java_enabled: Option<bool>,
+    pub java_script_enabled: Option<bool>,
+    pub color_depth: Option<u8>,
+    pub screen_height: Option<String>,
+    pub screen_width: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TravelhubPaymentsRequest<T: PaymentMethodDataTypes> {
     pub merchant_id: String,
     pub order_id: String,
     pub amount: MinorUnit,
     pub currency: Currency,
     pub capture: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub customer: Option<TravelhubCustomer>,
     pub payment: TravelhubPayment<T>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action_redirect: Option<Vec<TravelhubActionRedirect>>,
@@ -774,30 +806,6 @@ impl<T: PaymentMethodDataTypes>
                     }
 
                     let google_pay = build_travelhub_google_pay(google_pay_data)?;
-                    if item.resource_common_data.auth_type
-                        == common_enums::AuthenticationType::ThreeDs
-                        && matches!(
-                            &google_pay.card.auth_method,
-                            TravelhubGooglePayAuthMethod::PanOnly
-                        )
-                    {
-                        return Err(IntegrationError::NotSupported {
-                            message: "Google Pay PAN_ONLY with auth_type THREE_DS".to_string(),
-                            connector: "travelhub",
-                            context: IntegrationErrorContext {
-                                suggested_action: Some(
-                                    "Send NO_THREE_DS for PAN_ONLY, or provide decrypted Google Pay data with a non-empty cryptogram for CRYPTOGRAM_3DS when using THREE_DS."
-                                        .to_string(),
-                                ),
-                                doc_url: None,
-                                additional_context: Some(
-                                    "A THREE_DS authorization requires wallet-provided CRYPTOGRAM_3DS authentication data; Travelhub cannot turn a PAN_ONLY credential into an authenticated wallet payment."
-                                        .to_string(),
-                                ),
-                            },
-                        }
-                        .into());
-                    }
 
                     TravelhubPayment {
                         payment_method: TravelhubPaymentMethod {
@@ -852,10 +860,89 @@ impl<T: PaymentMethodDataTypes>
             }
         };
 
-        let action_redirect = if payment
-            .payment_card
-            .as_ref()
-            .is_some_and(|card| card.authentication == Some(true))
+        let google_pay_pan_only = payment.google_pay.as_ref().is_some_and(|gpay| {
+            matches!(gpay.card.auth_method, TravelhubGooglePayAuthMethod::PanOnly)
+        });
+        let google_pay_three_ds = google_pay_pan_only
+            && item.resource_common_data.auth_type == common_enums::AuthenticationType::ThreeDs;
+        let customer = if payment.google_pay.is_some() {
+            let customer_id = item
+                .resource_common_data
+                .customer_id
+                .as_ref()
+                .map(|id| id.get_string_repr().to_string())
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(domain_types::utils::missing_field_err("customer.id"))?;
+            if customer_id.chars().count() > 15 {
+                return Err(IntegrationError::InvalidDataFormat {
+                    field_name: "customer.id",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "TravelHub Google Pay customerId must be at most 15 characters"
+                                .to_string(),
+                        ),
+                        ..Default::default()
+                    },
+                }
+                .into());
+            }
+            let device = if google_pay_pan_only {
+                if google_pay_three_ds && item.request.browser_info.is_none() {
+                    return Err(domain_types::utils::missing_field_err("browser_info")());
+                }
+                item.request
+                    .browser_info
+                    .as_ref()
+                    .map(|browser| {
+                        Ok::<_, error_stack::Report<IntegrationError>>(TravelhubDevice {
+                            accept_header: browser.accept_header.clone().ok_or_else(
+                                domain_types::utils::missing_field_err(
+                                    "browser_info.accept_header",
+                                ),
+                            )?,
+                            user_agent: browser.user_agent.clone().ok_or_else(
+                                domain_types::utils::missing_field_err("browser_info.user_agent"),
+                            )?,
+                            locale: browser.language.clone().ok_or_else(
+                                domain_types::utils::missing_field_err("browser_info.language"),
+                            )?,
+                            ip_address: Secret::new(
+                                browser
+                                    .ip_address
+                                    .ok_or_else(domain_types::utils::missing_field_err(
+                                        "browser_info.ip_address",
+                                    ))?
+                                    .to_string(),
+                            ),
+                            timezone_offset_utc_minutes: browser.time_zone.ok_or_else(
+                                domain_types::utils::missing_field_err("browser_info.time_zone"),
+                            )?,
+                            browser_data: TravelhubBrowserData {
+                                java_enabled: browser.java_enabled,
+                                java_script_enabled: browser.java_script_enabled,
+                                color_depth: browser.color_depth,
+                                screen_height: browser.screen_height.map(|value| value.to_string()),
+                                screen_width: browser.screen_width.map(|value| value.to_string()),
+                            },
+                        })
+                    })
+                    .transpose()?
+            } else {
+                None
+            };
+            Some(TravelhubCustomer {
+                customer_id,
+                device,
+            })
+        } else {
+            None
+        };
+
+        let action_redirect = if google_pay_three_ds
+            || payment
+                .payment_card
+                .as_ref()
+                .is_some_and(|card| card.authentication == Some(true))
         {
             let return_url = item
                 .request
@@ -895,6 +982,7 @@ impl<T: PaymentMethodDataTypes>
             capture: is_auto_capture,
             travel: build_travel_data(item.request.domain_data.as_ref()),
             action_redirect,
+            customer,
             payment,
         })
     }

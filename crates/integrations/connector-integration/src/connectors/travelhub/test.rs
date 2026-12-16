@@ -562,3 +562,181 @@ fn card_authorization_requires_billing_country() {
     data.resource_common_data.address = Default::default();
     assert!(request(data).is_err());
 }
+
+fn google_pay_data(cryptogram: Option<&str>) -> AuthorizeData {
+    use domain_types::payment_method_data::{
+        GooglePayDecryptedData, GooglePayPaymentMethodInfo, GooglePayWalletData,
+        GpayTokenizationData, WalletData,
+    };
+    let mut data = authorize_data();
+    data.resource_common_data.customer_id =
+        Some(serde_json::from_value(json!("customer-1")).unwrap());
+    data.request.browser_info = Some(
+        serde_json::from_value(json!({
+            "accept_header":"text/html", "user_agent":"test-browser", "language":"en-US",
+            "ip_address":"127.0.0.1", "time_zone":-330, "java_enabled":false,
+            "java_script_enabled":true, "color_depth":24, "screen_height":1080, "screen_width":1920
+        }))
+        .unwrap(),
+    );
+    data.request.payment_method_data =
+        PaymentMethodData::Wallet(WalletData::GooglePay(Box::new(GooglePayWalletData {
+            pm_type: "CARD".into(),
+            description: "test card".into(),
+            info: GooglePayPaymentMethodInfo {
+                card_network: "VISA".into(),
+                card_details: "1111".into(),
+                assurance_details: None,
+            },
+            tokenization_data: GpayTokenizationData::Decrypted(GooglePayDecryptedData {
+                application_primary_account_number: "4111111111111111".parse().unwrap(),
+                card_exp_month: Secret::new("12".into()),
+                card_exp_year: Secret::new("2030".into()),
+                cryptogram: cryptogram.map(|v| Secret::new(v.to_string())),
+                eci_indicator: Some("7".into()),
+            }),
+        })));
+    data
+}
+
+#[test]
+fn google_pay_pan_only_three_ds_sends_customer_device_and_redirects() {
+    let data = google_pay_data(None);
+    let payload = serde_json::to_value(request(data.clone()).unwrap()).unwrap();
+    assert_eq!(
+        payload.pointer("/payment/googlePay/card/authMethod"),
+        Some(&json!("PAN_ONLY"))
+    );
+    assert_eq!(
+        payload.pointer("/customer/customerId"),
+        Some(&json!("customer-1"))
+    );
+    assert_eq!(
+        payload.pointer("/customer/device/timezoneOffsetUtcMinutes"),
+        Some(&json!(-330))
+    );
+    assert_eq!(
+        payload.pointer("/customer/device/browserData/screenHeight"),
+        Some(&json!("1080"))
+    );
+    assert_eq!(
+        payload.pointer("/actionRedirect/0/value"),
+        Some(&json!("https://merchant.example/return"))
+    );
+    assert!(payload
+        .pointer("/payment/googlePay/card/cryptogram")
+        .is_none());
+    assert!(payload.pointer("/payment/googlePay/card/eci").is_none());
+    let response: TravelhubPaymentsResponse = serde_json::from_value(json!({"transactionId":"gpay-1","result":"REDIRECTED","redirect":{"url":"https://checkout.example/3ds"}})).unwrap();
+    let result = AuthorizeData::try_from(ResponseRouterData {
+        response,
+        router_data: data,
+        http_code: 200,
+    })
+    .unwrap();
+    assert_eq!(
+        result.resource_common_data.status,
+        AttemptStatus::AuthenticationPending
+    );
+    assert!(matches!(
+        result.response.unwrap(),
+        PaymentsResponseData::TransactionResponse {
+            redirection_data: Some(_),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn google_pay_cryptogram_uses_eci_and_skips_managed_three_ds() {
+    let mut data = google_pay_data(Some("test-cryptogram"));
+    data.request.browser_info = None;
+    data.request.router_return_url = None;
+    let payload = serde_json::to_value(request(data).unwrap()).unwrap();
+    assert_eq!(
+        payload.pointer("/payment/googlePay/card/authMethod"),
+        Some(&json!("CRYPTOGRAM_3DS"))
+    );
+    assert_eq!(
+        payload.pointer("/payment/googlePay/card/eci"),
+        Some(&json!("7"))
+    );
+    assert_eq!(
+        payload.pointer("/payment/googlePay/card/cryptogram"),
+        Some(&json!("test-cryptogram"))
+    );
+    assert!(payload
+        .pointer("/payment/googlePay/card/eciIndicator")
+        .is_none());
+    assert!(payload.get("actionRedirect").is_none());
+}
+
+#[test]
+fn google_pay_pan_only_validates_three_ds_inputs() {
+    let mut data = google_pay_data(None);
+    data.request.router_return_url = None;
+    assert!(request(data).is_err());
+    let mut data = google_pay_data(None);
+    data.request.browser_info = None;
+    assert!(request(data).is_err());
+    let mut data = google_pay_data(None);
+    data.resource_common_data.customer_id = None;
+    assert!(request(data).is_err());
+    let mut data = google_pay_data(None);
+    data.resource_common_data.auth_type = AuthenticationType::NoThreeDs;
+    data.request.browser_info = None;
+    data.request.router_return_url = None;
+    assert!(request(data).is_ok());
+}
+
+#[test]
+fn google_pay_approval_and_sync_preserve_capture_intent() {
+    use domain_types::connector_types::PaymentsSyncData;
+    for cryptogram in [None, Some("test-cryptogram")] {
+        for (capture, status) in [
+            (CaptureMethod::Automatic, AttemptStatus::Charged),
+            (CaptureMethod::Manual, AttemptStatus::Authorized),
+        ] {
+            let mut data = google_pay_data(cryptogram);
+            data.request.capture_method = Some(capture);
+            let money = data.request.money.clone();
+            let response: TravelhubPaymentsResponse =
+                serde_json::from_value(json!({"transactionId":"gpay-1","result":"APPROVED"}))
+                    .unwrap();
+            let authorized = AuthorizeData::try_from(ResponseRouterData {
+                response,
+                router_data: data,
+                http_code: 200,
+            })
+            .unwrap();
+            assert_eq!(authorized.resource_common_data.status, status);
+            let sync =
+                RouterDataV2::<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData> {
+                    flow: std::marker::PhantomData,
+                    resource_common_data: authorized.resource_common_data,
+                    connector_config: authorized.connector_config,
+                    request: PaymentsSyncData {
+                        money,
+                        capture_method: Some(capture),
+                        ..Default::default()
+                    },
+                    response: Err(ErrorResponse::default()),
+                };
+            let response: TravelhubPaymentsResponse =
+                serde_json::from_value(json!({"transactionId":"gpay-1","result":"APPROVED"}))
+                    .unwrap();
+            let synced = RouterDataV2::<
+                PSync,
+                PaymentFlowData,
+                PaymentsSyncData,
+                PaymentsResponseData,
+            >::try_from(ResponseRouterData {
+                response,
+                router_data: sync,
+                http_code: 200,
+            })
+            .unwrap();
+            assert_eq!(synced.resource_common_data.status, status);
+        }
+    }
+}
