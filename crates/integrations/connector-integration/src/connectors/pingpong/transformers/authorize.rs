@@ -337,11 +337,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
                     | WalletData::WeChatPayRedirect(_)
                     | WalletData::WeChatPayQr(_)
                     | WalletData::KakaoPayRedirect(_)
-                    | WalletData::Paypay(_)
-                    | WalletData::Naverpay(_)
-                    | WalletData::TruemoneyWallet(_)
+                    | WalletData::PaypayRedirect(_)
+                    | WalletData::NaverpayRedirect(_)
+                    | WalletData::TruemoneyWalletRedirect(_)
                     | WalletData::TruemoneyWalletQr(_)
-                    | WalletData::RabbitLinePay(_)
+                    | WalletData::RabbitLinePayRedirect(_)
                     | WalletData::RabbitLinePayQr(_)
             )
         );
@@ -578,11 +578,11 @@ fn wallet_type_string(
             payment_method_type::WECHAT_PAY
         }
         WalletData::KakaoPayRedirect(_) => payment_method_type::KAKAOPAY,
-        WalletData::Paypay(_) => payment_method_type::PAYPAY,
-        WalletData::Naverpay(_) => payment_method_type::NAVERPAY,
-        WalletData::TruemoneyWallet(_) => payment_method_type::TRUEMONEY_WALLET,
+        WalletData::PaypayRedirect(_) => payment_method_type::PAYPAY,
+        WalletData::NaverpayRedirect(_) => payment_method_type::NAVERPAY,
+        WalletData::TruemoneyWalletRedirect(_) => payment_method_type::TRUEMONEY_WALLET,
         WalletData::TruemoneyWalletQr(_) => payment_method_type::TRUEMONEY_WALLET,
-        WalletData::RabbitLinePay(_) => payment_method_type::RABBIT_LINE_PAY,
+        WalletData::RabbitLinePayRedirect(_) => payment_method_type::RABBIT_LINE_PAY,
         WalletData::RabbitLinePayQr(_) => payment_method_type::RABBIT_LINE_PAY,
         other => {
             return Err(error_stack::report!(IntegrationError::NotSupported {
@@ -844,8 +844,8 @@ pub(super) fn requested_wallet_action<T: PaymentMethodDataTypes>(
             Some(CustomerAction::Redirect)
         }
         PaymentMethodData::Wallet(WalletData::AliPayHkRedirect(_)) => Some(CustomerAction::Redirect),
-        PaymentMethodData::Wallet(WalletData::TruemoneyWallet(_)) => Some(CustomerAction::Redirect),
-        PaymentMethodData::Wallet(WalletData::RabbitLinePay(_)) => Some(CustomerAction::Redirect),
+        PaymentMethodData::Wallet(WalletData::TruemoneyWalletRedirect(_)) => Some(CustomerAction::Redirect),
+        PaymentMethodData::Wallet(WalletData::RabbitLinePayRedirect(_)) => Some(CustomerAction::Redirect),
         _ => None,
     }
 }

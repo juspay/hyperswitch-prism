@@ -263,7 +263,7 @@ mod authorize {
         .unwrap();
         for (wallet, expected) in [
             (
-                WalletData::RabbitLinePay(RabbitLinePayData {}),
+                WalletData::RabbitLinePayRedirect(RabbitLinePayData {}),
                 CustomerAction::Redirect,
             ),
             (
@@ -271,7 +271,7 @@ mod authorize {
                 CustomerAction::Qr,
             ),
             (
-                WalletData::TruemoneyWallet(TruemoneyWalletData {}),
+                WalletData::TruemoneyWalletRedirect(TruemoneyWalletData {}),
                 CustomerAction::Redirect,
             ),
             (
@@ -288,6 +288,49 @@ mod authorize {
             if expected == CustomerAction::Qr {
                 assert!(redirect.is_none());
                 assert_eq!(metadata.unwrap()["qr_code_data"], "test-only-wallet-qr");
+            } else {
+                let RedirectForm::Form { endpoint, .. } = *redirect.unwrap() else {
+                    panic!("expected redirect form");
+                };
+                assert_eq!(endpoint, "https://merchant.example/hosted-qr");
+                assert!(metadata.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn alipay_hk_variants_keep_the_requested_experience() {
+        use domain_types::payment_method_data::{
+            AliPayHkQr, AliPayHkRedirection, DefaultPCIHolder, PaymentMethodData, WalletData,
+        };
+        let response: PingpongUnifiedPayBizResponse = serde_json::from_value(serde_json::json!({
+            "status": "PROCESSING",
+            "action": {
+                "type": "QR_CODE",
+                "qrCode": "alipayhk://qr/test-only",
+                "paymentRedirectUrl": "https://merchant.example/hosted-qr"
+            }
+        }))
+        .unwrap();
+        for (wallet, expected) in [
+            (
+                WalletData::AliPayHkRedirect(AliPayHkRedirection {}),
+                CustomerAction::Redirect,
+            ),
+            (
+                WalletData::AliPayHkQr(Box::new(AliPayHkQr {})),
+                CustomerAction::Qr,
+            ),
+        ] {
+            let payment = PaymentMethodData::<DefaultPCIHolder>::Wallet(wallet);
+            let preferred = requested_wallet_action(&payment);
+            assert_eq!(preferred, Some(expected));
+            let (kind, redirect, metadata) =
+                build_next_action(&response, response.status, preferred).unwrap();
+            assert_eq!(kind, expected);
+            if expected == CustomerAction::Qr {
+                assert!(redirect.is_none());
+                assert_eq!(metadata.unwrap()["qr_code_data"], "alipayhk://qr/test-only");
             } else {
                 let RedirectForm::Form { endpoint, .. } = *redirect.unwrap() else {
                     panic!("expected redirect form");

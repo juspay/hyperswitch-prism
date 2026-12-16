@@ -247,10 +247,10 @@ fn fetch_payment_instrument<
             | WalletDataPaymentMethod::QwikcilverWalletDirect(_)
             | WalletDataPaymentMethod::Skrill(_)
             | WalletDataPaymentMethod::Neteller(_)
-            | WalletDataPaymentMethod::Paypay(_)
-            | WalletDataPaymentMethod::Naverpay(_)
-            | WalletDataPaymentMethod::TruemoneyWallet(_) | WalletDataPaymentMethod::TruemoneyWalletQr(_)
-            | WalletDataPaymentMethod::RabbitLinePay(_) | WalletDataPaymentMethod::RabbitLinePayQr(_) => {
+            | WalletDataPaymentMethod::PaypayRedirect(_)
+            | WalletDataPaymentMethod::NaverpayRedirect(_)
+            | WalletDataPaymentMethod::TruemoneyWalletRedirect(_) | WalletDataPaymentMethod::TruemoneyWalletQr(_)
+            | WalletDataPaymentMethod::RabbitLinePayRedirect(_) | WalletDataPaymentMethod::RabbitLinePayQr(_) => {
                 Err(error_stack::report!(IntegrationError::NotSupported {
                     message: utils::get_unimplemented_payment_method_error_message("worldpay"),
                     connector: "Worldpay",

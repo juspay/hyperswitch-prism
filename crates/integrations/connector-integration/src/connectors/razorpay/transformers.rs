@@ -353,11 +353,11 @@ impl TryFrom<&WalletData> for RazorpayWalletType {
             | WalletData::PayhereRedirect {}
             | WalletData::Skrill(_)
             | WalletData::Neteller(_)
-            | WalletData::Paypay(_)
-            | WalletData::Naverpay(_)
-            | WalletData::TruemoneyWallet(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
             | WalletData::TruemoneyWalletQr(_)
-            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayRedirect(_)
             | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 format!("Payment Method {wallet_data:?} not supported for Razorpay"),
                 Default::default(),

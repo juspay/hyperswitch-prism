@@ -168,11 +168,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
             | WalletData::Neteller(_)
-            | WalletData::Paypay(_)
-            | WalletData::Naverpay(_)
-            | WalletData::TruemoneyWallet(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
             | WalletData::TruemoneyWalletQr(_)
-            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayRedirect(_)
             | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 "Payment method".to_string(),
                 Default::default(),

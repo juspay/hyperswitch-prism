@@ -370,11 +370,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletDataPaymentMethod::QwikcilverWalletDirect(_)
                 | WalletDataPaymentMethod::Skrill(_)
                 | WalletDataPaymentMethod::Neteller(_)
-                | WalletDataPaymentMethod::Paypay(_)
-                | WalletDataPaymentMethod::Naverpay(_)
-                | WalletDataPaymentMethod::TruemoneyWallet(_)
+                | WalletDataPaymentMethod::PaypayRedirect(_)
+                | WalletDataPaymentMethod::NaverpayRedirect(_)
+                | WalletDataPaymentMethod::TruemoneyWalletRedirect(_)
                 | WalletDataPaymentMethod::TruemoneyWalletQr(_)
-                | WalletDataPaymentMethod::RabbitLinePay(_)
+                | WalletDataPaymentMethod::RabbitLinePayRedirect(_)
                 | WalletDataPaymentMethod::RabbitLinePayQr(_) => {
                     Err(IntegrationError::NotImplemented(
                         utils::get_unimplemented_payment_method_error_message("novalnet"),
@@ -1096,11 +1096,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletDataPaymentMethod::QwikcilverWalletDirect(_)
                 | WalletDataPaymentMethod::Skrill(_)
                 | WalletDataPaymentMethod::Neteller(_)
-                | WalletDataPaymentMethod::Paypay(_)
-                | WalletDataPaymentMethod::Naverpay(_)
-                | WalletDataPaymentMethod::TruemoneyWallet(_)
+                | WalletDataPaymentMethod::PaypayRedirect(_)
+                | WalletDataPaymentMethod::NaverpayRedirect(_)
+                | WalletDataPaymentMethod::TruemoneyWalletRedirect(_)
                 | WalletDataPaymentMethod::TruemoneyWalletQr(_)
-                | WalletDataPaymentMethod::RabbitLinePay(_)
+                | WalletDataPaymentMethod::RabbitLinePayRedirect(_)
                 | WalletDataPaymentMethod::RabbitLinePayQr(_) => {
                     Err(IntegrationError::NotImplemented(
                         utils::get_unimplemented_payment_method_error_message("novalnet"),

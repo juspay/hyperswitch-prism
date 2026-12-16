@@ -2220,6 +2220,11 @@ impl<
                         payment_method_data::AliPayHkRedirection {},
                     )),
                 ),
+                grpc_api_types::payments::payment_method::PaymentMethod::AliPayHkQr(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::AliPayHkQr(Box::new(
+                        payment_method_data::AliPayHkQr {},
+                    ))),
+                ),
                 grpc_api_types::payments::payment_method::PaymentMethod::GcashRedirect(_) => Ok(
                     Self::Wallet(payment_method_data::WalletData::GcashRedirect(
                         payment_method_data::GcashRedirection {},
@@ -2546,22 +2551,22 @@ impl<
                     )),
                 ),
                 grpc_api_types::payments::payment_method::PaymentMethod::PaypayRedirect(_) => Ok(
-                    Self::Wallet(payment_method_data::WalletData::Paypay(
+                    Self::Wallet(payment_method_data::WalletData::PaypayRedirect(
                         payment_method_data::PaypayData {},
                     )),
                 ),
                 grpc_api_types::payments::payment_method::PaymentMethod::NaverpayRedirect(_) => Ok(
-                    Self::Wallet(payment_method_data::WalletData::Naverpay(
+                    Self::Wallet(payment_method_data::WalletData::NaverpayRedirect(
                         payment_method_data::NaverpayData {},
                     )),
                 ),
                 grpc_api_types::payments::payment_method::PaymentMethod::TruemoneyWalletRedirect(_) => Ok(
-                    Self::Wallet(payment_method_data::WalletData::TruemoneyWallet(
+                    Self::Wallet(payment_method_data::WalletData::TruemoneyWalletRedirect(
                         payment_method_data::TruemoneyWalletData {},
                     )),
                 ),
                 grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayRedirect(_) => Ok(
-                    Self::Wallet(payment_method_data::WalletData::RabbitLinePay(
+                    Self::Wallet(payment_method_data::WalletData::RabbitLinePayRedirect(
                         payment_method_data::RabbitLinePayData {},
                     )),
                 ),
@@ -3879,6 +3884,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::BluecodeRedirect(_) => Ok(Some(PaymentMethodType::Bluecode)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PazeSdk(_) => Ok(Some(PaymentMethodType::Paze)),
                 grpc_api_types::payments::payment_method::PaymentMethod::AliPayHkRedirect(_) => Ok(Some(PaymentMethodType::AliPayHk)),
+                grpc_api_types::payments::payment_method::PaymentMethod::AliPayHkQr(_) => Ok(Some(PaymentMethodType::AliPayHk)),
                 grpc_api_types::payments::payment_method::PaymentMethod::DanaRedirect(_) => Ok(Some(PaymentMethodType::Dana)),
                 grpc_api_types::payments::payment_method::PaymentMethod::GcashRedirect(_) => Ok(Some(PaymentMethodType::Gcash)),
                 grpc_api_types::payments::payment_method::PaymentMethod::GrabpayRedirect(_) => Ok(Some(PaymentMethodType::Grabpay)),
@@ -9035,6 +9041,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::AliPayHkRedirect(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::AliPayHkQr(_)),
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
@@ -15947,6 +15957,7 @@ pub enum PaymentMethodDataType {
     AliPayQr,
     AliPayRedirect,
     AliPayHkRedirect,
+    AliPayHkQr,
     AmazonPayRedirect,
     MomoRedirect,
     KakaoPayRedirect,
@@ -16074,10 +16085,10 @@ pub enum PaymentMethodDataType {
     QwikcilverWalletDirect,
     Skrill,
     Neteller,
-    Paypay,
-    Naverpay,
-    TruemoneyWallet,
-    RabbitLinePay,
+    PaypayRedirect,
+    NaverpayRedirect,
+    TruemoneyWalletRedirect,
+    RabbitLinePayRedirect,
     TruemoneyWalletQr,
     RabbitLinePayQr,
     CardWithNoCvc,
@@ -24083,7 +24094,7 @@ mod wallet_qr_variants_tests {
                 ProtoWallet::TruemoneyWalletRedirect(
                     grpc_api_types::payments::TruemoneyRedirectWallet {},
                 ),
-                PaymentMethodDataType::TruemoneyWallet,
+                PaymentMethodDataType::TruemoneyWalletRedirect,
                 PaymentMethodType::TruemoneyWallet,
             ),
             (
@@ -24095,13 +24106,23 @@ mod wallet_qr_variants_tests {
                 ProtoWallet::RabbitLinePayRedirect(
                     grpc_api_types::payments::RabbitLinePayRedirectWallet {},
                 ),
-                PaymentMethodDataType::RabbitLinePay,
+                PaymentMethodDataType::RabbitLinePayRedirect,
                 PaymentMethodType::RabbitLinePay,
             ),
             (
                 ProtoWallet::RabbitLinePayQr(grpc_api_types::payments::RabbitLinePayQrWallet {}),
                 PaymentMethodDataType::RabbitLinePayQr,
                 PaymentMethodType::RabbitLinePay,
+            ),
+            (
+                ProtoWallet::AliPayHkRedirect(grpc_api_types::payments::AliPayHkRedirectWallet {}),
+                PaymentMethodDataType::AliPayHkRedirect,
+                PaymentMethodType::AliPayHk,
+            ),
+            (
+                ProtoWallet::AliPayHkQr(grpc_api_types::payments::AliPayHkQrWallet {}),
+                PaymentMethodDataType::AliPayHkQr,
+                PaymentMethodType::AliPayHk,
             ),
         ] {
             let proto = ProtoMethod {

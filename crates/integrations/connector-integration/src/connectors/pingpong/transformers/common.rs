@@ -402,6 +402,8 @@ pub(crate) mod payment_method_type {
     pub(crate) const SCHEME: &str = "scheme";
     /// Alipay CN.
     pub(crate) const ALIPAY: &str = "Alipay";
+    /// Alipay HK.
+    pub(crate) const ALIPAY_HK: &str = "AlipayHK";
     /// WeChat Pay.
     pub(crate) const WECHAT_PAY: &str = "WeChat Pay";
     /// Rabbit LINE Pay (TH).

@@ -166,11 +166,11 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
             | WalletData::Neteller(_)
-            | WalletData::Paypay(_)
-            | WalletData::Naverpay(_)
-            | WalletData::TruemoneyWallet(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
             | WalletData::TruemoneyWalletQr(_)
-            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayRedirect(_)
             | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
@@ -391,11 +391,11 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
             | WalletData::Neteller(_)
-            | WalletData::Paypay(_)
-            | WalletData::Naverpay(_)
-            | WalletData::TruemoneyWallet(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
             | WalletData::TruemoneyWalletQr(_)
-            | WalletData::RabbitLinePay(_)
+            | WalletData::RabbitLinePayRedirect(_)
             | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),

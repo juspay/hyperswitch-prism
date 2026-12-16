@@ -1062,13 +1062,13 @@ pub enum WalletData {
     /// Neteller redirect wallet — consumer email is sourced from billing details.
     Neteller(NetellerData),
     /// PayPay redirect wallet — Japanese QR/redirect wallet.
-    Paypay(PaypayData),
+    PaypayRedirect(PaypayData),
     /// Naver Pay redirect wallet — Korean wallet.
-    Naverpay(NaverpayData),
+    NaverpayRedirect(NaverpayData),
     /// TrueMoney Wallet redirect wallet — Thai wallet.
-    TruemoneyWallet(TruemoneyWalletData),
+    TruemoneyWalletRedirect(TruemoneyWalletData),
     /// Rabbit LINE Pay redirect wallet — Thai wallet.
-    RabbitLinePay(RabbitLinePayData),
+    RabbitLinePayRedirect(RabbitLinePayData),
     /// TrueMoney Wallet merchant-displayed QR wallet — Thai wallet.
     TruemoneyWalletQr(TruemoneyWalletQrData),
     /// Rabbit LINE Pay merchant-displayed QR wallet — Thai wallet.
