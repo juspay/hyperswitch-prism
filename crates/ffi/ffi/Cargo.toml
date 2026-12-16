@@ -39,10 +39,6 @@ thiserror = { workspace = true }
 base64 = "0.22"
 tokio = { version = "1", features = ["full"] }
 
-[build-dependencies]
-prost-build = { workspace = true }
-uniffi = { version = "0.29", features = ["build"], optional = true }
-
 [features]
 default = ["uniffi"]
 uniffi = ["dep:uniffi"]
