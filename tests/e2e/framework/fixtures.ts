@@ -84,16 +84,19 @@ const fixtures = base.extend<
         throw new Error("Scenario exclusions require a reason");
       }
       base.skip(!!exclusion, exclusion?.reason);
-      base.skip(
-        !!scenario.requirements.frictionlessThreeDs &&
-          !connector.threeDsFrictionlessCard,
-        "This sandbox has no validated frictionless 3DS test card and authentication evidence",
-      );
-      base.skip(
-        !!scenario.requirements.signedPaymentWebhook &&
-          !connector.webhookReplay,
-        "This connector has no certified signing and event profile for payment webhook replay",
-      );
+      if (
+        scenario.requirements.frictionlessThreeDs &&
+        !connector.threeDsFrictionlessCard
+      ) {
+        throw new Error(
+          `${connector.id}/${scenario.id} requires a frictionless 3DS sandbox card. Configure threeDsFrictionlessCard or explicitly exclude the scenario with a reason.`,
+        );
+      }
+      if (scenario.requirements.signedPaymentWebhook && !connector.webhookReplay) {
+        throw new Error(
+          `${connector.id}/${scenario.id} requires a signed webhook replay profile. Configure webhookReplay or explicitly exclude the scenario with a reason.`,
+        );
+      }
       info.annotations.push({
         type: "Target mode",
         description: process.env.E2E_TARGET_MODE ?? "Target mode not reported",
@@ -178,11 +181,14 @@ const fixtures = base.extend<
         () => _connectorEnvironment.merchant(_hs),
       );
       assertConnectorAccountSupportsScenario(connector, scenario);
-      base.skip(
-        !!scenario.requirements.signedPaymentWebhook &&
-          !merchant.webhookSigningSecret,
-        "Signed webhook replay on this HS target requires a sandbox webhook signing key",
-      );
+      if (
+        scenario.requirements.signedPaymentWebhook &&
+        !merchant.webhookSigningSecret
+      ) {
+        throw new Error(
+          `${connector.id}/${scenario.id} requires a sandbox webhook signing key in the connector credentials for this HS target.`,
+        );
+      }
       await use(merchant);
     },
     { auto: true },

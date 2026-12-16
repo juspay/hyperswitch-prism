@@ -1233,3 +1233,11 @@ connector_base_url = "https://test.paydollar.com/b2cDemo"
 [[overrides]]
 _context_ = { connector = "asiapay", environment = "production" }
 connector_base_url = "https://www.paydollar.com/b2c2"
+
+[[overrides]]
+_context_ = { connector = "eron", environment = "development" }
+connector_base_url = "https://api-stg.eroninternational.com"
+
+[[overrides]]
+_context_ = { connector = "eron", environment = "sandbox" }
+connector_base_url = "https://api-stg.eroninternational.com"

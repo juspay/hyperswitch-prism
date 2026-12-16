@@ -266,6 +266,7 @@ pub enum AuthenticatorConnectorEnum {
 pub enum PayoutConnectorEnum {
     Checkout,
     Nuvei,
+    Eron,
     Loonio,
     Paypal,
     Itaubank,
@@ -287,6 +288,7 @@ impl TryFrom<ConnectorEnum> for PayoutConnectorEnum {
 
     fn try_from(value: ConnectorEnum) -> Result<Self, Self::Error> {
         match value {
+            ConnectorEnum::Eron => Ok(Self::Eron),
             ConnectorEnum::Nuvei => Ok(Self::Nuvei),
             ConnectorEnum::Checkout => Ok(Self::Checkout),
             ConnectorEnum::Loonio => Ok(Self::Loonio),
@@ -334,6 +336,7 @@ impl ForeignTryFrom<AuthType> for PayoutConnectorEnum {
 
     fn foreign_try_from(config: AuthType) -> Result<Self, error_stack::Report<Self::Error>> {
         match config {
+            AuthType::Eron(_) => Ok(Self::Eron),
             AuthType::Nuvei(_) => Ok(Self::Nuvei),
             AuthType::Checkout(_) => Ok(Self::Checkout),
             AuthType::Paypal(_) => Ok(Self::Paypal),
@@ -3416,6 +3419,7 @@ pub enum EventType {
     PayoutCreated,
     PayoutExpired,
     PayoutReversed,
+    PayoutReviewRequired,
 
     // Recovery events
     RecoveryPaymentFailure,
@@ -3502,6 +3506,7 @@ impl EventType {
                 | Self::PayoutCreated
                 | Self::PayoutExpired
                 | Self::PayoutReversed
+                | Self::PayoutReviewRequired
         )
     }
 
@@ -3638,6 +3643,9 @@ impl ForeignTryFrom<grpc_api_types::payments::WebhookEventType> for EventType {
             grpc_api_types::payments::WebhookEventType::PayoutCreated => Ok(Self::PayoutCreated),
             grpc_api_types::payments::WebhookEventType::PayoutExpired => Ok(Self::PayoutExpired),
             grpc_api_types::payments::WebhookEventType::PayoutReversed => Ok(Self::PayoutReversed),
+            grpc_api_types::payments::WebhookEventType::PayoutReviewRequired => {
+                Ok(Self::PayoutReviewRequired)
+            }
             grpc_api_types::payments::WebhookEventType::RecoveryPaymentFailure => {
                 Ok(Self::RecoveryPaymentFailure)
             }
@@ -3712,6 +3720,7 @@ impl ForeignTryFrom<EventType> for grpc_api_types::payments::WebhookEventType {
             EventType::PayoutCreated => Ok(Self::PayoutCreated),
             EventType::PayoutExpired => Ok(Self::PayoutExpired),
             EventType::PayoutReversed => Ok(Self::PayoutReversed),
+            EventType::PayoutReviewRequired => Ok(Self::PayoutReviewRequired),
             EventType::RecoveryPaymentFailure => Ok(Self::RecoveryPaymentFailure),
             EventType::RecoveryPaymentSuccess => Ok(Self::RecoveryPaymentSuccess),
             EventType::RecoveryPaymentPending => Ok(Self::RecoveryPaymentPending),

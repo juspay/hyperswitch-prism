@@ -123,11 +123,11 @@ macros::macro_connector_implementation!(
     http_method: Post, generic_type: T, [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
         fn get_headers(&self, req: &RouterDataV2<PayoutTransfer, PayoutFlowData, PayoutTransferRequest<T>, PayoutTransferResponse>) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            // A missing merchant_payout_id makes extract_connector_request_reference_id default
+            // A missing merchant_request_id makes extract_connector_request_reference_id default
             // to "", which would send an empty Cko-Idempotency-Key and `reference` — retries on
             // this flow move money, so an empty reference must never reach the wire.
             if req.resource_common_data.connector_request_reference_id.is_empty() {
-                return Err(domain_types::utils::missing_field_err("merchant_payout_id")());
+                return Err(domain_types::utils::missing_field_err("merchant_request_id")());
             }
             let mut headers = self.get_auth_header(&req.connector_config)?;
             headers.push((CHECKOUT_IDEMPOTENCY_KEY_HEADER.into(), req.resource_common_data.connector_request_reference_id.clone().into()));
