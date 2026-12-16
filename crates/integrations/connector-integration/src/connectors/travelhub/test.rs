@@ -543,3 +543,265 @@ fn business_failure_preserves_gateway_messages_and_falls_back_to_result() {
         );
     }
 }
+
+type RepeatData = RouterDataV2<
+    domain_types::connector_flow::RepeatPayment,
+    PaymentFlowData,
+    domain_types::connector_types::RepeatPaymentData<DefaultPCIHolder>,
+    PaymentsResponseData,
+>;
+fn repeat_data() -> RepeatData {
+    use domain_types::connector_types::{
+        ConnectorMandateReferenceId, MandateReferenceId, RepeatPaymentData,
+    };
+    use domain_types::payment_address::{Address, AddressDetails, PaymentAddress};
+    let auth = authorize_data();
+    let mut data = RepeatData {
+        flow: std::marker::PhantomData,
+        connector_config: auth.connector_config,
+        resource_common_data: auth.resource_common_data,
+        response: Err(ErrorResponse::default()),
+        request: RepeatPaymentData {
+            mandate_reference: MandateReferenceId::ConnectorMandateId(
+                ConnectorMandateReferenceId::new(
+                    Some("stored-token".into()),
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some("scheme-initial".into()),
+                    None,
+                ),
+            ),
+            money: auth.request.money,
+            currency: auth.request.currency,
+            merchant_order_id: Default::default(),
+            metadata: Default::default(),
+            webhook_url: Default::default(),
+            integrity_object: Default::default(),
+            integrity_specifications: Default::default(),
+            capture_method: Default::default(),
+            browser_info: Default::default(),
+            email: Default::default(),
+            customer_document_details: Default::default(),
+            payment_method_type: Default::default(),
+            connector_feature_data: Default::default(),
+            off_session: Default::default(),
+            router_return_url: Default::default(),
+            complete_authorize_url: Default::default(),
+            split_payments: Default::default(),
+            split_settlement: Default::default(),
+            recurring_mandate_payment_data: Default::default(),
+            shipping_cost: Default::default(),
+            payment_channel: Default::default(),
+            mit_category: Default::default(),
+            enable_partial_authorization: Default::default(),
+            billing_descriptor: Default::default(),
+            payment_method_data: PaymentMethodData::MandatePayment,
+            authentication_data: Default::default(),
+            locale: Default::default(),
+            connector_testing_data: Default::default(),
+            merchant_account_id: Default::default(),
+            merchant_configured_currency: Default::default(),
+            additional_payment_data: Default::default(),
+            partner_merchant_identifier_details: Default::default(),
+            is_account_funding_transaction: Default::default(),
+            recipient_details: Default::default(),
+            sender_details: Default::default(),
+            purpose_of_payment: Default::default(),
+            additional_connector_details: Default::default(),
+            customer: Default::default(),
+            currency_conversion_data: Default::default(),
+        },
+    };
+    data.resource_common_data.address = PaymentAddress::new(
+        None,
+        Some(Address {
+            address: Some(AddressDetails {
+                country: Some(common_enums::CountryAlpha2::IN),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        None,
+        None,
+    );
+    data
+}
+
+#[test]
+fn paid_card_registration_requests_tokenization_only_when_requested() {
+    let ordinary = serde_json::to_value(request(authorize_data()).unwrap()).unwrap();
+    assert!(ordinary.get("tokenize").is_none());
+    let mut data = authorize_data();
+    data.request.setup_future_usage = Some(common_enums::FutureUsage::OffSession);
+    let value = serde_json::to_value(request(data).unwrap()).unwrap();
+    assert_eq!(value.get("tokenize"), Some(&json!(true)));
+    assert_eq!(
+        value.get("unscheduledCardOnFileRequestor"),
+        Some(&json!("cardholderInitiated"))
+    );
+    assert_eq!(
+        value.get("unscheduledCardOnFileSequenceIndicator"),
+        Some(&json!("first"))
+    );
+}
+
+#[test]
+fn zero_value_and_scheduled_registration_are_not_enabled() {
+    let mut data = authorize_data();
+    data.request.setup_future_usage = Some(common_enums::FutureUsage::OffSession);
+    data.request.money = serde_json::from_value(json!({"amount":0,"currency":"BRL"})).unwrap();
+    assert!(request(data).is_err());
+    let mut data = authorize_data();
+    data.request.setup_future_usage = Some(common_enums::FutureUsage::OffSession);
+    data.request.mit_category = Some(common_enums::MitCategory::Recurring);
+    assert!(request(data).is_err());
+}
+
+#[test]
+fn registration_returns_token_and_original_scheme_reference() {
+    let result = AuthorizeData::try_from(ResponseRouterData {
+        response: serde_json::from_value::<TravelhubPaymentsResponse>(json!({"result":"APPROVED", "transactionId":"initial", "token":"stored-token", "schemeTransactionId":"scheme-initial"})).unwrap(),
+        router_data: authorize_data(), http_code: 200,
+    }).unwrap();
+    let response = result.response.unwrap();
+    assert!(
+        matches!(&response, PaymentsResponseData::TransactionResponse { .. }),
+        "expected a transaction response"
+    );
+    let PaymentsResponseData::TransactionResponse {
+        mandate_reference,
+        network_txn_id,
+        ..
+    } = response
+    else {
+        return;
+    };
+    assert_eq!(
+        mandate_reference.unwrap().connector_mandate_id.as_deref(),
+        Some("stored-token")
+    );
+    assert_eq!(network_txn_id.as_deref(), Some("scheme-initial"));
+}
+
+#[test]
+fn repeat_payment_sends_token_and_initial_scheme_id_without_card_or_three_ds() {
+    use super::transformers::TravelhubRepeatPaymentRequest;
+    for (capture_method, capture) in [
+        (None, true),
+        (Some(CaptureMethod::Automatic), true),
+        (Some(CaptureMethod::Manual), false),
+    ] {
+        let mut data = repeat_data();
+        data.request.capture_method = capture_method;
+        let payload =
+            serde_json::to_value(TravelhubRepeatPaymentRequest::try_from(&data).unwrap()).unwrap();
+        assert_eq!(payload.get("token"), Some(&json!("stored-token")));
+        assert_eq!(
+            payload.get("schemeTransactionId"),
+            Some(&json!("scheme-initial"))
+        );
+        assert_eq!(
+            payload.get("unscheduledCardOnFileRequestor"),
+            Some(&json!("merchantInitiated"))
+        );
+        assert_eq!(
+            payload.get("unscheduledCardOnFileSequenceIndicator"),
+            Some(&json!("subsequent"))
+        );
+        assert_eq!(payload.get("capture"), Some(&json!(capture)));
+        assert_eq!(payload.get("countryCode"), Some(&json!("IN")));
+        assert!(payload.get("payment").is_none());
+        assert!(payload.get("actionRedirect").is_none());
+    }
+}
+
+#[test]
+fn repeat_payment_rejects_missing_references_country_and_scheduled_categories() {
+    use super::transformers::TravelhubRepeatPaymentRequest;
+    use domain_types::connector_types::{ConnectorMandateReferenceId, MandateReferenceId};
+    for (token, scheme) in [
+        (None, Some("scheme")),
+        (Some("token"), None),
+        (Some(" "), Some("scheme")),
+    ] {
+        let mut data = repeat_data();
+        data.request.mandate_reference =
+            MandateReferenceId::ConnectorMandateId(ConnectorMandateReferenceId::new(
+                token.map(str::to_owned),
+                None,
+                None,
+                None,
+                None,
+                scheme.map(str::to_owned),
+                None,
+            ));
+        assert!(TravelhubRepeatPaymentRequest::try_from(&data).is_err());
+    }
+    let mut data = repeat_data();
+    data.resource_common_data.address = Default::default();
+    assert!(TravelhubRepeatPaymentRequest::try_from(&data).is_err());
+    let mut data = repeat_data();
+    data.request.mit_category = Some(common_enums::MitCategory::Subscription);
+    assert!(TravelhubRepeatPaymentRequest::try_from(&data).is_err());
+}
+
+#[test]
+fn repeat_payment_maps_approved_and_declined_responses() {
+    for (result, success) in [("APPROVED", true), ("DECLINED", false)] {
+        let data = RepeatData::try_from(ResponseRouterData {
+            response: serde_json::from_value::<TravelhubPaymentsResponse>(json!({"result":result,"transactionId":"repeat-1","messages":{"code":"1010","description":"gateway message"}})).unwrap(),
+            router_data: repeat_data(), http_code: 200,
+        }).unwrap();
+        assert_eq!(data.response.is_ok(), success);
+        if success {
+            assert_eq!(data.resource_common_data.status, AttemptStatus::Charged);
+        } else {
+            assert_eq!(data.response.unwrap_err().code, "1010");
+        }
+    }
+}
+
+#[test]
+fn sync_preserves_mandate_token_after_redirect_completion() {
+    type SyncData = RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>;
+    let initial = authorize_data();
+    let data = SyncData {
+        flow: std::marker::PhantomData,
+        resource_common_data: initial.resource_common_data,
+        connector_config: initial.connector_config,
+        request: PaymentsSyncData {
+            money: initial.request.money,
+            ..Default::default()
+        },
+        response: Err(ErrorResponse::default()),
+    };
+    let converted = SyncData::try_from(ResponseRouterData {
+        response: serde_json::from_value::<TravelhubPaymentsResponse>(json!({"result":"APPROVED","token":"stored-token","schemeTransactionId":"scheme-initial"})).unwrap(),
+        router_data: data, http_code: 200,
+    }).unwrap();
+    assert!(matches!(
+        converted.response,
+        Ok(PaymentsResponseData::TransactionResponse {
+            mandate_reference: Some(_),
+            network_txn_id: Some(_),
+            ..
+        })
+    ));
+}
+
+#[test]
+fn wallet_mandates_are_rejected() {
+    use domain_types::payment_method_data::WalletData;
+    let wallet = PaymentMethodData::Wallet(WalletData::GooglePayRedirect(Box::new(
+        domain_types::payment_method_data::GooglePayRedirectData {},
+    )));
+    let mut initial = authorize_data();
+    initial.request.setup_future_usage = Some(common_enums::FutureUsage::OffSession);
+    initial.request.payment_method_data = wallet.clone();
+    assert!(request(initial).is_err());
+    let mut repeat = repeat_data();
+    repeat.request.payment_method_data = wallet;
+    assert!(super::transformers::TravelhubRepeatPaymentRequest::try_from(&repeat).is_err());
+}

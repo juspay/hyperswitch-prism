@@ -3,11 +3,12 @@ use base64::Engine;
 use common_enums::{AttemptStatus, Currency, RefundStatus};
 use common_utils::MinorUnit;
 use domain_types::{
-    connector_flow::{Authorize, Capture, PSync, RSync, Refund, Void},
+    connector_flow::{Authorize, Capture, PSync, RSync, Refund, RepeatPayment, Void},
     connector_types::{
-        PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCaptureData,
-        PaymentsResponseData, PaymentsSyncData, RawConnectorStatus, RefundFlowData, RefundSyncData,
-        RefundsData, RefundsResponseData, ResponseId,
+        MandateReference, MandateReferenceId, PaymentFlowData, PaymentVoidData,
+        PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData,
+        RawConnectorStatus, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
+        RepeatPaymentData, ResponseId,
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::{
@@ -409,6 +410,12 @@ pub struct TravelhubPaymentsRequest<T: PaymentMethodDataTypes> {
     pub capture: bool,
     pub payment: TravelhubPayment<T>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokenize: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unscheduled_card_on_file_requestor: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unscheduled_card_on_file_sequence_indicator: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub action_redirect: Option<Vec<TravelhubActionRedirect>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub travel: Option<TravelhubTravel>,
@@ -551,6 +558,21 @@ impl<T: PaymentMethodDataTypes>
         let auth = TravelhubAuthType::try_from(&item.connector_config)?;
 
         let payment_method_data = &item.request.payment_method_data;
+        let tokenize =
+            item.request.setup_future_usage == Some(common_enums::FutureUsage::OffSession);
+        if tokenize {
+            validate_mit_category(item.request.mit_category.as_ref())?;
+            if !matches!(payment_method_data, PaymentMethodData::Card(_))
+                || item.request.money.amount() == MinorUnit::zero()
+            {
+                return Err(IntegrationError::NotSupported {
+                    message: "Mandate creation requires a paid initial card authorization".into(),
+                    connector: "travelhub",
+                    context: Default::default(),
+                }
+                .into());
+            }
+        }
         // Zero-value authorization validates the card without capturing funds.
         let is_auto_capture = item.request.money.amount() != MinorUnit::zero()
             && !crate::utils::is_manual_capture(item.request.capture_method);
@@ -682,6 +704,9 @@ impl<T: PaymentMethodDataTypes>
             amount: item.request.money.amount(),
             currency: item.request.currency,
             capture: is_auto_capture,
+            tokenize: tokenize.then_some(true),
+            unscheduled_card_on_file_requestor: tokenize.then_some("cardholderInitiated"),
+            unscheduled_card_on_file_sequence_indicator: tokenize.then_some("first"),
             travel: build_travel_data(item.request.domain_data.as_ref()),
             action_redirect,
             payment,
@@ -789,6 +814,12 @@ pub struct TravelhubPaymentsResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
     #[serde(
+        rename = "schemeTransactionId",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub scheme_transaction_id: Option<String>,
+    #[serde(
         rename = "response3DS",
         default,
         skip_serializing_if = "Option::is_none"
@@ -797,6 +828,7 @@ pub struct TravelhubPaymentsResponse {
 }
 
 pub type TravelhubAuthorizeResponse = TravelhubPaymentsResponse;
+pub type TravelhubRepeatPaymentResponse = TravelhubPaymentsResponse;
 pub type TravelhubCaptureResponse = TravelhubPaymentsResponse;
 pub type TravelhubPSyncResponse = TravelhubPaymentsResponse;
 pub type TravelhubVoidResponse = TravelhubPaymentsResponse;
@@ -1007,9 +1039,9 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TravelhubPaymentsResp
             response: Ok(PaymentsResponseData::TransactionResponse {
                 resource_id,
                 redirection_data,
-                mandate_reference: None,
+                mandate_reference: travelhub_mandate_reference(&item.response),
                 connector_metadata: None,
-                network_txn_id: None,
+                network_txn_id: item.response.scheme_transaction_id.clone(),
                 network_txn_link_id: None,
                 connector_response_reference_id: item.response.order_id.clone(),
                 incremental_authorization_allowed: None,
@@ -1335,9 +1367,9 @@ impl TryFrom<ResponseRouterData<TravelhubPSyncResponse, Self>>
                     .map(ResponseId::ConnectorTransactionId)
                     .unwrap_or(ResponseId::NoResponseId),
                 redirection_data: None,
-                mandate_reference: None,
+                mandate_reference: travelhub_mandate_reference(&item.response),
                 connector_metadata: None,
-                network_txn_id: None,
+                network_txn_id: item.response.scheme_transaction_id.clone(),
                 network_txn_link_id: None,
                 connector_response_reference_id: item.response.order_id.clone(),
                 incremental_authorization_allowed: None,
@@ -1711,6 +1743,235 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     fn try_from(
         wrapper: TravelhubRouterData<
             RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        Self::try_from(&wrapper.router_data)
+    }
+}
+
+fn validate_mit_category(
+    category: Option<&common_enums::MitCategory>,
+) -> Result<(), error_stack::Report<IntegrationError>> {
+    if matches!(
+        category,
+        None | Some(common_enums::MitCategory::Unscheduled)
+    ) {
+        Ok(())
+    } else {
+        Err(IntegrationError::NotSupported {
+            message: "Only unscheduled card MIT is supported".into(),
+            connector: "travelhub",
+            context: Default::default(),
+        }
+        .into())
+    }
+}
+
+fn travelhub_mandate_reference(
+    response: &TravelhubPaymentsResponse,
+) -> Option<Box<MandateReference>> {
+    response
+        .token
+        .as_ref()
+        .filter(|token| !token.trim().is_empty())
+        .map(|token| {
+            Box::new(MandateReference {
+                connector_mandate_id: Some(token.clone()),
+                payment_method_id: None,
+                connector_mandate_request_reference_id: None,
+                mandate_metadata: None,
+            })
+        })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TravelhubRepeatPaymentRequest {
+    pub merchant_id: String,
+    pub order_id: String,
+    pub amount: MinorUnit,
+    pub currency: Currency,
+    pub capture: bool,
+    pub country_code: common_enums::CountryAlpha2,
+    pub token: Secret<String>,
+    pub scheme_transaction_id: String,
+    pub unscheduled_card_on_file_requestor: &'static str,
+    pub unscheduled_card_on_file_sequence_indicator: &'static str,
+}
+
+impl<T: PaymentMethodDataTypes>
+    TryFrom<
+        &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+    > for TravelhubRepeatPaymentRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+    fn try_from(
+        item: &RouterDataV2<
+            RepeatPayment,
+            PaymentFlowData,
+            RepeatPaymentData<T>,
+            PaymentsResponseData,
+        >,
+    ) -> Result<Self, Self::Error> {
+        validate_mit_category(item.request.mit_category.as_ref())?;
+        if !matches!(
+            item.request.payment_method_data,
+            PaymentMethodData::MandatePayment | PaymentMethodData::Card(_)
+        ) {
+            return Err(IntegrationError::NotSupported {
+                message: "Only card mandates are supported".into(),
+                connector: "travelhub",
+                context: Default::default(),
+            }
+            .into());
+        }
+        let reference = match &item.request.mandate_reference {
+            MandateReferenceId::ConnectorMandateId(reference) => reference,
+            _ => {
+                return Err(IntegrationError::NotSupported {
+                    message: "MIT requires a TravelHub connector token".into(),
+                    connector: "travelhub",
+                    context: Default::default(),
+                }
+                .into())
+            }
+        };
+        let token = reference
+            .get_connector_mandate_id()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or(IntegrationError::MissingRequiredField {
+                field_name: "connector_mandate_id",
+                context: Default::default(),
+            })?;
+        let scheme_transaction_id = reference
+            .get_network_transaction_id()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or(IntegrationError::MissingRequiredField {
+                field_name: "network_transaction_id",
+                context: Default::default(),
+            })?;
+        let auth = TravelhubAuthType::try_from(&item.connector_config)?;
+        Ok(Self {
+            merchant_id: auth.get_merchant_id(),
+            order_id: validate_travelhub_order_id(
+                &item.resource_common_data.connector_request_reference_id,
+            )?,
+            amount: item.request.money.amount(),
+            currency: item.request.currency,
+            capture: item.request.money.amount() != MinorUnit::zero()
+                && !crate::utils::is_manual_capture(item.request.capture_method),
+            country_code: item.resource_common_data.get_billing_country()?,
+            token: Secret::new(token),
+            scheme_transaction_id,
+            unscheduled_card_on_file_requestor: "merchantInitiated",
+            unscheduled_card_on_file_sequence_indicator: "subsequent",
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TravelhubPaymentsResponse, Self>>
+    for RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<TravelhubPaymentsResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let result = item
+            .response
+            .result
+            .as_ref()
+            .unwrap_or(&TravelhubResult::Pending);
+
+        if travelhub_is_failure(result) {
+            return Ok(Self {
+                response: Err(travelhub_error_response(
+                    result,
+                    item.response.messages.as_ref(),
+                    item.http_code,
+                    item.response.transaction_id.clone(),
+                    Some(FlowStatus::Payment(map_travelhub_status(result))),
+                )),
+                resource_common_data: PaymentFlowData {
+                    status: map_travelhub_status(result),
+                    raw_connector_status: Some(travelhub_raw_connector_status(
+                        result,
+                        item.response.messages.as_ref(),
+                    )),
+                    ..item.router_data.resource_common_data
+                },
+                ..item.router_data
+            });
+        }
+
+        let status = if result == &TravelhubResult::Approved {
+            let is_auto_capture = item.router_data.request.money.amount() != MinorUnit::zero()
+                && !crate::utils::is_manual_capture(item.router_data.request.capture_method);
+            if is_auto_capture {
+                AttemptStatus::Charged
+            } else {
+                AttemptStatus::Authorized
+            }
+        } else {
+            map_travelhub_status(result)
+        };
+
+        Ok(Self {
+            response: Ok(PaymentsResponseData::TransactionResponse {
+                resource_id: item
+                    .response
+                    .transaction_id
+                    .clone()
+                    .map(ResponseId::ConnectorTransactionId)
+                    .unwrap_or(ResponseId::NoResponseId),
+                redirection_data: None,
+                mandate_reference: travelhub_mandate_reference(&item.response),
+                connector_metadata: None,
+                network_txn_id: item.response.scheme_transaction_id.clone(),
+                network_txn_link_id: None,
+                connector_response_reference_id: item.response.order_id.clone(),
+                incremental_authorization_allowed: None,
+                splits: None,
+                status_code: item.http_code,
+                payment_account_reference: None,
+            }),
+            resource_common_data: PaymentFlowData {
+                status,
+                raw_connector_status: Some(travelhub_raw_connector_status(
+                    result,
+                    item.response.messages.as_ref(),
+                )),
+                ..item.router_data.resource_common_data
+            },
+            ..item.router_data
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        TravelhubRouterData<
+            RouterDataV2<
+                RepeatPayment,
+                PaymentFlowData,
+                RepeatPaymentData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for TravelhubRepeatPaymentRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        wrapper: TravelhubRouterData<
+            RouterDataV2<
+                RepeatPayment,
+                PaymentFlowData,
+                RepeatPaymentData<T>,
+                PaymentsResponseData,
+            >,
             T,
         >,
     ) -> Result<Self, Self::Error> {
