@@ -63,12 +63,17 @@ mod authorize {
     use super::super::common::*;
     use super::Currency;
     use common_utils::request::Method;
+    use domain_types::payment_method_data::{DefaultPCIHolder, RawCardNumber};
     use domain_types::router_response_types::RedirectForm;
 
     #[test]
     fn typed_pii_fields_mask_but_serialize_to_the_original_wire_values() {
-        let card = PingpongCardInfo {
-            number: "4111111111111111".to_string().into(),
+        let card = PingpongCardInfo::<DefaultPCIHolder> {
+            number: RawCardNumber(
+                "4111111111111111"
+                    .parse()
+                    .expect("test card number must be a valid PAN"),
+            ),
             holder_first_name: "PrivateFirst".to_string().into(),
             holder_last_name: "PrivateLast".to_string().into(),
             expire_month: "09".to_string().into(),

@@ -19,7 +19,7 @@ use domain_types::{
         ConnectorError, IntegrationError, IntegrationErrorContext,
         ResponseTransformationErrorContext,
     },
-    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, WalletData},
+    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, WalletData},
     router_data::ErrorResponse,
     router_data_v2::RouterDataV2,
     router_response_types::RedirectForm,
@@ -62,19 +62,19 @@ type AuthorizeRouterData<T> =
 
 /// `paymentMethod` object.
 #[derive(Debug, Serialize)]
-pub struct PingpongPaymentMethod {
+pub struct PingpongPaymentMethod<T: PaymentMethodDataTypes + std::fmt::Debug> {
     /// `scheme` for cards; wallet type strings for APMs.
     #[serde(rename = "type")]
     pub type_: String,
     /// Required for `scheme` without a token. Must NOT be sent for wallets.
     #[serde(rename = "cardInfo", skip_serializing_if = "Option::is_none")]
-    pub card_info: Option<PingpongCardInfo>,
+    pub card_info: Option<PingpongCardInfo<T>>,
 }
 
 /// `paymentMethod.cardInfo`.
 #[derive(Debug, Serialize)]
-pub struct PingpongCardInfo {
-    pub number: Secret<String>,
+pub struct PingpongCardInfo<T: PaymentMethodDataTypes + std::fmt::Debug> {
+    pub number: RawCardNumber<T>,
     #[serde(rename = "holderFirstName")]
     pub holder_first_name: Secret<String>,
     #[serde(rename = "holderLastName")]
@@ -188,7 +188,7 @@ pub struct PingpongDevice {
 /// signed `bizContent` string stays minimal and matches what the vendor's own
 /// signer would produce.
 #[derive(Debug, Serialize)]
-pub struct PingpongUnifiedPayBiz {
+pub struct PingpongUnifiedPayBiz<T: PaymentMethodDataTypes + std::fmt::Debug> {
     /// Decimal major-unit string, e.g. `"10.00"`.
     pub amount: StringMajorUnit,
     /// ISO 4217.
@@ -202,8 +202,8 @@ pub struct PingpongUnifiedPayBiz {
     #[serde(rename = "requestId")]
     pub request_id: String,
     /// ISO 3166-1 alpha-2 checkout country.
-    #[serde(rename = "tradeCountry")]
-    pub trade_country: String,
+    #[serde(rename = "tradeCountry", skip_serializing_if = "Option::is_none")]
+    pub trade_country: Option<String>,
     /// IPv4.
     #[serde(rename = "shopperIP")]
     pub shopper_ip: Secret<String>,
@@ -215,7 +215,7 @@ pub struct PingpongUnifiedPayBiz {
     #[serde(rename = "captureDelayHours")]
     pub capture_delay_hours: i32,
     #[serde(rename = "paymentMethod")]
-    pub payment_method: PingpongPaymentMethod,
+    pub payment_method: PingpongPaymentMethod<T>,
     pub goods: Vec<PingpongGoods>,
     pub device: PingpongDevice,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -235,7 +235,7 @@ pub struct PingpongUnifiedPayBiz {
 }
 
 /// Build the signed envelope for `unifiedPay`.
-impl<T: PaymentMethodDataTypes + std::fmt::Debug>
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Serialize>
     TryFrom<
         &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
     > for PingpongRequestEnvelope
@@ -292,7 +292,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 impl<T: PaymentMethodDataTypes + std::fmt::Debug>
     TryFrom<
         &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
-    > for PingpongUnifiedPayBiz
+    > for PingpongUnifiedPayBiz<T>
 {
     type Error = error_stack::Report<IntegrationError>;
 
@@ -370,22 +370,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
             }
         };
 
-        let trade_country = flow_data
-            .get_billing_country()
-            .or_else(|_| {
-                flow_data
-                    .get_billing_address_from_payment_address()?
-                    .get_country()
-                    .copied()
-            })
-            .or_else(|_| {
-                flow_data
-                    .get_optional_shipping_country()
-                    .ok_or_else(missing_field_err(
-                        "billing_address.country (PingPong tradeCountry)",
-                    ))
-            })
-            .map(|country| country.to_string())?;
+        // TODO(gateway): `tradeCountry` is omitted from the wire entirely — the required
+        // value is still unconfirmed. Billing/shipping country is NOT being forwarded here
+        // because the gateway's expected semantics for this field are unknown (billing vs.
+        // shipping vs. merchant country, and whether the key may be absent rather than
+        // blank). Confirm with PingPong GW before populating this from any address field.
+        let trade_country = None;
 
         let shopper_ip = request.get_ip_address()?;
 
@@ -495,7 +485,7 @@ pub(super) fn wallet_capture_delay_hours(
 
 fn build_payment_method<T: PaymentMethodDataTypes + std::fmt::Debug>(
     data: &PaymentMethodData<T>,
-) -> Result<PingpongPaymentMethod, error_stack::Report<IntegrationError>> {
+) -> Result<PingpongPaymentMethod<T>, error_stack::Report<IntegrationError>> {
     match data {
         PaymentMethodData::Card(card) => {
             let brand = match card.card_network.as_ref() {
@@ -531,7 +521,7 @@ fn build_payment_method<T: PaymentMethodDataTypes + std::fmt::Debug>(
             Ok(PingpongPaymentMethod {
                 type_: payment_method_type::SCHEME.to_string(),
                 card_info: Some(PingpongCardInfo {
-                    number: card.card_number.peek().to_string().into(),
+                    number: card.card_number.clone(),
                     holder_first_name,
                     holder_last_name,
                     expire_month,
