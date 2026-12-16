@@ -6196,6 +6196,8 @@ message MerchanteConfig {
 message WorldpayraftConfig {
   SecretString license = 1;
   SecretString merchant_id = 2;
+  SecretString stp_bank_id = 3;
+  SecretString stp_terminal_id = 4;
   optional string base_url = 50;
 }
 
