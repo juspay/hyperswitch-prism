@@ -32,6 +32,7 @@ readonly TEMPLATE_DIR="$SCRIPT_DIR/template-generation"
 readonly CRATES_TRAITS="$ROOT_DIR/crates/types-traits"
 readonly CRATES_INTEGRATIONS="$ROOT_DIR/crates/integrations"
 readonly CRATES_INTERNAL="$ROOT_DIR/crates/internal"
+readonly TOOLS_DIR="$ROOT_DIR/tools"
 readonly CONFIG_DIR="$ROOT_DIR/config"
 
 # File paths
@@ -47,8 +48,8 @@ readonly CONFIG_FILE="$CONFIG_DIR/development.toml"
 readonly SANDBOX_CONFIG_FILE="$CONFIG_DIR/sandbox.toml"
 readonly PRODUCTION_CONFIG_FILE="$CONFIG_DIR/production.toml"
 readonly SUPERPOSITION_CONFIG_FILE="$CONFIG_DIR/superposition.toml"
-readonly FIELD_PROBE_FILE="$CRATES_INTERNAL/field-probe/src/auth.rs"
-readonly CONNECTOR_SPECS_ROOT="$CRATES_INTERNAL/integration-tests/src/connector_specs"
+readonly FIELD_PROBE_FILE="$TOOLS_DIR/field-probe/src/auth.rs"
+readonly CONNECTOR_SPECS_ROOT="$ROOT_DIR/tests/regression/src/connector_specs"
 
 # payment.proto path relative to the repo root. Used to read the UPSTREAM copy of
 # the file via `git show <ref>:<path>` when allocating proto numbers.
@@ -199,7 +200,7 @@ get_flow_name_for_trait() {
 # FLOW-TO-SUITE MAPPING (connector_specs/<connector>/specs.json)
 # =============================================================================
 # Mirrors `fn flow_to_suites(flow: &str) -> Option<&'static [&'static str]>` in
-# crates/internal/integration-tests/src/bin/check_connector_specs.rs.
+# tests/regression/src/bin/check_connector_specs.rs.
 #
 # CI runs that binary (`cargo run --all-features --bin check_connector_specs`,
 # job "Compilation Check") and it calls std::process::exit(1) when a flow a
@@ -216,6 +217,7 @@ flow_to_suite() {
         PSync)                            echo "PaymentService/Get" ;;
         Capture)                          echo "PaymentService/Capture" ;;
         Void)                             echo "PaymentService/Void" ;;
+        VoidPostRefund)                   echo "RefundService/VoidPostRefund" ;;
         Refund)                           echo "PaymentService/Refund" ;;
         RSync)                            echo "RefundService/Get" ;;
         # Recurring/mandate flows
@@ -272,7 +274,7 @@ is_out_of_scope_flow() {
         PayoutEnrollDisburseAccount|PayoutCreateRecipient|PayoutCreateLink) return 0 ;;
         # Implemented today with no suite to map to. Coverage gaps, NOT decisions -
         # build these when the connector supports them; the suite catches up.
-        VoidPC|VerifyWebhookSource|VoidPostRefund|Recharge) return 0 ;;
+        VoidPC|VerifyWebhookSource|Recharge) return 0 ;;
         CreatePaymentMethod|GetPaymentMethod|RefreshPaymentMethod) return 0 ;;
         PreRiskCheck|PostRiskCheck) return 0 ;;
         FrmPaymentOutcome|FrmRefundProcessed|FrmChargebackReceived) return 0 ;;
@@ -342,7 +344,7 @@ KIND_HAS_CHECKLIST=false        # print a manual-completion checklist at the end
 #     file in it. Creating a specs dir for a payout/surcharge/authenticator
 #     connector therefore BREAKS CI rather than satisfying it.
 #     Verify: grep -n 'let connectors_src' \
-#       crates/internal/integration-tests/src/bin/check_connector_specs.rs
+#       tests/regression/src/bin/check_connector_specs.rs
 #
 #   * superposition.toml - payout and surcharge connectors have no entry.
 #     FRM does not get one by default either: Kount is present because it needs
@@ -1092,6 +1094,12 @@ create_backup() {
         log_debug "Backed up: connector_specs/$NAME_SNAKE/specs.json"
     fi
 
+    # write_alpha_entry() adds a key to this shared file for a new connector.
+    if [[ -f "$CONNECTOR_SPECS_ROOT/alpha_connectors.json" ]]; then
+        cp "$CONNECTOR_SPECS_ROOT/alpha_connectors.json" "$BACKUP_DIR/alpha_connectors.json"
+        log_debug "Backed up: connector_specs/alpha_connectors.json"
+    fi
+
     log_success "Backup created at: $BACKUP_DIR"
 }
 
@@ -1827,6 +1835,9 @@ generate_dynamic_implementations() {
 //   2. Add a manual marker-trait impl, e.g.
 //        impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 //            connector_types::PaymentAuthorizeV2<T> for ${NAME_PASCAL}<T> {}
+//      PaymentSyncV2 is the exception: it has a required
+//      \`validate_psync_reference_id\` method (usually
+//      \`connector_types::validate_psync_connector_transaction_id(data)\`).
 //   3. Add a \`macros::macro_connector_implementation!(...)\` block with the
 //      flow's request/response types, HTTP method, and \`get_url\`/\`get_headers\`.
 //      For a flow with NO outbound HTTP call (everything decided locally), use
@@ -1855,7 +1866,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for ${NAME_PASCAL}<T>
+    interfaces::webhooks::IncomingWebhook for ${NAME_PASCAL}<T>
 {
 }
 
@@ -1963,7 +1974,6 @@ PYEOF
 # Which edits apply depends on --kind:
 #
 #   payment       -> ConnectorEnum variant
-#                   + grpc_api_types::payments::Connector -> ConnectorEnum mapping
 #                   + ConnectorVariant arm  Ok(Self::Payment(ConnectorEnum::X))
 #   frm           -> FrmConnectorEnum variant
 #                   + ForeignTryFrom<AuthType> for FrmConnectorEnum arm
@@ -1980,8 +1990,10 @@ PYEOF
 #   sed -n '/pub enum ConnectorEnum {/,/^}/p' \
 #     crates/types-traits/domain_types/src/connector_types.rs | grep -c Plaid   # -> 0
 #
-# The proto Connector -> ConnectorEnum match already ends in `_ => Err(...)`, so
-# skipping that mapping for the non-payment kinds still compiles.
+# There is no proto `Connector` -> `ConnectorEnum` mapping to extend: that
+# ForeignTryFrom impl was removed (#2903), and ConnectorEnum is reached only via
+# AuthType -> ConnectorVariant. Verify (expect no output):
+#   grep -rn 'ForeignTryFrom<grpc_api_types::payments::Connector>' crates/
 update_domain_types() {
     log_step "Updating domain types ($KIND_ENUM, --kind $CONNECTOR_KIND)"
 
@@ -2021,15 +2033,8 @@ enum_open = content.index("{", enum_start)
 enum_close = find_matching_brace(content, enum_open)
 content = content[:enum_close] + "    %s,\n" % name + content[enum_close:]
 
-if in_connector_enum:
-    # 2a) Payment kinds only: proto Connector -> ConnectorEnum.
-    grpc_anchor = "            grpc_api_types::payments::Connector::Unspecified =>"
-    grpc_entry = "            grpc_api_types::payments::Connector::%s => Ok(Self::%s),\n" % (name, name)
-    if grpc_anchor not in content:
-        raise SystemExit("Connector enum gRPC mapping anchor not found")
-    content = content.replace(grpc_anchor, grpc_entry + grpc_anchor, 1)
-else:
-    # 2b) Non-payment kinds: ForeignTryFrom<AuthType> for <KindEnum>. That match
+if not in_connector_enum:
+    # 2) Non-payment kinds: ForeignTryFrom<AuthType> for <KindEnum>. That match
     # ends in `_ => Err(error_stack::Report::new(`; insert above the fallback.
     impl_start = content.index("impl ForeignTryFrom<AuthType> for %s {" % kind_enum)
     impl_close = find_matching_brace(content, content.index("{", impl_start))
@@ -2082,7 +2087,7 @@ PYEOF
 # over its enum with no `_` fallback - so adding a variant without adding an arm
 # here is a hard compile error, not a silent gap:
 #
-#   patch_connector_urls               ConnectorEnum              (has a `_ => {` fallback)
+#   patch_connector_urls               ConnectorEnum              (exhaustive)
 #   patch_payout_connector_urls        PayoutConnectorEnum        (exhaustive)
 #   patch_surcharge_connector_urls     SurchargeConnectorEnum     (exhaustive)
 #   patch_frm_connector_urls           FrmConnectorEnum           (exhaustive)
@@ -2108,53 +2113,30 @@ kind_enum = sys.argv[4]
 patch_fn = sys.argv[5]
 content = open(path).read()
 
-if patch_fn == "patch_connector_urls":
-    # Payment: this match HAS a `_ => {` fallback that raises
-    # "is not supported for dynamic URL patching from superposition".
-    # Anchor on that unique string and insert just above the fallback.
-    marker = "is not supported for dynamic URL patching from superposition"
-    mi = content.index(marker)
+# Every kind is an exhaustive `match connector { ... }` with no fallback.
+# Insert the new arm immediately before the match's closing brace.
+fn_start = content.index("pub fn %s(" % patch_fn)
+match_kw = content.index("match connector {", fn_start)
+brace_open = content.index("{", match_kw + len("match connector"))
 
-    fb = content.rindex("_ => {", 0, mi)
-    line_start = content.rindex("\n", 0, fb) + 1
-    indent = content[line_start:fb]  # leading whitespace of the `_ => {` line
-    arm = (
-        "%sConnectorEnum::%s => {\n"
-        "%s    patched.%s.apply(params_patch);\n"
-        "%s}\n"
-    ) % (indent, pascal, indent, snake, indent)
-    content = content[:line_start] + arm + content[line_start:]
+depth = 0
+match_close = -1
+for idx in range(brace_open, len(content)):
+    ch = content[idx]
+    if ch == "{":
+        depth += 1
+    elif ch == "}":
+        depth -= 1
+        if depth == 0:
+            match_close = idx
+            break
+if match_close == -1:
+    raise SystemExit("%s match closing brace not found" % patch_fn)
 
-    # Keep the human-readable "Supported connectors:" hint in sync.
-    key = "Supported connectors: "
-    ki = content.index(key)
-    end = content.index('"', ki)  # closing quote of the string literal
-    content = content[:end] + ", " + snake + content[end:]
-else:
-    # Every other kind: an exhaustive `match connector { ... }` with no fallback.
-    # Insert the new arm immediately before the match's closing brace.
-    fn_start = content.index("pub fn %s(" % patch_fn)
-    match_kw = content.index("match connector {", fn_start)
-    brace_open = content.index("{", match_kw + len("match connector"))
-
-    depth = 0
-    match_close = -1
-    for idx in range(brace_open, len(content)):
-        ch = content[idx]
-        if ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                match_close = idx
-                break
-    if match_close == -1:
-        raise SystemExit("%s match closing brace not found" % patch_fn)
-
-    line_start = content.rindex("\n", 0, match_close) + 1
-    indent = content[line_start:match_close] + "    "
-    arm = "%s%s::%s => patched.%s.apply(params_patch),\n" % (indent, kind_enum, pascal, snake)
-    content = content[:line_start] + arm + content[line_start:]
+line_start = content.rindex("\n", 0, match_close) + 1
+indent = content[line_start:match_close] + "    "
+arm = "%s%s::%s => patched.%s.apply(params_patch),\n" % (indent, kind_enum, pascal, snake)
+content = content[:line_start] + arm + content[line_start:]
 
 open(path, "w").write(content)
 APPLYEOF
@@ -2873,7 +2855,7 @@ update_field_probe() {
     # field-probe's `dummy_auth` matches ConnectorEnum EXHAUSTIVELY (no `_` arm),
     # so it needs an arm for every payment connector and for none of the others -
     # payout/surcharge/authenticator connectors are not in ConnectorEnum at all.
-    #   Verify: grep -n 'fn dummy_auth' crates/internal/field-probe/src/auth.rs
+    #   Verify: grep -n 'fn dummy_auth' tools/field-probe/src/auth.rs
     if [[ "$KIND_NEEDS_FIELD_PROBE" != "true" ]]; then
         log_info "Skipping field-probe auth.rs - --kind $CONNECTOR_KIND is not in ConnectorEnum"
         return 0
@@ -2913,7 +2895,7 @@ PYEOF
 # CERTIFICATION MANIFEST
 # =============================================================================
 
-# Generate crates/internal/integration-tests/src/connector_specs/<name>/specs.json.
+# Generate tests/regression/src/connector_specs/<name>/specs.json.
 #
 # Why this is not optional: CI runs
 #   cargo run --all-features --bin check_connector_specs
@@ -2940,7 +2922,7 @@ generate_connector_specs() {
     # therefore BREAKS CI rather than satisfying it. FRM lives in
     # src/frm_connectors/ now, so only the payment kind gets a manifest.
     #   Verify: grep -n 'let connectors_src' \
-    #     crates/internal/integration-tests/src/bin/check_connector_specs.rs
+    #     tests/regression/src/bin/check_connector_specs.rs
     if [[ "$KIND_NEEDS_SPECS" != "true" ]]; then
         log_info "Skipping connector_specs/ - check_connector_specs only scans src/connectors/,"
         log_info "  and a specs dir with no matching connectors/*.rs file FAILS that check."
@@ -2987,7 +2969,7 @@ generate_connector_specs() {
         log_error "Unrecognised flow(s) in --flows: ${unknown_flows[*]}"
         log_error "  A flow that is in neither flow_to_suites nor OUT_OF_SCOPE_FLOWS fails"
         log_error "  check_connector_specs as \"unknown\". Fix the spelling, or triage the flow"
-        log_error "  in crates/internal/integration-tests/src/bin/check_connector_specs.rs first."
+        log_error "  in tests/regression/src/bin/check_connector_specs.rs first."
         log_error "  --flows takes check_connector_specs flow names (Authorize, PSync, Capture,"
         log_error "  Void, Refund, RSync, SetupMandate, RepeatPayment, ...), NOT the trait names"
         log_error "  '$0 --list-flows' prints - those are a different vocabulary."
@@ -3085,16 +3067,83 @@ PYEOF
     log_warning "    declared suite against the live sandbox."
     log_warning "  - run 'cargo run --bin check_connector_specs' and expect 'All checks passed'."
 
-    # alpha_connectors.json is deliberately NOT touched. See the note below.
-    log_info "NOT modified by this script: $CONNECTOR_SPECS_ROOT/alpha_connectors.json"
-    log_info "  Add \"$NAME_SNAKE\": { \"reason\": \"...\" } under its top-level \"connectors\""
-    log_info "  object BY HAND when there are no CI"
-    log_info "  sandbox credentials - verify-new-connectors.sh exits 1 on a bare {} entry,"
-    log_info "  it requires a non-empty reason, and it posts a public"
-    log_info "  'merging without live sandbox proof' comment on the PR."
-    log_info "  Left alone on purpose: CI reads REMOVAL of a name from that file as a"
-    log_info "  promotion and pulls the connector into the certification sweep, so editing"
-    log_info "  it has consequences well beyond scaffolding."
+    write_alpha_entry
+}
+
+# A NEW connector (its connector_specs/<name>/ did not exist before this run,
+# which is how ci.yml "Detect newly added connectors" defines new) gets an
+# alpha_connectors.json entry with a non-empty reason.
+#
+# .github/scripts/verify-new-connectors.sh fails a new connector that is neither
+# listed there with a reason nor a top-level key of the CI credentials file
+# (`jq -e --arg c <name> 'has($c)' "$CONNECTOR_AUTH_FILE_PATH"`). That file is a
+# repo secret decrypted inside CI; a scaffold or GRACE run can neither read nor
+# add to it, so for a brand-new connector the entry is the default. Whoever adds
+# the CI credentials later removes the entry in that PR, which is what promotes
+# the connector into certification (ci.yml reads removal as a promotion).
+#
+# An existing entry is never rewritten, and an existing connector is never added.
+write_alpha_entry() {
+    local alpha_file="$CONNECTOR_SPECS_ROOT/alpha_connectors.json"
+
+    if [[ "$SPECS_DIR_CREATED" != "true" ]]; then
+        log_info "Not a new connector (connector_specs/$NAME_SNAKE/ already existed) -"
+        log_info "  $alpha_file left untouched"
+        return 0
+    fi
+    if [[ ! -f "$alpha_file" ]]; then
+        log_warning "$alpha_file not found - add the alpha entry by hand"
+        return 0
+    fi
+
+    local reason="$NAME_PASCAL sandbox credentials are not configured in CI, so live certification of the declared suites cannot run. Remove this entry once CI credentials are added so certification runs."
+
+    local result
+    result=$(python3 - "$NAME_SNAKE" "$alpha_file" "$reason" <<'PYEOF'
+import json
+import sys
+
+name, path, reason = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(path) as fh:
+    data = json.load(fh)
+connectors = data.get("connectors")
+if not isinstance(connectors, dict):
+    print("MALFORMED")
+    raise SystemExit(0)
+if name in connectors:
+    print("PRESENT")
+    raise SystemExit(0)
+
+# Insert before the first key that sorts after it, keeping every existing key in
+# its current position (the file is alphabetical, with a few historical slips).
+items = list(connectors.items())
+at = next((i for i, (k, _) in enumerate(items) if k > name), len(items))
+items.insert(at, (name, {"reason": reason}))
+data["connectors"] = dict(items)
+
+# indent=2 with the default ensure_ascii reproduces the committed file byte for byte.
+with open(path, "w") as fh:
+    json.dump(data, fh, indent=2)
+    fh.write("\n")
+print("ADDED")
+PYEOF
+)
+
+    case "$result" in
+        ADDED)
+            log_success "Added \"$NAME_SNAKE\" to $alpha_file with a reason (no CI credentials for a new connector)"
+            log_info "  Edit the reason if more is known (e.g. what was verified instead of CI)."
+            log_info "  No merchant names, account ids or secrets in it - it is posted on the PR."
+            ;;
+        PRESENT)
+            log_info "\"$NAME_SNAKE\" already listed in $alpha_file - left as is."
+            log_info "  verify-new-connectors.sh exits 1 if its \"reason\" is empty."
+            ;;
+        *)
+            log_warning "Could not update $alpha_file ($result) - add the entry by hand:"
+            log_warning "  \"$NAME_SNAKE\": { \"reason\": \"$reason\" }"
+            ;;
+    esac
 }
 
 # =============================================================================
@@ -3207,6 +3256,9 @@ emergency_rollback() {
                         mkdir -p "$CONNECTOR_SPECS_ROOT/$NAME_SNAKE"
                         cp "$backup_file" "$CONNECTOR_SPECS_ROOT/$NAME_SNAKE/specs.json"
                         ;;
+                    "alpha_connectors.json")
+                        cp "$backup_file" "$CONNECTOR_SPECS_ROOT/alpha_connectors.json"
+                        ;;
                 esac
             fi
         done
@@ -3235,7 +3287,7 @@ show_implementation_plan() {
     echo "   ├── crates/integrations/connector-integration/src/$KIND_DIR/$NAME_SNAKE.rs"
     echo "   ├── crates/integrations/connector-integration/src/$KIND_DIR/$NAME_SNAKE/transformers.rs"
     if [[ "$KIND_NEEDS_SPECS" == "true" ]]; then
-        echo "   └── crates/internal/integration-tests/src/connector_specs/$NAME_SNAKE/specs.json"
+        echo "   └── tests/regression/src/connector_specs/$NAME_SNAKE/specs.json"
     else
         echo "   └── (no connector_specs/ manifest - check_connector_specs only scans src/connectors/)"
     fi
@@ -3248,7 +3300,7 @@ show_implementation_plan() {
     echo "   ├── crates/integrations/connector-integration/src/${KIND_DIR}.rs"
     echo "   ├── crates/integrations/connector-integration/src/types.rs    ($KIND_PROVIDER)"
     [[ "$KIND_NEEDS_DEFAULT_IMPLS" == "true" ]] && echo "   ├── crates/integrations/connector-integration/src/default_implementations.rs"
-    [[ "$KIND_NEEDS_FIELD_PROBE" == "true" ]] && echo "   ├── crates/internal/field-probe/src/auth.rs"
+    [[ "$KIND_NEEDS_FIELD_PROBE" == "true" ]] && echo "   ├── tools/field-probe/src/auth.rs"
     [[ "$KIND_NEEDS_SUPERPOSITION" == "true" ]] && echo "   ├── config/superposition.toml"
     echo "   └── config/development.toml, sandbox.toml, production.toml"
     echo
@@ -3414,10 +3466,10 @@ show_next_steps() {
     echo
     if [[ "$KIND_NEEDS_SPECS" == "true" ]]; then
         echo "3️⃣  Certification Manifest (MERGE-BLOCKING since 2026-08-31, commit 75079740f):"
-        echo "   📁 Edit: crates/internal/integration-tests/src/connector_specs/$NAME_SNAKE/specs.json"
+        echo "   📁 Edit: tests/regression/src/connector_specs/$NAME_SNAKE/specs.json"
         echo "      • Trim supported_suites to what the connector actually implements"
-        echo "      • Add an alpha_connectors.json entry with a non-empty \"reason\" by hand"
-        echo "        if there are no CI sandbox credentials for this connector"
+        echo "      • alpha_connectors.json: this script added \"$NAME_SNAKE\" with a reason (new"
+        echo "        connectors have no CI credentials); refine the reason, never empty it"
         echo
         echo "      .github/scripts/verify-new-connectors.sh fires for ANY connector whose spec"
         echo "      directory did not exist at the merge base, and HARD-FAILS on:"

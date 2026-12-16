@@ -3,7 +3,7 @@ pub mod transformers;
 use common_enums::CurrencyUnit;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
-    crypto::GenerateDigest,
+    crypto::{constant_time_equal, GenerateDigest},
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
@@ -158,7 +158,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    interfaces::connector_types::IncomingWebhook for Payhere<T>
+    interfaces::webhooks::IncomingWebhook for Payhere<T>
 {
     fn verify_webhook_source(
         &self,
@@ -175,6 +175,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let auth = PayhereAuthType::try_from(&connector_account_details)
             .change_context(errors::WebhookError::WebhookVerificationSecretInvalid)?;
         let merchant_secret = auth.merchant_secret.expose();
+        if merchant_secret.is_empty() {
+            return Err(errors::WebhookError::WebhookVerificationSecretInvalid.into());
+        }
         let payload: PayhereWebhookPayload =
             serde_urlencoded::from_bytes::<PayhereWebhookPayload>(&request.body).map_err(|_| {
                 error_stack::report!(errors::WebhookError::WebhookSourceVerificationFailed)
@@ -197,13 +200,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             hash_secret_upper
         );
 
-        let final_hash = common_utils::crypto::Md5
-            .generate_digest(message.as_bytes())
-            .map_err(|_| {
-                error_stack::report!(errors::WebhookError::WebhookSourceVerificationFailed)
-            })?;
+        let signature = hex::decode(&payload.md5sig)
+            .change_context(errors::WebhookError::WebhookSourceVerificationFailed)?;
 
-        Ok(hex::encode(final_hash).to_uppercase() == payload.md5sig)
+        let expected_digest = common_utils::crypto::Md5
+            .generate_digest(message.as_bytes())
+            .change_context(errors::WebhookError::WebhookSourceVerificationFailed)?;
+        Ok(constant_time_equal(&expected_digest, &signature))
     }
 
     fn get_event_type(
@@ -236,6 +239,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             })?;
 
         Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
             resource_id: payload
                 .payment_id
                 .map(|id| ResponseId::ConnectorTransactionId(id.to_string())),
@@ -249,7 +254,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             raw_connector_response: None,
             status_code: 200,
             response_headers: None,
-            amount_captured: None,
+            captured_money: None,
             network_txn_id: None,
             payment_method_update: None,
             sender_payment_instrument_id: None,
@@ -563,6 +568,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::connector_types::PaymentSyncV2 for Payhere<T>
 {
+    fn validate_psync_reference_id(
+        &self,
+        _data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), errors::IntegrationError> {
+        // Defer reference validation to PSync request construction and the connector.
+        Ok(())
+    }
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::connector_types::RefundV2 for Payhere<T>
@@ -610,7 +623,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         Ok(RedirectDetailsResponse {
             resource_id: order_id.clone().map(ResponseId::ConnectorTransactionId),
             status: None,
-            response_amount: None,
+            response_money: None,
             connector_response_reference_id: order_id,
             error_code: None,
             error_message: None,

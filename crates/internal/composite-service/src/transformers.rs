@@ -17,10 +17,10 @@ use grpc_api_types::payments::{
     PaymentMethodAuthenticationServicePostAuthenticateResponse,
     PaymentMethodAuthenticationServicePreAuthenticateRequest,
     PaymentMethodAuthenticationServicePreAuthenticateResponse, PaymentMethodServiceCreateRequest,
-    PaymentMethodServiceEligibilityRequest, PaymentMethodServiceGetRequest,
-    PaymentMethodServiceRechargeRequest, PaymentMethodServiceTokenizeRequest,
-    PaymentMethodServiceTokenizeResponse, PaymentServiceAuthorizeRequest,
-    PaymentServiceCaptureRequest, PaymentServiceCreateOrderRequest,
+    PaymentMethodServiceEligibilityRequest, PaymentMethodServiceGetAccountDetailsRequest,
+    PaymentMethodServiceGetRequest, PaymentMethodServiceRechargeRequest,
+    PaymentMethodServiceTokenizeRequest, PaymentMethodServiceTokenizeResponse,
+    PaymentServiceAuthorizeRequest, PaymentServiceCaptureRequest, PaymentServiceCreateOrderRequest,
     PaymentServiceCreateOrderResponse, PaymentServiceGetRequest, PaymentServiceRefundRequest,
     PaymentServiceVerifyRedirectResponseResponse, PaymentServiceVoidRequest,
     RefundServiceGetRequest,
@@ -28,7 +28,7 @@ use grpc_api_types::payments::{
 
 use crate::utils::{
     get_access_token, get_connector_customer_id, get_payment_method_token, get_session_token,
-    grpc_connector_from_connector_variant,
+    get_tokenized_payment_method, grpc_connector_from_connector_variant,
 };
 
 pub trait ForeignFrom<F>: Sized {
@@ -176,6 +176,8 @@ impl
             // customer and store-for-later intent the Authorize does.
             customer: item.customer.clone(),
             setup_future_usage: item.setup_future_usage,
+            return_url: item.return_url.clone(),
+            description: item.description.clone(),
         }
     }
 }
@@ -246,8 +248,10 @@ impl
         &CompositeAuthorizeRequest,
         Option<&MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse>,
         Option<&MerchantAuthenticationServiceCreateServerSessionAuthenticationTokenResponse>,
+        Option<&PaymentMethodServiceTokenizeResponse>,
         Option<&CustomerServiceCreateResponse>,
         Option<&PaymentServiceCreateOrderResponse>,
+        Option<&PaymentMethodAuthenticationServicePreAuthenticateResponse>,
         Option<&PaymentMethodAuthenticationServiceAuthenticateResponse>,
         Option<&PaymentMethodAuthenticationServicePostAuthenticateResponse>,
     )> for PaymentServiceAuthorizeRequest
@@ -258,16 +262,20 @@ impl
             item,
             access_token_response,
             session_token_response,
+            payment_method_tokenize_response,
             create_customer_response,
             create_order_response,
+            pre_authenticate_response,
             authenticate_response,
             post_authenticate_response,
         ): (
             &CompositeAuthorizeRequest,
             Option<&MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse>,
             Option<&MerchantAuthenticationServiceCreateServerSessionAuthenticationTokenResponse>,
+            Option<&PaymentMethodServiceTokenizeResponse>,
             Option<&CustomerServiceCreateResponse>,
             Option<&PaymentServiceCreateOrderResponse>,
+            Option<&PaymentMethodAuthenticationServicePreAuthenticateResponse>,
             Option<&PaymentMethodAuthenticationServiceAuthenticateResponse>,
             Option<&PaymentMethodAuthenticationServicePostAuthenticateResponse>,
         ),
@@ -298,10 +306,12 @@ impl
             .or_else(|| authenticate_response.and_then(|r| r.authentication_data.clone()))
             .or_else(|| item.authentication_data.clone());
 
-        // Prefer connector_feature_data from post-auth, then authenticate, then request
+        // Prefer metadata from the latest completed authentication step. Nuvei
+        // goes directly from PreAuthenticate to Authorize, without Authenticate.
         let connector_feature_data = post_authenticate_response
             .and_then(|r| r.connector_feature_data.clone())
             .or_else(|| authenticate_response.and_then(|r| r.connector_feature_data.clone()))
+            .or_else(|| pre_authenticate_response.and_then(|r| r.connector_feature_data.clone()))
             .or_else(|| item.connector_feature_data.clone());
 
         // Prefer connector_order_id from create_order_response, then from request
@@ -310,13 +320,17 @@ impl
             .or_else(|| item.connector_order_id.clone());
 
         Self {
+            integrity_specifications: item.integrity_specifications,
             split_settlement: item.split_settlement.clone(),
             merchant_transaction_id: item.merchant_transaction_id.clone(),
             amount: item.amount,
             order_tax_amount: item.order_tax_amount,
             surcharge_amount: None,
             shipping_cost: item.shipping_cost,
-            payment_method: item.payment_method.clone(),
+            payment_method: get_tokenized_payment_method(
+                item.payment_method.clone(),
+                payment_method_tokenize_response,
+            ),
             capture_method: item.capture_method,
             customer: item.customer.clone(),
             address: item.address.clone(),
@@ -333,6 +347,7 @@ impl
             merchant_order_id: item.merchant_order_id.clone(),
             setup_future_usage: item.setup_future_usage,
             off_session: item.off_session,
+            is_stored_credential: item.is_stored_credential,
             request_incremental_authorization: item.request_incremental_authorization,
             request_extended_authorization: item.request_extended_authorization,
             enable_partial_authorization: item.enable_partial_authorization,
@@ -358,14 +373,20 @@ impl
             mit_category: item.mit_category,
             merchant_request_id: item.merchant_request_id.clone(),
             domain_data: item.domain_data.clone(),
+            risk_assessment_data: item.risk_assessment_data.clone(),
             split_payments: item.split_payments.clone(),
             partner_merchant_identifier_details: item.partner_merchant_identifier_details.clone(),
             currency_conversion_data: item.currency_conversion_data.clone(),
             is_account_funding_transaction: item.is_account_funding_transaction,
             recipient_details: item.recipient_details.clone(),
+            sender_details: item.sender_details.clone(),
             additional_connector_details: item.additional_connector_details.clone(),
             business_country: item.business_country.clone(),
+            merchant_details: item.merchant_details.clone(),
             enable_avs_check: item.enable_avs_check,
+            enable_account_name_verification: item.enable_account_name_verification,
+            purpose_of_payment: item.purpose_of_payment.clone(),
+            payment_expiry: item.payment_expiry,
         }
     }
 }
@@ -416,6 +437,9 @@ impl
         });
 
         Self {
+            integrity_specifications: item.integrity_specifications,
+            is_overcapture_enabled: item.is_overcapture_enabled,
+            enable_partial_authorization: item.enable_partial_authorization,
             connector_transaction_id: item.connector_transaction_id.clone(),
             merchant_transaction_id: item.merchant_transaction_id.clone(),
             encoded_data: item.encoded_data.clone(),
@@ -504,6 +528,7 @@ impl
             connector_order_id: item.connector_order_id.clone(),
             payment_method: item.payment_method.clone(),
             split_refunds: item.split_refunds.clone(),
+            currency_conversion_data: item.currency_conversion_data.clone(),
         }
     }
 }
@@ -619,6 +644,7 @@ impl
 
         Self {
             merchant_void_id: item.merchant_void_id.clone(),
+            payment_method: item.payment_method.clone(),
             connector_transaction_id: item.connector_transaction_id.clone(),
             cancellation_reason: item.cancellation_reason.clone(),
             all_keys_required: item.all_keys_required,
@@ -740,6 +766,15 @@ impl
             capture_method: item.capture_method,
             webhook_url: item.webhook_url.clone(),
             domain_data: item.domain_data.clone(),
+            // The remaining typed 3DS request fields are not surfaced on
+            // CompositeAuthorizeRequest, so the composite path cannot drive them.
+            acquirer_details: None,
+            device_channel: None,
+            sdk_information: None,
+            three_ds_requestor_challenge_indicator: None,
+            three_ds_requestor_authentication_indicator: None,
+            message_category: None,
+            threeds_completion_indicator: None,
             // Used by connectors whose Authenticate leg charges the payment (frictionless 3DS)
             setup_future_usage: item.setup_future_usage,
             customer_acceptance: item.customer_acceptance.clone(),
@@ -747,6 +782,7 @@ impl
             payment_channel: item.payment_channel,
             billing_descriptor: item.billing_descriptor.clone(),
             l2_l3_data: item.l2_l3_data.clone(),
+            merchant_details: item.merchant_details.clone(),
         }
     }
 }
@@ -838,11 +874,15 @@ impl
         });
 
         Self {
+            integrity_specifications: item.integrity_specifications,
+            is_overcapture_enabled: item.is_overcapture_enabled,
             split_settlement: item.split_settlement.clone(),
             merchant_capture_id: item.merchant_capture_id.clone(),
+            payment_method: item.payment_method.clone(),
             connector_transaction_id: item.connector_transaction_id.clone(),
             amount_to_capture: item.amount_to_capture,
             metadata: item.metadata.clone(),
+            domain_data: item.domain_data.clone(),
             connector_feature_data: item.connector_feature_data.clone(),
             multiple_capture_data: item.multiple_capture_data.clone(),
             browser_info: item.browser_info.clone(),
@@ -853,6 +893,7 @@ impl
             merchant_request_id: item.merchant_request_id.clone(),
             order_tax_amount: item.order_tax_amount,
             split_payments: item.split_payments.clone(),
+            currency_conversion_data: item.currency_conversion_data.clone(),
         }
     }
 }
@@ -1069,6 +1110,31 @@ impl ForeignFrom<&CompositePaymentMethodGetRequest> for PaymentMethodServiceToke
     #[allow(deprecated)]
     fn foreign_from(item: &CompositePaymentMethodGetRequest) -> Self {
         Self {
+            integrity_specifications: item.integrity_specifications,
+            merchant_payment_method_id: item.merchant_payment_method_id.clone(),
+            amount: item.amount,
+            payment_method: item.payment_method.clone(),
+            customer: item.customer.clone(),
+            address: item.address.clone(),
+            metadata: item.metadata.clone(),
+            connector_feature_data: item.connector_feature_data.clone(),
+            return_url: item.return_url.clone(),
+            test_mode: item.test_mode,
+            state: item.state.clone(),
+            split_payments: item.split_payments.clone(),
+            setup_future_usage: item.setup_future_usage,
+            customer_acceptance: item.customer_acceptance.clone(),
+            setup_mandate_details: item.setup_mandate_details.clone(),
+            browser_info: item.browser_info.clone(),
+        }
+    }
+}
+
+impl ForeignFrom<&CompositeAuthorizeRequest> for PaymentMethodServiceTokenizeRequest {
+    #[allow(deprecated)]
+    fn foreign_from(item: &CompositeAuthorizeRequest) -> Self {
+        Self {
+            integrity_specifications: item.integrity_specifications,
             merchant_payment_method_id: item.merchant_payment_method_id.clone(),
             amount: item.amount,
             payment_method: item.payment_method.clone(),
@@ -1094,6 +1160,7 @@ impl ForeignFrom<&CompositePaymentMethodEligibilityRequest>
     #[allow(deprecated)]
     fn foreign_from(item: &CompositePaymentMethodEligibilityRequest) -> Self {
         Self {
+            integrity_specifications: item.integrity_specifications,
             merchant_payment_method_id: item.merchant_payment_method_id.clone(),
             amount: item.amount,
             payment_method: item.payment_method.clone(),
@@ -1243,6 +1310,7 @@ impl
         });
 
         Self {
+            integrity_specifications: request.integrity_specifications,
             split_settlement: request.split_settlement.clone(),
             merchant_transaction_id: request.merchant_transaction_id.clone(),
             merchant_order_id: request.merchant_order_id.clone(),
@@ -1267,6 +1335,7 @@ impl
             order_category: request.order_category.clone(),
             setup_future_usage: request.setup_future_usage,
             off_session: request.off_session,
+            is_stored_credential: request.is_stored_credential,
             request_incremental_authorization: request.request_incremental_authorization,
             request_extended_authorization: request.request_extended_authorization,
             enable_partial_authorization: request.enable_partial_authorization,
@@ -1290,7 +1359,8 @@ impl
             l2_l3_data: request.l2_l3_data.clone(),
             connector_order_id: request.connector_order_id.clone(),
             merchant_request_id: request.merchant_request_id.clone(),
-            domain_data: None,
+            domain_data: request.domain_data.clone(),
+            risk_assessment_data: request.risk_assessment_data.clone(),
             split_payments: request.split_payments.clone(),
             partner_merchant_identifier_details: request
                 .partner_merchant_identifier_details
@@ -1298,9 +1368,14 @@ impl
             currency_conversion_data: request.currency_conversion_data.clone(),
             is_account_funding_transaction: request.is_account_funding_transaction,
             recipient_details: request.recipient_details.clone(),
+            sender_details: request.sender_details.clone(),
             additional_connector_details: request.additional_connector_details.clone(),
             business_country: request.business_country.clone(),
+            merchant_details: request.merchant_details.clone(),
             enable_avs_check: request.enable_avs_check,
+            enable_account_name_verification: request.enable_account_name_verification,
+            purpose_of_payment: request.purpose_of_payment.clone(),
+            payment_expiry: request.payment_expiry,
         }
     }
 }
@@ -1384,6 +1459,9 @@ impl
             payment_method: item.payment_method.clone(),
             browser_info: item.browser_info.clone(),
             merchant_transaction_id: item.merchant_transaction_id.clone(),
+            merchant_order_id: item.merchant_order_id.clone(),
+            installment_details: item.installment_details,
+            order_description: item.order_description.clone(),
             order_details: item.order_details.clone(),
             address: item.address.clone(),
             metadata: item.metadata.clone(),
@@ -1395,6 +1473,10 @@ impl
             }),
             merchant_details: item.merchant_details.clone(),
             mandate_details: item.mandate_details.clone(),
+            billing_document_data: item.billing_document_data.clone(),
+            shipping_document_data: item.shipping_document_data.clone(),
+            domain_data: item.domain_data.clone(),
+            device_data_handling: item.device_data_handling,
         }
     }
 }
@@ -1483,7 +1565,11 @@ impl
             amount: item.amount,
             customer_info: item.customer_info.clone(),
             payment_method: item.payment_method.clone(),
+            browser_info: item.browser_info.clone(),
             merchant_transaction_id: item.merchant_transaction_id.clone(),
+            merchant_order_id: item.merchant_order_id.clone(),
+            installment_details: item.installment_details,
+            order_description: item.order_description.clone(),
             order_details: item.order_details.clone(),
             metadata: item.metadata.clone(),
             connector_feature_data: item.connector_feature_data.clone(),
@@ -1492,6 +1578,9 @@ impl
             connector_transaction_id: item.connector_transaction_id.clone(),
             payment_connector: item.payment_connector,
             address: item.address.clone(),
+            billing_document_data: item.billing_document_data.clone(),
+            shipping_document_data: item.shipping_document_data.clone(),
+            domain_data: item.domain_data.clone(),
             state: Some(ConnectorState {
                 access_token,
                 connector_customer_id,
@@ -1559,6 +1648,35 @@ impl
             timestamp: item.timestamp,
             state: resolved_state,
             connector_feature_data: item.connector_feature_data.clone(),
+        }
+    }
+}
+
+// Build account details directly from the composite payload, using the same
+// caller-token/tokenize-response precedence as the Get request.
+impl
+    ForeignFrom<(
+        &CompositePaymentMethodGetRequest,
+        Option<&PaymentMethodServiceTokenizeResponse>,
+    )> for PaymentMethodServiceGetAccountDetailsRequest
+{
+    fn foreign_from(
+        (item, tokenize_response): (
+            &CompositePaymentMethodGetRequest,
+            Option<&PaymentMethodServiceTokenizeResponse>,
+        ),
+    ) -> Self {
+        Self {
+            merchant_payment_method_id: item.merchant_payment_method_id.clone(),
+            connector_payment_method_id: item.connector_payment_method_id.clone(),
+            connector_feature_data: item.connector_feature_data.clone(),
+            metadata: item.metadata.clone(),
+            test_mode: item.test_mode,
+            payment_method_type: item.payment_method_type,
+            payment_method_token: get_payment_method_token(
+                item.payment_method_token.clone(),
+                tokenize_response,
+            ),
         }
     }
 }

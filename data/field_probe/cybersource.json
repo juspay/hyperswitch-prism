@@ -59,7 +59,7 @@
             "v-c-merchant-id": "probe_merchant",
             "via": "HyperSwitch"
           },
-          "body": "{\"paymentInformation\":{\"card\":{\"number\":\"4111111111111111\",\"expirationMonth\":\"03\",\"expirationYear\":\"2030\",\"securityCode\":\"737\",\"type\":\"001\",\"typeSelectionIndicator\":\"1\"}},\"clientReferenceInformation\":{\"code\":\"\"},\"consumerAuthenticationInformation\":{\"returnUrl\":\"https://example.com/3ds-continue\",\"referenceId\":\"probe_redirect_params\",\"deviceChannel\":\"Browser\"},\"orderInformation\":{\"amountDetails\":{\"totalAmount\":\"10.00\",\"currency\":\"USD\"},\"billTo\":{\"firstName\":null,\"lastName\":null,\"address1\":null,\"locality\":null,\"country\":null,\"email\":\"test@example.com\"}},\"deviceInformation\":{\"httpAcceptContent\":\"application/json\",\"httpBrowserColorDepth\":\"24\",\"httpBrowserJavaEnabled\":false,\"httpBrowserJavaScriptEnabled\":true,\"httpBrowserLanguage\":\"en-US\",\"httpBrowserScreenHeight\":\"900\",\"httpBrowserScreenWidth\":\"1440\",\"httpBrowserTimeDifference\":\"-480\",\"ipAddress\":\"1.2.3.4\",\"userAgentBrowserValue\":\"Mozilla/5.0 (probe-bot)\"}}"
+          "body": "{\"paymentInformation\":{\"card\":{\"number\":\"4111111111111111\",\"expirationMonth\":\"03\",\"expirationYear\":\"2030\",\"securityCode\":\"737\",\"type\":\"001\",\"typeSelectionIndicator\":\"1\"}},\"clientReferenceInformation\":{\"code\":\"\"},\"consumerAuthenticationInformation\":{\"returnUrl\":\"https://example.com/3ds-continue\",\"referenceId\":\"probe_redirect_params\"},\"orderInformation\":{\"amountDetails\":{\"totalAmount\":\"10.00\",\"currency\":\"USD\"},\"billTo\":{\"firstName\":null,\"lastName\":null,\"address1\":null,\"locality\":null,\"country\":null,\"email\":\"test@example.com\"}},\"deviceInformation\":{\"httpAcceptContent\":\"application/json\",\"httpBrowserColorDepth\":\"24\",\"httpBrowserJavaEnabled\":false,\"httpBrowserJavaScriptEnabled\":true,\"httpBrowserLanguage\":\"en-US\",\"httpBrowserScreenHeight\":\"900\",\"httpBrowserScreenWidth\":\"1440\",\"httpBrowserTimeDifference\":\"-480\",\"ipAddress\":\"1.2.3.4\",\"userAgentBrowserValue\":\"Mozilla/5.0 (probe-bot)\"}}"
         }
       }
     },
@@ -1117,8 +1117,34 @@
     },
     "create_client_authentication_token": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: return_url. Cybersource Flex Microform requires a return_url to set target_origins for the session — Missing required field: return_url. Cybersource Flex Microform requires a return_url to set target_origins for the session"
+        "status": "supported",
+        "proto_request": {
+          "merchant_client_session_id": "probe_sdk_session_001",
+          "domain_context": {
+            "payment": {
+              "amount": {
+                "minor_amount": 1000,
+                "currency": "USD"
+              },
+              "return_url": "https://example.com/return"
+            }
+          }
+        },
+        "sample": {
+          "url": "https://apitest.cybersource.com/microform/v2/sessions",
+          "method": "Post",
+          "headers": {
+            "accept": "application/hal+json;charset=utf-8",
+            "content-type": "application/json;charset=utf-8",
+            "date": "2020-01-01T00:00:00+00:00",
+            "digest": "SHA-256=cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
+            "host": "apitest.cybersource.com",
+            "signature": "keyid=\"probe_key\", algorithm=\"HmacSHA256\", headers=\"host date (request-target) digest v-c-merchant-id\", signature=\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\"",
+            "v-c-merchant-id": "probe_merchant",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"targetOrigins\":[\"https://example.com\"],\"clientVersion\":\"v2.0\",\"allowedCardNetworks\":[\"VISA\",\"MASTERCARD\",\"AMEX\",\"DISCOVER\"],\"fields\":{\"paymentInformation\":{\"card\":{\"number\":{},\"securityCode\":{}}}}}"
+        }
       }
     },
     "create_order": {
@@ -1695,6 +1721,32 @@
       "default": {
         "status": "not_supported",
         "error": "Selected payment method through Cybersource is not supported by Cybersource"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for cybersource"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for cybersource"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for cybersource"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for cybersource"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for cybersource"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for cybersource"
       }
     },
     "verify_redirect": {

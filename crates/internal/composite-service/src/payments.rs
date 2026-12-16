@@ -1,17 +1,17 @@
 use connector_integration::types::{ConnectorData, ConnectorDataProvider};
-use domain_types::{
-    connector_types::{ConnectorEnum, ConnectorVariant, ServerAuthenticationTokenResponseData},
-    utils::ForeignTryFrom as _,
+use domain_types::connector_types::{
+    ConnectorEnum, ConnectorVariant, ServerAuthenticationTokenResponseData,
 };
+use domain_types::utils::ForeignTryFrom as _;
 use grpc_api_types::payments::{
     composite_payment_service_server::CompositePaymentService,
     composite_refund_service_server::CompositeRefundService,
     customer_service_server::CustomerService,
     merchant_authentication_service_server::MerchantAuthenticationService,
     payment_method_authentication_service_server::PaymentMethodAuthenticationService,
-    payment_service_server::PaymentService, refund_service_server::RefundService,
-    CompositeAuthorizeRequest, CompositeAuthorizeResponse, CompositeCaptureRequest,
-    CompositeCaptureResponse, CompositeGetRequest, CompositeGetResponse,
+    payment_method_service_server::PaymentMethodService, payment_service_server::PaymentService,
+    refund_service_server::RefundService, CompositeAuthorizeRequest, CompositeAuthorizeResponse,
+    CompositeCaptureRequest, CompositeCaptureResponse, CompositeGetRequest, CompositeGetResponse,
     CompositePreAuthenticateRequest, CompositePreAuthenticateResponse, CompositeRefundGetRequest,
     CompositeRefundGetResponse, CompositeRefundRequest, CompositeRefundResponse, CompositeStatus,
     CompositeVoidRequest, CompositeVoidResponse, ConnectorState, CustomerServiceCreateResponse,
@@ -24,7 +24,8 @@ use grpc_api_types::payments::{
     PaymentMethodAuthenticationServicePostAuthenticateRequest,
     PaymentMethodAuthenticationServicePostAuthenticateResponse,
     PaymentMethodAuthenticationServicePreAuthenticateRequest,
-    PaymentMethodAuthenticationServicePreAuthenticateResponse, PaymentServiceAuthorizeRequest,
+    PaymentMethodAuthenticationServicePreAuthenticateResponse, PaymentMethodServiceTokenizeRequest,
+    PaymentMethodServiceTokenizeResponse, PaymentServiceAuthorizeRequest,
     PaymentServiceAuthorizeResponse, PaymentServiceCaptureRequest, PaymentServiceCaptureResponse,
     PaymentServiceCreateOrderRequest, PaymentServiceCreateOrderResponse, PaymentServiceGetResponse,
     PaymentServiceRefundRequest, PaymentServiceVoidRequest, PaymentServiceVoidResponse,
@@ -32,6 +33,7 @@ use grpc_api_types::payments::{
 };
 use interfaces::connector_types::AuthenticationStep;
 
+use crate::payment_methods::is_wallet_payload_decrypted_network_token;
 use crate::transformers::{ForeignFrom, ForeignTryFrom};
 use crate::utils::{
     connector_from_composite_authorize_metadata, connector_variant_from_composite_metadata,
@@ -328,21 +330,23 @@ enum ConnectorCustomerLookup {
 }
 
 #[derive(Clone)]
-pub struct Payments<P, M, C, R, A> {
+pub struct Payments<P, M, C, R, A, PM> {
     payment_service: P,
     merchant_authentication_service: M,
     customer_service: C,
     refund_service: R,
     authentication_service: A,
+    payment_method_service: PM,
 }
 
-impl<P, M, C, R, A> Payments<P, M, C, R, A> {
+impl<P, M, C, R, A, PM> Payments<P, M, C, R, A, PM> {
     pub fn new(
         payment_service: P,
         merchant_authentication_service: M,
         customer_service: C,
         refund_service: R,
         authentication_service: A,
+        payment_method_service: PM,
     ) -> Self {
         Self {
             payment_service,
@@ -350,18 +354,86 @@ impl<P, M, C, R, A> Payments<P, M, C, R, A> {
             customer_service,
             refund_service,
             authentication_service,
+            payment_method_service,
         }
     }
 }
 
-impl<P, M, C, R, A> Payments<P, M, C, R, A>
+impl<P, M, C, R, A, PM> Payments<P, M, C, R, A, PM>
 where
     P: PaymentService + Clone + Send + Sync + 'static,
     M: MerchantAuthenticationService + Clone + Send + Sync + 'static,
     C: CustomerService + Clone + Send + Sync + 'static,
     R: RefundService + Clone + Send + Sync + 'static,
     A: PaymentMethodAuthenticationService + Clone + Send + Sync + 'static,
+    PM: PaymentMethodService + Clone + Send + Sync + 'static,
 {
+    async fn create_payment_method_token(
+        &self,
+        connector: &ConnectorEnum,
+        payload: &CompositeAuthorizeRequest,
+        metadata: &tonic::metadata::MetadataMap,
+        extensions: &tonic::Extensions,
+    ) -> Result<Option<PaymentMethodServiceTokenizeResponse>, tonic::Status> {
+        let payment_method = payload
+            .payment_method
+            .clone()
+            .map(common_enums::PaymentMethod::foreign_try_from)
+            .transpose()
+            .map_err(|err| {
+                tonic::Status::invalid_argument(format!("invalid payment_method: {err}"))
+            })?
+            .unwrap_or_default();
+        let payment_method_type = payload
+            .payment_method
+            .clone()
+            .map(Option::<common_enums::PaymentMethodType>::foreign_try_from)
+            .transpose()
+            .map_err(|err| {
+                tonic::Status::invalid_argument(format!("invalid payment_method_type: {err}"))
+            })?
+            .flatten();
+        let is_wallet_decrypted_network_token =
+            is_wallet_payload_decrypted_network_token(payload.payment_method.as_ref());
+        let payment_method_data = payload
+            .payment_method
+            .clone()
+            .map(
+                domain_types::payment_method_data::PaymentMethodData::<
+                    domain_types::payment_method_data::DefaultPCIHolder,
+                >::foreign_try_from,
+            )
+            .transpose()
+            .ok()
+            .flatten();
+        let should_tokenize = ConnectorData::<
+            domain_types::payment_method_data::DefaultPCIHolder,
+        >::get_connector_by_name(connector)
+            .connector
+            .should_do_payment_method_token(
+                payment_method,
+                payment_method_type,
+                is_wallet_decrypted_network_token,
+                payment_method_data.as_ref(),
+            );
+
+        match should_tokenize {
+            true => {
+                let tokenize_payload = PaymentMethodServiceTokenizeRequest::foreign_from(payload);
+                let mut tokenize_request = tonic::Request::new(tokenize_payload);
+                *tokenize_request.metadata_mut() = metadata.clone();
+                *tokenize_request.extensions_mut() = extensions.clone();
+
+                Ok(Some(
+                    self.payment_method_service
+                        .tokenize(tokenize_request)
+                        .await?
+                        .into_inner(),
+                ))
+            }
+            false => Ok(None),
+        }
+    }
     async fn create_server_authentication_token<Req: CompositeAccessTokenRequest>(
         &self,
         connector: &ConnectorVariant,
@@ -636,8 +708,12 @@ where
         session_token_response: Option<
             &MerchantAuthenticationServiceCreateServerSessionAuthenticationTokenResponse,
         >,
+        payment_method_tokenize_response: Option<&PaymentMethodServiceTokenizeResponse>,
         create_customer_response: Option<&CustomerServiceCreateResponse>,
         create_order_response: Option<&PaymentServiceCreateOrderResponse>,
+        pre_authenticate_response: Option<
+            &PaymentMethodAuthenticationServicePreAuthenticateResponse,
+        >,
         authenticate_response: Option<&PaymentMethodAuthenticationServiceAuthenticateResponse>,
         post_authenticate_response: Option<
             &PaymentMethodAuthenticationServicePostAuthenticateResponse,
@@ -649,8 +725,10 @@ where
             payload,
             access_token_response,
             session_token_response,
+            payment_method_tokenize_response,
             create_customer_response,
             create_order_response,
+            pre_authenticate_response,
             authenticate_response,
             post_authenticate_response,
         ));
@@ -803,7 +881,7 @@ where
 
         let connector =
             connector_from_composite_authorize_metadata(&metadata).map_err(|err| *err)?;
-
+        let connector_data = ConnectorData::<domain_types::payment_method_data::DefaultPCIHolder>::get_connector_by_name(&connector);
         let access_token_response = self
             .create_server_authentication_token(
                 &ConnectorVariant::Payment(connector),
@@ -819,6 +897,9 @@ where
                 &metadata,
                 &extensions,
             )
+            .await?;
+        let payment_method_tokenize_response = self
+            .create_payment_method_token(&connector, &payload, &metadata, &extensions)
             .await?;
         let create_customer_response = self
             .create_connector_customer(&connector, &payload, &metadata, &extensions)
@@ -837,8 +918,42 @@ where
         // Extract flow parameters from payload
         let auth_type = self.get_auth_type(&payload)?;
         let payment_method = self.get_payment_method(&payload)?;
-        let connector_data = ConnectorData::<domain_types::payment_method_data::DefaultPCIHolder>::get_connector_by_name(&connector);
         let redirect_state = self.get_redirect_state(&payload);
+
+        // Decode routing inputs only when the connector requests them.
+        // Raw-card and proxy conversion remains in the granular services.
+        let routing_payment_method_data = if connector_data
+            .connector
+            .requires_authentication_payment_method_data(payment_method)
+        {
+            payload
+                .payment_method
+                .clone()
+                .map(
+                    domain_types::payment_method_data::PaymentMethodData::<
+                        domain_types::payment_method_data::DefaultPCIHolder,
+                    >::foreign_try_from,
+                )
+                .transpose()
+                .map_err(|err| {
+                    tonic::Status::invalid_argument(format!("invalid payment_method: {err}"))
+                })?
+        } else {
+            None
+        };
+        let routing_authentication_data = if connector_data.connector.requires_authentication_data()
+        {
+            payload
+                .authentication_data
+                .clone()
+                .map(domain_types::router_request_types::AuthenticationData::try_from)
+                .transpose()
+                .map_err(|err| {
+                    tonic::Status::invalid_argument(format!("invalid authentication_data: {err}"))
+                })?
+        } else {
+            None
+        };
 
         let mut state = AuthorizeCompositeState::default();
 
@@ -849,6 +964,8 @@ where
                 payment_method,
                 redirect_state,
                 state.completed_step,
+                routing_payment_method_data.as_ref(),
+                routing_authentication_data.as_ref(),
             );
 
             match next_step {
@@ -913,6 +1030,14 @@ where
                         .await?,
                     );
                     state.completed_step = Some(AuthenticationStep::PostAuthenticate);
+
+                    if state
+                        .post_authn_response_opt
+                        .as_ref()
+                        .is_some_and(|r| is_failure_payment_status(r.status))
+                    {
+                        break;
+                    }
                 }
 
                 AuthenticationStep::Authorize => {
@@ -921,8 +1046,10 @@ where
                             &payload,
                             access_token_response.as_ref(),
                             session_token_response.as_ref(),
+                            payment_method_tokenize_response.as_ref(),
                             create_customer_response.as_ref(),
                             create_order_response.as_ref(),
+                            state.pre_auth_response_opt.as_ref(),
                             state.authn_response_opt.as_ref(),
                             state.post_authn_response_opt.as_ref(),
                             &metadata,
@@ -943,6 +1070,11 @@ where
             .unwrap_or(false)
             || state
                 .authn_response_opt
+                .as_ref()
+                .map(|r| r.redirection_data.is_some())
+                .unwrap_or(false)
+            || state
+                .authorize_response_opt
                 .as_ref()
                 .map(|r| r.redirection_data.is_some())
                 .unwrap_or(false);
@@ -1391,6 +1523,47 @@ where
             domain_types::payment_method_data::DefaultPCIHolder,
         >::get_connector_by_name(&connector);
 
+        // A terminal verification failure must not trigger another authorization.
+        // Return it through the payment response so callers can finalize the attempt.
+        if connector_data.connector.requires_authorize_post_redirect() {
+            if let Some(status) = verify_response
+                .status
+                .filter(|status| is_failure_payment_status(*status))
+            {
+                let raw_connector_status = verify_response
+                    .error
+                    .as_ref()
+                    .and_then(|error| error.connector_details.as_ref())
+                    .map(|error| grpc_api_types::payments::RawConnectorStatus {
+                        code: error.code.clone(),
+                        message: error.message.clone(),
+                        reason: error.reason.clone(),
+                    });
+                let authorize_response = PaymentServiceAuthorizeResponse {
+                    merchant_transaction_id: payload.merchant_transaction_id.clone(),
+                    connector_transaction_id: verify_response.connector_transaction_id.clone(),
+                    status,
+                    error: verify_response.error.clone(),
+                    status_code: 200,
+                    // Request money is round-trip correlation data here, not an
+                    // approved amount or independently reported provider money.
+                    authorized_money: payload.amount,
+                    raw_connector_response: verify_response.raw_connector_response.clone(),
+                    typed_connector_response: verify_response.typed_connector_response.clone(),
+                    connector_feature_data: verify_response.connector_feature_data.clone(),
+                    raw_connector_status,
+                    ..Default::default()
+                };
+                return Ok(tonic::Response::new(
+                    grpc_api_types::payments::CompositeVerifyRedirectResponseResponse {
+                        verify_redirect_response: Some(verify_response),
+                        authorize_response: Some(authorize_response),
+                        ..Default::default()
+                    },
+                ));
+            }
+        }
+
         let (access_token_response, session_token_response, authorize_response) =
             if connector_data.connector.requires_authorize_post_redirect() {
                 let (access_token, session_token, authorize) = self
@@ -1419,56 +1592,219 @@ where
 }
 
 #[tonic::async_trait]
-impl<P, M, C, R, A> CompositePaymentService for Payments<P, M, C, R, A>
+impl<P, M, C, R, A, PM> CompositePaymentService for Payments<P, M, C, R, A, PM>
 where
     P: PaymentService + Clone + Send + Sync + 'static,
     M: MerchantAuthenticationService + Clone + Send + Sync + 'static,
     C: CustomerService + Clone + Send + Sync + 'static,
     R: RefundService + Clone + Send + Sync + 'static,
     A: PaymentMethodAuthenticationService + Clone + Send + Sync + 'static,
+    PM: PaymentMethodService + Clone + Send + Sync + 'static,
 {
+    #[tracing::instrument(name = "composite_payments_authorize", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn authorize(
         &self,
         request: tonic::Request<CompositeAuthorizeRequest>,
     ) -> Result<tonic::Response<CompositeAuthorizeResponse>, tonic::Status> {
-        Box::pin(self.process_composite_authorize(request)).await
+        Box::pin(crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentService",
+            common_utils::events::FlowName::Authorize,
+            |request| async move { Box::pin(self.process_composite_authorize(request)).await },
+        ))
+        .await
     }
 
+    #[tracing::instrument(name = "composite_payments_pre_authenticate", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn pre_authenticate(
         &self,
         request: tonic::Request<CompositePreAuthenticateRequest>,
     ) -> Result<tonic::Response<CompositePreAuthenticateResponse>, tonic::Status> {
-        self.process_pre_authenticate(request).await
+        crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentService",
+            common_utils::events::FlowName::PreAuthenticate,
+            |request| async move { self.process_pre_authenticate(request).await },
+        )
+        .await
     }
 
+    #[tracing::instrument(name = "composite_payments_get", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn get(
         &self,
         request: tonic::Request<CompositeGetRequest>,
     ) -> Result<tonic::Response<CompositeGetResponse>, tonic::Status> {
-        self.process_composite_get(request).await
+        crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentService",
+            common_utils::events::FlowName::Psync,
+            |request| async move { self.process_composite_get(request).await },
+        )
+        .await
     }
 
+    #[tracing::instrument(name = "composite_payments_refund", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn refund(
         &self,
         request: tonic::Request<CompositeRefundRequest>,
     ) -> Result<tonic::Response<CompositeRefundResponse>, tonic::Status> {
-        self.process_composite_refund(request).await
+        crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentService",
+            common_utils::events::FlowName::Refund,
+            |request| async move { self.process_composite_refund(request).await },
+        )
+        .await
     }
 
+    #[tracing::instrument(name = "composite_payments_void", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn void(
         &self,
         request: tonic::Request<CompositeVoidRequest>,
     ) -> Result<tonic::Response<CompositeVoidResponse>, tonic::Status> {
-        self.process_composite_void(request).await
+        crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentService",
+            common_utils::events::FlowName::Void,
+            |request| async move { self.process_composite_void(request).await },
+        )
+        .await
     }
 
+    #[tracing::instrument(name = "composite_payments_capture", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn capture(
         &self,
         request: tonic::Request<CompositeCaptureRequest>,
     ) -> Result<tonic::Response<CompositeCaptureResponse>, tonic::Status> {
-        self.process_composite_capture(request).await
+        Box::pin(crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentService",
+            common_utils::events::FlowName::Capture,
+            |request| async move { Box::pin(self.process_composite_capture(request)).await },
+        ))
+        .await
     }
 
+    #[tracing::instrument(name = "composite_payments_verify_redirect_response", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn verify_redirect_response(
         &self,
         request: tonic::Request<grpc_api_types::payments::CompositeVerifyRedirectResponseRequest>,
@@ -1476,23 +1812,56 @@ where
         tonic::Response<grpc_api_types::payments::CompositeVerifyRedirectResponseResponse>,
         tonic::Status,
     > {
-        Box::pin(self.process_composite_verify_redirect_response(request)).await
+        Box::pin(crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentService",
+            common_utils::events::FlowName::VerifyRedirectResponse,
+            |request| async move {
+                Box::pin(self.process_composite_verify_redirect_response(request)).await
+            },
+        ))
+        .await
     }
 }
 
 #[tonic::async_trait]
-impl<P, M, C, R, A> CompositeRefundService for Payments<P, M, C, R, A>
+impl<P, M, C, R, A, PM> CompositeRefundService for Payments<P, M, C, R, A, PM>
 where
     P: PaymentService + Clone + Send + Sync + 'static,
     M: MerchantAuthenticationService + Clone + Send + Sync + 'static,
     C: CustomerService + Clone + Send + Sync + 'static,
     R: RefundService + Clone + Send + Sync + 'static,
     A: PaymentMethodAuthenticationService + Clone + Send + Sync + 'static,
+    PM: PaymentMethodService + Clone + Send + Sync + 'static,
 {
+    #[tracing::instrument(name = "composite_payments_get", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn get(
         &self,
         request: tonic::Request<CompositeRefundGetRequest>,
     ) -> Result<tonic::Response<CompositeRefundGetResponse>, tonic::Status> {
-        self.process_composite_refund_get(request).await
+        crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositeRefundService",
+            common_utils::events::FlowName::Rsync,
+            |request| async move { self.process_composite_refund_get(request).await },
+        )
+        .await
     }
 }

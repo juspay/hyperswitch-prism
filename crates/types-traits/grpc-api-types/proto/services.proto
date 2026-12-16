@@ -4,10 +4,8 @@
 // File: services.proto
 //
 // Overview:
-//   This file exposes the gRPC service interfaces that serve as the primary entry
-//   point for consuming the Unified Connector Service (UCS) API. You interact with
-//   these services to process payments, manage refunds, handle disputes, and
-//   authenticate payment methods across 50+ payment connectors.
+//   This file exposes the main gRPC service interfaces for the Unified Connector
+//   Service (UCS) API. Dispute request/response messages are defined in dispute.proto.
 //
 //   You import payment.proto for all shared message types and enumerations.
 //
@@ -63,6 +61,7 @@
 //
 // Related Files:
 //   - payment.proto         — All shared message and enum definitions
+//   - dispute.proto         — Dispute request/response messages
 //   - payment_methods.proto — Payment method data types
 
 syntax = "proto3";
@@ -70,6 +69,7 @@ syntax = "proto3";
 package types;
 
 import "payment.proto";
+import "dispute.proto";
 import "events.proto";
 import "payouts.proto";
 import "surcharge.proto";
@@ -251,8 +251,12 @@ service PaymentMethodService {
   // Create payment method at connector. Establishes a new payment method and returns connector-specific details.
   rpc Create(PaymentMethodServiceCreateRequest) returns (PaymentMethodServiceCreateResponse);
 
-  // Retrieve payment method details from the payment processor.
+  // Retrieve payment instrument details and credentials from the payment processor.
   rpc Get(PaymentMethodServiceGetRequest) returns (PaymentMethodServiceGetResponse);
+
+  // Retrieve provider-reported details of the account associated with a payment method,
+  // such as registered names and contact details. Does not verify ownership.
+  rpc GetAccountDetails(PaymentMethodServiceGetAccountDetailsRequest) returns (PaymentMethodServiceGetAccountDetailsResponse);
 
   // Refresh a payment method the caller already holds in full. The request carries the
   // instrument itself, not a reference to it: use Refresh when you own the complete
@@ -367,6 +371,10 @@ service PayoutService {
 service SurchargeService {
   // Calculate surcharge fees for a payment amount before processing.
   rpc Calculate(SurchargeServiceCalculateRequest) returns (SurchargeServiceCalculateResponse);
+  // Initiate a full or partial surcharge refund.
+  rpc SurchargeRefundInit(SurchargeServiceSurchargeRefundInitRequest) returns (SurchargeServiceSurchargeRefundInitResponse);
+  // Complete a previously initiated surcharge refund.
+  rpc SurchargeRefundComplete(SurchargeServiceSurchargeRefundCompleteRequest) returns (SurchargeServiceSurchargeRefundCompleteResponse);
 }
 
 // ============================================================================
@@ -384,4 +392,3 @@ service FraudAndRiskManagementService {
   // and post-transaction signals to refine risk models and detect chargeback fraud.
   rpc PostRiskCheck(FrmServicePostRiskCheckRequest) returns (FrmServicePostRiskCheckResponse);
 }
-

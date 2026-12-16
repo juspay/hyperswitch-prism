@@ -562,7 +562,7 @@ Treat this as a two-repo deliverable. A UCS PR that adds a 3DS trio plus a dispa
 
 ## Common Errors / Gotchas
 
-1. **Problem:** The trio compiles, unit tests pass, and every payment settles as `NoThreeDs` — the legs are never called.
+1. **Problem:** The trio compiles and every payment settles as `NoThreeDs` — the legs are never called.
    **Solution:** The `ValidationTrait` impl is still the scaffold's empty block, so `next_authentication_step` returns the default `AuthenticationStep::Authorize`. Add the override. Verify with `rg -n "fn next_authentication_step" crates/integrations/connector-integration/src/connectors/<name>.rs`.
 
 2. **Problem:** The composite call never returns; the service pegs a core issuing `PreAuthenticate` requests in a tight loop.
@@ -594,14 +594,7 @@ Treat this as a two-repo deliverable. A UCS PR that adds a 3DS trio plus a dispa
 
 ## Testing Notes
 
-### Unit tests
-
-The hook is a pure function of four `Copy` inputs and needs no HTTP, so test it directly in the connector's own test module — `connectors/<name>/test.rs` is the convention in this tree (`adyen/test.rs`, `razorpay/test.rs`, `calida/test.rs`), not `tests.rs`:
-
-- Assert the full transition table: for each `(RedirectState, Option<AuthenticationStep>)` pair your gate admits, assert the returned `AuthenticationStep`. All three enums derive `Debug, Clone, Copy, PartialEq, Eq`, so `assert_eq!` works without helpers.
-- Assert `AuthenticationType::NoThreeDs` returns `AuthenticationStep::Authorize` for every redirect state.
-- Assert every non-card payment method your gate excludes returns `AuthenticationStep::Authorize`.
-- Assert the termination property explicitly: for each pair, the returned step is either `Authorize` or a step whose loop arm can break given the response your transformers produce. A test that walks the 12 reachable pairs (see the [decision table](#decision-table-choosing-your-arms) for why `Some(Authorize)` is not one of them) and asserts no `(state, step)` maps to itself catches gotchas 2–4 mechanically.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration test scenarios
 

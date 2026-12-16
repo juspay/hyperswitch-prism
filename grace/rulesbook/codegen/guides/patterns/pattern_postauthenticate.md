@@ -494,11 +494,7 @@ pub struct CybersourceAuthValidateRequest<
 
 ## Testing Notes
 
-### Unit tests
-
-- Request `TryFrom`: assert that the CRes is lifted out of `redirect_response.params` (Worldpay) or the `authenticationTransactionId` is pulled from metadata (Cybersource).
-- Response `TryFrom` (success): assert `authentication_data.is_some()` and that `cavv`, `eci`, `threeds_server_transaction_id`, `message_version` round-trip into UCS types.
-- Response `TryFrom` (failure): assert `resource_common_data.status == AuthenticationFailed` and the error path is emitted via `ErrorResponse`, not the retired `ConnectorError`.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration scenarios
 

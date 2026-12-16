@@ -12,6 +12,7 @@ use grpc_api_types::payments::{
     CompositePaymentMethodRechargeResponse,
     MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse,
     PaymentMethodServiceCreateRequest, PaymentMethodServiceEligibilityRequest,
+    PaymentMethodServiceGetAccountDetailsRequest, PaymentMethodServiceGetAccountDetailsResponse,
     PaymentMethodServiceGetRequest, PaymentMethodServiceRechargeRequest,
     PaymentMethodServiceTokenizeRequest,
 };
@@ -23,7 +24,7 @@ use crate::utils::{
     connector_from_composite_authorize_metadata, connector_variant_from_composite_metadata,
 };
 
-fn is_wallet_payload_decrypted_network_token(
+pub(crate) fn is_wallet_payload_decrypted_network_token(
     payment_method: Option<&grpc_api_types::payments::PaymentMethod>,
 ) -> bool {
     match payment_method.and_then(|pm| pm.payment_method.as_ref()) {
@@ -240,11 +241,11 @@ where
                 >::get_connector_by_name(c)
                 .connector
                 .should_do_access_token(payment_method),
-                ConnectorVariant::Authenticator(c) => {
-                    AuthenticatorConnectorData::get_connector_by_name(c)
-                        .connector
-                        .should_do_access_token(payment_method)
-                }
+                ConnectorVariant::Authenticator(c) => AuthenticatorConnectorData::<
+                    domain_types::payment_method_data::DefaultPCIHolder,
+                >::get_connector_by_name(c)
+                .connector
+                .should_do_access_token(payment_method),
                 _ => false,
             }
         };
@@ -303,6 +304,17 @@ where
                 .ok();
                 let is_wallet_decrypted_network_token =
                     is_wallet_payload_decrypted_network_token(payload.payment_method());
+                let payment_method_data = payload
+                    .payment_method()
+                    .cloned()
+                    .map(
+                        domain_types::payment_method_data::PaymentMethodData::<
+                            domain_types::payment_method_data::DefaultPCIHolder,
+                        >::foreign_try_from,
+                    )
+                    .transpose()
+                    .ok()
+                    .flatten();
                 match connector {
                     ConnectorVariant::Payment(c) => ConnectorData::<
                         domain_types::payment_method_data::DefaultPCIHolder,
@@ -312,15 +324,19 @@ where
                         payment_method,
                         payment_method_type,
                         is_wallet_decrypted_network_token,
+                        payment_method_data.as_ref(),
                     ),
                     ConnectorVariant::Authenticator(c) => {
-                        AuthenticatorConnectorData::get_connector_by_name(c)
-                            .connector
-                            .should_do_payment_method_token(
-                                payment_method,
-                                payment_method_type,
-                                is_wallet_decrypted_network_token,
-                            )
+                        AuthenticatorConnectorData::<
+                            domain_types::payment_method_data::DefaultPCIHolder,
+                        >::get_connector_by_name(c)
+                        .connector
+                        .should_do_payment_method_token(
+                            payment_method,
+                            payment_method_type,
+                            is_wallet_decrypted_network_token,
+                            payment_method_data.as_ref(),
+                        )
                     }
                     _ => false,
                 }
@@ -343,6 +359,50 @@ where
             }
         } else {
             Ok(None)
+        }
+    }
+
+    /// Fetch associated account details when enabled; return them separately from Get.
+    async fn get_account_details(
+        &self,
+        connector: &ConnectorVariant,
+        payload: &CompositePaymentMethodGetRequest,
+        tokenize_response: Option<&grpc_api_types::payments::PaymentMethodServiceTokenizeResponse>,
+        metadata: &tonic::metadata::MetadataMap,
+        extensions: &tonic::Extensions,
+    ) -> Result<Option<PaymentMethodServiceGetAccountDetailsResponse>, tonic::Status> {
+        let should_do_get_account_details = match connector {
+            ConnectorVariant::Payment(c) => ConnectorData::<
+                domain_types::payment_method_data::DefaultPCIHolder,
+            >::get_connector_by_name(c)
+            .connector
+            .should_do_get_account_details(),
+            ConnectorVariant::Authenticator(c) => AuthenticatorConnectorData::<
+                domain_types::payment_method_data::DefaultPCIHolder,
+            >::get_connector_by_name(c)
+            .connector
+            .should_do_get_account_details(),
+            _ => false,
+        };
+
+        match should_do_get_account_details {
+            true => {
+                let account_details = PaymentMethodServiceGetAccountDetailsRequest::foreign_from((
+                    payload,
+                    tokenize_response,
+                ));
+                let mut account_details_request = tonic::Request::new(account_details);
+                *account_details_request.metadata_mut() = metadata.clone();
+                *account_details_request.extensions_mut() = extensions.clone();
+
+                Ok(Some(
+                    self.payment_method_service
+                        .get_account_details(account_details_request)
+                        .await?
+                        .into_inner(),
+                ))
+            }
+            false => Ok(None),
         }
     }
 
@@ -431,8 +491,8 @@ where
             tokenize_response.as_ref(),
         ));
         let mut inner_request = tonic::Request::new(inner);
-        *inner_request.metadata_mut() = metadata;
-        *inner_request.extensions_mut() = extensions;
+        *inner_request.metadata_mut() = metadata.clone();
+        *inner_request.extensions_mut() = extensions.clone();
 
         let get_response = self
             .payment_method_service
@@ -440,10 +500,36 @@ where
             .await?
             .into_inner();
 
+        let get_account_details_response = if get_response.error.is_none() {
+            match self
+                .get_account_details(
+                    &connector,
+                    &payload,
+                    tokenize_response.as_ref(),
+                    &metadata,
+                    &extensions,
+                )
+                .await
+            {
+                Ok(response) => response,
+                Err(status) => {
+                    // Avoid logging status messages that may contain connector payloads.
+                    tracing::warn!(
+                        status_code = ?status.code(),
+                        "Optional account-details lookup failed; preserving Get response"
+                    );
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
         Ok(tonic::Response::new(CompositePaymentMethodGetResponse {
             access_token_response,
             get_response: Some(get_response),
             tokenize_response,
+            get_account_details_response,
         }))
     }
 
@@ -494,36 +580,132 @@ where
     /// Create a payment method (e.g. provision a wallet). Bootstraps the
     /// connector session token when needed, then forwards to the underlying
     /// `PaymentMethodService.Create`.
+    #[tracing::instrument(name = "composite_payment_methods_create", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn create(
         &self,
         request: tonic::Request<CompositePaymentMethodCreateRequest>,
     ) -> Result<tonic::Response<CompositePaymentMethodCreateResponse>, tonic::Status> {
-        self.process_create(request).await
+        crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentMethodService",
+            common_utils::events::FlowName::CreatePaymentMethod,
+            |request| async move { self.process_create(request).await },
+        )
+        .await
     }
 
     /// Look up a payment method (e.g. fetch wallet details). Same bootstrap +
     /// forward pattern.
+    #[tracing::instrument(name = "composite_payment_methods_get", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn get(
         &self,
         request: tonic::Request<CompositePaymentMethodGetRequest>,
     ) -> Result<tonic::Response<CompositePaymentMethodGetResponse>, tonic::Status> {
-        self.process_get(request).await
+        Box::pin(crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentMethodService",
+            common_utils::events::FlowName::GetPaymentMethod,
+            |request| async move { Box::pin(self.process_get(request)).await },
+        ))
+        .await
     }
 
     /// Recharge a payment method (e.g. credit value to a wallet).
+    #[tracing::instrument(name = "composite_payment_methods_recharge", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn recharge(
         &self,
         request: tonic::Request<CompositePaymentMethodRechargeRequest>,
     ) -> Result<tonic::Response<CompositePaymentMethodRechargeResponse>, tonic::Status> {
-        self.process_recharge(request).await
+        crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentMethodService",
+            common_utils::events::FlowName::Recharge,
+            |request| async move { self.process_recharge(request).await },
+        )
+        .await
     }
 
     /// Check payment method eligibility (e.g. gift-card/wallet status, performing the same
     /// connector call as `get`). Same bootstrap + forward pattern.
+    #[tracing::instrument(name = "composite_payment_methods_eligibility", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
     async fn eligibility(
         &self,
         request: tonic::Request<CompositePaymentMethodEligibilityRequest>,
     ) -> Result<tonic::Response<CompositePaymentMethodEligibilityResponse>, tonic::Status> {
-        self.process_eligibility(request).await
+        Box::pin(crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentMethodService",
+            common_utils::events::FlowName::PaymentMethodEligibility,
+            |request| async move { Box::pin(self.process_eligibility(request)).await },
+        ))
+        .await
     }
 }

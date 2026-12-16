@@ -770,10 +770,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = item.router_data;
 
-        let amount = StripeAmountConvertor::convert(
-            router_data.request.amount,
-            router_data.request.currency,
-        )?;
+        let amount = StripeAmountConvertor::convert(&router_data.request.money)?;
 
         let currency = router_data.request.currency.to_string().to_lowercase();
 
@@ -917,16 +914,7 @@ impl TryFrom<ResponseRouterData<StripeClientAuthResponse, Self>>
 
 ## Testing Notes
 
-### Unit-test shape
-
-Unit tests for the request transformer should verify that:
-- `ClientAuthenticationTokenRequestData::amount` is converted through the connector's amount converter (no panic on boundary values).
-- `currency` is lowercased (Stripe) or normalized per the connector contract.
-- `connector_request_reference_id` ends up in whatever metadata/idempotency slot the connector provides.
-
-Unit tests for the response transformer should cover:
-- Success path: a response containing the token produces a `ClientAuthenticationTokenData::ConnectorSpecific(...)` (or the appropriate canonical arm).
-- Missing-token path: a 2xx with the token field missing returns `ConnectorError::ResponseDeserializationFailed { context }` (mirroring `stripe/transformers.rs`).
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration-test scenarios
 
@@ -938,7 +926,7 @@ Unit tests for the response transformer should cover:
 | Connector 2xx with no token field | 200 | — (transformer returns `ResponseDeserializationFailed`) | N/A — transformer Err |
 | Amount zero / below minimum | 4xx | — | N/A — `response: Err(..)` |
 
-Real sandboxes MUST be used. Per §11 anti-pattern #2 of `PATTERN_AUTHORING_SPEC.md`, mocking the connector HTTP layer inside a "integration test" is banned; mock only in pure unit tests of the transformers.
+Real sandboxes MUST be used. Per §11 anti-pattern #2 of `PATTERN_AUTHORING_SPEC.md`, mocking the connector HTTP layer inside a "integration test" is banned.
 
 ## Retired / pre-rename identifiers
 

@@ -2,6 +2,7 @@ use crate::types::ResponseRouterData;
 use common_enums::{AttemptStatus, RefundStatus};
 use common_utils::{
     self,
+    crypto::{self, GenerateDigest},
     errors::CustomResult,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
@@ -12,19 +13,25 @@ use domain_types::{
     },
     connector_types::{
         ClientAuthenticationTokenData, ClientAuthenticationTokenRequestData,
-        ConnectorSpecificClientAuthenticationResponse, MandateReference, MandateReferenceId,
+        ConnectorSpecificClientAuthenticationResponse, EventType, MandateReference,
+        MandateReferenceId,
         NexixpayClientAuthenticationResponse as NexixpayClientAuthenticationResponseDomain,
         PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCaptureData,
         PaymentsPostAuthenticateData, PaymentsPreAuthenticateData, PaymentsResponseData,
         PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
         RepeatPaymentData, ResponseId, SetupMandateRequestData,
     },
-    errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
+    errors::{ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError},
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
-    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes},
-    router_data::ConnectorSpecificConfig,
+    payment_address::Address,
+    payment_method_data::{
+        GooglePayWalletData, GpayTokenizationData, PaymentMethodData, PaymentMethodDataTypes,
+        WalletData,
+    },
+    router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_request_types::AuthenticationData,
+    types::PaymentMethodDataType,
 };
 use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
@@ -35,30 +42,21 @@ use strum::Display;
 // Import the wrapper type created by macros
 use super::NexixpayRouterData;
 
-const MAX_ORDER_ID_LENGTH: usize = 18;
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod utils;
+mod void;
+mod webhooks;
 
-fn get_nexi_order_id(payment_id: &str) -> CustomResult<String, IntegrationError> {
-    if payment_id.len() > MAX_ORDER_ID_LENGTH {
-        if payment_id.starts_with("pay_") {
-            Ok(payment_id
-                .chars()
-                .take(MAX_ORDER_ID_LENGTH)
-                .collect::<String>())
-        } else {
-            Err(error_stack::Report::from(
-                IntegrationError::MaxFieldLengthViolated {
-                    field_name: "payment_id".to_string(),
-                    connector: "Nexixpay".to_string(),
-                    max_length: MAX_ORDER_ID_LENGTH,
-                    received_length: payment_id.len(),
-                    context: Default::default(),
-                },
-            ))
-        }
-    } else {
-        Ok(payment_id.to_string())
-    }
-}
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+pub use rsync::*;
+pub use utils::*;
+pub use void::*;
+pub use webhooks::*;
 
 #[derive(Debug, Clone)]
 pub struct NexixpayAuthType {
@@ -75,7 +73,10 @@ impl TryFrom<&ConnectorSpecificConfig> for NexixpayAuthType {
             }),
             _ => Err(error_stack::report!(
                 IntegrationError::FailedToObtainAuthType {
-                    context: Default::default()
+                    context: nexi_ctx(
+                        "Send x-connector-config with a Nexixpay entry carrying api_key.",
+                        "Nexi authenticates every call with the X-Api-Key header; the connector config is not a Nexixpay config.",
+                    ),
                 }
             )),
         }
@@ -93,102 +94,6 @@ pub struct NexixpayErrorBody {
 #[serde(rename_all = "camelCase")]
 pub struct NexixpayErrorResponse {
     pub errors: Vec<NexixpayErrorBody>,
-}
-
-// ===== CONNECTOR METADATA STRUCTURE =====
-// Used to pass data between 3DS flow steps (PreAuthenticate -> PostAuthenticate -> Authorize)
-// Based on Hyperswitch implementation pattern
-
-/// Payment flow intent for determining which operation ID to use in PSync
-#[derive(Debug, Clone, Serialize, Deserialize, Display)]
-pub enum NexixpayPaymentIntent {
-    Capture,
-    Cancel,
-    Authorize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayConnectorMetaData {
-    /// 3DS authentication result (CAVV, ECI, XID) from PostAuthenticate (/validate)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub three_d_s_auth_result: Option<NexixpayThreeDSAuthResult>,
-
-    /// PaRes (3DS authentication response) from redirect
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub three_d_s_auth_response: Option<Secret<String>>,
-
-    /// operationId from PreAuthenticate (/init) - used in Authorize (/payment)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub authorization_operation_id: Option<String>,
-
-    /// operationId from Capture operation
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub capture_operation_id: Option<String>,
-
-    /// operationId from Cancel/Void operation
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cancel_operation_id: Option<String>,
-
-    /// Payment flow type for PSync operations - required by Hyperswitch
-    pub psync_flow: NexixpayPaymentIntent,
-}
-
-pub fn get_payment_id(
-    metadata: Option<serde_json::Value>,
-    payment_intent: Option<NexixpayPaymentIntent>,
-) -> CustomResult<String, IntegrationError> {
-    let connector_metadata = metadata.ok_or(IntegrationError::MissingRequiredField {
-        field_name: "connector_feature_data",
-        context: Default::default(),
-    })?;
-    let nexixpay_meta_data = serde_json::from_value::<NexixpayConnectorMetaData>(
-        connector_metadata,
-    )
-    .change_context(IntegrationError::InvalidDataFormat {
-        field_name: "connector_feature_data",
-        context: Default::default(),
-    })?;
-    let payment_flow = payment_intent.unwrap_or(nexixpay_meta_data.psync_flow);
-    let payment_id = match payment_flow {
-        NexixpayPaymentIntent::Cancel => nexixpay_meta_data.cancel_operation_id,
-        NexixpayPaymentIntent::Capture => nexixpay_meta_data.capture_operation_id,
-        NexixpayPaymentIntent::Authorize => nexixpay_meta_data.authorization_operation_id,
-    };
-    payment_id.ok_or_else(|| {
-        IntegrationError::MissingRequiredField {
-            field_name: "operation_id",
-            context: Default::default(),
-        }
-        .into()
-    })
-}
-
-// Note: NexixpayThreeDSAuthResult is defined later in the file
-
-// ===== AUTHORIZE FLOW STRUCTURES =====
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum NexixpayCaptureType {
-    Implicit,
-    Explicit,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum NexixpayRecurringAction {
-    NoRecurring,
-    ContractCreation,
-    SubsequentPayment,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ContractType {
-    MitUnscheduled,
-    MitScheduled,
-    Cit,
 }
 
 #[derive(Debug, Serialize)]
@@ -213,37 +118,20 @@ pub struct NexixpayPaymentsRequest {
     #[serde(rename = "threeDSAuthData")]
     pub three_ds_auth_data: Option<NexixpayThreeDSAuthData>,
     pub recurrence: RecurrenceRequest,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayOrderData {
-    pub order_id: String,
-    pub amount: StringMinorUnit,
-    pub currency: common_enums::Currency,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    pub customer_info: NexixpayCustomerInfo,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayCardData {
-    pub pan: Secret<String>,
-    #[serde(rename = "expiryDate")]
-    pub expiry_date: Secret<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cvv: Option<Secret<String>>,
+    pub action_type: Option<NexixpayPaymentRequestActionType>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NexixpayThreeDSAuthData {
+    /// PaRes (3DS 1) / CRes (3DS 2) as the ACS returned it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "threeDSAuthResponse")]
-    pub three_d_s_auth_response: Option<String>,
+    pub three_d_s_auth_response: Option<Secret<String>>,
+    /// The CAVV / AAV proving the cardholder authenticated.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub authentication_value: Option<String>,
+    pub authentication_value: Option<Secret<String>>,
 }
 
 // Request transformer implementation
@@ -274,16 +162,71 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let item = &value.router_data;
-        // Extract card data
+        // Nexi's server-to-server API carries cards only; every other payment method
+        // (wallets, network tokens, NTID cards, bank methods) has no request shape here.
         let card_data = match &item.request.payment_method_data {
             PaymentMethodData::Card(card) => card,
             payment_method_data => Err(error_stack::report!(IntegrationError::NotImplemented(
-                format!("Payment method {payment_method_data:?}"),
-                Default::default()
+                format!("Payment method {:?}", PaymentMethodDataType::from(payment_method_data.clone())),
+                nexi_ctx(
+                    "Use a card payment method; Nexi wallets and APMs are only available through the Hosted Payment Page.",
+                    "Nexi /orders/3steps/payment accepts only a card object (pan, expiryDate, cvv).",
+                ),
             )))?,
         };
 
-        // Build card data structure using utility function for expiry date
+        // G-ThreeDS-01: Nexi documents no non-3DS e-commerce S2S card endpoint, so a
+        // no-3DS card payment is refused (Hyperswitch: "No threeds is not supported").
+        if item.resource_common_data.auth_type != common_enums::AuthenticationType::ThreeDs {
+            Err(error_stack::report!(IntegrationError::NotSupported {
+                message: "No threeds".to_string(),
+                connector: NEXI_CONNECTOR,
+                context: nexi_ctx(
+                    "Send auth_type THREE_DS; Nexi card payments run through the 3-step 3DS flow.",
+                    "Nexi exposes no non-3DS e-commerce server-to-server card payment endpoint.",
+                ),
+            }))?
+        }
+
+        // G-ThreeDS-02: capture method must map onto Nexi captureType.
+        let capture_type = get_nexixpay_capture_type(item.request.capture_method)?;
+
+        // G-ThreeDS-03: /orders/3steps/payment links to the init through its operationId.
+        // The id rides connector_feature_data (Hyperswitch path, frictionless composite
+        // path) or authentication_data.transaction_id (PostAuthenticate on the composite
+        // path); both carry the same init operationId. Without one there is no Nexi init
+        // to complete, and that is the only case refused here.
+        //
+        // Externally produced 3DS results are *dropped*, not refused. Every threeDSAuthData
+        // value Nexi accepts is its own validation output, and it documents no field for an
+        // externally obtained CAVV/ECI/XID/dsTransId. Nexi's own PostAuthenticate token never
+        // carries a DS or ACS transaction id (see the PostAuthenticate response mapping), so
+        // `authentication_data` that does carry one came from an external 3DS server: the
+        // filter below discards it, its transaction id never becomes the operationId and its
+        // CAVV is never forwarded. A request that still has a Nexi init operationId in
+        // `connector_feature_data` therefore proceeds on Nexi's own authentication, with the
+        // external values ignored; only one with no operationId at all is rejected.
+        let nexi_authentication_data = item
+            .request
+            .authentication_data
+            .as_ref()
+            .filter(|data| data.ds_trans_id.is_none() && data.acs_transaction_id.is_none());
+        let operation_id = parse_nexi_meta_data(
+            item.resource_common_data.connector_feature_data.as_ref(),
+        )?
+        .and_then(|meta| meta.authorization_operation_id)
+        .or_else(|| {
+            nexi_authentication_data
+                .and_then(|authentication_data| authentication_data.transaction_id.clone())
+        })
+        .ok_or(IntegrationError::MissingRequiredField {
+            field_name: "connector_feature_data.authorizationOperationId",
+            context: nexi_ctx(
+                "Run PreAuthenticate (/orders/3steps/init) first and pass its connector_feature_data, or the PostAuthenticate authentication_data, to Authorize.",
+                "Nexi /orders/3steps/payment requires the operationId returned by /orders/3steps/init. External 3DS (authentication_data cavv/eci/ds_trans_id obtained outside a Nexi 3steps init) is not supported by Nexi, so those values are ignored rather than forwarded and cannot stand in for the init.",
+            ),
+        })?;
+
         let card = NexixpayCardData {
             pan: Secret::new(card_data.card_number.peek().to_string()),
             expiry_date: card_data
@@ -291,206 +234,356 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             cvv: Some(card_data.card_cvc.clone()),
         };
 
-        // CRITICAL FIX: Extract operation_id and PaRes from authentication_data
-        // This is set by PostAuthenticate and passed by Hyperswitch to Authorize
-        let authentication_data = item.request.authentication_data.as_ref().ok_or(
-            IntegrationError::MissingRequiredField {
-                field_name: "authentication_data (must be present for 3DS flow)",
-                context: Default::default(),
-            },
-        )?;
-
-        let operation_id = authentication_data.transaction_id.clone().ok_or(
-            IntegrationError::MissingRequiredField {
-                field_name:
-                    "authentication_data.transaction_id (operationId from PostAuthenticate)",
-                context: Default::default(),
-            },
-        )?;
-        // Extract PaRes from redirect_response.payload (same as PostAuthenticate)
+        // PaRes posted back to ReturnUrl by the ACS, carried forward from the redirect.
         let pa_res = item
             .request
             .redirect_response
             .as_ref()
             .and_then(|redirect| redirect.payload.as_ref())
-            .and_then(|payload| {
-                serde_json::from_value::<NexixpayRedirectPayload>(payload.peek().clone()).ok()
+            .map(|payload| {
+                serde_json::from_value::<NexixpayRedirectPayload>(payload.peek().clone())
             })
-            .and_then(|redirect_payload| redirect_payload.pa_res)
-            .map(|secret| secret.expose());
+            .transpose()
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "redirect_response.payload",
+                context: nexi_ctx(
+                    "Forward the ACS return payload unchanged (PaRes, paymentId).",
+                    "The redirect payload did not match the Nexi ACS return shape.",
+                ),
+            })?
+            .and_then(|redirect_payload| redirect_payload.pa_res);
 
-        // Extract 3DS authentication data from authentication_data
-        // IMPORTANT: NexiXPay /payment endpoint ONLY accepts PaRes and CAVV
-        // Do NOT send eci or xid (causes 500 error)
+        // Nexi /orders/3steps/payment accepts only PaRes and the CAVV in threeDSAuthData
+        // (Hyperswitch parity: no eci / xid).
         let three_ds_auth_data = Some(NexixpayThreeDSAuthData {
             three_d_s_auth_response: pa_res,
-            authentication_value: authentication_data
-                .cavv
-                .as_ref()
-                .map(|c| c.peek().to_string()),
+            authentication_value: nexi_authentication_data
+                .and_then(|authentication_data| authentication_data.cavv.clone()),
         });
 
-        // Build customer info with cardholder name and billing address
-        let billing_address = item
-            .resource_common_data
-            .address
-            .get_payment_method_billing()
-            .and_then(|billing| {
-                billing.address.as_ref().map(|addr| {
-                    let country = addr
-                        .country
-                        .map(common_enums::CountryAlpha2::from_alpha2_to_alpha3);
-                    let name = match (&addr.first_name, &addr.last_name) {
-                        (Some(first), Some(last)) => {
-                            Some(Secret::new(format!("{} {}", first.peek(), last.peek())))
-                        }
-                        (Some(first), None) => Some(first.clone()),
-                        (None, Some(last)) => Some(last.clone()),
-                        (None, None) => None,
-                    };
-                    let street = match (&addr.line1, &addr.line2) {
-                        (Some(l1), Some(l2)) => {
-                            Some(Secret::new(format!("{}, {}", l1.peek(), l2.peek())))
-                        }
-                        (Some(l1), None) => Some(l1.clone()),
-                        (None, Some(l2)) => Some(l2.clone()),
-                        (None, None) => None,
-                    };
-                    NexixpayBillingAddress {
-                        name,
-                        street,
-                        city: addr.city.clone().map(|c| c.expose().to_string()),
-                        post_code: addr.zip.clone(),
-                        country,
-                    }
-                })
-            });
+        let order_id =
+            get_nexi_order_id(&item.resource_common_data.connector_request_reference_id)?;
 
-        // Prefer the cardholder name carried on the card itself, falling back to
-        // the billing full name. Error rather than send a placeholder so we never
-        // submit a fabricated name to the processor (mirrors hyperswitch, which
-        // requires a real billing name here).
-        let card_holder_name = card_data
-            .card_holder_name
-            .clone()
-            .or_else(|| item.resource_common_data.get_optional_billing_full_name())
-            .ok_or(IntegrationError::MissingRequiredField {
-                field_name: "payment_method.card.card_holder_name",
-                context: Default::default(),
-            })?;
-
-        let customer_info = NexixpayCustomerInfo {
-            card_holder_name,
-            billing_address,
-            shipping_address: build_shipping_address(&item.resource_common_data),
-        };
-
-        // Build order data with customer_info
         let order = NexixpayOrderData {
-            order_id: get_nexi_order_id(&item.resource_common_data.payment_id)?,
+            order_id: order_id.clone(),
             amount: StringMinorUnitForConnector
-                .convert(item.request.amount.amount, item.request.currency)
+                .convert(&item.request.money)
                 .change_context(IntegrationError::RequestEncodingFailed {
-                    context: Default::default(),
+                    context: nexi_ctx(
+                        "Send a minor-unit amount representable in the request currency.",
+                        "Nexi order.amount is a string of minor units.",
+                    ),
                 })?,
-            currency: item.request.currency,
-            description: item
-                .request
-                .billing_descriptor
-                .as_ref()
-                .and_then(|billing_descriptor| billing_descriptor.statement_descriptor.clone()),
-            customer_info,
+            currency: item.request.money.currency(),
+            description: item.resource_common_data.description.clone(),
+            customer_info: build_customer_info(&item.resource_common_data)?,
         };
 
-        // Determine capture type
-        let capture_type = match item.request.capture_method {
-            Some(common_enums::CaptureMethod::Manual) => Some(NexixpayCaptureType::Explicit),
-            Some(common_enums::CaptureMethod::Automatic)
-            | Some(common_enums::CaptureMethod::SequentialAutomatic)
-            | None => Some(NexixpayCaptureType::Implicit),
-            _ => Some(NexixpayCaptureType::Implicit),
-        };
+        // Setting up a stored credential: Nexi creates the contract on the payment call,
+        // with the orderId as contractId (the Authorize proto carries no separate
+        // mandate request reference).
+        let recurrence =
+            if item.request.setup_future_usage == Some(common_enums::FutureUsage::OffSession) {
+                RecurrenceRequest {
+                    action: NexixpayRecurringAction::ContractCreation,
+                    contract_id: Some(Secret::new(order_id)),
+                    contract_type: Some(ContractType::MitUnscheduled),
+                }
+            } else {
+                RecurrenceRequest {
+                    action: NexixpayRecurringAction::NoRecurring,
+                    contract_id: None,
+                    contract_type: None,
+                }
+            };
 
-        // Build recurrence request - default to NO_RECURRING for now
-        let recurrence = RecurrenceRequest {
-            action: NexixpayRecurringAction::NoRecurring,
-            contract_id: None,
-            contract_type: None,
-        };
+        // A zero-amount payment is a card verification.
+        let action_type = (item.request.money.amount() == common_utils::types::MinorUnit::zero())
+            .then_some(NexixpayPaymentRequestActionType::Verify);
 
         Ok(Self {
             operation_id,
             order,
             card,
-            capture_type,
+            capture_type: Some(capture_type),
             three_ds_auth_data,
             recurrence,
+            action_type,
         })
     }
 }
 
-// ===== RESPONSE STRUCTURES =====
+// ===== GOOGLE PAY (PSP DECRYPTION) REQUEST: POST /orders/googlepay =====
 
-#[derive(Debug, Deserialize, Serialize)]
+/// `googlePayPaymentData.paymentMethodData.tokenizationData.type`: Nexi decrypts the
+/// token itself, so only the gateway tokenization is accepted (`DIRECT` "is not supported").
+const NEXI_GOOGLE_PAY_TOKENIZATION_TYPE: &str = "PAYMENT_GATEWAY";
+
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NexixpayPaymentsResponse {
-    pub operation: NexixpayOperation,
+pub struct NexixpayGooglePayRequest {
+    pub google_pay_payment_data: NexixpayGooglePayPaymentData,
+    pub order: NexixpayClientAuthOrder,
+    pub payment_session: NexixpayGooglePaySession,
 }
 
-#[derive(Debug, Deserialize, Serialize, Clone)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NexixpayOperation {
-    pub order_id: String,
-    pub operation_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub operation_type: Option<String>,
-    pub operation_result: NexixpayPaymentStatus,
-    pub operation_time: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub payment_method: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub payment_circuit: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub payment_instrument_info: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub payment_end_to_end_id: Option<String>,
-    pub operation_amount: String,
-    pub operation_currency: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub additional_data: Option<HashMap<String, serde_json::Value>>,
+pub struct NexixpayGooglePayPaymentData {
+    pub email: common_utils::pii::Email,
+    pub payment_method_data: NexixpayGooglePayMethodData,
 }
 
-// Payment-specific operation result status enum
-// CRITICAL: Matches Hyperswitch implementation exactly
-#[derive(Debug, Deserialize, Serialize, Clone)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum NexixpayPaymentStatus {
-    Authorized,
-    Executed,
-    Declined,
-    DeniedByRisk,
-    ThreedsValidated,
-    ThreedsFailed,
-    Pending,
-    Canceled,
-    Voided,
-    Refunded,
-    Failed,
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NexixpayGooglePayMethodData {
+    #[serde(rename = "type")]
+    pub pm_type: String,
+    pub description: String,
+    pub info: NexixpayGooglePayInfo,
+    pub tokenization_data: NexixpayGooglePayTokenizationData,
 }
 
-impl From<NexixpayPaymentStatus> for AttemptStatus {
-    fn from(item: NexixpayPaymentStatus) -> Self {
-        match item {
-            NexixpayPaymentStatus::Declined
-            | NexixpayPaymentStatus::DeniedByRisk
-            | NexixpayPaymentStatus::ThreedsFailed
-            | NexixpayPaymentStatus::Failed => Self::Failure,
-            NexixpayPaymentStatus::Authorized => Self::Authorized,
-            NexixpayPaymentStatus::ThreedsValidated => Self::AuthenticationSuccessful,
-            NexixpayPaymentStatus::Executed => Self::Charged,
-            NexixpayPaymentStatus::Pending => Self::AuthenticationPending, // this is being used in authorization calls only.
-            NexixpayPaymentStatus::Canceled | NexixpayPaymentStatus::Voided => Self::Voided,
-            NexixpayPaymentStatus::Refunded => Self::AutoRefunded,
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NexixpayGooglePayInfo {
+    pub card_network: String,
+    pub card_details: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NexixpayGooglePayTokenizationData {
+    pub token: Secret<String>,
+    #[serde(rename = "type")]
+    pub token_type: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NexixpayGooglePaySession {
+    pub action_type: NexixpayPaymentRequestActionType,
+    pub amount: StringMinorUnit,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture_type: Option<NexixpayCaptureType>,
+    pub notification_url: String,
+    pub result_url: String,
+    pub cancel_url: String,
+}
+
+/// Body of the Authorize call: the 3-step card payment (`/orders/3steps/payment`) or the
+/// Google Pay PSP-decryption payment (`/orders/googlepay`), chosen by payment method.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum NexixpayAuthorizeRequest {
+    ThreeSteps(Box<NexixpayPaymentsRequest>),
+    GooglePay(Box<NexixpayGooglePayRequest>),
+}
+
+/// A URL Nexi requires to be https (`paymentSession.notificationUrl` / `resultUrl` /
+/// `cancelUrl`): absent -> MissingRequiredField, not https -> InvalidDataFormat.
+fn get_nexi_https_url(
+    url: Option<&String>,
+    field_name: &'static str,
+    suggested_action: &str,
+    nexi_field: &str,
+) -> CustomResult<String, IntegrationError> {
+    let url = url.ok_or_else(|| IntegrationError::MissingRequiredField {
+        field_name,
+        context: nexi_ctx(
+            suggested_action,
+            format!("Nexi /orders/googlepay requires {nexi_field} (an https URL)."),
+        ),
+    })?;
+    let is_https = url::Url::parse(url)
+        .map(|parsed| parsed.scheme() == "https")
+        .unwrap_or(false);
+    if !is_https {
+        Err(error_stack::report!(IntegrationError::InvalidDataFormat {
+            field_name,
+            context: nexi_ctx(
+                suggested_action,
+                format!("Nexi /orders/googlepay accepts only an https URL in {nexi_field}."),
+            ),
+        }))?
+    }
+    Ok(url.to_owned())
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<(
+        &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        &GooglePayWalletData,
+    )> for NexixpayGooglePayRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        (item, google_pay): (
+            &RouterDataV2<
+                Authorize,
+                PaymentFlowData,
+                PaymentsAuthorizeData<T>,
+                PaymentsResponseData,
+            >,
+            &GooglePayWalletData,
+        ),
+    ) -> Result<Self, Self::Error> {
+        // Nexi decrypts the Google Pay token (PSP decryption); a token Hyperswitch already
+        // decrypted cannot be sent: DIRECT tokenization "is not supported" and the card
+        // object has no cryptogram / ECI field.
+        let token = match &google_pay.tokenization_data {
+            GpayTokenizationData::Encrypted(encrypted) => Secret::new(encrypted.token.clone()),
+            GpayTokenizationData::Decrypted(_) => Err(error_stack::report!(
+                IntegrationError::NotSupported {
+                    message: "Google Pay decrypted (DIRECT) tokenization".to_string(),
+                    connector: NEXI_CONNECTOR,
+                    context: nexi_ctx(
+                        "Send the encrypted Google Pay PAYMENT_GATEWAY token (gateway nexigtw) so Nexi decrypts it.",
+                        "Nexi /orders/googlepay rejects DIRECT tokenization and the Nexi card object carries no cryptogram or ECI.",
+                    ),
+                }
+            ))?,
+        };
+
+        // G-ThreeDS-02: capture method must map onto Nexi captureType.
+        let capture_type = get_nexixpay_capture_type(item.request.capture_method)?;
+
+        // G-ThreeDS-08: googlePayPaymentData.email is required.
+        let email = item
+            .request
+            .email
+            .clone()
+            .or_else(|| item.resource_common_data.get_optional_billing_email())
+            .ok_or(IntegrationError::MissingRequiredField {
+                field_name: "email",
+                context: nexi_ctx(
+                    "Send the customer email (or a billing address email) with the Google Pay payment.",
+                    "Nexi /orders/googlepay requires googlePayPaymentData.email.",
+                ),
+            })?;
+
+        // G-ThreeDS-09: paymentSession.notificationUrl is required and https.
+        let notification_url = get_nexi_https_url(
+            item.request.webhook_url.as_ref(),
+            "webhook_url",
+            "Send an https webhook_url; Nexi posts the Google Pay outcome to it.",
+            "paymentSession.notificationUrl",
+        )?;
+
+        // G-ThreeDS-10: paymentSession.resultUrl / cancelUrl are https URLs.
+        let return_url = get_nexi_https_url(
+            item.request.router_return_url.as_ref(),
+            "return_url",
+            "Send an https return_url; Nexi returns the cardholder to it after the Google Pay flow.",
+            "paymentSession.resultUrl / cancelUrl",
+        )?;
+
+        // G-ThreeDS-11: this Nexi flow is not recurring, and VERIFY on /orders/googlepay is
+        // undocumented, so stored-credential setup and zero-amount verification fail closed.
+        let is_zero_amount = item.request.money.amount() == common_utils::types::MinorUnit::zero();
+        if item.request.setup_future_usage == Some(common_enums::FutureUsage::OffSession)
+            || is_zero_amount
+        {
+            Err(error_stack::report!(IntegrationError::NotSupported {
+                message: "Google Pay recurring / zero-amount verification".to_string(),
+                connector: NEXI_CONNECTOR,
+                context: nexi_ctx(
+                    "Send a non-zero Google Pay payment without setup_future_usage OFF_SESSION; set up recurring payments with a card.",
+                    "Nexi /orders/googlepay is documented as non-recurring and documents no VERIFY behaviour.",
+                ),
+            }))?
+        }
+
+        let amount = StringMinorUnitForConnector
+            .convert(&item.request.money)
+            .change_context(IntegrationError::RequestEncodingFailed {
+                context: nexi_ctx(
+                    "Send a minor-unit amount representable in the request currency.",
+                    "Nexi order.amount and paymentSession.amount are strings of minor units.",
+                ),
+            })?;
+
+        Ok(Self {
+            google_pay_payment_data: NexixpayGooglePayPaymentData {
+                email,
+                payment_method_data: NexixpayGooglePayMethodData {
+                    pm_type: google_pay.pm_type.clone(),
+                    description: google_pay.description.clone(),
+                    info: NexixpayGooglePayInfo {
+                        card_network: google_pay.info.card_network.clone(),
+                        card_details: google_pay.info.card_details.clone(),
+                    },
+                    tokenization_data: NexixpayGooglePayTokenizationData {
+                        token,
+                        token_type: NEXI_GOOGLE_PAY_TOKENIZATION_TYPE.to_string(),
+                    },
+                },
+            },
+            order: NexixpayClientAuthOrder {
+                order_id: get_nexi_order_id(
+                    &item.resource_common_data.connector_request_reference_id,
+                )?,
+                amount: amount.clone(),
+                currency: item.request.money.currency(),
+                description: item.resource_common_data.description.clone(),
+            },
+            payment_session: NexixpayGooglePaySession {
+                action_type: NexixpayPaymentRequestActionType::Pay,
+                amount,
+                capture_type: Some(capture_type),
+                notification_url,
+                result_url: return_url.clone(),
+                cancel_url: return_url,
+            },
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        NexixpayRouterData<
+            RouterDataV2<
+                Authorize,
+                PaymentFlowData,
+                PaymentsAuthorizeData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for NexixpayAuthorizeRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        value: NexixpayRouterData<
+            RouterDataV2<
+                Authorize,
+                PaymentFlowData,
+                PaymentsAuthorizeData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        match &value.router_data.request.payment_method_data {
+            PaymentMethodData::Card(_) => Ok(Self::ThreeSteps(Box::new(
+                NexixpayPaymentsRequest::try_from(value)?,
+            ))),
+            PaymentMethodData::Wallet(WalletData::GooglePay(google_pay)) => {
+                Ok(Self::GooglePay(Box::new(NexixpayGooglePayRequest::try_from(
+                    (&value.router_data, google_pay.as_ref()),
+                )?)))
+            }
+            // Nexi's server-to-server API carries cards and Google Pay (PSP decryption)
+            // only; every other payment method has no request shape here.
+            payment_method_data => Err(error_stack::report!(IntegrationError::NotImplemented(
+                format!("Payment method {:?}", PaymentMethodDataType::from(payment_method_data.clone())),
+                nexi_ctx(
+                    "Use a card or an encrypted Google Pay token; other Nexi wallets and APMs are only available through the Hosted Payment Page.",
+                    "Nexi server-to-server payments accept a card (/orders/3steps/payment) or a Google Pay PAYMENT_GATEWAY token (/orders/googlepay) only.",
+                ),
+            ))),
         }
     }
 }
@@ -505,70 +598,70 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpayPaymentsRespo
         item: ResponseRouterData<NexixpayPaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
         let operation = &item.response.operation;
+        let prev_status = item.router_data.resource_common_data.status;
 
-        // Map status using From trait - matches Hyperswitch exactly
-        let status = AttemptStatus::from(operation.operation_result.clone());
-
-        // Extract network transaction ID from additionalData or payment_end_to_end_id
-        let network_txn_id = operation
-            .additional_data
-            .as_ref()
-            .and_then(|data| {
-                data.get("schemaTID")
-                    .and_then(|v| v.as_str())
-                    .map(String::from)
-            })
-            .or(operation.payment_end_to_end_id.clone());
-
-        // Build connector metadata - preserve existing structural data and add payment response data
-        // Following working commit pattern: don't overwrite, just add data
-        let mut metadata_map = item
-            .router_data
-            .resource_common_data
-            .connector_feature_data
-            .as_ref()
-            .and_then(|meta| meta.peek().as_object())
-            .cloned()
-            .unwrap_or_default();
-
-        // Add payment response data from additional_data
-        if let Some(additional_data) = &operation.additional_data {
-            // Sorted before insertion: `additional_data` is a HashMap and
-            // `metadata_map` preserves insertion order all the way into a
-            // STRINGIFIED response field, where key order is a value difference
-            // — so it must not vary per process.
-            let sorted: std::collections::BTreeMap<_, _> = additional_data.iter().collect();
-            metadata_map.extend(sorted.into_iter().map(|(k, v)| (k.clone(), v.clone())));
-        }
-
-        // Ensure structural metadata always exists for PSync compatibility
-        // Add missing fields with defaults if not present from PreAuthenticate
-        if !metadata_map.contains_key("authorizationOperationId") {
-            metadata_map.insert(
-                "authorizationOperationId".to_string(),
-                serde_json::Value::String(operation.operation_id.clone()),
-            );
-        }
-        if !metadata_map.contains_key("psyncFlow") {
-            metadata_map.insert(
-                "psyncFlow".to_string(),
-                serde_json::Value::String(NexixpayPaymentIntent::Authorize.to_string()),
-            );
-        }
-
-        let connector_metadata = if !metadata_map.is_empty() {
-            Some(serde_json::Value::Object(metadata_map))
+        // A zero-amount verification answers AUTHORIZED; nothing remains to capture, so
+        // it is terminal (Hyperswitch CompleteAuthorize special case).
+        let status = if item.router_data.request.money.amount()
+            == common_utils::types::MinorUnit::zero()
+            && operation.operation_result == NexixpayPaymentStatus::Authorized
+        {
+            AttemptStatus::Charged
         } else {
-            None
+            get_payment_attempt_status(operation.operation_result.clone(), prev_status)
         };
+
+        if status == AttemptStatus::Failure {
+            return Ok(Self {
+                response: Err(nexixpay_failure_response(
+                    operation,
+                    item.http_code,
+                    AttemptStatus::Failure,
+                )),
+                resource_common_data: PaymentFlowData {
+                    status,
+                    ..item.router_data.resource_common_data
+                },
+                ..item.router_data
+            });
+        }
+
+        let connector_metadata = update_nexi_meta_data(
+            item.router_data
+                .resource_common_data
+                .connector_feature_data
+                .as_ref()
+                .map(|meta| meta.peek().clone()),
+            UpdateNexixpayConnectorMetaData {
+                three_d_s_auth_result: None,
+                authorization_operation_id: Some(operation.operation_id.clone()),
+                capture_operation_id: None,
+                cancel_operation_id: None,
+                psync_flow: Some(NexixpayPaymentIntent::Authorize),
+                is_auto_capture: operation.operation_result == NexixpayPaymentStatus::Executed,
+            },
+        )?;
+
+        // The contract created on this payment (recurrence CONTRACT_CREATION) is
+        // addressed by the orderId, which is the contractId the request sent.
+        let mandate_reference = (item.router_data.request.setup_future_usage
+            == Some(common_enums::FutureUsage::OffSession))
+        .then(|| {
+            Box::new(MandateReference {
+                connector_mandate_id: Some(operation.order_id.clone()),
+                payment_method_id: None,
+                connector_mandate_request_reference_id: None,
+                mandate_metadata: None,
+            })
+        });
 
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(operation.operation_id.clone()),
+                resource_id: ResponseId::ConnectorTransactionId(operation.order_id.clone()),
                 redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: connector_metadata.clone(),
-                network_txn_id,
+                mandate_reference,
+                connector_metadata: Some(connector_metadata.clone()),
+                network_txn_id: None,
                 network_txn_link_id: None,
                 connector_response_reference_id: Some(operation.order_id.clone()),
                 incremental_authorization_allowed: None,
@@ -578,7 +671,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpayPaymentsRespo
             }),
             resource_common_data: PaymentFlowData {
                 status,
-                connector_feature_data: connector_metadata.clone().map(Secret::new),
+                connector_feature_data: Some(Secret::new(connector_metadata)),
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
@@ -586,94 +679,206 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpayPaymentsRespo
     }
 }
 
-// ===== PSYNC FLOW STRUCTURES =====
+// ===== GOOGLE PAY (PSP DECRYPTION) RESPONSE =====
 
-// Empty request structure for GET-based sync
-#[derive(Debug, Serialize)]
-pub struct NexixpaySyncRequest;
-
-impl TryFrom<&RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>>
-    for NexixpaySyncRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        _item: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
-    ) -> Result<Self, Self::Error> {
-        // Empty request for GET-based sync - operation_id extracted from URL
-        Ok(Self)
-    }
+/// `paymentFlow` of a `/orders/googlepay` 200: CRYPTOGRAM carries the payment operation,
+/// PAN_ONLY needs the cardholder at the GDI iframe first.
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum NexixpayGooglePayFlow {
+    Cryptogram,
+    PanOnly,
+    /// A paymentFlow this connector does not know.
+    #[serde(other)]
+    Unknown,
 }
 
-// PSync response structure - single operation object
-// CRITICAL: GET /operations/{operation_id} returns a single operation, not an order with operations array
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct NexixpayGooglePayIframeField {
+    #[serde(rename = "type")]
+    pub field_type: Option<String>,
+    pub src: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct NexixpayGooglePayIframe {
+    #[serde(default)]
+    pub fields: Vec<NexixpayGooglePayIframeField>,
+    pub session_id: Option<String>,
+    pub state: Option<String>,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NexixpaySyncResponse {
-    pub order_id: String,
-    pub operation_id: String,
-    pub operation_result: NexixpayPaymentStatus,
-    pub operation_type: String,
+pub struct NexixpayGooglePayResponse {
+    pub payment_flow: NexixpayGooglePayFlow,
+    pub operation: Option<NexixpayOperation>,
+    pub iframe: Option<NexixpayGooglePayIframe>,
 }
 
-// Response transformer implementation for PSync
-impl TryFrom<ResponseRouterData<NexixpaySyncResponse, Self>>
-    for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
+/// Response of the Authorize call. Untagged: the Google Pay shape is tried first and
+/// requires `paymentFlow`, which a 3-step payment response never carries.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum NexixpayAuthorizeResponse {
+    GooglePay(NexixpayGooglePayResponse),
+    ThreeSteps(NexixpayPaymentsResponse),
+}
+
+impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpayAuthorizeResponse, Self>>
+    for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
-    fn try_from(item: ResponseRouterData<NexixpaySyncResponse, Self>) -> Result<Self, Self::Error> {
-        let status = AttemptStatus::from(item.response.operation_result.clone());
-
-        let resource_id = ResponseId::ConnectorTransactionId(item.response.order_id.clone());
-
-        let connector_metadata = item
-            .router_data
-            .request
-            .connector_feature_data
-            .as_ref()
-            .map(|secret| secret.peek().clone());
-
-        let mandate_reference = if item.router_data.request.is_mandate_payment() {
-            item.router_data
-                .request
-                .mandate_reference
-                .as_ref()
-                .map(|m| {
-                    Box::new(MandateReference {
-                        connector_mandate_id: m.connector_mandate_id.clone(),
-                        payment_method_id: m.payment_method_id.clone(),
-                        connector_mandate_request_reference_id: m
-                            .connector_mandate_request_reference_id
-                            .clone(),
-                        mandate_metadata: None,
-                    })
+    fn try_from(
+        item: ResponseRouterData<NexixpayAuthorizeResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let ResponseRouterData {
+            response,
+            router_data,
+            http_code,
+        } = item;
+        let google_pay = match response {
+            NexixpayAuthorizeResponse::ThreeSteps(payments_response) => {
+                return Self::try_from(ResponseRouterData {
+                    response: payments_response,
+                    router_data,
+                    http_code,
                 })
-        } else {
-            None
+            }
+            NexixpayAuthorizeResponse::GooglePay(google_pay) => google_pay,
         };
 
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id,
-                redirection_data: None,
-                mandate_reference,
-                connector_metadata,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(item.response.order_id.clone()),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
+        match (google_pay.payment_flow, google_pay.operation) {
+            // PAN_ONLY: no money moved yet; the cardholder must load the GDI iframe. Nexi
+            // may still return an operation on this response; it is kept so PSync has an
+            // operationId to address (see `pending_google_pay_response`).
+            (NexixpayGooglePayFlow::PanOnly, operation) => {
+                let gdi_src = google_pay
+                    .iframe
+                    .as_ref()
+                    .and_then(|iframe| {
+                        iframe
+                            .fields
+                            .iter()
+                            .find(|field| field.field_type.as_deref() == Some("GDI"))
+                    })
+                    .and_then(|field| field.src.clone())
+                    .ok_or(crate::utils::response_deserialization_fail(
+                        http_code,
+                        "nexixpay: /orders/googlepay PAN_ONLY response has no iframe.fields[type GDI].src; the cardholder cannot be sent to the GDI verification.",
+                    ))?;
+                pending_google_pay_response(
+                    router_data,
+                    http_code,
+                    AttemptStatus::AuthenticationPending,
+                    Some(Box::new(
+                        domain_types::router_response_types::RedirectForm::Form {
+                            endpoint: gdi_src,
+                            method: common_utils::request::Method::Get,
+                            form_fields: HashMap::new(),
+                        },
+                    )),
+                    operation.as_ref(),
+                )
+            }
+            // CRYPTOGRAM: the operation is a payment operation exactly like a card
+            // /orders/3steps/payment one (status, decline code, operationIds).
+            (
+                NexixpayGooglePayFlow::Cryptogram | NexixpayGooglePayFlow::Unknown,
+                Some(operation),
+            ) => Self::try_from(ResponseRouterData {
+                response: NexixpayPaymentsResponse { operation },
+                router_data,
+                http_code,
             }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
+            // No operation yet: the outcome arrives at notificationUrl / PSync.
+            (NexixpayGooglePayFlow::Cryptogram | NexixpayGooglePayFlow::Unknown, None) => {
+                pending_google_pay_response(
+                    router_data,
+                    http_code,
+                    AttemptStatus::Pending,
+                    None,
+                    None,
+                )
+            }
+        }
     }
+}
+
+/// A Google Pay response that is not yet an outcome: the attempt is anchored to the orderId
+/// the request sent.
+///
+/// `operation` is written into `connector_metadata` when Nexi returned one, because PSync
+/// addresses `GET /operations/{operationId}` and has no order-level endpoint to fall back on
+/// -- without it such a payment could not be synced at all and would depend entirely on the
+/// notification arriving. When Nexi returns no operation there is nothing to record, and the
+/// outcome genuinely only reaches us at `notificationUrl`.
+fn pending_google_pay_response<T: PaymentMethodDataTypes>(
+    router_data: RouterDataV2<
+        Authorize,
+        PaymentFlowData,
+        PaymentsAuthorizeData<T>,
+        PaymentsResponseData,
+    >,
+    http_code: u16,
+    status: AttemptStatus,
+    redirection_data: Option<Box<domain_types::router_response_types::RedirectForm>>,
+    operation: Option<&NexixpayOperation>,
+) -> Result<
+    RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+    error_stack::Report<ConnectorError>,
+> {
+    let order_id = get_nexi_order_id(
+        &router_data
+            .resource_common_data
+            .connector_request_reference_id,
+    )
+    .change_context(crate::utils::response_handling_fail(
+        http_code,
+        "nexixpay: the Google Pay orderId cannot be derived from connector_request_reference_id.",
+    ))?;
+    let connector_metadata = operation
+        .map(|operation| {
+            update_nexi_meta_data(
+                router_data
+                    .resource_common_data
+                    .connector_feature_data
+                    .as_ref()
+                    .map(|meta| meta.peek().clone()),
+                UpdateNexixpayConnectorMetaData {
+                    three_d_s_auth_result: None,
+                    authorization_operation_id: Some(operation.operation_id.clone()),
+                    capture_operation_id: None,
+                    cancel_operation_id: None,
+                    psync_flow: Some(NexixpayPaymentIntent::Authorize),
+                    is_auto_capture: operation.operation_result == NexixpayPaymentStatus::Executed,
+                },
+            )
+        })
+        .transpose()?;
+    Ok(RouterDataV2 {
+        response: Ok(PaymentsResponseData::TransactionResponse {
+            resource_id: ResponseId::ConnectorTransactionId(order_id.clone()),
+            redirection_data,
+            mandate_reference: None,
+            connector_metadata,
+            network_txn_id: None,
+            network_txn_link_id: None,
+            connector_response_reference_id: Some(order_id),
+            incremental_authorization_allowed: None,
+            status_code: http_code,
+            splits: None,
+            payment_account_reference: None,
+        }),
+        resource_common_data: PaymentFlowData {
+            status,
+            ..router_data.resource_common_data
+        },
+        ..router_data
+    })
 }
 
 // ===== CAPTURE FLOW STRUCTURES =====
@@ -705,14 +910,17 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         // Convert amount - handle partial vs full capture
         let capture_amount = StringMinorUnitForConnector
-            .convert(item.request.amount_to_capture.amount, item.request.currency)
+            .convert(&item.request.capture_money)
             .change_context(IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
+                context: nexi_ctx(
+                    "Send an amount_to_capture in minor units representable in the request currency.",
+                    "Nexi /operations/{operationId}/captures takes amount as a string of minor units.",
+                ),
             })?;
 
         Ok(Self {
             amount: capture_amount,
-            currency: item.request.currency,
+            currency: item.request.capture_money.currency(),
         })
     }
 }
@@ -732,47 +940,37 @@ impl TryFrom<ResponseRouterData<NexixpayCaptureResponse, Self>>
     fn try_from(
         item: ResponseRouterData<NexixpayCaptureResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        // Capture response is minimal - only operationId and time
-        // Capture call does not return status in their response, so we return Pending
-        // Status must be verified via PSync
-
-        // Build connector metadata - preserve existing structural data and add capture response data
-        // Following working commit pattern: don't overwrite, just add data
-        let mut metadata_map = item
-            .router_data
-            .resource_common_data
-            .connector_feature_data
-            .as_ref()
-            .and_then(|meta| meta.peek().as_object())
-            .cloned()
-            .unwrap_or_default();
-
-        // Add capture operation data
-        metadata_map.insert(
-            "captureOperationId".to_string(),
-            serde_json::Value::String(item.response.operation_id.clone()),
-        );
-
-        // Ensure structural metadata always exists for PSync compatibility
-        if !metadata_map.contains_key("psyncFlow") {
-            metadata_map.insert(
-                "psyncFlow".to_string(),
-                serde_json::Value::String(NexixpayPaymentIntent::Capture.to_string()),
-            );
-        }
-
-        let connector_metadata = if !metadata_map.is_empty() {
-            Some(serde_json::Value::Object(metadata_map))
-        } else {
-            None
-        };
+        // spec: Status Mappings - the Capture POST response carries only operationId and
+        // operationTime, no status, so the attempt stays Pending until PSync reads the
+        // capture operation (Hyperswitch parity).
+        //
+        // connector_feature_data: record the capture operationId and move psyncFlow to
+        // Capture (overwrite), so a later PSync reads the capture operation rather than
+        // the authorization.
+        let connector_metadata = update_nexi_meta_data(
+            item.router_data
+                .resource_common_data
+                .connector_feature_data
+                .as_ref()
+                .map(|meta| meta.peek().clone()),
+            UpdateNexixpayConnectorMetaData {
+                three_d_s_auth_result: None,
+                authorization_operation_id: None,
+                capture_operation_id: Some(item.response.operation_id.clone()),
+                cancel_operation_id: None,
+                psync_flow: Some(NexixpayPaymentIntent::Capture),
+                is_auto_capture: false,
+            },
+        )?;
 
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(item.response.operation_id.clone()),
+                // connector_transaction_id stays the Nexi orderId on every payment flow;
+                // the capture operationId rides connector_feature_data.
+                resource_id: item.router_data.request.connector_transaction_id.clone(),
                 redirection_data: None,
                 mandate_reference: None,
-                connector_metadata: connector_metadata.clone(),
+                connector_metadata: Some(connector_metadata.clone()),
                 network_txn_id: None,
                 network_txn_link_id: None,
                 connector_response_reference_id: None,
@@ -783,427 +981,12 @@ impl TryFrom<ResponseRouterData<NexixpayCaptureResponse, Self>>
             }),
             resource_common_data: PaymentFlowData {
                 status: AttemptStatus::Pending, // Capture call does not return status in their response
-                connector_feature_data: connector_metadata.clone().map(Secret::new),
+                connector_feature_data: Some(Secret::new(connector_metadata)),
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
         })
     }
-}
-
-// ===== REFUND FLOW STRUCTURES =====
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayRefundRequest {
-    pub amount: StringMinorUnit,
-    pub currency: common_enums::Currency,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        NexixpayRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    > for NexixpayRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        value: NexixpayRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let item = &value.router_data;
-        // connector_transaction_id is already a String (operationId from capture/authorization)
-        // No need to extract from ResponseId
-
-        // Convert refund amount
-        let refund_amount = StringMinorUnitForConnector
-            .convert(item.request.refund_amount.amount, item.request.currency)
-            .change_context(IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
-            })?;
-
-        Ok(Self {
-            amount: refund_amount,
-            currency: item.request.currency,
-            description: item.request.reason.clone(),
-        })
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayRefundResponse {
-    pub operation_id: String,
-    pub operation_time: String,
-}
-
-impl TryFrom<ResponseRouterData<NexixpayRefundResponse, Self>>
-    for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<NexixpayRefundResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        // CRITICAL: NexiXPay refund response is minimal (only operationId and time)
-        // The response itself does NOT contain a status field
-        // A 200 OK response indicates the refund was ACCEPTED, but NOT necessarily COMPLETED
-        // The refund status must be verified via RSync (GET /orders/{orderId})
-        // which returns the operations array with the actual refund result
-        //
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.operation_id.clone(),
-                refund_status: RefundStatus::Pending, // CRITICAL: NOT Success!
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-// ===== VOID FLOW STRUCTURES =====
-// CRITICAL: NexiXPay does NOT have a dedicated /cancels endpoint
-// Void is implemented via POST /operations/{operationId}/refunds with full authorized amount
-// This is a "refund before capture" which voids the authorization
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayVoidRequest {
-    pub amount: StringMinorUnit,
-    pub currency: common_enums::Currency,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        NexixpayRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for NexixpayVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        value: NexixpayRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let item = &value.router_data;
-
-        // CRITICAL: For void, we need to send the full authorized amount
-        // This is extracted from the request data (required for NexiXPay void)
-        let void_amount =
-            item.request
-                .amount
-                .as_ref()
-                .ok_or(IntegrationError::MissingRequiredField {
-                    field_name: "amount for void operation",
-                    context: Default::default(),
-                })?;
-
-        let currency = item
-            .request
-            .currency
-            .ok_or(IntegrationError::MissingRequiredField {
-                field_name: "currency for void operation",
-                context: Default::default(),
-            })?;
-
-        let void_amount_string = StringMinorUnitForConnector
-            .convert(void_amount.amount, currency)
-            .change_context(IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
-            })?;
-
-        Ok(Self {
-            amount: void_amount_string,
-            currency,
-            description: item.request.cancellation_reason.clone(),
-        })
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayVoidResponse {
-    pub operation_id: String,
-    pub operation_time: String,
-}
-
-impl TryFrom<ResponseRouterData<NexixpayVoidResponse, Self>>
-    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<NexixpayVoidResponse, Self>) -> Result<Self, Self::Error> {
-        // CRITICAL: NexiXPay void response is minimal (only operationId and time)
-
-        // Build connector metadata - preserve existing structural data and add void response data
-        // Following working commit pattern: don't overwrite, just add data
-        let mut metadata_map = item
-            .router_data
-            .resource_common_data
-            .connector_feature_data
-            .as_ref()
-            .and_then(|meta| meta.peek().as_object())
-            .cloned()
-            .unwrap_or_default();
-
-        // Add void/cancel operation data
-        metadata_map.insert(
-            "cancelOperationId".to_string(),
-            serde_json::Value::String(item.response.operation_id.clone()),
-        );
-
-        // Ensure structural metadata always exists for PSync compatibility
-        if !metadata_map.contains_key("psyncFlow") {
-            metadata_map.insert(
-                "psyncFlow".to_string(),
-                serde_json::Value::String(NexixpayPaymentIntent::Cancel.to_string()),
-            );
-        }
-
-        let connector_metadata = if !metadata_map.is_empty() {
-            Some(serde_json::Value::Object(metadata_map))
-        } else {
-            None
-        };
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(item.response.operation_id.clone()),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: connector_metadata.clone(),
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: None,
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status: AttemptStatus::Voided, // Void succeeded
-                connector_feature_data: connector_metadata.clone().map(Secret::new),
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-// ===== REFUND SYNC (RSync) FLOW STRUCTURES =====
-
-// Empty request structure for GET-based refund sync
-#[derive(Debug, Serialize)]
-pub struct NexixpayRefundSyncRequest;
-
-impl TryFrom<&RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>>
-    for NexixpayRefundSyncRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        _item: &RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
-    ) -> Result<Self, Self::Error> {
-        // Empty request for GET-based sync - connector_refund_id extracted from URL
-        Ok(Self)
-    }
-}
-
-// Refund-specific operation result status enum
-// CRITICAL: Separate from payment status - matches Hyperswitch implementation
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum NexixpayRefundResultStatus {
-    Pending,
-    Voided,
-    Refunded,
-    Failed,
-    Executed,
-}
-
-// RSync response structure - single operation object
-// CRITICAL: GET /operations/{connector_refund_id} returns a single operation, not an order with operations array
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayRSyncResponse {
-    pub order_id: String,
-    pub operation_id: String,
-    pub operation_result: NexixpayRefundResultStatus,
-    pub operation_type: String,
-}
-
-// Status mapping for refunds
-// CRITICAL: Implements reviewer feedback requirements
-// - Checks operation result status
-// - Returns appropriate RefundStatus based on operation_result
-impl From<NexixpayRefundResultStatus> for RefundStatus {
-    fn from(item: NexixpayRefundResultStatus) -> Self {
-        match item {
-            // Success cases - refund completed
-            NexixpayRefundResultStatus::Voided
-            | NexixpayRefundResultStatus::Refunded
-            | NexixpayRefundResultStatus::Executed => Self::Success,
-
-            // Pending case - refund still processing
-            NexixpayRefundResultStatus::Pending => Self::Pending,
-
-            // Failure case - refund failed
-            NexixpayRefundResultStatus::Failed => Self::Failure,
-        }
-    }
-}
-
-// Response transformer implementation for RSync
-impl TryFrom<ResponseRouterData<NexixpayRSyncResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<NexixpayRSyncResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        // CRITICAL: Map operation result to refund status using From trait
-        // This addresses reviewer feedback:
-        // - Checks operation_result status (Voided, Refunded, Executed, Pending, Failed)
-        // - Does NOT assume success without checking detailed response
-        let refund_status = RefundStatus::from(item.response.operation_result);
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.operation_id,
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-// ===== PRE-AUTHENTICATE FLOW STRUCTURES (Step 1 - Init 3DS) =====
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayPreAuthenticateRequest {
-    pub order: NexixpayPreAuthOrder,
-    pub card: NexixpayCardData,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub recurrence: Option<NexixpayRecurrence>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub action_type: Option<NexixpayPaymentRequestActionType>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayPreAuthOrder {
-    pub order_id: String,
-    pub amount: StringMinorUnit,
-    pub currency: common_enums::Currency,
-    pub customer_info: NexixpayCustomerInfo,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayCustomerInfo {
-    pub card_holder_name: Secret<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub billing_address: Option<NexixpayBillingAddress>,
-    pub shipping_address: Option<NexixpayShippingAddress>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayBillingAddress {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub street: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub city: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub post_code: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub country: Option<common_enums::CountryAlpha3>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayShippingAddress {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub street: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub city: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub post_code: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub country: Option<common_enums::CountryAlpha3>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayRecurrence {
-    pub action: NexixpayRecurringAction,
-    pub contract_id: Option<Secret<String>>,
-    pub contract_type: Option<ContractType>,
-}
-
-/// Build the `shippingAddress` object for Nexi `customerInfo` from the
-/// shipping address carried on `PaymentFlowData`.
-///
-/// Mirrors hyperswitch's `get_validated_shipping_address`: the object is
-/// emitted whenever a shipping address is present on the payment (even if
-/// individual fields inside it are absent), and is `null` otherwise. Field
-/// construction matches hyperswitch — full name from first+last, street as
-/// `line1, line2`, country as alpha-3.
-fn build_shipping_address(flow_data: &PaymentFlowData) -> Option<NexixpayShippingAddress> {
-    flow_data.get_optional_shipping().map(|_| {
-        let street = match (
-            flow_data.get_optional_shipping_line1(),
-            flow_data.get_optional_shipping_line2(),
-        ) {
-            (Some(l1), Some(l2)) => Some(Secret::new(format!("{}, {}", l1.peek(), l2.peek()))),
-            (Some(l1), None) => Some(l1),
-            (None, Some(l2)) => Some(l2),
-            (None, None) => None,
-        };
-        NexixpayShippingAddress {
-            name: flow_data.get_optional_shipping_full_name(),
-            street,
-            city: flow_data
-                .get_optional_shipping_city()
-                .map(|city| city.expose()),
-            post_code: flow_data.get_optional_shipping_zip(),
-            country: flow_data
-                .get_optional_shipping_country()
-                .map(common_enums::CountryAlpha2::from_alpha2_to_alpha3),
-        }
-    })
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum NexixpayPaymentRequestActionType {
-    Verify,
 }
 
 // PreAuthenticate Request transformer
@@ -1234,21 +1017,62 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let item = &value.router_data;
-        // Extract card data from payment method
+        // /orders/3steps/init is card-only.
         let card_data = match item.request.payment_method_data.as_ref().ok_or(
             IntegrationError::MissingRequiredField {
                 field_name: "payment_method_data",
-                context: Default::default(),
+                context: nexi_ctx(
+                    "Send the card on the PreAuthenticate request.",
+                    "Nexi /orders/3steps/init requires card.pan, card.expiryDate and card.cvv.",
+                ),
             },
         )? {
             PaymentMethodData::Card(card) => card,
             payment_method_data => Err(error_stack::report!(IntegrationError::NotImplemented(
-                format!("Payment method {payment_method_data:?} for 3DS"),
-                Default::default()
+                format!("Payment method {:?} for 3DS", PaymentMethodDataType::from(payment_method_data.clone())),
+                nexi_ctx(
+                    "Use a card payment method; Nexi wallets and APMs are only available through the Hosted Payment Page.",
+                    "Nexi /orders/3steps/init accepts only a card object.",
+                ),
             )))?,
         };
 
-        // Build card data structure using utility function for expiry date
+        // G-ThreeDS-01: the 3-step init is the 3DS enrolment check; no-3DS is refused.
+        if item.resource_common_data.auth_type != common_enums::AuthenticationType::ThreeDs {
+            Err(error_stack::report!(IntegrationError::NotSupported {
+                message: "No threeds".to_string(),
+                connector: NEXI_CONNECTOR,
+                context: nexi_ctx(
+                    "Send auth_type THREE_DS; Nexi card payments run through the 3-step 3DS flow.",
+                    "Nexi exposes no non-3DS e-commerce server-to-server card payment endpoint.",
+                ),
+            }))?
+        }
+
+        // G-ThreeDS-04: ReturnUrl is a required field of the ACS form the init response
+        // feeds; without it the cardholder cannot come back to complete the payment.
+        if item.request.continue_redirection_url.is_none() {
+            Err(error_stack::report!(IntegrationError::MissingRequiredField {
+                field_name: "continue_redirection_url",
+                context: nexi_ctx(
+                    "Send continue_redirection_url (the merchant complete-authorize URL).",
+                    "The Nexi ACS form posts PaRes back to ReturnUrl; it is required (Hyperswitch requires complete_authorize_url).",
+                ),
+            }))?
+        }
+
+        // G-ThreeDS-05: order.currency is required on /orders/3steps/init.
+        let currency = item
+            .request
+            .currency
+            .ok_or(IntegrationError::MissingRequiredField {
+                field_name: "currency",
+                context: nexi_ctx(
+                    "Send amount.currency on the PreAuthenticate request.",
+                    "Nexi /orders/3steps/init requires order.currency.",
+                ),
+            })?;
+
         let card = NexixpayCardData {
             pan: Secret::new(card_data.card_number.peek().to_string()),
             expiry_date: card_data
@@ -1256,121 +1080,32 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             cvv: Some(card_data.card_cvc.clone()),
         };
 
-        // Build customer info with billing and shipping addresses
-        // Address comes from resource_common_data (PaymentFlowData), not from request
-        let billing_address = item
-            .resource_common_data
-            .address
-            .get_payment_method_billing()
-            .and_then(|billing| {
-                billing.address.as_ref().map(|addr| {
-                    // Convert CountryAlpha2 to Alpha-3
-                    let country = addr
-                        .country
-                        .map(common_enums::CountryAlpha2::from_alpha2_to_alpha3);
-
-                    // Combine first_name and last_name for the name field
-                    let name = match (&addr.first_name, &addr.last_name) {
-                        (Some(first), Some(last)) => {
-                            Some(Secret::new(format!("{} {}", first.peek(), last.peek())))
-                        }
-                        (Some(first), None) => Some(first.clone()),
-                        (None, Some(last)) => Some(last.clone()),
-                        (None, None) => None,
-                    };
-
-                    // Combine line1 and line2 for street
-                    let street = match (&addr.line1, &addr.line2) {
-                        (Some(l1), Some(l2)) => {
-                            Some(Secret::new(format!("{}, {}", l1.peek(), l2.peek())))
-                        }
-                        (Some(l1), None) => Some(l1.clone()),
-                        (None, Some(l2)) => Some(l2.clone()),
-                        (None, None) => None,
-                    };
-
-                    NexixpayBillingAddress {
-                        name,
-                        street,
-                        city: addr.city.clone().map(|c| c.expose().to_string()),
-                        post_code: addr.zip.clone(),
-                        country,
-                    }
-                })
-            });
-
-        // Cardholder name: prefer the card's own holder name, fall back to the
-        // billing full name, and error if neither is present (no placeholder).
-        let card_holder_name = card_data
-            .card_holder_name
-            .clone()
-            .or_else(|| item.resource_common_data.get_optional_billing_full_name())
-            .ok_or(IntegrationError::MissingRequiredField {
-                field_name: "payment_method.card.card_holder_name",
-                context: Default::default(),
-            })?;
-
-        let customer_info = NexixpayCustomerInfo {
-            card_holder_name,
-            billing_address,
-            // Hyperswitch sends the shipping address on /init when the payment
-            // carries one (`get_validated_shipping_address`) — mirror that.
-            shipping_address: build_shipping_address(&item.resource_common_data),
-        };
-
-        // Build order data
-        let currency = item
-            .request
-            .currency
-            .ok_or(IntegrationError::MissingRequiredField {
-                field_name: "currency",
-                context: Default::default(),
-            })?;
-
         let order = NexixpayPreAuthOrder {
-            order_id: get_nexi_order_id(&item.resource_common_data.payment_id)?,
+            order_id: get_nexi_order_id(&item.resource_common_data.connector_request_reference_id)?,
             amount: StringMinorUnitForConnector
-                .convert(item.request.amount.amount, currency)
+                .convert(&item.request.money)
                 .change_context(IntegrationError::RequestEncodingFailed {
-                    context: Default::default(),
+                    context: nexi_ctx(
+                        "Send a minor-unit amount representable in the request currency.",
+                        "Nexi order.amount is a string of minor units.",
+                    ),
                 })?,
             currency,
-            customer_info,
+            customer_info: build_customer_info(&item.resource_common_data)?,
             description: item.resource_common_data.description.clone(),
         };
 
-        // Build recurrence data - conditionally check for mandate reference
-        // Following Hyperswitch pattern
-        let recurrence = Some(match &item.request.mandate_reference {
-            Some(MandateReferenceId::ConnectorMandateId(mandate_data)) => {
-                if let Some(contract_id) = mandate_data.get_connector_mandate_request_reference_id()
-                {
-                    NexixpayRecurrence {
-                        action: NexixpayRecurringAction::ContractCreation,
-                        contract_id: Some(Secret::new(contract_id)),
-                        contract_type: Some(ContractType::MitUnscheduled),
-                    }
-                } else {
-                    NexixpayRecurrence {
-                        action: NexixpayRecurringAction::NoRecurring,
-                        contract_id: None,
-                        contract_type: None,
-                    }
-                }
-            }
-            _ => NexixpayRecurrence {
-                action: NexixpayRecurringAction::NoRecurring,
-                contract_id: None,
-                contract_type: None,
-            },
+        // The init never creates a contract (Hyperswitch PreAuthenticate sends
+        // NO_RECURRING); a stored credential is created on the payment call.
+        let recurrence = Some(NexixpayRecurrence {
+            action: NexixpayRecurringAction::NoRecurring,
+            contract_id: None,
+            contract_type: None,
         });
 
-        // Add actionType logic for zero-amount payments
-        let action_type = if item.request.amount.amount == common_utils::types::MinorUnit::zero() {
-            Some(NexixpayPaymentRequestActionType::Verify)
-        } else {
-            None
-        };
+        // A zero-amount init is a card verification.
+        let action_type = (item.request.money.amount() == common_utils::types::MinorUnit::zero())
+            .then_some(NexixpayPaymentRequestActionType::Verify);
 
         Ok(Self {
             order,
@@ -1379,21 +1114,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             action_type,
         })
     }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayPreAuthenticateResponse {
-    pub operation: NexixpayOperation,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "threeDSEnrollmentStatus")]
-    pub three_ds_enrollment_status: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "threeDSAuthRequest")]
-    pub three_ds_auth_request: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "threeDSAuthUrl")]
-    pub three_ds_auth_url: Option<String>,
 }
 
 // PreAuthenticate Response transformer
@@ -1412,79 +1132,94 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpayPreAuthentica
     ) -> Result<Self, Self::Error> {
         let response = &item.response;
         let operation = &response.operation;
+        let status = get_payment_attempt_status(
+            operation.operation_result.clone(),
+            item.router_data.resource_common_data.status,
+        );
 
-        // Map status based on operation result
-        let status = match &operation.operation_result {
-            NexixpayPaymentStatus::ThreedsValidated => AttemptStatus::AuthenticationSuccessful,
-            NexixpayPaymentStatus::ThreedsFailed => AttemptStatus::AuthenticationFailed,
-            NexixpayPaymentStatus::Declined | NexixpayPaymentStatus::DeniedByRisk => {
-                AttemptStatus::AuthenticationFailed
-            }
-            // If 3DS is required, status is AuthenticationPending
-            _ => AttemptStatus::AuthenticationPending,
-        };
-
-        // Build connector metadata to store operationId for Authorize (/payment)
-        // CRITICAL FIX: Following exact Hyperswitch pattern with proper psync_flow initialization
-        let connector_metadata = Some(serde_json::json!(NexixpayConnectorMetaData {
-            authorization_operation_id: Some(operation.operation_id.clone()),
-            three_d_s_auth_result: None, // Will be filled by PostAuthenticate
-            three_d_s_auth_response: None, // Will be filled by PostAuthenticate
-            capture_operation_id: None,  // Will be filled by Capture operation
-            cancel_operation_id: None,   // Will be filled by Void operation
-            psync_flow: NexixpayPaymentIntent::Authorize, // CRITICAL: Must be present for later parsing
-        }));
-
-        // Build authentication data with redirect form if needed
-        // Following UCS standard pattern: return Form with endpoint and form_fields
-        // Client is responsible for rendering and submitting the form
-        let authentication_data = if let Some(auth_url) = &response.three_ds_auth_url {
-            let mut form_fields = HashMap::new();
-
-            // Field 1: ThreeDsRequest (exact case - matches NexiXPay API)
-            form_fields.insert(
-                "ThreeDsRequest".to_string(),
-                response.three_ds_auth_request.clone().unwrap_or_default(),
-            );
-
-            // Field 2: ReturnUrl - where customer returns after 3DS challenge
-            // Use continue_redirection_url (points to /complete for CompleteAuthorize flow)
-            // NOT router_return_url (points to /response for PSync flow)
-            if let Some(continue_url) = &item.router_data.request.continue_redirection_url {
-                form_fields.insert("ReturnUrl".to_string(), continue_url.to_string());
-            }
-
-            // Field 3: transactionId - the operationId from NexiXPay
-            form_fields.insert("transactionId".to_string(), operation.operation_id.clone());
-
-            Some(Box::new(
-                domain_types::router_response_types::RedirectForm::Form {
-                    endpoint: auth_url.clone(),
-                    method: common_utils::request::Method::Post,
-                    form_fields,
+        if status == AttemptStatus::Failure {
+            return Ok(Self {
+                response: Err(nexixpay_failure_response(
+                    operation,
+                    item.http_code,
+                    AttemptStatus::Failure,
+                )),
+                resource_common_data: PaymentFlowData {
+                    status,
+                    ..item.router_data.resource_common_data
                 },
-            ))
-        } else {
-            None
+                ..item.router_data
+            });
+        }
+
+        // threeDSAuthUrl present -> the card is enrolled and the cardholder must be sent
+        // to the ACS with the documented form (ThreeDsRequest, ReturnUrl, transactionId).
+        // Absent -> frictionless: no redirect, and next_authentication_step goes straight
+        // to Authorize.
+        let redirection_data = match &response.three_ds_auth_url {
+            Some(auth_url) => {
+                let three_ds_request = response.three_ds_auth_request.clone().ok_or(
+                    crate::utils::response_deserialization_fail(
+                        item.http_code,
+                        "nexixpay: /orders/3steps/init returned threeDSAuthUrl without threeDSAuthRequest; the ACS form cannot be built.",
+                    ),
+                )?;
+                let return_url = item
+                    .router_data
+                    .request
+                    .continue_redirection_url
+                    .as_ref()
+                    .ok_or(crate::utils::response_handling_fail(
+                        item.http_code,
+                        "nexixpay: continue_redirection_url is required to build the ACS ReturnUrl form field.",
+                    ))?;
+                let form_fields = HashMap::from([
+                    ("ThreeDsRequest".to_string(), three_ds_request),
+                    ("ReturnUrl".to_string(), return_url.to_string()),
+                    ("transactionId".to_string(), operation.operation_id.clone()),
+                ]);
+                Some(Box::new(
+                    domain_types::router_response_types::RedirectForm::Form {
+                        endpoint: auth_url.clone(),
+                        method: common_utils::request::Method::Post,
+                        form_fields,
+                    },
+                ))
+            }
+            None => None,
         };
+
+        let connector_metadata = update_nexi_meta_data(
+            item.router_data
+                .resource_common_data
+                .connector_feature_data
+                .as_ref()
+                .map(|meta| meta.peek().clone()),
+            UpdateNexixpayConnectorMetaData {
+                three_d_s_auth_result: None,
+                authorization_operation_id: Some(operation.operation_id.clone()),
+                capture_operation_id: None,
+                cancel_operation_id: None,
+                psync_flow: Some(NexixpayPaymentIntent::Authorize),
+                is_auto_capture: false,
+            },
+        )?;
 
         Ok(Self {
             response: Ok(PaymentsResponseData::PreAuthenticateResponse {
-                // Hyperswitch anchors the attempt to the orderId returned by
-                // /init (`resource_id: ConnectorTransactionId(order_id)`) —
-                // mirror that so the gRPC `connector_transaction_id` is set.
+                // Hyperswitch anchors the attempt to the orderId returned by /init.
                 resource_id: Some(ResponseId::ConnectorTransactionId(
                     operation.order_id.clone(),
                 )),
-                redirection_data: authentication_data,
+                redirection_data,
                 connector_response_reference_id: Some(operation.order_id.clone()),
                 status_code: item.http_code,
                 authentication_data: None,
             }),
             resource_common_data: PaymentFlowData {
                 status,
-                connector_feature_data: connector_metadata.map(Secret::new),
-                preprocessing_id: Some(operation.operation_id.clone()), // Store operationId for Authorize
+                connector_feature_data: Some(Secret::new(connector_metadata)),
+                preprocessing_id: Some(operation.operation_id.clone()),
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
@@ -1499,17 +1234,8 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpayPreAuthentica
 pub struct NexixpayPostAuthenticateRequest {
     pub operation_id: String,
     #[serde(rename = "threeDSAuthResponse")]
-    pub three_ds_auth_response: String,
-}
-
-// Redirect payload structure - returned from NexiXPay 3DS challenge
-// Following Hyperswitch pattern for redirect response parsing
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NexixpayRedirectPayload {
-    #[serde(rename = "PaRes")]
-    pub pa_res: Option<Secret<String>>,
-    #[serde(rename = "paymentId")]
-    pub payment_id: Option<String>,
+    /// PaRes (3DS 1) / CRes (3DS 2) posted back by the ACS.
+    pub three_ds_auth_response: Secret<String>,
 }
 
 // PostAuthenticate Request transformer
@@ -1540,61 +1266,52 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let item = &value.router_data;
-        // Following Hyperswitch pattern: Parse JSON payload from redirect response
-        let redirect_response = item.request.redirect_response.as_ref().ok_or(
+        // G-ThreeDS-06: the validation call needs the PaRes the ACS posted back to
+        // ReturnUrl. An absent payload, an empty payload (abandoned challenge) or a
+        // payload without PaRes are all refused before any HTTP call.
+        let missing_pa_res = || {
             IntegrationError::MissingRequiredField {
-                field_name: "redirect_response",
-                context: Default::default(),
-            },
-        )?;
-
-        // Extract JSON payload from redirect response
-        let redirect_payload_value = redirect_response
-            .payload
+            field_name: "redirect_response.payload.PaRes",
+            context: nexi_ctx(
+                "Forward the ACS return payload (PaRes, paymentId) posted to the ReturnUrl unchanged.",
+                "Nexi /orders/3steps/validation requires threeDSAuthResponse = the PaRes from the ACS.",
+            ),
+        }
+        };
+        let redirect_payload = item
+            .request
+            .redirect_response
             .as_ref()
-            .ok_or(IntegrationError::MissingRequiredField {
-                field_name: "request.redirect_response.payload",
-                context: Default::default(),
-            })?
-            .peek();
-
-        // Parse the JSON payload into RedirectPayload struct
-        let redirect_payload: NexixpayRedirectPayload =
-            serde_json::from_value(redirect_payload_value.clone()).map_err(|_| {
-                IntegrationError::MissingRequiredField {
-                    field_name: "redirection_payload",
-                    context: Default::default(),
-                }
-            })?;
-
-        // Extract operation_id from redirect payload (NexiXPay returns it as paymentId)
-        // Fallback to connector_feature_data using helper function
-        let operation_id = redirect_payload
-            .payment_id
-            .or_else(|| {
-                // Use the helper function from Nexixpay struct
-                // Note: This is a workaround since we can't call the helper directly without Nexixpay instance
-                item.resource_common_data
-                    .connector_feature_data
-                    .as_ref()
-                    .and_then(|metadata| metadata.peek().get("operationId"))
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
+            .and_then(|redirect_response| redirect_response.payload.as_ref())
+            .map(|payload| {
+                serde_json::from_value::<NexixpayRedirectPayload>(payload.peek().clone())
             })
-            .ok_or(IntegrationError::MissingRequiredField {
-                field_name: "operationId (paymentId from redirect or connector_feature_data)",
-                context: Default::default(),
-            })?;
-
-        // Extract PaRes (3DS authentication response) from redirect payload
-        let three_ds_auth_response = redirect_payload
-            .pa_res
-            .ok_or(IntegrationError::MissingRequiredField {
-                field_name: "PaRes from redirect_response",
-                context: Default::default(),
+            .transpose()
+            .change_context(IntegrationError::InvalidDataFormat {
+                field_name: "redirect_response.payload",
+                context: nexi_ctx(
+                    "Forward the ACS return payload (PaRes, paymentId) unchanged.",
+                    "The redirect payload did not match the Nexi ACS return shape.",
+                ),
             })?
-            .peek()
-            .to_string();
+            .ok_or_else(missing_pa_res)?;
+
+        let three_ds_auth_response = redirect_payload.pa_res.ok_or_else(missing_pa_res)?;
+
+        // operationId: the ACS returns it as paymentId; otherwise the init operationId
+        // carried in connector_feature_data.
+        let operation_id = match redirect_payload.payment_id {
+            Some(payment_id) => payment_id,
+            None => parse_nexi_meta_data(item.resource_common_data.connector_feature_data.as_ref())?
+                .and_then(|meta| meta.authorization_operation_id)
+                .ok_or(IntegrationError::MissingRequiredField {
+                    field_name: "connector_feature_data.authorizationOperationId",
+                    context: nexi_ctx(
+                        "Forward the ACS paymentId, or pass the PreAuthenticate connector_feature_data.",
+                        "Nexi /orders/3steps/validation requires the operationId returned by /orders/3steps/init.",
+                    ),
+                })?,
+        };
 
         Ok(Self {
             operation_id,
@@ -1610,21 +1327,6 @@ pub struct NexixpayPostAuthenticateResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "threeDSAuthResult")]
     pub three_ds_auth_result: Option<NexixpayThreeDSAuthResult>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayThreeDSAuthResult {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub authentication_value: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub eci: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub xid: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
 }
 
 // PostAuthenticate Response transformer
@@ -1643,57 +1345,89 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpayPostAuthentic
     ) -> Result<Self, Self::Error> {
         let response = &item.response;
         let operation = &response.operation;
+        let status = get_payment_attempt_status(
+            operation.operation_result.clone(),
+            item.router_data.resource_common_data.status,
+        );
 
-        // Map status based on operation result
-        let status = match &operation.operation_result {
-            NexixpayPaymentStatus::ThreedsValidated => AttemptStatus::AuthenticationSuccessful,
-            NexixpayPaymentStatus::ThreedsFailed => AttemptStatus::AuthenticationFailed,
-            NexixpayPaymentStatus::Declined | NexixpayPaymentStatus::DeniedByRisk => {
-                AttemptStatus::AuthenticationFailed
+        if status == AttemptStatus::Failure {
+            return Ok(Self {
+                response: Err(nexixpay_failure_response(
+                    operation,
+                    item.http_code,
+                    AttemptStatus::Failure,
+                )),
+                resource_common_data: PaymentFlowData {
+                    status,
+                    ..item.router_data.resource_common_data
+                },
+                ..item.router_data
+            });
+        }
+
+        // Hyperswitch sends PostAuthenticate without connector_feature_data and reads the
+        // returned feature data back, so the init operationId (the validated operation)
+        // and the 3DS result are re-emitted here for the following Authorize.
+        let connector_metadata = update_nexi_meta_data(
+            item.router_data
+                .resource_common_data
+                .connector_feature_data
+                .as_ref()
+                .map(|meta| meta.peek().clone()),
+            UpdateNexixpayConnectorMetaData {
+                three_d_s_auth_result: response.three_ds_auth_result.clone(),
+                authorization_operation_id: Some(operation.operation_id.clone()),
+                capture_operation_id: None,
+                cancel_operation_id: None,
+                psync_flow: Some(NexixpayPaymentIntent::Authorize),
+                is_auto_capture: false,
+            },
+        )?;
+
+        let authentication_data = response.three_ds_auth_result.as_ref().map(|auth_result| {
+            AuthenticationData {
+                trans_status: auth_result
+                    .status
+                    .as_ref()
+                    .and_then(|s| s.parse::<common_enums::TransactionStatus>().ok()),
+                eci: auth_result.eci.clone(),
+                cavv: auth_result.authentication_value.clone(),
+                ucaf_collection_indicator: None,
+                threeds_server_transaction_id: None,
+                message_version: auth_result
+                    .version
+                    .as_ref()
+                    .and_then(|v| v.parse::<common_utils::types::SemanticVersion>().ok()),
+                ds_trans_id: None,
+                acs_transaction_id: None,
+                // The init operationId: Authorize (/orders/3steps/payment) needs it on the
+                // composite path, where connector_feature_data is not forwarded.
+                transaction_id: Some(operation.operation_id.clone()),
+                exemption_indicator: None,
+                network_params: None,
+                created_at: None,
+                challenge_code: None,
+                challenge_cancel: None,
+                challenge_code_reason: None,
+                message_extension: None,
+                authentication_type: None,
+                acs_signed_content: None,
+                acs_reference_number: None,
+                directory_server_id: None,
+                scheme_id: None,
+                authentication_stage: None,
             }
-            _ => AttemptStatus::AuthenticationPending,
-        };
-
-        // PostAuthenticate only returns authentication_data with CAVV/ECI/XID and operationId
-        // PaRes is extracted directly from redirect_response in Authorize flow
+        });
 
         Ok(Self {
             response: Ok(PaymentsResponseData::PostAuthenticateResponse {
-                authentication_data: response.three_ds_auth_result.as_ref().map(|auth_result| {
-                    AuthenticationData {
-                        trans_status: auth_result
-                            .status
-                            .as_ref()
-                            .and_then(|s| s.parse::<common_enums::TransactionStatus>().ok()),
-                        eci: auth_result.eci.clone(),
-                        cavv: auth_result.authentication_value.clone().map(Secret::new),
-                        ucaf_collection_indicator: None,
-                        threeds_server_transaction_id: auth_result.xid.clone(),
-                        message_version: auth_result
-                            .version
-                            .as_ref()
-                            .and_then(|v| v.parse::<common_utils::types::SemanticVersion>().ok()),
-                        // PaRes now read directly from redirect_response in Authorize
-                        ds_trans_id: None,
-                        acs_transaction_id: None,
-                        // CRITICAL FIX: Store operationId in transaction_id for Authorize flow
-                        transaction_id: Some(operation.operation_id.clone()),
-                        exemption_indicator: None,
-                        network_params: None,
-                        created_at: None,
-                        challenge_code: None,
-                        challenge_cancel: None,
-                        challenge_code_reason: None,
-                        message_extension: None,
-                        authentication_type: None,
-                    }
-                }),
+                authentication_data,
                 connector_response_reference_id: Some(operation.order_id.clone()),
                 status_code: item.http_code,
             }),
             resource_common_data: PaymentFlowData {
                 status,
-                // No need for connector_metadata - using authentication_data.ds_trans_id for PaRes
+                connector_feature_data: Some(Secret::new(connector_metadata)),
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
@@ -1711,16 +1445,6 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpayPostAuthentic
 pub struct NexixpayClientAuthRequest {
     pub order: NexixpayClientAuthOrder,
     pub payment_session: NexixpayPaymentSession,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexixpayClientAuthOrder {
-    pub order_id: String,
-    pub amount: StringMinorUnit,
-    pub currency: common_enums::Currency,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1767,8 +1491,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         let router_data = item.router_data;
 
-        // MerchantAuthenticationFlowData carries no payment id, so this flow can only use the
-        // request reference id. It stays subject to the 18-char cap; see the PR description.
+        // MerchantAuthenticationFlowData carries no payment id; the orderId derives from the
+        // request reference id like every other order-creating flow.
         let order_id = get_nexi_order_id(
             &router_data
                 .resource_common_data
@@ -1776,10 +1500,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         )?;
 
         let amount = StringMinorUnitForConnector
-            .convert(
-                router_data.request.amount.amount,
-                router_data.request.currency,
-            )
+            .convert(&router_data.request.money)
             .change_context(IntegrationError::RequestEncodingFailed {
                 context: IntegrationErrorContext {
                     suggested_action: Some(
@@ -1794,7 +1515,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         "Failed to encode amount={:?} currency={:?} as a Nexi \
                          `paymentSession.amount` (string minor-units) for the /orders/hpp \
                          ClientAuthenticationToken flow.",
-                        router_data.request.amount.amount, router_data.request.currency,
+                        router_data.request.money.amount(),
+                        router_data.request.money.currency(),
                     )),
                 },
             })?;
@@ -1827,7 +1549,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             order: NexixpayClientAuthOrder {
                 order_id,
                 amount: amount.clone(),
-                currency: router_data.request.currency,
+                currency: router_data.request.money.currency(),
                 description: None,
             },
             payment_session: NexixpayPaymentSession {
@@ -1897,8 +1619,8 @@ impl TryFrom<ResponseRouterData<NexixpayClientAuthResponse, Self>>
 // "init" request is `NexixpayPreAuthenticateRequest`, so SetupMandate reuses it
 // verbatim (hence the type alias below). The only thing that makes it a *setup*
 // call is that the `TryFrom` impl below always pins the recurrence to
-// `CONTRACT_CREATION` + `MIT_UNSCHEDULED` with `actionType = VERIFY` on a
-// zero-amount order (card verification — no funds move).
+// `CONTRACT_CREATION` + `MIT_UNSCHEDULED`; `actionType = VERIFY` is sent only
+// when the setup amount is zero (card verification — no funds move).
 //
 // The `contractId` is sourced from `connector_request_reference_id` (prism's
 // analog of hyperswitch's `connector_mandate_request_reference_id`, populated
@@ -1943,10 +1665,38 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let card_data = match &item.request.payment_method_data {
             PaymentMethodData::Card(card) => card,
             payment_method_data => Err(error_stack::report!(IntegrationError::NotImplemented(
-                format!("Payment method {payment_method_data:?} for SetupMandate"),
-                Default::default()
+                format!("Payment method {:?} for SetupMandate", PaymentMethodDataType::from(payment_method_data.clone())),
+                nexi_ctx(
+                    "Use a card payment method; Nexi wallets and APMs are only available through the Hosted Payment Page.",
+                    "Nexi /orders/3steps/init (contract creation) accepts only a card object.",
+                ),
             )))?,
         };
+
+        // G-SetupMandate-01: the contract is created through the 3-step 3DS flow;
+        // a no-3DS mandate setup is refused before any HTTP call (Hyperswitch parity).
+        if item.resource_common_data.auth_type != common_enums::AuthenticationType::ThreeDs {
+            Err(error_stack::report!(IntegrationError::NotSupported {
+                message: "No threeds is not supported".to_string(),
+                connector: NEXI_CONNECTOR,
+                context: nexi_ctx(
+                    "Send auth_type THREE_DS; Nexi creates card contracts only through the 3-step 3DS flow.",
+                    "Nexi exposes no non-3DS e-commerce server-to-server contract creation endpoint.",
+                ),
+            }))?
+        }
+
+        // G-SetupMandate-02: ReturnUrl of the ACS form the init response feeds; without
+        // it the cardholder cannot come back to complete the contract.
+        if item.request.complete_authorize_url.is_none() {
+            Err(error_stack::report!(IntegrationError::MissingRequiredField {
+                field_name: "complete_authorize_url",
+                context: nexi_ctx(
+                    "Send complete_authorize_url (the merchant complete-authorize URL).",
+                    "The Nexi ACS form posts PaRes back to ReturnUrl; it is required (Hyperswitch requires complete_authorize_url).",
+                ),
+            }))?
+        }
 
         let card = NexixpayCardData {
             pan: Secret::new(card_data.card_number.peek().to_string()),
@@ -1955,74 +1705,32 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             cvv: Some(card_data.card_cvc.clone()),
         };
 
-        // Build billing address + cardholder name from PaymentFlowData address
-        // (same wiring as PreAuthenticate — SetupMandate exposes the same
-        // resource_common_data.address).
-        let billing_address = item
-            .resource_common_data
-            .address
-            .get_payment_method_billing()
-            .and_then(|billing| {
-                billing.address.as_ref().map(|addr| {
-                    let country = addr
-                        .country
-                        .map(common_enums::CountryAlpha2::from_alpha2_to_alpha3);
-                    let name = match (&addr.first_name, &addr.last_name) {
-                        (Some(first), Some(last)) => {
-                            Some(Secret::new(format!("{} {}", first.peek(), last.peek())))
-                        }
-                        (Some(first), None) => Some(first.clone()),
-                        (None, Some(last)) => Some(last.clone()),
-                        (None, None) => None,
-                    };
-                    let street = match (&addr.line1, &addr.line2) {
-                        (Some(l1), Some(l2)) => {
-                            Some(Secret::new(format!("{}, {}", l1.peek(), l2.peek())))
-                        }
-                        (Some(l1), None) => Some(l1.clone()),
-                        (None, Some(l2)) => Some(l2.clone()),
-                        (None, None) => None,
-                    };
-                    NexixpayBillingAddress {
-                        name,
-                        street,
-                        city: addr.city.clone().map(|c| c.expose().to_string()),
-                        post_code: addr.zip.clone(),
-                        country,
-                    }
-                })
-            });
+        // Cardholder name (billing full name) and validated addresses, shared with
+        // every order-creating flow.
+        let customer_info = build_customer_info(&item.resource_common_data)?;
 
-        // Cardholder name: prefer the card's own holder name, fall back to the
-        // billing full name, and error if neither is present (no placeholder).
-        let card_holder_name = card_data
-            .card_holder_name
+        // Hyperswitch reuses the Authorize init body with the request amount; a
+        // setup without an amount is a zero-amount card verification.
+        //
+        // The amount and its currency come from the same `Money` when one is sent, so the
+        // pair cannot drift. `request.currency` is the fallback only for the zero-amount
+        // case, where there is no `Money` to read a currency from.
+        let money = item
+            .request
+            .money
             .clone()
-            .or_else(|| item.resource_common_data.get_optional_billing_full_name())
-            .ok_or(IntegrationError::MissingRequiredField {
-                field_name: "payment_method.card.card_holder_name",
-                context: Default::default(),
-            })?;
-
-        let customer_info = NexixpayCustomerInfo {
-            card_holder_name,
-            billing_address,
-            // Hyperswitch's SetupMandate reuses the Authorize request builder,
-            // which sends the shipping address when present — mirror that.
-            shipping_address: build_shipping_address(&item.resource_common_data),
-        };
-
-        // SetupMandate is a "register the card" probe — no funds move. The
-        // amount on the wire is forced to zero in the requested currency so
-        // Nexi treats this purely as a contract-creation handshake.
-        let currency = item.request.currency;
+            .unwrap_or_else(|| common_utils::types::Money::zero(item.request.currency));
+        let currency = money.currency();
         let order = NexixpayPreAuthOrder {
-            order_id: get_nexi_order_id(&item.resource_common_data.payment_id)?,
-            amount: StringMinorUnitForConnector
-                .convert(common_utils::types::MinorUnit::zero(), currency)
-                .change_context(IntegrationError::RequestEncodingFailed {
-                    context: Default::default(),
-                })?,
+            order_id: get_nexi_order_id(&item.resource_common_data.connector_request_reference_id)?,
+            amount: StringMinorUnitForConnector.convert(&money).change_context(
+                IntegrationError::RequestEncodingFailed {
+                    context: nexi_ctx(
+                        "Send a minor-unit amount representable in the request currency.",
+                        "Nexi order.amount is a string of minor units.",
+                    ),
+                },
+            )?,
             currency,
             customer_info,
             description: item.resource_common_data.description.clone(),
@@ -2046,13 +1754,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             contract_type: Some(ContractType::MitUnscheduled),
         });
 
+        // VERIFY only on a zero-amount setup (card verification, no funds move);
+        // Nexi rejects PAY with amount 0 (spec ### SetupMandate, UD-04).
+        let action_type = (money.amount() == common_utils::types::MinorUnit::zero())
+            .then_some(NexixpayPaymentRequestActionType::Verify);
+
         Ok(Self {
             order,
             card,
             recurrence,
-            // VERIFY tells Nexi to authenticate the card without authorising
-            // funds — required for a true zero-amount setup.
-            action_type: Some(NexixpayPaymentRequestActionType::Verify),
+            action_type,
         })
     }
 }
@@ -2082,57 +1793,82 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpaySetupMandateR
         let response = &item.response;
         let operation = &response.operation;
 
-        // Reuse the PreAuthenticate status mapping — for a real card, the
-        // 3DS challenge is still required, so the typical terminal status here
-        // is `AuthenticationPending` (with a redirection form). For declined
-        // / failed verifications we map to `AuthenticationFailed`.
-        let status = match &operation.operation_result {
-            NexixpayPaymentStatus::ThreedsValidated => AttemptStatus::AuthenticationSuccessful,
-            NexixpayPaymentStatus::ThreedsFailed => AttemptStatus::AuthenticationFailed,
-            NexixpayPaymentStatus::Declined | NexixpayPaymentStatus::DeniedByRisk => {
-                AttemptStatus::AuthenticationFailed
-            }
-            _ => AttemptStatus::AuthenticationPending,
-        };
+        // Same operationResult mapping as every payment flow (explicit arms, Unknown
+        // retains the previous status). For a real card the init answers PENDING
+        // (AuthenticationPending + ACS redirect form).
+        let status = get_payment_attempt_status(
+            operation.operation_result.clone(),
+            item.router_data.resource_common_data.status,
+        );
 
-        // Mirror the PreAuthenticate metadata wiring so the existing
-        // PostAuthenticate / PSync flows can fish out the operationId.
-        let connector_metadata = Some(serde_json::json!(NexixpayConnectorMetaData {
-            authorization_operation_id: Some(operation.operation_id.clone()),
-            three_d_s_auth_result: None,
-            three_d_s_auth_response: None,
-            capture_operation_id: None,
-            cancel_operation_id: None,
-            psync_flow: NexixpayPaymentIntent::Authorize,
-        }));
-
-        // Build the redirect form for the 3DS hop, if Nexi handed back a
-        // `threeDSAuthUrl` (same shape as PreAuthenticate).
-        let redirection_data = if let Some(auth_url) = &response.three_ds_auth_url {
-            let mut form_fields = HashMap::new();
-            form_fields.insert(
-                "ThreeDsRequest".to_string(),
-                response.three_ds_auth_request.clone().unwrap_or_default(),
-            );
-            // ReturnUrl — where the cardholder returns after the 3DS challenge.
-            // Use `complete_authorize_url` (the continuation endpoint), matching
-            // hyperswitch's SetupMandate 3DS form (`get_complete_authorize_url`)
-            // and the PreAuthenticate sibling's intent — NOT `router_return_url`,
-            // which points at the PSync `/response` endpoint, not the continuation.
-            if let Some(continue_url) = &item.router_data.request.complete_authorize_url {
-                form_fields.insert("ReturnUrl".to_string(), continue_url.to_string());
-            }
-            form_fields.insert("transactionId".to_string(), operation.operation_id.clone());
-
-            Some(Box::new(
-                domain_types::router_response_types::RedirectForm::Form {
-                    endpoint: auth_url.clone(),
-                    method: common_utils::request::Method::Post,
-                    form_fields,
+        if status == AttemptStatus::Failure {
+            return Ok(Self {
+                response: Err(nexixpay_failure_response(
+                    operation,
+                    item.http_code,
+                    AttemptStatus::Failure,
+                )),
+                resource_common_data: PaymentFlowData {
+                    status,
+                    ..item.router_data.resource_common_data
                 },
-            ))
-        } else {
-            None
+                ..item.router_data
+            });
+        }
+
+        // Typed merge so the PostAuthenticate / Authorize / PSync legs find the
+        // init operationId.
+        let connector_metadata = update_nexi_meta_data(
+            item.router_data
+                .resource_common_data
+                .connector_feature_data
+                .as_ref()
+                .map(|meta| meta.peek().clone()),
+            UpdateNexixpayConnectorMetaData {
+                three_d_s_auth_result: None,
+                authorization_operation_id: Some(operation.operation_id.clone()),
+                capture_operation_id: None,
+                cancel_operation_id: None,
+                psync_flow: Some(NexixpayPaymentIntent::Authorize),
+                is_auto_capture: false,
+            },
+        )?;
+
+        // threeDSAuthUrl present -> the cardholder is sent to the ACS with the
+        // documented form (ThreeDsRequest, ReturnUrl, transactionId). ReturnUrl is
+        // `complete_authorize_url` (the continuation endpoint, Hyperswitch
+        // `get_complete_authorize_url`), not `router_return_url`.
+        let redirection_data = match &response.three_ds_auth_url {
+            Some(auth_url) => {
+                let three_ds_request = response.three_ds_auth_request.clone().ok_or(
+                    crate::utils::response_deserialization_fail(
+                        item.http_code,
+                        "nexixpay: /orders/3steps/init returned threeDSAuthUrl without threeDSAuthRequest; the ACS form cannot be built.",
+                    ),
+                )?;
+                let return_url = item
+                    .router_data
+                    .request
+                    .complete_authorize_url
+                    .as_ref()
+                    .ok_or(crate::utils::response_handling_fail(
+                        item.http_code,
+                        "nexixpay: complete_authorize_url is required to build the ACS ReturnUrl form field.",
+                    ))?;
+                let form_fields = HashMap::from([
+                    ("ThreeDsRequest".to_string(), three_ds_request),
+                    ("ReturnUrl".to_string(), return_url.to_string()),
+                    ("transactionId".to_string(), operation.operation_id.clone()),
+                ]);
+                Some(Box::new(
+                    domain_types::router_response_types::RedirectForm::Form {
+                        endpoint: auth_url.clone(),
+                        method: common_utils::request::Method::Post,
+                        form_fields,
+                    },
+                ))
+            }
+            None => None,
         };
 
         // Hand back the `contractId` we created as the stable mandate
@@ -2158,7 +1894,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpaySetupMandateR
                 resource_id: ResponseId::ConnectorTransactionId(operation.order_id.clone()),
                 redirection_data,
                 mandate_reference,
-                connector_metadata: connector_metadata.clone(),
+                connector_metadata: Some(connector_metadata.clone()),
                 network_txn_id: None,
                 network_txn_link_id: None,
                 connector_response_reference_id: Some(operation.order_id.clone()),
@@ -2169,7 +1905,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpaySetupMandateR
             }),
             resource_common_data: PaymentFlowData {
                 status,
-                connector_feature_data: connector_metadata.map(Secret::new),
+                connector_feature_data: Some(Secret::new(connector_metadata)),
                 preprocessing_id: Some(operation.operation_id.clone()),
                 ..item.router_data.resource_common_data
             },
@@ -2229,86 +1965,46 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let contract_id = match &item.request.mandate_reference {
             MandateReferenceId::ConnectorMandateId(mandate_data) => mandate_data
                 .get_connector_mandate_id()
-                .ok_or(IntegrationError::MissingRequiredField {
+                .ok_or_else(|| IntegrationError::MissingRequiredField {
                     field_name: "mandate_reference.connector_mandate_id",
-                    context: Default::default(),
+                    context: nexi_ctx(
+                        "Pass the connector_mandate_id returned by the Nexixpay SetupRecurring call.",
+                        "Nexi POST /orders/mit requires contractId, which is the connector_mandate_id surfaced by SetupMandate.",
+                    ),
                 })?,
+            // Nexi /orders/mit takes a contractId only; there is no scheme / network
+            // transaction id field, so NTID-based MIT arms cannot be expressed.
             other => Err(error_stack::report!(IntegrationError::NotImplemented(
                 format!("Mandate reference {other:?} for Nexixpay RepeatPayment"),
-                Default::default()
+                nexi_ctx(
+                    "Charge the stored mandate with a connector_mandate_id (Nexi contractId).",
+                    "Nexi POST /orders/mit accepts only contractId; network transaction id MIT is not supported.",
+                ),
             )))?,
         };
 
         // Billing / cardholder come from PaymentFlowData. There is no card on an
-        // MIT, so the cardholder name is taken from the billing full name (and is
-        // required) — matching hyperswitch, which errors when it is absent.
-        let billing_address = item
-            .resource_common_data
-            .address
-            .get_payment_method_billing()
-            .and_then(|billing| {
-                billing.address.as_ref().map(|addr| {
-                    let country = addr
-                        .country
-                        .map(common_enums::CountryAlpha2::from_alpha2_to_alpha3);
-                    let name = match (&addr.first_name, &addr.last_name) {
-                        (Some(first), Some(last)) => {
-                            Some(Secret::new(format!("{} {}", first.peek(), last.peek())))
-                        }
-                        (Some(first), None) => Some(first.clone()),
-                        (None, Some(last)) => Some(last.clone()),
-                        (None, None) => None,
-                    };
-                    let street = match (&addr.line1, &addr.line2) {
-                        (Some(l1), Some(l2)) => {
-                            Some(Secret::new(format!("{}, {}", l1.peek(), l2.peek())))
-                        }
-                        (Some(l1), None) => Some(l1.clone()),
-                        (None, Some(l2)) => Some(l2.clone()),
-                        (None, None) => None,
-                    };
-                    NexixpayBillingAddress {
-                        name,
-                        street,
-                        city: addr.city.clone().map(|c| c.expose().to_string()),
-                        post_code: addr.zip.clone(),
-                        country,
-                    }
-                })
-            });
-
-        let card_holder_name = item.resource_common_data.get_billing_full_name()?;
-
-        let customer_info = NexixpayCustomerInfo {
-            card_holder_name,
-            billing_address,
-            // Hyperswitch's MIT request sends the shipping address when the
-            // payment carries one — mirror that.
-            shipping_address: build_shipping_address(&item.resource_common_data),
-        };
+        // MIT, so the cardholder name is the billing full name (required), as for
+        // every order-creating flow.
+        let customer_info = build_customer_info(&item.resource_common_data)?;
 
         let order = NexixpayOrderData {
-            order_id: get_nexi_order_id(&item.resource_common_data.payment_id)?,
+            order_id: get_nexi_order_id(&item.resource_common_data.connector_request_reference_id)?,
             amount: StringMinorUnitForConnector
-                .convert(item.request.amount.amount, item.request.currency)
+                .convert(&item.request.money)
                 .change_context(IntegrationError::RequestEncodingFailed {
-                    context: Default::default(),
+                    context: nexi_ctx(
+                        "Send a valid minor-unit amount and ISO currency.",
+                        "Nexi order.amount is a string in minor units; the MIT amount could not be converted.",
+                    ),
                 })?,
-            currency: item.request.currency,
-            description: item
-                .request
-                .billing_descriptor
-                .as_ref()
-                .and_then(|billing_descriptor| billing_descriptor.statement_descriptor.clone()),
+            currency: item.request.money.currency(),
+            description: item.resource_common_data.description.clone(),
             customer_info,
         };
 
-        // Manual capture => EXPLICIT (authorize only); everything else => IMPLICIT
-        // (authorize + capture), matching the Authorize flow.
-        let capture_type = match item.request.capture_method {
-            Some(common_enums::CaptureMethod::Manual) => Some(NexixpayCaptureType::Explicit),
-            _ => Some(NexixpayCaptureType::Implicit),
-        };
+        // Capture intent mapped exactly as on Authorize; unsupported methods refused.
+        let capture_type = Some(get_nexixpay_capture_type(item.request.capture_method)?);
 
         Ok(Self {
             order,
@@ -2331,45 +2027,46 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpayRepeatPayment
         item: ResponseRouterData<NexixpayRepeatPaymentResponse, Self>,
     ) -> Result<Self, Self::Error> {
         let operation = &item.response.operation;
-        let status = AttemptStatus::from(operation.operation_result.clone());
+        let status = get_payment_attempt_status(
+            operation.operation_result.clone(),
+            item.router_data.resource_common_data.status,
+        );
 
-        let network_txn_id = operation
-            .additional_data
-            .as_ref()
-            .and_then(|data| {
-                data.get("schemaTID")
-                    .and_then(|v| v.as_str())
-                    .map(String::from)
-            })
-            .or(operation.payment_end_to_end_id.clone());
-
-        // Preserve any inbound feature data, then fold in the operation's
-        // additional_data and the structural fields PSync relies on.
-        let mut metadata_map = item
-            .router_data
-            .resource_common_data
-            .connector_feature_data
-            .as_ref()
-            .and_then(|meta| meta.peek().as_object())
-            .cloned()
-            .unwrap_or_default();
-        if let Some(additional_data) = &operation.additional_data {
-            // Sorted before insertion: `additional_data` is a HashMap and
-            // `metadata_map` preserves insertion order all the way into a
-            // STRINGIFIED response field, where key order is a value difference
-            // — so it must not vary per process.
-            let sorted: std::collections::BTreeMap<_, _> = additional_data.iter().collect();
-            metadata_map.extend(sorted.into_iter().map(|(k, v)| (k.clone(), v.clone())));
+        // A 2xx whose operationResult is a failure (DECLINED, DENIED_BY_RISK, FAILED, ...)
+        // is an error response, as on Authorize.
+        if status == AttemptStatus::Failure {
+            return Ok(Self {
+                response: Err(nexixpay_failure_response(
+                    operation,
+                    item.http_code,
+                    AttemptStatus::Failure,
+                )),
+                resource_common_data: PaymentFlowData {
+                    status,
+                    ..item.router_data.resource_common_data
+                },
+                ..item.router_data
+            });
         }
-        metadata_map.insert(
-            "authorizationOperationId".to_string(),
-            serde_json::Value::String(operation.operation_id.clone()),
-        );
-        metadata_map.insert(
-            "psyncFlow".to_string(),
-            serde_json::Value::String(NexixpayPaymentIntent::Authorize.to_string()),
-        );
-        let connector_metadata = Some(serde_json::Value::Object(metadata_map));
+
+        // Typed merge of connector_feature_data: the MIT operation is the
+        // authorization operation PSync reads, and an auto-captured MIT (EXECUTED)
+        // records it as the capture operation a later Refund addresses.
+        let connector_metadata = Some(update_nexi_meta_data(
+            item.router_data
+                .resource_common_data
+                .connector_feature_data
+                .as_ref()
+                .map(|meta| meta.peek().clone()),
+            UpdateNexixpayConnectorMetaData {
+                three_d_s_auth_result: None,
+                authorization_operation_id: Some(operation.operation_id.clone()),
+                capture_operation_id: None,
+                cancel_operation_id: None,
+                psync_flow: Some(NexixpayPaymentIntent::Authorize),
+                is_auto_capture: operation.operation_result == NexixpayPaymentStatus::Executed,
+            },
+        )?);
 
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
@@ -2381,7 +2078,9 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NexixpayRepeatPayment
                 // The mandate already exists; nothing new to surface here.
                 mandate_reference: None,
                 connector_metadata: connector_metadata.clone(),
-                network_txn_id,
+                // Nexi defines no network transaction id and has no NTID MIT (Hyperswitch
+                // sets None on every leg).
+                network_txn_id: None,
                 network_txn_link_id: None,
                 connector_response_reference_id: Some(operation.order_id.clone()),
                 incremental_authorization_allowed: None,

@@ -281,16 +281,13 @@ where
         let amount = item
             .connector
             .amount_converter
-            .convert(
-                item.router_data.request.amount.amount,
-                item.router_data.request.currency,
-            )
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: qc_err_ctx(
                     format!(
                         "Failed to convert Redeem amount {} {} to FloatMajorUnit. \
                          Qwikcilver expects major-unit decimals (e.g. 0.20 AED).",
-                        item.router_data.request.amount.amount.get_amount_as_i64(),
+                        item.router_data.request.money.amount().get_amount_as_i64(),
                         item.router_data.request.currency,
                     ),
                     "Verify `amount.amount.amount` is a non-negative integer and \
@@ -469,6 +466,17 @@ where
         >,
     ) -> Result<Self, Self::Error> {
         let req = &item.router_data.request;
+        if req.refund_money.amount() != req.payment_money.amount() {
+            return Err(error_stack::report!(IntegrationError::NotSupported {
+                message: "Partial refunds".to_string(),
+                connector: "qwikcilver",
+                context: qc_err_ctx(
+                    "Qwikcilver Cancel Redeem reverses the complete original redemption and does not accept a refund amount.",
+                    "Request a full refund for the original redemption.",
+                ),
+            }));
+        }
+
         let txn = req.connector_transaction_id.parse::<i64>().map_err(|_| {
             error_stack::report!(IntegrationError::InvalidDataFormat {
                 field_name: "connector_transaction_id",
@@ -597,12 +605,12 @@ where
         let amount = item
             .connector
             .amount_converter
-            .convert(req.amount.amount, req.currency)
+            .convert(&req.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: qc_err_ctx(
                     format!(
                         "Failed to convert Recharge amount {} {} to FloatMajorUnit.",
-                        req.amount.amount.get_amount_as_i64(),
+                        req.money.amount().get_amount_as_i64(),
                         req.currency,
                     ),
                     "Verify `amount.amount.amount` is a non-negative integer and \
@@ -693,7 +701,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     .or_else(|| data.request.connector_payment_method_id.clone());
                 let recharge_currency = data.request.currency;
                 let payment_method_details = body.wallet.as_ref().map(|w| {
-                    let balance = connector.convert_back(w.balance, recharge_currency).ok();
+                    let balance = connector
+                        .convert_back(w.balance, recharge_currency)
+                        .ok()
+                        .map(|money| money.amount());
                     let items = w
                         .card
                         .as_ref()
@@ -1012,20 +1023,13 @@ fn card_to_wallet_item(
     }
     last_four.reverse();
     let wallet_item_id: String = last_four.into_iter().collect();
-    let available_balance = currency.and_then(|c| {
-        amount_converter
-            .convert_back(card.amount, c)
-            .ok()
-            .map(|minor| common_utils::types::Money {
-                amount: minor,
-                currency: c,
-            })
-    });
+    let available_balance =
+        currency.and_then(|c| amount_converter.convert_back(card.amount, c).ok());
     Some(payment_method_data::WalletItem {
         wallet_item_id,
         product_id: card.card_program_name.clone().unwrap_or_default(),
         status: map_wallet_item_status(card.card_status.as_ref()),
-        available_balance,
+        available_balance_money: available_balance,
         expiry_date: card.expiry.as_ref().map(|e| e.peek().to_string()),
     })
 }
@@ -1038,7 +1042,8 @@ fn wallet_details_to_payment_method_details(
     let balance = wallet
         .balance
         .zip(currency)
-        .and_then(|(b, c)| amount_converter.convert_back(b, c).ok());
+        .and_then(|(b, c)| amount_converter.convert_back(b, c).ok())
+        .map(|money| money.amount());
     let items = wallet
         .card
         .as_ref()
@@ -1249,7 +1254,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             serde_json::to_string(&body).ok().map(Secret::new);
         data.response = match body.response_code {
             QWIKCILVER_SUCCESS_CODE => {
-                let currency = data.request.amount.currency;
+                let currency = data.request.money.currency();
                 let (eligibility, payment_method_details) =
                     if let Some(wallet) = body.wallet.as_ref() {
                         let eligibility = match map_wallet_status(wallet.status.as_ref()) {

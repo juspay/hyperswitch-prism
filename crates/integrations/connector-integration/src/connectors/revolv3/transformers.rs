@@ -343,15 +343,7 @@ impl TryFrom<&ApplePayWalletData> for Revolv3ApplePayDecryptedPackage {
                     .online_payment_cryptogram
                     .clone(),
             ),
-            device_manufacturer_identifier: Some(
-                decrypted_data
-                    .get_device_manufacturer_identifier()
-                    .change_context(IntegrationError::MissingRequiredField {
-                        field_name:
-                            "payment_method_data.wallet.apple_pay.device_manufacturer_identifier",
-                        context: Default::default(),
-                    })?,
-            ),
+            device_manufacturer_identifier: decrypted_data.device_manufacturer_identifier.clone(),
             card_brand: Revolv3CardBrand::from_wallet_network(
                 &apple_pay_data.payment_method.network,
             ),
@@ -678,10 +670,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             value: item
                 .connector
                 .amount_converter
-                .convert(
-                    item.router_data.request.amount.amount,
-                    item.router_data.request.currency,
-                )
+                .convert(&item.router_data.request.money)
                 .change_context(IntegrationError::AmountConversionFailed {
                     context: Default::default(),
                 })?,
@@ -821,7 +810,11 @@ impl Revolv3SaleResponse {
                 resource_id: ResponseId::ConnectorTransactionId(self.invoice_id.to_string()),
                 redirection_data: None,
                 mandate_reference: mandate_reference.map(Box::new),
-                connector_metadata: Some(serde_json::json!(Revolv3OperationMetadata::PsyncAllowed)),
+                connector_metadata: Revolv3Metadata {
+                    operation: Some(Revolv3OperationMetadata::PsyncAllowed),
+                    processor: self.payment_processor.clone(),
+                }
+                .into_connector_metadata(),
                 network_txn_id: self.network_transaction_id.clone(),
                 network_txn_link_id: None,
                 connector_response_reference_id: self.merchant_invoice_ref_id.clone(),
@@ -866,7 +859,13 @@ impl Revolv3AuthorizeResponse {
                     ),
                     redirection_data: None,
                     mandate_reference: mandate_reference.map(Box::new),
-                    connector_metadata: None,
+                    // No `operation` flag: an authorization does not create an invoice, so
+                    // psync stays unsupported for this attempt.
+                    connector_metadata: Revolv3Metadata {
+                        operation: None,
+                        processor: self.payment_processor.clone(),
+                    }
+                    .into_connector_metadata(),
                     network_txn_id: self.network_transaction_id.clone(),
                     network_txn_link_id: None,
                     connector_response_reference_id: None,
@@ -1113,10 +1112,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             amount: item
                 .connector
                 .amount_converter
-                .convert(
-                    item.router_data.request.refund_amount.amount,
-                    item.router_data.request.currency,
-                )
+                .convert(&item.router_data.request.refund_money)
                 .change_context(IntegrationError::AmountConversionFailed {
                     context: Default::default(),
                 })?,
@@ -1316,10 +1312,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 value: item
                     .connector
                     .amount_converter
-                    .convert(
-                        item.router_data.request.amount_to_capture.amount,
-                        item.router_data.request.currency,
-                    )
+                    .convert(&item.router_data.request.capture_money)
                     .change_context(IntegrationError::AmountConversionFailed {
                         context: Default::default(),
                     })?,
@@ -1381,13 +1374,9 @@ where
         let amount = item
             .router_data
             .request
-            .amount
+            .money
             .zip(item.router_data.request.currency)
-            .map(|(minor_amount, currency)| {
-                item.connector
-                    .amount_converter
-                    .convert(minor_amount.amount, currency)
-            })
+            .map(|(money, _)| item.connector.amount_converter.convert(&money))
             .transpose()
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
@@ -1581,10 +1570,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             value: item
                 .connector
                 .amount_converter
-                .convert(
-                    item.router_data.request.amount.amount,
-                    item.router_data.request.currency,
-                )
+                .convert(&item.router_data.request.money)
                 .change_context(IntegrationError::AmountConversionFailed {
                     context: Default::default(),
                 })?,
@@ -1823,6 +1809,22 @@ pub struct Revolv3ErrorResponse {
 pub enum Revolv3OperationMetadata {
     PsyncAllowed,
 }
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Revolv3Metadata {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation: Option<Revolv3OperationMetadata>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub processor: Option<String>,
+}
+
+impl Revolv3Metadata {
+    fn into_connector_metadata(self) -> Option<serde_json::Value> {
+        (self.operation.is_some() || self.processor.is_some()).then(|| serde_json::json!(self))
+    }
+}
+
 pub fn validate_psync(
     connector_metadata: &Option<Secret<serde_json::Value>>,
 ) -> Result<(), error_stack::Report<IntegrationError>> {
@@ -1835,14 +1837,22 @@ pub fn validate_psync(
             context: Default::default(),
         })?;
 
-    let operation_metadata: Revolv3OperationMetadata = serde_json::from_value(metadata.clone())
+    let operation = serde_json::from_value::<Revolv3Metadata>(metadata.clone())
+        .map(|revolv3_metadata| revolv3_metadata.operation)
+        .or_else(|_| serde_json::from_value::<Revolv3OperationMetadata>(metadata.clone()).map(Some))
         .map_err(|_| IntegrationError::NotSupported {
             message: "Invalid connector metadata for PSync validation".to_string(),
             connector: "revolv3",
             context: Default::default(),
         })?;
 
-    match operation_metadata {
-        Revolv3OperationMetadata::PsyncAllowed => Ok(()),
+    match operation {
+        Some(Revolv3OperationMetadata::PsyncAllowed) => Ok(()),
+        None => Err(IntegrationError::NotSupported {
+            message: "Invalid connector metadata for PSync validation".to_string(),
+            connector: "revolv3",
+            context: Default::default(),
+        }
+        .into()),
     }
 }

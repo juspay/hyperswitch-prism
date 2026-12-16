@@ -12,25 +12,26 @@ use common_utils::{
 use domain_types::{
     connector_flow::{
         Authorize, Capture, ClientAuthenticationToken, CreateConnectorCustomer,
-        IncrementalAuthorization, PaymentMethodToken, RepeatPayment, SetupMandate, Void,
+        IncrementalAuthorization, PaymentMethodToken, RepeatPayment, SetupMandate, SubmitEvidence,
+        Void,
     },
     connector_types::{
         BillingDescriptor, ClientAuthenticationTokenData, ClientAuthenticationTokenRequestData,
         ConnectorCustomerData, ConnectorCustomerResponse,
-        ConnectorSpecificClientAuthenticationResponse, DisputeAdditionalDetails,
-        DisputeNetworkDetails, DisputeWebhookDetailsResponse, DisputeWebhookReference, EventType,
-        L2L3Data, MandateReference, MandateReferenceId, PaymentFlowData,
-        PaymentMethodTokenResponse, PaymentMethodTokenizationData, PaymentVoidData,
-        PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCaptureData,
+        ConnectorSpecificClientAuthenticationResponse, DisputeAdditionalDetails, DisputeFlowData,
+        DisputeNetworkDetails, DisputeResponseData, DisputeWebhookDetailsResponse,
+        DisputeWebhookReference, EventType, L2L3Data, MandateReference, MandateReferenceId,
+        PaymentFlowData, PaymentMethodTokenResponse, PaymentMethodTokenizationData,
+        PaymentVoidData, PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCaptureData,
         PaymentsIncrementalAuthorizationData, PaymentsResponseData, PaymentsSyncData,
         RapidDisputeResolution, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
         RefundWebhookReference, RefundsData, RefundsResponseData, RepeatPaymentData, ResponseId,
         SetupMandateRequestData, SplitPaymentsDetails,
         StripeClientAuthenticationResponse as StripeClientAuthenticationResponseDomain,
-        WebhookDetailsResponse, WebhookResourceReference,
+        SubmitEvidenceData, WebhookDetailsResponse, WebhookResourceReference,
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError},
-    mandates::AcceptanceType,
+    mandates::{AcceptanceType, CustomerAcceptance, MandateData},
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::{
         self, AchTransfer, BankRedirectData, BankTransferInstructions, BankTransferNextStepsData,
@@ -64,7 +65,7 @@ use crate::{
     types::ResponseRouterData,
     utils::{
         convert_uppercase, deserialize_zero_minor_amount_as_none, is_refund_failure,
-        SplitPaymentData,
+        GetOptionalPaymentMethodType, SplitPaymentData,
     },
 };
 
@@ -72,6 +73,9 @@ pub mod auth_headers {
     pub const STRIPE_API_VERSION: &str = "stripe-version";
     pub const STRIPE_VERSION: &str = "2022-11-15";
 }
+
+const OFF_SESSION_MANDATE_PAYMENT_METHODS: &[StripePaymentMethodType] =
+    &[StripePaymentMethodType::Klarna];
 
 trait GetRequestIncrementalAuthorization {
     fn get_request_incremental_authorization(&self) -> Option<bool>;
@@ -103,6 +107,7 @@ impl<T: PaymentMethodDataTypes> GetRequestIncrementalAuthorization for RepeatPay
 
 fn get_stripe_moto_flag<T: PaymentMethodDataTypes>(
     payment_method_data: &PaymentMethodData<T>,
+    payment_method_type: Option<common_enums::PaymentMethodType>,
     payment_channel: &Option<common_enums::PaymentChannel>,
 ) -> Option<bool> {
     // hyperswitch tests `payment_method_data.is_card_payment()` while still holding the raw card.
@@ -110,11 +115,12 @@ fn get_stripe_moto_flag<T: PaymentMethodDataTypes>(
     // connector token, so matching only `Card` dropped `moto` on every tokenised MOTO payment.
     // `token_payment_method_type: None` is the card arm of that token -- Apple Pay / Google Pay
     // are wallets, which `is_card_payment()` excludes too. Same reading as the Authorize
-    // transformer below.
+    // transformer below. An untyped token is a card only when it is not a tokenized pay later
+    // PaymentMethod (Klarna), see `is_untyped_card_token`.
     let is_card_payment = match payment_method_data {
-        PaymentMethodData::Card(_) => true,
+        PaymentMethodData::Card(_) | PaymentMethodData::CardWithNoCvc(_) => true,
         PaymentMethodData::PaymentMethodToken(token_data) => {
-            token_data.token_payment_method_type.is_none()
+            is_untyped_card_token(token_data, payment_method_type)
         }
         _ => false,
     };
@@ -141,6 +147,19 @@ fn get_setup_future_usage_for_moto(
     match setup_future_usage {
         Some(common_enums::FutureUsage::OnSession) if is_moto == Some(true) => None,
         usage => usage,
+    }
+}
+
+/// Split payments with customer acceptance keep the requested `setup_future_usage`, even for
+/// payment methods `is_setup_future_usage_supported` drops it for.
+fn override_setup_future_usage_for_split_payment<T: PaymentMethodDataTypes>(
+    request: &PaymentsAuthorizeData<T>,
+    supported_setup_future_usage: Option<common_enums::FutureUsage>,
+) -> Option<common_enums::FutureUsage> {
+    if request.split_payments.is_some() && request.customer_acceptance.is_some() {
+        request.setup_future_usage
+    } else {
+        supported_setup_future_usage
     }
 }
 
@@ -204,7 +223,22 @@ impl From<common_enums::AuthenticationType> for Auth3ds {
 }
 
 const GOOGLE_PAY_TOKENIZATION_METHOD: &str = "android_pay";
+const APPLE_PAY_TOKENIZATION_METHOD: &str = "apple_pay";
+const GOOGLE_PAY_DPAN_TOKENIZATION_METHOD: &str = "google_pay_dpan";
 const GOOGLE_PAY_WALLET_NAME: &str = "Google Pay";
+const STRIPE_ECI_LENGTH: usize = 2;
+
+/// Apple Pay / Google Pay tokens may carry a single-digit ECI ("6"); Stripe expects it
+/// zero-padded to `STRIPE_ECI_LENGTH`.
+fn get_stripe_wallet_eci(eci: Option<&String>) -> Option<String> {
+    eci.filter(|eci| !eci.is_empty()).map(|eci| {
+        if eci.len() < STRIPE_ECI_LENGTH {
+            format!("{eci:0>width$}", width = STRIPE_ECI_LENGTH)
+        } else {
+            eci.clone()
+        }
+    })
+}
 
 pub fn tokenize_mints_payment_method<T>(request: &PaymentMethodTokenizationData<T>) -> bool
 where
@@ -212,7 +246,10 @@ where
 {
     matches!(
         &request.payment_method_data,
-        PaymentMethodData::Card(_) | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+        PaymentMethodData::Card(_)
+            | PaymentMethodData::CardWithNoCvc(_)
+            | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::PayLater(PayLaterData::KlarnaRedirect { .. })
     )
 }
 
@@ -243,6 +280,63 @@ pub enum StripeMandateType {
 pub struct StripeMandateRequest {
     #[serde(flatten)]
     mandate_type: StripeMandateType,
+}
+
+fn get_online_mandate_type(customer_acceptance: &CustomerAcceptance) -> Option<StripeMandateType> {
+    let online = customer_acceptance.online.as_ref();
+    let ip_address = online.and_then(|online| online.ip_address.clone());
+    let user_agent = online
+        .map(|online| online.user_agent.clone())
+        .filter(|user_agent| !user_agent.trim().is_empty());
+    ip_address
+        .zip(user_agent)
+        .map(|(ip_address, user_agent)| StripeMandateType::Online {
+            ip_address,
+            user_agent,
+        })
+}
+
+impl StripeMandateRequest {
+    /// Mandate request only when the customer acceptance has everything Stripe needs; an
+    /// incomplete online acceptance is skipped instead of failing
+    fn from_complete_customer_acceptance(customer_acceptance: &CustomerAcceptance) -> Option<Self> {
+        let mandate_type = match customer_acceptance.acceptance_type {
+            AcceptanceType::Online => get_online_mandate_type(customer_acceptance),
+            AcceptanceType::Offline => Some(StripeMandateType::Offline),
+        };
+        mandate_type.map(|mandate_type| Self { mandate_type })
+    }
+}
+
+impl TryFrom<&CustomerAcceptance> for StripeMandateRequest {
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(customer_acceptance: &CustomerAcceptance) -> Result<Self, Self::Error> {
+        let mandate_type = match customer_acceptance.acceptance_type {
+            AcceptanceType::Online => {
+                let online = customer_acceptance
+                    .online
+                    .clone()
+                    .get_required_value("online")
+                    .change_context(IntegrationError::MissingRequiredField {
+                        field_name: "online",
+                        context: Default::default(),
+                    })?;
+                StripeMandateType::Online {
+                    ip_address: online
+                        .ip_address
+                        .get_required_value("ip_address")
+                        .change_context(IntegrationError::MissingRequiredField {
+                            field_name: "ip_address",
+                            context: Default::default(),
+                        })?,
+                    user_agent: online.user_agent,
+                }
+            }
+            AcceptanceType::Offline => StripeMandateType::Offline,
+        };
+        Ok(Self { mandate_type })
+    }
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
@@ -402,7 +496,7 @@ fn create_stripe_line_items_data(l2_l3_data: Option<&L2L3Data>) -> Option<Stripe
                             product_code.clone(),
                         );
                     }
-                    if let Some(tax_amount) = order_item.total_tax_amount {
+                    if let Some(tax_amount) = order_item.total_tax_amount.as_ref() {
                         has_line_item_tax = true;
                         items_map.insert(
                             format!("amount_details[line_items][{index}][tax][total_tax_amount]"),
@@ -415,7 +509,7 @@ fn create_stripe_line_items_data(l2_l3_data: Option<&L2L3Data>) -> Option<Stripe
                             unit_of_measure.clone(),
                         );
                     }
-                    if let Some(line_discount) = order_item.unit_discount_amount {
+                    if let Some(line_discount) = order_item.unit_discount_amount.as_ref() {
                         items_map.insert(
                             format!("amount_details[line_items][{index}][discount_amount]"),
                             line_discount.get_amount_as_i64().to_string(),
@@ -497,6 +591,20 @@ pub struct SetupMandateRequest<
     /// The Stripe account ID that these funds are intended for
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on_behalf_of: Option<String>,
+    /// Billing details sent inline with the payment method data. Not sent for a tokenized
+    /// payment method, which already holds its billing details
+    #[serde(flatten)]
+    pub billing: Option<StripeBillingAddress>,
+    /// Customer acceptance, so Stripe creates the mandate along with the SetupIntent
+    #[serde(flatten)]
+    pub setup_mandate_details: Option<StripeMandateRequest>,
+    /// Currency of the future Klarna payments; Stripe requires it when it cannot be inferred
+    /// from the billing country
+    #[serde(
+        rename = "payment_method_options[klarna][currency]",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub klarna_currency: Option<common_enums::Currency>,
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
@@ -854,10 +962,7 @@ pub enum StripePaymentMethodData<
     T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
 > {
     CardToken(StripeCardToken<T>),
-    // Same as CardToken but without a CVC -- used when tokenizing a card-on-file for
-    // network-transaction-id-authenticated (merchant-initiated) reuse, where no cardholder is
-    // present to supply one.
-    NtidCardToken(StripeNtidCardToken),
+    KlarnaToken(StripeKlarnaToken),
     CardTokenPayment(StripeCardTokenPayment),
     Card(StripeCardData<T>),
     CardNetworkTransactionId(StripeCardNetworkTransactionIdData),
@@ -885,6 +990,10 @@ pub struct StripeBillingAddressCardToken {
     pub state: Option<Secret<String>>,
     #[serde(rename = "billing_details[address][city]")]
     pub city: Option<Secret<String>>,
+    #[serde(rename = "billing_details[address][postal_code]")]
+    pub zip_code: Option<Secret<String>>,
+    #[serde(rename = "billing_details[address][country]")]
+    pub country: Option<common_enums::CountryAlpha2>,
 }
 
 // Struct to call the Stripe tokens API to create a PSP token for the card details provided.
@@ -899,26 +1008,21 @@ pub struct StripeCardToken<T: PaymentMethodDataTypes + Debug + Sync + Send + 'st
     pub token_card_exp_month: Secret<String>,
     #[serde(rename = "card[exp_year]")]
     pub token_card_exp_year: Secret<String>,
-    #[serde(rename = "card[cvc]")]
-    pub token_card_cvc: Secret<String>,
+    /// `None` for cards with no CVC (`CardWithNoCvc`, network-transaction-id card-on-file):
+    /// `card[cvc]` is then left out of the body entirely, which Stripe documents as optional.
+    #[serde(rename = "card[cvc]", skip_serializing_if = "Option::is_none")]
+    pub token_card_cvc: Option<Secret<String>>,
     #[serde(flatten)]
     pub billing: StripeBillingAddressCardToken,
 }
 
-// Same as StripeCardToken but with no CVC field -- for tokenizing a network-transaction-id
-// card-on-file, where the card details come from CardDetailsForNetworkTransactionId (which has
-// no CVC, matching how CardNetworkTransactionId handles the same domain type for Authorize).
-#[serde_with::skip_serializing_none]
+/// Request body that creates a Klarna PaymentMethod (`POST /v1/payment_methods`, returns a
+/// `pm_...`): `type=klarna` plus the billing details. `POST /v1/tokens` does not support Klarna,
+/// so every Klarna tokenization goes through this body, with or without a split payment.
 #[derive(Debug, Eq, PartialEq, Serialize)]
-pub struct StripeNtidCardToken {
+pub struct StripeKlarnaToken {
     #[serde(rename = "type")]
-    pub payment_method_type: Option<StripePaymentMethodType>,
-    #[serde(rename = "card[number]")]
-    pub token_card_number: CardNumber,
-    #[serde(rename = "card[exp_month]")]
-    pub token_card_exp_month: Secret<String>,
-    #[serde(rename = "card[exp_year]")]
-    pub token_card_exp_year: Secret<String>,
+    pub payment_method_type: StripePaymentMethodType,
     #[serde(flatten)]
     pub billing: StripeBillingAddressCardToken,
 }
@@ -997,6 +1101,7 @@ pub enum StripeWallet {
     RevolutPay(RevolutpayPayment),
     ApplePayPredecryptToken(Box<StripeApplePayPredecrypt>),
     GooglePayPredecryptToken(Box<StripeGooglePayPredecrypt>),
+    WalletNetworkTokenPayment(Box<StripeWalletNetworkTokenPayment>),
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
@@ -1029,6 +1134,123 @@ pub struct StripeGooglePayPredecrypt {
     eci: Option<String>,
     #[serde(rename = "card[tokenization_method]")]
     tokenization_method: String,
+}
+
+/// Pre-decrypted wallet (Apple Pay / Google Pay) token sent as a network token directly in the
+/// payment intent or setup intent, used when the payment is not made via a single-use token.
+#[derive(Debug, Eq, PartialEq, Serialize)]
+pub struct StripeWalletNetworkTokenPayment {
+    #[serde(rename = "payment_method_data[type]")]
+    payment_method_data_type: StripePaymentMethodType,
+    #[serde(rename = "payment_method_data[card][exp_month]")]
+    exp_month: Secret<String>,
+    #[serde(rename = "payment_method_data[card][exp_year]")]
+    exp_year: Secret<String>,
+    #[serde(rename = "payment_method_data[card][last4]")]
+    last4: String,
+    #[serde(rename = "payment_method_data[card][network_token][number]")]
+    network_token_number: CardNumber,
+    #[serde(rename = "payment_method_data[card][network_token][exp_month]")]
+    network_token_exp_month: Secret<String>,
+    #[serde(rename = "payment_method_data[card][network_token][exp_year]")]
+    network_token_exp_year: Secret<String>,
+    #[serde(rename = "payment_method_data[card][network_token][tokenization_method]")]
+    tokenization_method: String,
+    #[serde(rename = "payment_method_options[card][network_token][cryptogram]")]
+    cryptogram: Secret<String>,
+    #[serde(rename = "payment_method_options[card][network_token][electronic_commerce_indicator]")]
+    eci: Option<String>,
+}
+
+impl From<&payment_method_data::ApplePayDecryptedData> for StripeWalletNetworkTokenPayment {
+    fn from(decrypt_data: &payment_method_data::ApplePayDecryptedData) -> Self {
+        let expiry_year_4_digit = decrypt_data.get_four_digit_expiry_year();
+        Self {
+            payment_method_data_type: StripePaymentMethodType::Card,
+            exp_month: decrypt_data.application_expiration_month.clone(),
+            exp_year: expiry_year_4_digit.clone(),
+            last4: decrypt_data.application_primary_account_number.get_last4(),
+            network_token_number: decrypt_data.application_primary_account_number.clone(),
+            network_token_exp_month: decrypt_data.application_expiration_month.clone(),
+            network_token_exp_year: expiry_year_4_digit,
+            tokenization_method: APPLE_PAY_TOKENIZATION_METHOD.to_string(),
+            cryptogram: decrypt_data.payment_data.online_payment_cryptogram.clone(),
+            eci: get_stripe_wallet_eci(decrypt_data.payment_data.eci_indicator.as_ref()),
+        }
+    }
+}
+
+impl StripeWalletNetworkTokenPayment {
+    /// Returns `None` when the decrypted Google Pay token has no cryptogram (PAN_ONLY); such
+    /// tokens are sent as a regular card.
+    fn try_from_google_pay_decrypted_data(
+        decrypt_data: &payment_method_data::GooglePayDecryptedData,
+    ) -> Result<Option<Self>, error_stack::Report<IntegrationError>> {
+        let Some(cryptogram) = decrypt_data.cryptogram.clone() else {
+            return Ok(None);
+        };
+        let expiry_year_4_digit = decrypt_data
+            .get_four_digit_expiry_year()
+            .change_context(IntegrationError::InvalidDataFormat {
+            field_name: "google_pay_decrypted_data.card_exp_year",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "the decrypted google pay expiry year could not be normalized to four digits"
+                        .to_string(),
+                ),
+                suggested_action: Some(
+                    "send card_exp_year as a two or four digit year".to_string(),
+                ),
+                doc_url: None,
+            },
+        })?;
+        Ok(Some(Self {
+            payment_method_data_type: StripePaymentMethodType::Card,
+            exp_month: decrypt_data.card_exp_month.clone(),
+            exp_year: expiry_year_4_digit.clone(),
+            last4: decrypt_data.application_primary_account_number.get_last4(),
+            network_token_number: decrypt_data.application_primary_account_number.clone(),
+            network_token_exp_month: decrypt_data.card_exp_month.clone(),
+            network_token_exp_year: expiry_year_4_digit,
+            tokenization_method: GOOGLE_PAY_DPAN_TOKENIZATION_METHOD.to_string(),
+            cryptogram,
+            eci: get_stripe_wallet_eci(decrypt_data.eci_indicator.as_ref()),
+        }))
+    }
+}
+
+/// Returns the pre-decrypted wallet (Apple Pay / Google Pay) data as network token payment
+/// method data for a PaymentIntent / SetupIntent, used when the payment is not made via a
+/// single-use token. Returns `None` if the payment method is not a decrypted Apple Pay /
+/// Google Pay wallet, or if it is a Google Pay token without a cryptogram (sent as a regular
+/// card).
+fn get_wallet_network_token_payment_data<
+    T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
+>(
+    payment_method_data: &PaymentMethodData<T>,
+) -> Result<Option<StripePaymentMethodData<T>>, error_stack::Report<IntegrationError>> {
+    let network_token_payment = match payment_method_data {
+        PaymentMethodData::Wallet(WalletData::ApplePay(applepay_data)) => applepay_data
+            .payment_data
+            .get_decrypted_apple_pay_payment_data_optional()
+            .map(StripeWalletNetworkTokenPayment::from),
+        PaymentMethodData::Wallet(WalletData::GooglePay(gpay_data)) => {
+            match &gpay_data.tokenization_data {
+                payment_method_data::GpayTokenizationData::Decrypted(decrypt_data) => {
+                    StripeWalletNetworkTokenPayment::try_from_google_pay_decrypted_data(
+                        decrypt_data,
+                    )?
+                }
+                payment_method_data::GpayTokenizationData::Encrypted(_) => None,
+            }
+        }
+        _ => None,
+    };
+    Ok(network_token_payment.map(|network_token_payment| {
+        StripePaymentMethodData::Wallet(StripeWallet::WalletNetworkTokenPayment(Box::new(
+            network_token_payment,
+        )))
+    }))
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
@@ -1168,7 +1390,8 @@ impl TryFrom<common_enums::PaymentMethodType> for StripePaymentMethodType {
             common_enums::PaymentMethodType::Becs => Ok(Self::Becs),
             common_enums::PaymentMethodType::Bacs => Ok(Self::Bacs),
             common_enums::PaymentMethodType::BancontactCard => Ok(Self::Bancontact),
-            common_enums::PaymentMethodType::WeChatPay => Ok(Self::Wechatpay),
+            common_enums::PaymentMethodType::WeChatPay
+            | common_enums::PaymentMethodType::WeChatPayQr => Ok(Self::Wechatpay),
             common_enums::PaymentMethodType::Blik => Ok(Self::Blik),
             common_enums::PaymentMethodType::AliPay => Ok(Self::Alipay),
             common_enums::PaymentMethodType::Przelewy24 => Ok(Self::Przelewy24),
@@ -1265,6 +1488,10 @@ impl TryFrom<common_enums::PaymentMethodType> for StripePaymentMethodType {
             | common_enums::PaymentMethodType::NetworkToken
             | common_enums::PaymentMethodType::Mifinity
             | common_enums::PaymentMethodType::Satispay
+            | common_enums::PaymentMethodType::SatispayIntent
+            | common_enums::PaymentMethodType::SatispayQr
+            | common_enums::PaymentMethodType::BancontactIntent
+            | common_enums::PaymentMethodType::BancontactQr
             | common_enums::PaymentMethodType::Wero
             | common_enums::PaymentMethodType::LazyPay
             | common_enums::PaymentMethodType::PhonePe
@@ -1280,8 +1507,11 @@ impl TryFrom<common_enums::PaymentMethodType> for StripePaymentMethodType {
             | common_enums::PaymentMethodType::Grabpay
             | common_enums::PaymentMethodType::Paymaya
             | common_enums::PaymentMethodType::Payhere
+            | common_enums::PaymentMethodType::Boost
+            | common_enums::PaymentMethodType::AliPayPlus
             | common_enums::PaymentMethodType::QwikcilverWallet
-            | common_enums::PaymentMethodType::Ted => Err(IntegrationError::NotImplemented(
+            | common_enums::PaymentMethodType::Ted
+            | common_enums::PaymentMethodType::Tes => Err(IntegrationError::NotImplemented(
                 get_unimplemented_payment_method_error_message("stripe"),
                 Default::default(),
             )
@@ -1450,34 +1680,46 @@ impl TryFrom<&common_enums::BankNames> for StripeBankNames {
     }
 }
 
+/// Validates the shipping fields a payment method needs, from the request's own shipping address
+/// rather than the `StripeShippingAddress` that is sent: that one is dropped entirely when the
+/// name or line1 is missing (see `get_payment_intent_shipping_address`), which would hide which
+/// field is missing.
 fn validate_shipping_address_against_payment_method(
-    shipping_address: &Option<StripeShippingAddress>,
+    resource_common_data: &PaymentFlowData,
     payment_method: Option<&StripePaymentMethodType>,
 ) -> Result<(), error_stack::Report<IntegrationError>> {
     match payment_method {
-        Some(StripePaymentMethodType::AfterpayClearpay) => match shipping_address {
-            Some(address) => {
-                let missing_fields = collect_missing_value_keys!(
-                    ("shipping.address.line1", address.line1),
-                    ("shipping.address.country", address.country),
-                    ("shipping.address.zip", address.zip)
-                );
+        // Stripe needs `shipping[name]` and `shipping[address][line1]` for any shipping, and
+        // Afterpay / Clearpay also needs the country and postal code
+        Some(StripePaymentMethodType::AfterpayClearpay) => {
+            let missing_fields = collect_missing_value_keys!(
+                (
+                    "shipping.address.first_name",
+                    resource_common_data.get_optional_shipping_full_name()
+                ),
+                (
+                    "shipping.address.line1",
+                    resource_common_data.get_optional_shipping_line1()
+                ),
+                (
+                    "shipping.address.country",
+                    resource_common_data.get_optional_shipping_country()
+                ),
+                (
+                    "shipping.address.zip",
+                    resource_common_data.get_optional_shipping_zip()
+                )
+            );
 
-                if !missing_fields.is_empty() {
-                    return Err(IntegrationError::MissingRequiredFields {
-                        field_names: missing_fields,
-                        context: Default::default(),
-                    }
-                    .into());
+            if !missing_fields.is_empty() {
+                return Err(IntegrationError::MissingRequiredFields {
+                    field_names: missing_fields,
+                    context: Default::default(),
                 }
-                Ok(())
+                .into());
             }
-            None => Err(IntegrationError::MissingRequiredField {
-                field_name: "shipping.address",
-                context: Default::default(),
-            }
-            .into()),
-        },
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -1519,6 +1761,8 @@ impl TryFrom<&BankRedirectData> for StripePaymentMethodType {
                 Default::default(),
             )),
             BankRedirectData::Bizum {}
+            | BankRedirectData::BancontactIntent { .. }
+            | BankRedirectData::BancontactQr { .. }
             | BankRedirectData::Interac { .. }
             | BankRedirectData::Eft { .. }
             | BankRedirectData::OnlineBankingCzechRepublic { .. }
@@ -1579,6 +1823,8 @@ fn get_stripe_payment_method_type_from_wallet_data(
         | WalletData::Mifinity(_)
         | WalletData::MbWay(_)
         | WalletData::Satispay(_)
+        | WalletData::SatispayIntent(_)
+        | WalletData::SatispayQr(_)
         | WalletData::Wero(_)
         | WalletData::LazyPayRedirect(_)
         | WalletData::PhonePeRedirect(_)
@@ -1587,6 +1833,8 @@ fn get_stripe_payment_method_type_from_wallet_data(
         | WalletData::PayURedirect(_)
         | WalletData::EaseBuzzRedirect(_)
         | WalletData::PaymayaRedirect(_)
+        | WalletData::AliPayPlusRedirect {}
+        | WalletData::BoostRedirect {}
         | WalletData::PayhereRedirect {}
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
@@ -1679,6 +1927,35 @@ pub struct PaymentRequestDetails {
     pub request_overcapture: Option<StripeRequestOvercaptureBool>,
 }
 
+fn create_stripe_card_payment_method<
+    T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
+>(
+    card_details: StripeCardDetails<T>,
+    payment_request_details: PaymentRequestDetails,
+    authentication_data: Option<&AuthenticationData>,
+) -> Result<
+    (
+        StripePaymentMethodData<T>,
+        Option<StripePaymentMethodType>,
+        StripeBillingAddress,
+    ),
+    error_stack::Report<IntegrationError>,
+> {
+    let payment_method_auth_type = Auth3ds::from(payment_request_details.auth_type);
+    Ok((
+        StripePaymentMethodData::try_from((
+            card_details,
+            payment_method_auth_type,
+            authentication_data,
+            payment_request_details.request_incremental_authorization,
+            payment_request_details.request_extended_authorization,
+            payment_request_details.request_overcapture,
+        ))?,
+        Some(StripePaymentMethodType::Card),
+        payment_request_details.billing_address,
+    ))
+}
+
 fn create_stripe_payment_method<
     T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
 >(
@@ -1694,24 +1971,17 @@ fn create_stripe_payment_method<
     error_stack::Report<IntegrationError>,
 > {
     match payment_method_data {
-        PaymentMethodData::Card(card_details) => {
-            let payment_method_auth_type = match payment_request_details.auth_type {
-                common_enums::AuthenticationType::ThreeDs => Auth3ds::Any,
-                common_enums::AuthenticationType::NoThreeDs => Auth3ds::Automatic,
-            };
-            Ok((
-                StripePaymentMethodData::try_from((
-                    card_details,
-                    payment_method_auth_type,
-                    authentication_data,
-                    payment_request_details.request_incremental_authorization,
-                    payment_request_details.request_extended_authorization,
-                    payment_request_details.request_overcapture,
-                ))?,
-                Some(StripePaymentMethodType::Card),
-                payment_request_details.billing_address,
-            ))
-        }
+        PaymentMethodData::Card(card) => create_stripe_card_payment_method(
+            card.into(),
+            payment_request_details,
+            authentication_data,
+        ),
+        // A card collected without a CVC: same PaymentIntent card request, `cvc` omitted.
+        PaymentMethodData::CardWithNoCvc(card) => create_stripe_card_payment_method(
+            card.into(),
+            payment_request_details,
+            authentication_data,
+        ),
         // Merchant-initiated / off-session card-on-file payment authenticated by network
         // transaction ID rather than CVC -- no cardholder is present, so (matching the existing
         // RepeatPayment handling of the same domain type) no 3DS challenge is requested either.
@@ -1927,12 +2197,12 @@ fn create_stripe_payment_method<
 
         PaymentMethodData::Upi(_)
         | PaymentMethodData::RealTimePayment(_)
-        | PaymentMethodData::CardWithNoCvc(_)
         | PaymentMethodData::MobilePayment(_)
         | PaymentMethodData::MandatePayment
         | PaymentMethodData::OpenBanking(_)
         | PaymentMethodData::PaymentMethodToken(_)
         | PaymentMethodData::NetworkToken(_)
+        | PaymentMethodData::WalletProxy(_)
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
             Err(IntegrationError::NotImplemented(
                 get_unimplemented_payment_method_error_message("stripe"),
@@ -1962,7 +2232,13 @@ fn get_stripe_card_network(card_network: common_enums::CardNetwork) -> Option<St
         | common_enums::CardNetwork::Nyce
         | common_enums::CardNetwork::Prop
         | common_enums::CardNetwork::PrivateLabel
-        | common_enums::CardNetwork::Dinacard => None,
+        | common_enums::CardNetwork::Dinacard
+        | common_enums::CardNetwork::MyDebit
+        | common_enums::CardNetwork::AirPlus
+        | common_enums::CardNetwork::Aurore
+        | common_enums::CardNetwork::EftposAustralia
+        | common_enums::CardNetwork::GeCapital
+        | common_enums::CardNetwork::Uatp => None,
     }
 }
 
@@ -2053,9 +2329,67 @@ fn external_three_ds_informational_not_corroborated() -> IntegrationError {
     }
 }
 
+/// The card fields the Stripe card request (`payment_method_data[card][...]`) is built from.
+///
+/// A `CardWithNoCvc` carries no CVC, so `cvc` is `None` and `payment_method_data[card][cvc]`
+/// is left out of the body; Stripe documents `cvc` as optional there. Everything else (3DS,
+/// preferred network, incremental/extended auth, overcapture) is the same as for a `Card`.
+#[derive(Debug)]
+struct StripeCardDetails<T: PaymentMethodDataTypes> {
+    number: RawCardNumber<T>,
+    exp_month: Secret<String>,
+    exp_year: Secret<String>,
+    cvc: Option<Secret<String>>,
+    network: Option<common_enums::CardNetwork>,
+}
+
+impl<T: PaymentMethodDataTypes> From<&Card<T>> for StripeCardDetails<T> {
+    fn from(card: &Card<T>) -> Self {
+        Self {
+            number: card.card_number.clone(),
+            exp_month: card.card_exp_month.clone(),
+            exp_year: card.card_exp_year.clone(),
+            cvc: Some(card.card_cvc.clone()),
+            network: card.card_network.clone(),
+        }
+    }
+}
+
+impl<T: PaymentMethodDataTypes> From<&payment_method_data::CardWithNoCvc> for StripeCardDetails<T> {
+    fn from(card: &payment_method_data::CardWithNoCvc) -> Self {
+        Self {
+            number: RawCardNumber(T::inner_from_card_number(card.card_number.clone())),
+            exp_month: card.card_exp_month.clone(),
+            exp_year: card.card_exp_year.clone(),
+            cvc: None,
+            network: card.card_network.clone(),
+        }
+    }
+}
+
+struct StripeCardTokenDetails<T: PaymentMethodDataTypes> {
+    card: StripeCardDetails<T>,
+    billing: StripeBillingAddressCardToken,
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    From<StripeCardTokenDetails<T>> for StripeCardToken<T>
+{
+    fn from(StripeCardTokenDetails { card, billing }: StripeCardTokenDetails<T>) -> Self {
+        Self {
+            payment_method_type: Some(StripePaymentMethodType::Card),
+            token_card_number: card.number,
+            token_card_exp_month: card.exp_month,
+            token_card_exp_year: card.exp_year,
+            token_card_cvc: card.cvc,
+            billing,
+        }
+    }
+}
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<(
-        &Card<T>,
+        StripeCardDetails<T>,
         Auth3ds,
         Option<&AuthenticationData>,
         bool,
@@ -2073,7 +2407,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             request_extended_authorization,
             request_overcapture,
         ): (
-            &Card<T>,
+            StripeCardDetails<T>,
             Auth3ds,
             Option<&AuthenticationData>,
             bool,
@@ -2100,7 +2434,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     // with `05` / `02` is reported and charged as `authenticated`
                     // (https://docs.stripe.com/payments/payment-intents/three-d-secure-import).
                     Some(common_enums::TransactionStatus::InformationOnly) => {
-                        match (data.eci.as_deref(), card.card_network.as_ref()) {
+                        match (data.eci.as_deref(), card.network.as_ref()) {
                             (Some("06"), _) => {}
                             (Some("07"), Some(common_enums::CardNetwork::Mastercard)) => {
                                 Err(external_three_ds_informational_not_corroborated())?
@@ -2198,14 +2532,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         Ok(Self::Card(StripeCardData {
             payment_method_data_type: StripePaymentMethodType::Card,
-            payment_method_data_card_number: card.card_number.clone(),
-            payment_method_data_card_exp_month: card.card_exp_month.clone(),
-            payment_method_data_card_exp_year: card.card_exp_year.clone(),
-            payment_method_data_card_cvc: Some(card.card_cvc.clone()),
+            payment_method_data_card_number: card.number,
+            payment_method_data_card_exp_month: card.exp_month,
+            payment_method_data_card_exp_year: card.exp_year,
+            payment_method_data_card_cvc: card.cvc,
             payment_method_auth_type,
             payment_method_data_card_preferred_network: card
-                .card_network
-                .clone()
+                .network
                 .and_then(get_stripe_card_network),
             request_incremental_authorization: if request_incremental_authorization {
                 Some(StripeRequestIncrementalAuthorization::IfAvailable)
@@ -2239,7 +2572,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         number: decrypt_data.clone().application_primary_account_number,
                         exp_year: decrypt_data.get_four_digit_expiry_year(),
                         exp_month: decrypt_data.get_expiry_month(),
-                        eci: decrypt_data.payment_data.eci_indicator.clone(),
+                        eci: get_stripe_wallet_eci(
+                            decrypt_data.payment_data.eci_indicator.as_ref(),
+                        ),
                         cryptogram: decrypt_data.payment_data.online_payment_cryptogram.clone(),
                         tokenization_method: "apple_pay".to_string(),
                     }),
@@ -2312,6 +2647,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | WalletData::Mifinity(_)
             | WalletData::MbWay(_)
             | WalletData::Satispay(_)
+            | WalletData::SatispayIntent(_)
+            | WalletData::SatispayQr(_)
             | WalletData::Wero(_)
             | WalletData::LazyPayRedirect(_)
             | WalletData::PhonePeRedirect(_)
@@ -2320,6 +2657,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | WalletData::PayURedirect(_)
             | WalletData::EaseBuzzRedirect(_)
             | WalletData::PaymayaRedirect(_)
+            | WalletData::AliPayPlusRedirect {}
+            | WalletData::BoostRedirect {}
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
@@ -2347,12 +2686,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             BankRedirectData::Blik { blik_code } => Ok(Self::BankRedirect(
                 StripeBankRedirectData::StripeBlik(Box::new(StripeBlik {
                     payment_method_data_type,
-                    code: Secret::new(blik_code.clone().ok_or(
-                        IntegrationError::MissingRequiredField {
+                    code: blik_code
+                        .clone()
+                        .ok_or(IntegrationError::MissingRequiredField {
                             field_name: "blik_code",
                             context: Default::default(),
-                        },
-                    )?),
+                        })?,
                 })),
             )),
             BankRedirectData::Eps { bank_name, .. } => Ok(Self::BankRedirect(
@@ -2396,6 +2735,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             )
             .into()),
             BankRedirectData::Bizum {}
+            | BankRedirectData::BancontactIntent { .. }
+            | BankRedirectData::BancontactQr { .. }
             | BankRedirectData::Eft { .. }
             | BankRedirectData::Interac { .. }
             | BankRedirectData::OnlineBankingCzechRepublic { .. }
@@ -2452,7 +2793,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             exp_year,
                             exp_month: google_pay_decrypted_data.card_exp_month.clone(),
                             cryptogram,
-                            eci: google_pay_decrypted_data.eci_indicator.clone(),
+                            eci: get_stripe_wallet_eci(google_pay_decrypted_data.eci_indicator.as_ref()),
                             tokenization_method: GOOGLE_PAY_TOKENIZATION_METHOD.to_string(),
                         }),
                     ))),
@@ -2525,8 +2866,60 @@ fn is_setup_future_usage_supported(
     !matches!(
         payment_method_type,
         Some(common_enums::PaymentMethodType::Affirm)
-            | Some(common_enums::PaymentMethodType::Klarna)
     )
+}
+
+/// Shipping address of a PaymentIntent, sent only when it has the name and the first address
+/// line: Stripe rejects any `shipping[...]` field without `shipping[name]` and
+/// `shipping[address][line1]`. Sent for tokenized payment methods too.
+fn get_payment_intent_shipping_address(
+    resource_common_data: &PaymentFlowData,
+) -> Option<StripeShippingAddress> {
+    resource_common_data
+        .get_optional_shipping_full_name()
+        .zip(resource_common_data.get_optional_shipping_line1())
+        .map(|(name, line1)| StripeShippingAddress {
+            city: resource_common_data.get_optional_shipping_city(),
+            country: resource_common_data.get_optional_shipping_country(),
+            line1: Some(line1),
+            line2: resource_common_data.get_optional_shipping_line2(),
+            zip: resource_common_data.get_optional_shipping_zip(),
+            state: resource_common_data.get_optional_shipping_state(),
+            name: Some(name),
+            phone: resource_common_data.get_optional_shipping_phone_number(),
+        })
+}
+
+/// Stripe `payment_method_types` for a pay later PaymentMethod (`pm_...`) sent by reference: a
+/// token, or a saved mandate on a MIT. Stripe defaults `payment_method_types` to `card`, so a Klarna
+/// PaymentMethod is rejected unless its type is sent alongside it. The type is read from the
+/// requested payment method type (a `TokenPaymentMethod::Klarna` token sets it through the gRPC
+/// conversion). `None` for every other payment method, where Stripe's default applies.
+fn get_pay_later_payment_method_type(
+    payment_method_type: Option<common_enums::PaymentMethodType>,
+) -> Option<StripePaymentMethodType> {
+    match payment_method_type {
+        Some(common_enums::PaymentMethodType::Klarna) => Some(StripePaymentMethodType::Klarna),
+        _ => None,
+    }
+}
+
+/// Whether a connector token is a pay later PaymentMethod (Klarna `pm_...`) rather than a card,
+/// read from the requested payment method type (see `get_pay_later_payment_method_type`).
+fn is_pay_later_token(payment_method_type: Option<common_enums::PaymentMethodType>) -> bool {
+    get_pay_later_payment_method_type(payment_method_type).is_some()
+}
+
+/// Whether a connector token is a card: it has no token type (Apple Pay, Google Pay and Klarna
+/// tokens are typed) and is not a pay later PaymentMethod by its requested payment method type.
+/// Card-only options (`payment_method_options[card][...]`: 3DS request,
+/// MOTO) and the 3DS return URL rule apply to a card token only; hyperswitch, which still holds
+/// the raw payment method data, never applies them to Klarna either.
+fn is_untyped_card_token(
+    token_data: &payment_method_data::PaymentMethodToken,
+    payment_method_type: Option<common_enums::PaymentMethodType>,
+) -> bool {
+    token_data.token_payment_method_type.is_none() && !is_pay_later_token(payment_method_type)
 }
 
 fn has_usable_return_url(router_return_url: Option<&str>) -> bool {
@@ -2544,22 +2937,20 @@ fn has_usable_return_url(router_return_url: Option<&str>) -> bool {
 /// challenged like a raw card. A token typed as a wallet (Apple Pay, Google Pay) is never
 /// refused here: such a payment is charged without a return URL today, and a wallet payment
 /// that works must keep working. A typed Google Pay token without a return URL is sent as
-/// before, with no 3DS request (see `get_token_request_three_d_secure`).
+/// before, with no 3DS request (see `get_token_request_three_d_secure`). A tokenized pay later
+/// PaymentMethod (Klarna `pm_...`) is not a card and is never 3DS challenged.
 fn validate_three_ds_return_url<T: PaymentMethodDataTypes>(
     payment_method_data: &PaymentMethodData<T>,
+    payment_method_type: Option<common_enums::PaymentMethodType>,
     auth_type: common_enums::AuthenticationType,
     router_return_url: Option<&str>,
     has_external_three_ds_result: bool,
 ) -> Result<(), IntegrationError> {
     let may_be_challenged = match payment_method_data {
-        PaymentMethodData::Card(_) => true,
-        PaymentMethodData::PaymentMethodToken(token) => !matches!(
-            token.token_payment_method_type,
-            Some(
-                payment_method_data::TokenPaymentMethod::ApplePay
-                    | payment_method_data::TokenPaymentMethod::GooglePay
-            )
-        ),
+        PaymentMethodData::Card(_) | PaymentMethodData::CardWithNoCvc(_) => true,
+        PaymentMethodData::PaymentMethodToken(token) => {
+            is_untyped_card_token(token, payment_method_type)
+        }
         _ => false,
     };
     if may_be_challenged
@@ -2596,8 +2987,12 @@ fn validate_three_ds_return_url<T: PaymentMethodDataTypes>(
 /// the shopper can only come back from that challenge to a caller-supplied return URL. With no
 /// return URL the request is therefore not sent for such a token, and the payment goes out
 /// exactly as it did before the token arms requested 3DS.
+///
+/// A tokenized pay later PaymentMethod (Klarna `pm_...`) is not a card, so no
+/// `payment_method_options[card][...]` is sent next to its `payment_method_types[0]=klarna`.
 fn get_token_request_three_d_secure<T: PaymentMethodDataTypes>(
     payment_method_data: &PaymentMethodData<T>,
+    payment_method_type: Option<common_enums::PaymentMethodType>,
     auth_type: common_enums::AuthenticationType,
     router_return_url: Option<&str>,
 ) -> Option<Auth3ds> {
@@ -2607,7 +3002,9 @@ fn get_token_request_three_d_secure<T: PaymentMethodDataTypes>(
     let google_pay_without_return_url = token.token_payment_method_type
         == Some(payment_method_data::TokenPaymentMethod::GooglePay)
         && !has_usable_return_url(router_return_url);
-    (auth_type == common_enums::AuthenticationType::ThreeDs && !google_pay_without_return_url)
+    (auth_type == common_enums::AuthenticationType::ThreeDs
+        && !is_pay_later_token(payment_method_type)
+        && !google_pay_without_return_url)
         .then_some(Auth3ds::Any)
 }
 
@@ -2647,7 +3044,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         // G-Authorize-01: Stripe requires a PaymentIntent `amount` to be a positive integer
         // (https://docs.stripe.com/api/payment_intents/create#create_payment_intent-amount).
-        if item.request.amount.amount < MinorUnit::zero() {
+        if item.request.money.amount() < MinorUnit::zero() {
             return Err(error_stack::report!(IntegrationError::InvalidDataFormat {
                 field_name: "amount",
                 context: IntegrationErrorContext {
@@ -2667,7 +3064,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         // A $0 verification is a SetupIntent. Refused before the payment-method dispatch so it
         // holds for every payment method and no HTTP call is built.
-        if item.request.amount.amount == MinorUnit::zero() {
+        if item.request.money.amount() == MinorUnit::zero() {
             return Err(error_stack::report!(IntegrationError::NotSupported {
                 message: "zero-amount PaymentIntent".to_string(),
                 connector: "stripe",
@@ -2689,6 +3086,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         let token_request_three_d_secure = get_token_request_three_d_secure(
             &item.request.payment_method_data,
+            item.request.get_optional_payment_method_type(),
             item.resource_common_data.auth_type,
             item.request.router_return_url.as_deref(),
         );
@@ -2717,46 +3115,35 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 // PaymentMethod. Instead, use payment_method_data with type=card and
                 // card[token]". Send it the way Stripe asks.
                 None if is_stripe_card_token(&pmt.token) => (Some(pmt.token.clone()), None, None),
-                None => (None, Some(pmt.token.clone()), None),
+                // A Klarna PaymentMethod (`pm_...`) is sent as `payment_method`, like an untyped
+                // one; its `payment_method_types[0]=klarna` is set below.
+                Some(payment_method_data::TokenPaymentMethod::Klarna) | None => {
+                    (None, Some(pmt.token.clone()), None)
+                }
             },
             _ => (None, None, None),
         };
         let payment_method_token = card_token.clone().or(payment_method_id.clone());
-        // Stripe's split-payment tokenize flow replaces the address blocks with the tokenized
-        // payment method, but only for *card* tokens: hyperswitch's
-        // `is_payment_method_tokenize_flow_required` also requires `is_card_payment()`, and a
-        // wallet token (Apple Pay / Google Pay) is not a card payment. `payment_method_id` is the
-        // card arm of the match above, so gating on it keeps billing, shipping and browser info
-        // on wallet tokens the way Direct does.
+        // Stripe's split-payment tokenize flow replaces the billing block and browser info with
+        // the tokenized payment method (`pm_...`), but only for *card* and *Klarna* PaymentMethods:
+        // hyperswitch's `is_payment_method_tokenize_flow_required` requires a card or Klarna
+        // payment, and a wallet token (Apple Pay / Google Pay) is neither. `payment_method_id` is
+        // the PaymentMethod arm of the match above, so gating on it keeps billing and browser info
+        // on wallet tokens the way Direct does. Shipping is sent whenever it is complete (see
+        // `get_payment_intent_shipping_address`).
         let is_tokenize_flow = payment_method_id.is_some()
             && matches!(
                 item.request.split_payments,
                 Some(SplitPaymentsDetails::StripeSplitPayment(_))
             );
 
-        let amount =
-            StripeAmountConvertor::convert(item.request.amount.amount, item.request.currency)?;
+        let amount = StripeAmountConvertor::convert(&item.request.money)?;
         let order_id = item
             .resource_common_data
             .connector_request_reference_id
             .clone();
 
-        let shipping_address = if is_tokenize_flow {
-            None
-        } else {
-            Some(StripeShippingAddress {
-                city: item.resource_common_data.get_optional_shipping_city(),
-                country: item.resource_common_data.get_optional_shipping_country(),
-                line1: item.resource_common_data.get_optional_shipping_line1(),
-                line2: item.resource_common_data.get_optional_shipping_line2(),
-                zip: item.resource_common_data.get_optional_shipping_zip(),
-                state: item.resource_common_data.get_optional_shipping_state(),
-                name: item.resource_common_data.get_optional_shipping_full_name(),
-                phone: item
-                    .resource_common_data
-                    .get_optional_shipping_phone_number(),
-            })
-        };
+        let shipping_address = get_payment_intent_shipping_address(&item.resource_common_data);
 
         let billing_address = if is_tokenize_flow {
             None
@@ -2812,11 +3199,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     None
                 };
 
+            // Stripe defaults payment_method_types to card, so a tokenized pay later payment
+            // method needs its type on the PaymentIntent
+            let payment_method_types =
+                get_pay_later_payment_method_type(item.request.get_optional_payment_method_type());
+
             (
                 None,
                 None,
                 StripeBillingAddress::default(),
-                None,
+                payment_method_types,
                 setup_future_usage,
             )
         } else {
@@ -2850,9 +3242,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 )?;
 
             validate_shipping_address_against_payment_method(
-                &shipping_address,
+                &item.resource_common_data,
                 payment_method_type.as_ref(),
             )?;
+
+            let (payment_method_data, payment_method_type) =
+                match get_wallet_network_token_payment_data(&item.request.payment_method_data)? {
+                    Some(network_token_payment_data) => (
+                        network_token_payment_data,
+                        Some(StripePaymentMethodType::Card),
+                    ),
+                    None => (payment_method_data, payment_method_type),
+                };
 
             let setup_future_usage =
                 if is_setup_future_usage_supported(item.request.payment_method_type) {
@@ -2870,69 +3271,23 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             )
         };
 
-        let setup_mandate_details = item
-            .request
-            .setup_mandate_details
-            .as_ref()
-            .and_then(|mandate_details| {
-                mandate_details
-                    .customer_acceptance
-                    .as_ref()
-                    .map(|customer_acceptance| {
-                        Ok::<_, error_stack::Report<IntegrationError>>(
-                            match customer_acceptance.acceptance_type {
-                                AcceptanceType::Online => {
-                                    let online_mandate = customer_acceptance
-                                        .online
-                                        .clone()
-                                        .get_required_value("online")
-                                        .change_context(IntegrationError::MissingRequiredField {
-                                            field_name: "online",
-                                            context: Default::default(),
-                                        })?;
-                                    StripeMandateRequest {
-                                        mandate_type: StripeMandateType::Online {
-                                            ip_address: online_mandate
-                                                .ip_address
-                                                .get_required_value("ip_address")
-                                                .change_context(
-                                                    IntegrationError::MissingRequiredField {
-                                                        field_name: "ip_address",
-                                                        context: Default::default(),
-                                                    },
-                                                )?,
-                                            user_agent: online_mandate.user_agent,
-                                        },
-                                    }
-                                }
-                                AcceptanceType::Offline => StripeMandateRequest {
-                                    mandate_type: StripeMandateType::Offline,
-                                },
-                            },
-                        )
-                    })
-            })
-            .transpose()?
-            .or_else(|| {
-                //stripe requires us to send mandate_data while making recurring payment through saved bank debit
-                if payment_method.is_some() {
-                    //check if payment is done through saved payment method
-                    match &payment_method_types {
-                        //check if payment method is bank debit
-                        Some(
-                            StripePaymentMethodType::Ach
-                            | StripePaymentMethodType::Sepa
-                            | StripePaymentMethodType::Becs
-                            | StripePaymentMethodType::Bacs,
-                        ) => Some(StripeMandateRequest {
-                            mandate_type: StripeMandateType::Offline,
-                        }),
-                        _ => None,
-                    }
-                } else {
-                    None
-                }
-            });
+        let is_moto = get_stripe_moto_flag(
+            &item.request.payment_method_data,
+            item.request.get_optional_payment_method_type(),
+            &item.request.payment_channel,
+        );
+
+        let setup_future_usage =
+            override_setup_future_usage_for_split_payment(&item.request, setup_future_usage);
+        let setup_future_usage = get_setup_future_usage_for_moto(setup_future_usage, is_moto);
+
+        let setup_mandate_details = get_stripe_mandate_request(
+            payment_method_types.as_ref(),
+            setup_future_usage,
+            item.request.setup_mandate_details.as_ref(),
+            item.request.customer_acceptance.as_ref(),
+            payment_method.is_some(),
+        )?;
 
         let meta_data = get_transaction_metadata(item.request.metadata.clone(), order_id);
 
@@ -2993,25 +3348,19 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             (None, None) => None,
         };
 
-        let is_moto = get_stripe_moto_flag(
-            &item.request.payment_method_data,
-            &item.request.payment_channel,
-        );
-
-        let setup_future_usage = if item.request.split_payments.is_some()
-            && item.request.customer_acceptance.is_some()
-        {
-            item.request.setup_future_usage
-        } else {
-            setup_future_usage
-        };
-        let setup_future_usage = get_setup_future_usage_for_moto(setup_future_usage, is_moto);
+        validate_off_session_mandate(
+            payment_method_types.as_ref(),
+            setup_future_usage,
+            setup_mandate_details.as_ref(),
+            "customer_acceptance",
+        )?;
 
         let error_on_requires_action =
             get_external_three_ds_error_on_requires_action(payment_data.as_ref());
 
         validate_three_ds_return_url(
             &item.request.payment_method_data,
+            item.request.get_optional_payment_method_type(),
             item.resource_common_data.auth_type,
             item.request.router_return_url.as_deref(),
             error_on_requires_action.is_some(),
@@ -3427,6 +3776,13 @@ impl From<&AdditionalPaymentMethodDetails> for AdditionalPaymentMethodConnectorR
             card_network: None,
             domestic_network: None,
             auth_code: None,
+            processor_card_network: None,
+            card_subtype: None,
+            card_segment_type: None,
+            funding_source: None,
+            card_type: None,
+            issuer_name: None,
+            issuer_country: None,
         }
     }
 }
@@ -3723,15 +4079,15 @@ where
         let response_currency = item
             .router_data
             .resource_common_data
-            .amount
+            .money
             .as_ref()
-            .map(|money| money.currency)
+            .map(|money| money.currency())
             .unwrap_or_default();
 
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
-                amount_captured: item
+                captured_money: item
                     .response
                     .amount_received
                     .map(|amount| {
@@ -3745,7 +4101,7 @@ where
                     })
                     .transpose()?,
                 connector_response: connector_response_data,
-                amount_capturable: amount_capturable
+                capturable_money: amount_capturable
                     .map(|amount| {
                         crate::utils::response_amount_to_money(
                             &connector,
@@ -4050,7 +4406,7 @@ impl<F, PM: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         item.http_code,
                     "stripe: response body did not match the expected format; confirm API version and connector documentation."),
                 )?;
-        let amount_in_minor_unit = connector
+        let response_money = connector
             .convert_back(item.response.amount, currency_enum)
             .change_context(crate::utils::response_handling_fail_for_connector(
                 item.http_code,
@@ -4058,21 +4414,21 @@ impl<F, PM: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             ))?;
 
         let response_integrity_object = PaymentSynIntegrityObject {
-            amount: amount_in_minor_unit,
+            amount: response_money.amount(),
             currency: currency_enum,
         };
 
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status: common_enums::AttemptStatus::from(item.response.status.to_owned()),
-                amount_captured: item
+                captured_money: item
                     .response
                     .amount_received
                     .map(|amount| {
                         crate::utils::response_amount_to_money(
                             &connector,
                             amount,
-                            item.router_data.request.currency,
+                            item.router_data.request.money.currency(),
                             item.http_code,
                             domain_types::connector_types::ConnectorEnum::Stripe,
                         )
@@ -5282,6 +5638,8 @@ pub(crate) fn build_webhook_payment_response(
         .or_else(|| connector_transaction_id.clone());
 
     Ok(WebhookDetailsResponse {
+        raw_connector_status: None,
+        amount: None,
         connector_returned_payment_method_details: None,
         resource_id: connector_transaction_id.map(ResponseId::ConnectorTransactionId),
         status,
@@ -5294,7 +5652,7 @@ pub(crate) fn build_webhook_payment_response(
         raw_connector_response: Some(String::from_utf8_lossy(raw_body).to_string()),
         status_code: 200,
         response_headers: None,
-        amount_captured: None,
+        captured_money: None,
         network_txn_id: None,
         payment_method_update: None,
         sender_payment_instrument_id: None,
@@ -5349,6 +5707,7 @@ pub(crate) fn build_webhook_refund_response(
     };
 
     Ok(RefundWebhookDetailsResponse {
+        raw_connector_status: None,
         connector_refund_id: Some(event_object.id.clone()),
         merchant_transaction_id: None,
         status,
@@ -5374,8 +5733,11 @@ pub(crate) fn build_webhook_dispute_response(
 
     let amount = domain_types::utils::convert_amount_for_webhook(
         &StringMinorUnitForConnector,
-        amount,
-        event_object.currency,
+        &domain_types::utils::convert_back_amount_to_money_for_webhook(
+            &common_utils::types::MinorUnitForConnector,
+            amount,
+            event_object.currency,
+        )?,
     )?;
 
     // A Dispute object always carries `status`; a missing or foreign one is an error rather
@@ -5510,11 +5872,16 @@ fn mandatory_parameters_for_sepa_bank_debit_mandates(
     }
 }
 
+/// The Dispute object, returned by both dispute mutations.
+///
+/// `status` is the certified `WebhookEventStatus`, not a bare `String`: it is the same
+/// `status` field of the same Stripe Dispute object the webhook path already decodes, so a
+/// second spelling of those eight values would be a second thing to keep in sync.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct DisputeObj {
     #[serde(rename = "id")]
     pub dispute_id: String,
-    pub status: String,
+    pub status: WebhookEventStatus,
 }
 
 fn get_transaction_metadata(
@@ -5733,7 +6100,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     "stripe: response body did not match the expected format; confirm API version and connector documentation."),
                 )?;
 
-        let amount_in_minor_unit = item
+        let response_money = item
             .router_data
             .connector
             .convert_back(item.response.0.amount, currency_enum)
@@ -5743,7 +6110,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             ))?;
 
         let response_integrity_object = AuthoriseIntegrityObject {
-            amount: amount_in_minor_unit,
+            amount: response_money.amount(),
             currency: currency_enum,
         };
 
@@ -5789,7 +6156,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     "stripe: response body did not match the expected format; confirm API version and connector documentation."),
                 )?;
 
-        let capture_amount_in_minor_unit = item
+        let capture_money = item
             .response
             .0
             .amount_received
@@ -5805,8 +6172,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             ))?;
 
         let response_integrity_object =
-            capture_amount_in_minor_unit.map(|amount_to_capture| CaptureIntegrityObject {
-                amount_to_capture,
+            capture_money.map(|amount_to_capture| CaptureIntegrityObject {
+                amount_to_capture: amount_to_capture.amount(),
                 currency: currency_enum,
             });
 
@@ -5893,10 +6260,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             T,
         >,
     ) -> Result<Self, Self::Error> {
-        let amount_to_capture = StripeAmountConvertor::convert(
-            item.router_data.request.amount_to_capture.amount,
-            item.router_data.request.currency,
-        )?;
+        let amount_to_capture =
+            StripeAmountConvertor::convert(&item.router_data.request.capture_money)?;
         Ok(Self {
             amount_to_capture: Some(amount_to_capture),
         })
@@ -5940,10 +6305,7 @@ impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             T,
         >,
     ) -> Result<Self, Self::Error> {
-        let refund_amount = StripeAmountConvertor::convert(
-            item.router_data.request.refund_amount.amount,
-            item.router_data.request.currency,
-        )?;
+        let refund_amount = StripeAmountConvertor::convert(&item.router_data.request.refund_money)?;
         match item.router_data.request.split_refunds.as_ref() {
             Some(domain_types::connector_types::SplitRefundsDetails::StripeSplitRefund(_)) => Ok(
                 Self::ChargeRefundRequest(ChargeRefundRequest::try_from(&item.router_data)?),
@@ -5988,7 +6350,7 @@ impl<F> TryFrom<&RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseDat
     fn try_from(
         item: &RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>,
     ) -> Result<Self, Self::Error> {
-        let amount = item.request.refund_amount.amount;
+        let amount = item.request.refund_money.amount();
         match item.request.split_refunds.as_ref() {
             None => Err(IntegrationError::MissingRequiredField {
                 field_name: "split_refunds",
@@ -6098,7 +6460,7 @@ impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     "stripe: response body did not match the expected format; confirm API version and connector documentation."),
                 )?;
 
-        let refund_amount_in_minor_unit = connector
+        let refund_money = connector
             .convert_back(item.response.amount, currency_enum)
             .change_context(crate::utils::response_handling_fail_for_connector(
                 item.http_code,
@@ -6107,7 +6469,7 @@ impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         let response_integrity_object = RefundIntegrityObject {
             currency: currency_enum,
-            refund_amount: refund_amount_in_minor_unit,
+            refund_amount: refund_money.amount(),
         };
 
         Ok(Self {
@@ -6163,6 +6525,197 @@ impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>
     }
 }
 
+fn get_setup_intent_payment_method_type<T: PaymentMethodDataTypes>(
+    payment_method_data: &PaymentMethodData<T>,
+) -> Result<StripePaymentMethodType, error_stack::Report<IntegrationError>> {
+    match payment_method_data {
+        PaymentMethodData::PayLater(pay_later_data) => {
+            Ok(StripePaymentMethodType::try_from(pay_later_data)?)
+        }
+        // Before Klarna mandates, every SetupIntent was sent with `payment_method_types[0]=card`.
+        // Cards, network-transaction-id cards and wallets (Apple Pay / Google Pay, which Stripe
+        // stores as card PaymentMethods) are set up as `card`, so every payment method other
+        // than pay later keeps that type and its SetupIntent request is unchanged.
+        _ => Ok(StripePaymentMethodType::Card),
+    }
+}
+
+fn uses_off_session_mandate(payment_method_type: Option<&StripePaymentMethodType>) -> bool {
+    payment_method_type.is_some_and(|method| OFF_SESSION_MANDATE_PAYMENT_METHODS.contains(method))
+}
+
+fn get_stripe_mandate_request(
+    payment_method_type: Option<&StripePaymentMethodType>,
+    future_usage: Option<common_enums::FutureUsage>,
+    setup_mandate_details: Option<&MandateData>,
+    customer_acceptance: Option<&CustomerAcceptance>,
+    is_saved_payment_method: bool,
+) -> Result<Option<StripeMandateRequest>, error_stack::Report<IntegrationError>> {
+    let mandate_acceptance = setup_mandate_details
+        .and_then(|details| details.customer_acceptance.as_ref())
+        .map(StripeMandateRequest::try_from)
+        .transpose()?;
+    Ok(mandate_acceptance
+        .or_else(|| {
+            get_off_session_customer_acceptance_mandate(
+                payment_method_type,
+                future_usage,
+                customer_acceptance,
+            )
+        })
+        .or_else(|| get_saved_bank_debit_mandate(payment_method_type, is_saved_payment_method)))
+}
+
+/// Mandate from the request-level `customer_acceptance`, for a payment method in
+/// `OFF_SESSION_MANDATE_PAYMENT_METHODS` saved for off-session use. An incomplete online
+/// acceptance gives no mandate here; `validate_off_session_mandate` reports it.
+fn get_off_session_customer_acceptance_mandate(
+    payment_method_type: Option<&StripePaymentMethodType>,
+    future_usage: Option<common_enums::FutureUsage>,
+    customer_acceptance: Option<&CustomerAcceptance>,
+) -> Option<StripeMandateRequest> {
+    let saves_for_off_session_use = uses_off_session_mandate(payment_method_type)
+        && future_usage == Some(common_enums::FutureUsage::OffSession);
+    customer_acceptance
+        .filter(|_| saves_for_off_session_use)
+        .and_then(StripeMandateRequest::from_complete_customer_acceptance)
+}
+
+/// Stripe requires `mandate_data` on a recurring payment through a saved bank debit
+/// PaymentMethod.
+fn get_saved_bank_debit_mandate(
+    payment_method_type: Option<&StripePaymentMethodType>,
+    is_saved_payment_method: bool,
+) -> Option<StripeMandateRequest> {
+    match payment_method_type {
+        Some(
+            StripePaymentMethodType::Ach
+            | StripePaymentMethodType::Sepa
+            | StripePaymentMethodType::Becs
+            | StripePaymentMethodType::Bacs,
+        ) if is_saved_payment_method => Some(StripeMandateRequest {
+            mandate_type: StripeMandateType::Offline,
+        }),
+        _ => None,
+    }
+}
+
+fn validate_off_session_mandate(
+    payment_method_type: Option<&StripePaymentMethodType>,
+    future_usage: Option<common_enums::FutureUsage>,
+    mandate: Option<&StripeMandateRequest>,
+    acceptance_field: &'static str,
+) -> Result<(), error_stack::Report<IntegrationError>> {
+    let saves_for_off_session_use = uses_off_session_mandate(payment_method_type)
+        && future_usage == Some(common_enums::FutureUsage::OffSession);
+    if saves_for_off_session_use && mandate.is_none() {
+        Err(IntegrationError::MissingRequiredField {
+            field_name: acceptance_field,
+            context: IntegrationErrorContext {
+                suggested_action: Some(
+                    "send setup_mandate_details with customer_acceptance; online acceptance needs ip_address and user_agent"
+                        .to_string(),
+                ),
+                doc_url: Some(
+                    "https://docs.stripe.com/api/setup_intents/create#create_setup_intent-mandate_data"
+                        .to_string(),
+                ),
+                additional_context: Some(
+                    "Stripe needs a mandate to charge this saved payment method off-session"
+                        .to_string(),
+                ),
+            },
+        }
+        .into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Klarna SetupIntents redirect the customer to Klarna, so Stripe rejects them without a
+/// return_url; refused here before any HTTP call is built
+fn validate_setup_mandate_return_url(
+    payment_method_type: Option<&StripePaymentMethodType>,
+    router_return_url: Option<&str>,
+) -> Result<(), error_stack::Report<IntegrationError>> {
+    match payment_method_type {
+        Some(StripePaymentMethodType::Klarna) if !has_usable_return_url(router_return_url) => {
+            Err(IntegrationError::MissingRequiredField {
+                field_name: "return_url",
+                context: IntegrationErrorContext {
+                    suggested_action: Some(
+                        "send return_url with a Klarna SetupRecurring request".to_string(),
+                    ),
+                    doc_url: Some(
+                        "https://docs.stripe.com/api/setup_intents/create#create_setup_intent-return_url"
+                            .to_string(),
+                    ),
+                    additional_context: Some(
+                        "Stripe redirects the customer to Klarna to set up the payment method and back to return_url"
+                            .to_string(),
+                    ),
+                },
+            }
+            .into())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Billing details sent inline with the payment method data of a SetupIntent
+fn get_setup_intent_billing_address<
+    T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
+>(
+    resource_common_data: &PaymentFlowData,
+    payment_data: Option<&StripePaymentMethodData<T>>,
+) -> Option<StripeBillingAddress> {
+    match payment_data {
+        // A tokenized payment method already holds its billing details
+        None => None,
+        // Multibanco already carries `payment_method_data[billing_details][email]`
+        Some(StripePaymentMethodData::BankTransfer(
+            StripeBankTransferData::MultibancoBankTransfers(_),
+        )) => None,
+        Some(_) => Some(StripeBillingAddress {
+            city: resource_common_data.get_optional_billing_city(),
+            country: resource_common_data.get_optional_billing_country(),
+            address_line1: resource_common_data.get_optional_billing_line1(),
+            address_line2: resource_common_data.get_optional_billing_line2(),
+            zip_code: resource_common_data.get_optional_billing_zip(),
+            state: resource_common_data.get_optional_billing_state(),
+            name: resource_common_data.get_optional_billing_full_name(),
+            email: resource_common_data.get_optional_billing_email(),
+            phone: resource_common_data.get_optional_billing_phone_number(),
+        }),
+    }
+}
+
+/// Browser info is sent as `payment_method_data[ip]` and `payment_method_data[user_agent]`, so it
+/// goes only with inline payment method data. Next to a tokenized `payment_method` Stripe rejects
+/// it for the missing `payment_method_data[type]`; the payment method already carries the ip and
+/// user agent from the tokenization call
+fn get_setup_intent_browser_info<
+    T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
+>(
+    request: &SetupMandateRequestData<T>,
+    payment_data: Option<&StripePaymentMethodData<T>>,
+) -> Option<StripeBrowserInformation> {
+    payment_data
+        .and(request.browser_info.clone())
+        .map(StripeBrowserInformation::from)
+}
+
+/// Currency of the future payments, required by Stripe for Klarna SetupIntents
+fn get_setup_intent_klarna_currency<T: PaymentMethodDataTypes>(
+    request: &SetupMandateRequestData<T>,
+    payment_method_type: Option<&StripePaymentMethodType>,
+) -> Option<common_enums::Currency> {
+    match payment_method_type {
+        Some(StripePaymentMethodType::Klarna) => Some(request.currency),
+        _ => None,
+    }
+}
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<
         StripeRouterData<
@@ -6195,8 +6748,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // (via the Tokens API) and must be sent nested as payment_method_data[card][token]; a
         // plain saved PaymentMethod id is reused directly through the top-level `payment_method`
         // field instead (Stripe rejects a PaymentMethod id nested under payment_method_data[...]).
-        // Every other payment method still goes through the existing card-shaped payment_data
-        // builder (only cards are otherwise supported here).
+        // A tokenized Klarna PaymentMethod (`pm_...`, minted by `POST /v1/payment_methods` for a
+        // Stripe Connect split payment) also goes through `payment_method`, with
+        // `payment_method_types[0]=klarna`. Every other payment method goes through the
+        // payment_data builder, typed by `get_setup_intent_payment_method_type` (Klarna for
+        // Klarna, card for cards and wallets).
         let (payment_method, payment_data, payment_method_types) =
             match &item.router_data.request.payment_method_data {
                 PaymentMethodData::PaymentMethodToken(token_data) => {
@@ -6228,16 +6784,31 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             )),
                             Some(StripePaymentMethodType::Card),
                         ),
-                        None => (Some(token_data.token.clone()), None, None),
+                        Some(payment_method_data::TokenPaymentMethod::Klarna) | None => (
+                            Some(token_data.token.clone()),
+                            None,
+                            get_pay_later_payment_method_type(
+                                item.router_data.request.get_optional_payment_method_type(),
+                            ),
+                        ),
                     }
                 }
                 _ => {
-                    let pm_type = StripePaymentMethodType::Card;
-                    let payment_data = StripePaymentMethodData::try_from((
-                        &item,
-                        item.router_data.resource_common_data.auth_type,
-                        pm_type,
-                    ))?;
+                    let pm_type = get_setup_intent_payment_method_type(
+                        &item.router_data.request.payment_method_data,
+                    )?;
+                    // Setup mandate is not made via a single-use token: send a decrypted
+                    // Apple Pay / Google Pay wallet directly as a network token.
+                    let payment_data = match get_wallet_network_token_payment_data(
+                        &item.router_data.request.payment_method_data,
+                    )? {
+                        Some(network_token_payment_data) => network_token_payment_data,
+                        None => StripePaymentMethodData::try_from((
+                            &item,
+                            item.router_data.resource_common_data.auth_type,
+                            pm_type,
+                        ))?,
+                    };
                     (None, Some(payment_data), Some(pm_type))
                 }
             };
@@ -6250,20 +6821,48 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 .clone(),
         ));
 
-        let browser_info = item
-            .router_data
-            .request
-            .browser_info
-            .clone()
-            .map(StripeBrowserInformation::from);
+        validate_setup_mandate_return_url(
+            payment_method_types.as_ref(),
+            item.router_data.request.router_return_url.as_deref(),
+        )?;
+
+        let browser_info =
+            get_setup_intent_browser_info(&item.router_data.request, payment_data.as_ref());
 
         let is_moto = get_stripe_moto_flag(
             &item.router_data.request.payment_method_data,
+            item.router_data.request.get_optional_payment_method_type(),
             &item.router_data.request.payment_channel,
         );
 
         let setup_future_usage =
             get_setup_future_usage_for_moto(item.router_data.request.setup_future_usage, is_moto);
+
+        let billing = get_setup_intent_billing_address(
+            &item.router_data.resource_common_data,
+            payment_data.as_ref(),
+        );
+        let setup_mandate_details = if uses_off_session_mandate(payment_method_types.as_ref()) {
+            get_stripe_mandate_request(
+                payment_method_types.as_ref(),
+                setup_future_usage,
+                item.router_data.request.setup_mandate_details.as_ref(),
+                item.router_data.request.customer_acceptance.as_ref(),
+                payment_method.is_some(),
+            )?
+        } else {
+            None
+        };
+        validate_off_session_mandate(
+            payment_method_types.as_ref(),
+            setup_future_usage,
+            setup_mandate_details.as_ref(),
+            "customer_acceptance",
+        )?;
+        let klarna_currency = get_setup_intent_klarna_currency(
+            &item.router_data.request,
+            payment_method_types.as_ref(),
+        );
 
         let on_behalf_of = match &item.router_data.request.split_payments {
             Some(SplitPaymentsDetails::StripeSplitPayment(stripe_split_payment)) => {
@@ -6297,6 +6896,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             browser_info,
             moto: is_moto,
             on_behalf_of,
+            billing,
+            setup_mandate_details,
+            klarna_currency,
         })
     }
 }
@@ -6333,21 +6935,25 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         ),
     ) -> Result<Self, Self::Error> {
         let pm_data = &item.router_data.request.payment_method_data;
+        let payment_method_auth_type = Auth3ds::from(auth_type);
         match pm_data {
-            PaymentMethodData::Card(ref ccard) => {
-                let payment_method_auth_type = match auth_type {
-                    common_enums::AuthenticationType::ThreeDs => Auth3ds::Any,
-                    common_enums::AuthenticationType::NoThreeDs => Auth3ds::Automatic,
-                };
-                Ok(Self::try_from((
-                    ccard,
-                    payment_method_auth_type,
-                    None,
-                    item.router_data.request.request_incremental_authorization,
-                    None,
-                    None,
-                ))?)
-            }
+            PaymentMethodData::Card(card) => Ok(Self::try_from((
+                StripeCardDetails::from(card),
+                payment_method_auth_type,
+                None,
+                item.router_data.request.request_incremental_authorization,
+                None,
+                None,
+            ))?),
+            // A card collected without a CVC: same SetupIntent card request, `cvc` omitted.
+            PaymentMethodData::CardWithNoCvc(card) => Ok(Self::try_from((
+                StripeCardDetails::from(card),
+                payment_method_auth_type,
+                None,
+                item.router_data.request.request_incremental_authorization,
+                None,
+                None,
+            ))?),
             // Merchant-initiated / off-session card-on-file mandate setup authenticated by
             // network transaction ID rather than CVC -- no cardholder is present, so (matching
             // the existing RepeatPayment handling of the same domain type) no 3DS challenge is
@@ -6455,7 +7061,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::Reward
             | PaymentMethodData::RealTimePayment(_)
-            | PaymentMethodData::CardWithNoCvc(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::GiftCard(_)
             | PaymentMethodData::Upi(_)
@@ -6464,6 +7069,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | PaymentMethodData::OpenBanking(_)
             | PaymentMethodData::PaymentMethodToken(_)
             | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
                 Err(IntegrationError::NotImplemented(
                     get_unimplemented_payment_method_error_message("stripe"),
@@ -6560,10 +7166,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             T,
         >,
     ) -> Result<Self, Self::Error> {
-        let amount = StripeAmountConvertor::convert(
-            item.router_data.request.amount.amount,
-            item.router_data.request.currency,
-        )?;
+        let amount = StripeAmountConvertor::convert(&item.router_data.request.money)?;
 
         Ok(Self { amount })
     }
@@ -6761,8 +7364,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             _ => None,
         };
 
-        let amount =
-            StripeAmountConvertor::convert(item.request.amount.amount, item.request.currency)?;
+        let amount = StripeAmountConvertor::convert(&item.request.money)?;
         let order_id = item
             .resource_common_data
             .connector_request_reference_id
@@ -6803,6 +7405,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         let mut payment_method_options = None;
 
+        // A Charge (MIT) always arrives as category `Card`, so the pay later type requested on the
+        // Charge (Klarna) sets `payment_method_types` for both a saved token and a saved mandate.
+        let pay_later_payment_method_type =
+            get_pay_later_payment_method_type(item.request.get_optional_payment_method_type());
+
         let (
             payment_data,
             payment_method,
@@ -6834,14 +7441,23 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     }),
                 });
             }
-            (None, None, StripeBillingAddress::default(), None, None)
+            (
+                None,
+                None,
+                StripeBillingAddress::default(),
+                pay_later_payment_method_type,
+                None,
+            )
         } else {
             match &item.request.mandate_reference {
                 MandateReferenceId::ConnectorMandateId(connector_mandate_ids) => (
                     None,
                     connector_mandate_ids.get_connector_mandate_id(),
                     StripeBillingAddress::default(),
-                    get_payment_method_type_for_saved_payment_method_payment(&item)?,
+                    match pay_later_payment_method_type {
+                        Some(pay_later_type) => Some(pay_later_type),
+                        None => get_payment_method_type_for_saved_payment_method_payment(&item)?,
+                    },
                     None,
                 ),
                 MandateReferenceId::NetworkMandateId(network_transaction_id) => {
@@ -6901,6 +7517,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         | PaymentMethodData::OpenBanking(_)
                         | PaymentMethodData::PaymentMethodToken(_)
                         | PaymentMethodData::NetworkToken(_)
+                        | PaymentMethodData::WalletProxy(_)
                         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
                             _,
                         )
@@ -6939,7 +7556,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         )?;
 
                     validate_shipping_address_against_payment_method(
-                        &shipping_address,
+                        &item.resource_common_data,
                         payment_method_type.as_ref(),
                     )?;
 
@@ -7015,6 +7632,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         let is_moto = get_stripe_moto_flag(
             &item.request.payment_method_data,
+            item.request.get_optional_payment_method_type(),
             &item.request.payment_channel,
         );
 
@@ -7075,12 +7693,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             ),
             moto: is_moto,
             on_behalf_of,
-            error_on_requires_action: item
-                .request
-                .additional_connector_details
-                .as_ref()
-                .and_then(|details| details.stripe.as_ref())
-                .and_then(|stripe| stripe.error_on_requires_action),
+            error_on_requires_action: item.request.additional_connector_details.as_ref().and_then(
+                |details| {
+                    details.error_on_requires_action.or_else(|| {
+                        details
+                            .stripe
+                            .as_ref()
+                            .and_then(|stripe| stripe.error_on_requires_action)
+                    })
+                },
+            ),
             token_request_three_d_secure: None,
         })
     }
@@ -7181,28 +7803,50 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 .router_data
                 .resource_common_data
                 .get_optional_billing_state(),
+            zip_code: item
+                .router_data
+                .resource_common_data
+                .get_optional_billing_zip(),
+            country: item
+                .router_data
+                .resource_common_data
+                .get_optional_billing_country(),
         };
 
         // Card flow for tokenization is handled separately because of API contract difference
         let request_payment_data = match &item.router_data.request.payment_method_data {
             PaymentMethodData::Card(card_details) => {
-                StripePaymentMethodData::CardToken(StripeCardToken {
-                    payment_method_type: Some(StripePaymentMethodType::Card),
-                    token_card_number: card_details.card_number.clone(),
-                    token_card_exp_month: card_details.card_exp_month.clone(),
-                    token_card_exp_year: card_details.card_exp_year.clone(),
-                    token_card_cvc: card_details.card_cvc.clone(),
+                StripePaymentMethodData::CardToken(StripeCardToken::from(StripeCardTokenDetails {
+                    card: StripeCardDetails::from(card_details),
                     billing: billing_address,
-                })
+                }))
+            }
+            // A card collected without a CVC: same POST /v1/payment_methods body, no card[cvc].
+            PaymentMethodData::CardWithNoCvc(card_details) => {
+                StripePaymentMethodData::CardToken(StripeCardToken::from(StripeCardTokenDetails {
+                    card: StripeCardDetails::from(card_details),
+                    billing: billing_address,
+                }))
             }
             // Tokenizing a network-transaction-id card-on-file for later merchant-initiated
             // reuse -- no CVC is available (or needed) for this domain type.
             PaymentMethodData::CardDetailsForNetworkTransactionId(card_details) => {
-                StripePaymentMethodData::NtidCardToken(StripeNtidCardToken {
+                StripePaymentMethodData::CardToken(StripeCardToken {
                     payment_method_type: Some(StripePaymentMethodType::Card),
-                    token_card_number: card_details.card_number.try_card_number("Stripe")?,
+                    token_card_number: RawCardNumber(T::inner_from_card_number(
+                        card_details.card_number.try_card_number("Stripe")?,
+                    )),
                     token_card_exp_month: card_details.card_exp_month.clone(),
                     token_card_exp_year: card_details.card_exp_year.clone(),
+                    token_card_cvc: None,
+                    billing: billing_address,
+                })
+            }
+            // Klarna is minted as a PaymentMethod (POST /v1/payment_methods, see
+            // `tokenize_mints_payment_method`): `type=klarna` plus the billing details.
+            PaymentMethodData::PayLater(PayLaterData::KlarnaRedirect { .. }) => {
+                StripePaymentMethodData::KlarnaToken(StripeKlarnaToken {
+                    payment_method_type: StripePaymentMethodType::Klarna,
                     billing: billing_address,
                 })
             }
@@ -7233,11 +7877,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     // POST /v1/tokens answers 400 parameter_unknown for them, so neither is sent,
                     // exactly as for the Apple Pay and Google Pay token bodies.
                     StripePaymentMethodData::CardNetworkTransactionId(card) => {
-                        StripePaymentMethodData::NtidCardToken(StripeNtidCardToken {
+                        StripePaymentMethodData::CardToken(StripeCardToken {
                             payment_method_type: None,
-                            token_card_number: card.payment_method_data_card_number,
+                            token_card_number: RawCardNumber(T::inner_from_card_number(
+                                card.payment_method_data_card_number,
+                            )),
                             token_card_exp_month: card.payment_method_data_card_exp_month,
                             token_card_exp_year: card.payment_method_data_card_exp_year,
+                            token_card_cvc: None,
                             billing: StripeBillingAddressCardToken::default(),
                         })
                     }
@@ -7335,10 +7982,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = item.router_data;
 
-        let amount = StripeAmountConvertor::convert(
-            router_data.request.amount.amount,
-            router_data.request.currency,
-        )?;
+        let amount = StripeAmountConvertor::convert(&router_data.request.money)?;
 
         let currency = router_data.request.currency.to_string().to_lowercase();
 
@@ -7395,6 +8039,127 @@ impl TryFrom<ResponseRouterData<StripeClientAuthResponse, Self>>
                 status_code: item.http_code,
             }),
             ..item.router_data
+        })
+    }
+}
+
+// =============================================================================
+// DISPUTES
+// =============================================================================
+// Stripe exposes exactly two dispute mutations (https://docs.stripe.com/api/disputes):
+//
+//   POST /v1/disputes/{id}        submit evidence  -> SubmitEvidence
+//   POST /v1/disputes/{id}/close  concede          -> Accept
+//
+// There is no defend endpoint and no reason-code input anywhere in the API, which is why
+// `DefendDispute` is declared `not_supported` rather than `not_implemented`: the flow's
+// `DisputeDefendData.defense_reason_code` has nowhere to go.
+//
+// `Evidence`, `DisputeObj` and `FileUploadResponse` above were ported in #2526 and left
+// unreferenced; the two flows below are what put them to use.
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        StripeRouterData<
+            RouterDataV2<SubmitEvidence, DisputeFlowData, SubmitEvidenceData, DisputeResponseData>,
+            T,
+        >,
+    > for Evidence
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        item: StripeRouterData<
+            RouterDataV2<SubmitEvidence, DisputeFlowData, SubmitEvidenceData, DisputeResponseData>,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        Ok(Self::from(item.router_data.request))
+    }
+}
+
+/// Split out of the `TryFrom` so the field mapping can be exercised without building a
+/// whole `RouterDataV2` (the shape adyen uses for `get_defence_documents`).
+///
+/// The eight file keys take the ID of a file uploaded with `purpose=dispute_evidence`,
+/// never bytes, so each maps from its `*_provider_file_id`. The raw `Option<Vec<u8>>`
+/// members of `SubmitEvidenceData` are deliberately unused: UCS declares no `UploadFile`
+/// flow to mint an ID with, so a caller uploads out of band and passes the ID.
+///
+/// `invoice_showing_distinct_transactions` and `recurring_transaction_agreement` have no
+/// Stripe equivalent and stay unmapped, as they are in hyperswitch. Stripe's three
+/// `duplicate_charge_*` keys have no `SubmitEvidenceData` slot to map from.
+///
+/// Reference: <https://docs.stripe.com/api/disputes/update>
+impl From<SubmitEvidenceData> for Evidence {
+    fn from(request: SubmitEvidenceData) -> Self {
+        Self {
+            access_activity_log: request.access_activity_log,
+            billing_address: request.billing_address.map(Secret::new),
+            cancellation_policy: request.cancellation_policy_provider_file_id,
+            cancellation_policy_disclosure: request.cancellation_policy_disclosure,
+            cancellation_rebuttal: request.cancellation_rebuttal,
+            customer_communication: request.customer_communication_provider_file_id,
+            customer_email_address: request.customer_email_address,
+            customer_name: request.customer_name.map(Secret::new),
+            customer_purchase_ip: request.customer_purchase_ip.map(Secret::new),
+            customer_signature: request.customer_signature_provider_file_id.map(Secret::new),
+            product_description: request.product_description,
+            receipt: request.receipt_provider_file_id.map(Secret::new),
+            refund_policy: request.refund_policy_provider_file_id,
+            refund_policy_disclosure: request.refund_policy_disclosure,
+            refund_refusal_explanation: request.refund_refusal_explanation,
+            service_date: request.service_date,
+            service_documentation: request.service_documentation_provider_file_id,
+            shipping_address: request.shipping_address.map(Secret::new),
+            shipping_carrier: request.shipping_carrier,
+            shipping_date: request.shipping_date,
+            shipping_documentation: request
+                .shipping_documentation_provider_file_id
+                .map(Secret::new),
+            shipping_tracking_number: request.shipping_tracking_number.map(Secret::new),
+            uncategorized_file: request.uncategorized_file_provider_file_id,
+            uncategorized_text: request.uncategorized_text,
+            // Stripe defaults `submit` to true and `SubmitEvidenceData` carries no staging
+            // flag, so the flow always submits. Stripe documents that evidence may
+            // typically be submitted only once, so staging it silently would lose the
+            // dispute on its due date.
+            submit: true,
+        }
+    }
+}
+
+impl<F, Req> TryFrom<ResponseRouterData<DisputeObj, Self>>
+    for RouterDataV2<F, DisputeFlowData, Req, DisputeResponseData>
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(value: ResponseRouterData<DisputeObj, Self>) -> Result<Self, Self::Error> {
+        let ResponseRouterData {
+            response,
+            router_data,
+            http_code,
+        } = value;
+
+        // Derived from the status Stripe actually returned rather than hardcoded per flow
+        // (hyperswitch hardcodes `DisputeChallenged` / `DisputeAccepted`): submitting moves
+        // the dispute to `under_review` and closing it to `lost`, and a status this
+        // connector cannot map is an error rather than a guess — the rule the webhook path
+        // already applies, for the same reason.
+        let dispute_status = dispute_status_to_dispute_status(&response.status).change_context(
+            ConnectorError::UnexpectedResponseError {
+                context: Default::default(),
+            },
+        )?;
+
+        Ok(Self {
+            response: Ok(DisputeResponseData {
+                connector_dispute_id: response.dispute_id,
+                dispute_status,
+                connector_dispute_status: Some(response.status.to_string()),
+                status_code: http_code,
+            }),
+            ..router_data
         })
     }
 }

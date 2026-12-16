@@ -1,7 +1,7 @@
 use super::payout_method_data::{Bank, PayoutMethodData};
 use crate::{
     connector_types::{
-        ConnectorResponseHeaders, RawConnectorRequestResponse,
+        ConnectorResponseHeaders, RawConnectorRequestResponse, SenderDetails,
         ServerAuthenticationTokenResponseData,
     },
     errors::{IntegrationError, IntegrationErrorContext},
@@ -104,8 +104,7 @@ pub struct PayoutCreateRequest<T: PaymentMethodDataTypes = DefaultPCIHolder> {
     pub merchant_payout_id: Option<String>,
     pub connector_quote_id: Option<String>,
     pub connector_payout_id: Option<String>,
-    pub amount: common_utils::types::MinorUnit,
-    pub source_currency: common_enums::Currency,
+    pub money: common_utils::types::Money,
     pub destination_currency: common_enums::Currency,
     pub priority: Option<common_enums::PayoutPriority>,
     pub connector_payout_method_id: Option<String>,
@@ -135,8 +134,7 @@ pub struct PayoutTransferRequest<T: PaymentMethodDataTypes = DefaultPCIHolder> {
     pub merchant_payout_id: Option<String>,
     pub connector_quote_id: Option<String>,
     pub connector_payout_id: Option<String>,
-    pub amount: common_utils::types::MinorUnit,
-    pub source_currency: common_enums::Currency,
+    pub money: common_utils::types::Money,
     pub destination_currency: common_enums::Currency,
     pub priority: Option<common_enums::PayoutPriority>,
     pub connector_payout_method_id: Option<String>,
@@ -148,9 +146,101 @@ pub struct PayoutTransferRequest<T: PaymentMethodDataTypes = DefaultPCIHolder> {
     pub connector_eligibility_reference_id: Option<String>,
     pub payout_connector_metadata: Option<common_utils::pii::SecretSerdeValue>,
     pub billing_descriptor: Option<crate::connector_types::BillingDescriptor>,
+    /// Merchant-supplied funds-transfer classification assigned by the payment processor.
+    pub funds_transfer_type: Option<PayoutFundsTransferType>,
+    /// Merchant-supplied business purpose; no connector-independent default exists.
+    pub purpose: Option<PayoutPurpose>,
+    /// Common funding-party details normalized by Hyperswitch before calling UCS.
+    pub vendor_account_details: Option<PayoutVendorAccountDetails>,
+}
+
+/// Merchant-supplied business purpose. Each connector defines its own supported mappings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PayoutPurpose {
+    Donations,
+    Education,
+    EmergencyNeed,
+    Expatriation,
+    FamilySupport,
+    FinancialServices,
+    Gifts,
+    Income,
+    Insurance,
+    Investment,
+    ItServices,
+    Leisure,
+    LoanPayment,
+    MedicalTreatment,
+    Pension,
+    Royalties,
+    Savings,
+    TravelAndTourism,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum PayoutSourceOfFunds {
+    Credit,
+    Debit,
+    Prepaid,
+    DepositAccount,
+    MobileMoneyAccount,
+    Cash,
+}
+
+/// Merchant-supplied funds-transfer classification assigned by the payment processor.
+/// Connector-specific wire values are mapped by each connector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PayoutFundsTransferType {
+    /// Account-to-account transfer.
+    AccountToAccount,
+    /// Funds transfer.
+    FundsTransfer,
+    /// Cross-border money transfer.
+    CrossBorderMoneyTransfer,
+    /// Peer-to-peer transfer.
+    PeerToPeer,
+    /// Staged digital-wallet transfer.
+    StagedDigitalWalletTransfer,
+    /// Funds disbursement.
+    FundsDisbursement,
+    /// Loyalty payment.
+    LoyaltyPayments,
+    /// Payroll or pension disbursement.
+    PayrollAndPensionDisbursements,
+    /// Online-gambling transfer.
+    OnlineGambling,
+    /// Person-to-person transfer.
+    MastercardPersonToPerson,
+    /// Transfer to the recipient's own account.
+    MastercardTransferToOwnAccount,
+    /// Business disbursement.
+    MastercardBusinessDisbursement,
+    /// Business-to-business transfer.
+    MastercardBusinessToBusiness,
+    /// Gaming repayment.
+    MastercardGamingRepay,
 }
 
 impl<T: PaymentMethodDataTypes> PayoutTransferRequest<T> {
+    pub fn get_customer(&self) -> Result<&PayoutCustomer, Error> {
+        self.customer
+            .as_ref()
+            .ok_or_else(missing_field_err("customer"))
+    }
+
+    pub fn get_webhook_url(&self) -> Result<&str, Error> {
+        self.webhook_url
+            .as_deref()
+            .ok_or_else(missing_field_err("webhook_url"))
+    }
+
+    pub fn get_payout_method_data(&self) -> Result<&PayoutMethodData<T>, Error> {
+        self.payout_method_data
+            .as_ref()
+            .ok_or_else(missing_field_err("payout_method_data"))
+    }
+
     pub fn get_billing(&self) -> Result<&Address, Error> {
         self.address
             .as_ref()
@@ -286,7 +376,7 @@ impl<T: PaymentMethodDataTypes> PayoutTransferRequest<T> {
             .as_ref()
             .and_then(|a| a.billing_address.as_ref())
             .and_then(|b| b.address.as_ref())
-            .and_then(|addr| addr.state.clone())
+            .and_then(|addr| addr.get_optional_state())
     }
 
     pub fn get_optional_billing_zip(&self) -> Option<Secret<String>> {
@@ -314,6 +404,7 @@ pub struct PayoutCustomer {
     pub connector_customer_id: Option<String>,
     pub phone_number: Option<Secret<String>>,
     pub phone_country_code: Option<String>,
+    pub date_of_birth: Option<Secret<time::Date>>,
 }
 
 impl PayoutCustomer {
@@ -455,6 +546,9 @@ pub struct PayoutCreateRecipientRequest<T: PaymentMethodDataTypes = DefaultPCIHo
     pub address: Option<PayoutAddress>,
     pub customer: Option<PayoutCustomer>,
     pub vendor_account_details: Option<PayoutVendorAccountDetails>,
+    /// The funding party supplied on the payout, preserved for connectors that consume the
+    /// sender identity rather than the normalized vendor details.
+    pub sender_details: Option<SenderDetails>,
 }
 
 /// Day, month and year parts of a date of birth.
@@ -469,6 +563,9 @@ pub enum PayoutAccountType {
 }
 
 #[derive(Debug, Clone, Default)]
+/// Caller-normalized common party/account data. The flow determines the role: funding party
+/// for transfer, account party for enrollment. Connectors that need the original funding
+/// party identity read `PayoutCreateRecipientRequest::sender_details` instead.
 pub struct PayoutVendorAccountDetails {
     pub vendor_details: Option<PayoutVendorDetails>,
     pub individual_details: Option<PayoutIndividualDetails>,
@@ -484,6 +581,13 @@ pub struct PayoutVendorDetails {
     pub owners_provided: Option<bool>,
     pub card_payments_enabled: Option<bool>,
     pub transfers_enabled: Option<bool>,
+    /// Additional funding-party fields; existing vendor_name carries company name.
+    pub company_tax_id: Option<Secret<String>>,
+    pub address: Option<crate::payment_address::Address>,
+    /// Merchant-created reference for the sending party, forwarded to the connector as the
+    /// sender reference (e.g. Checkout `sender.reference`).
+    pub merchant_sender_reference_id: Option<Secret<String>>,
+    pub source_of_funds: Option<PayoutSourceOfFunds>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -497,6 +601,12 @@ pub struct PayoutIndividualDetails {
     pub tos_acceptance_date: Option<i64>,
     pub tos_acceptance_ip: Option<Secret<String>>,
     pub external_account_account_holder_type: Option<common_enums::BankHolderType>,
+    /// Additional funding-party fields; reuse the existing phone field.
+    pub address: Option<crate::payment_address::Address>,
+    /// Merchant-created reference for the sending party, forwarded to the connector as the
+    /// sender reference (e.g. Checkout `sender.reference`).
+    pub merchant_sender_reference_id: Option<Secret<String>>,
+    pub source_of_funds: Option<PayoutSourceOfFunds>,
 }
 
 pub type IdNumberOrSsnLast4 = (Option<Secret<String>>, Option<Secret<String>>);
@@ -521,6 +631,14 @@ impl<T: PaymentMethodDataTypes> PayoutCreateRecipientRequest<T> {
         self.vendor_account_details
             .as_ref()
             .and_then(|v| v.individual_details.as_ref())
+    }
+
+    /// Date of birth of the individual funding the payout, when supplied as sender details.
+    pub fn get_sender_date_of_birth(&self) -> Option<&Secret<time::Date>> {
+        match self.sender_details.as_ref()? {
+            SenderDetails::Individual(individual) => individual.date_of_birth.as_ref(),
+            SenderDetails::Corporate(_) => None,
+        }
     }
 
     pub fn get_phone(&self) -> Option<Secret<String>> {
@@ -721,7 +839,7 @@ pub struct PayoutEnrollDisburseAccountResponse {
 #[derive(Debug, Clone)]
 pub struct PayoutEligibilityRequest<T: PaymentMethodDataTypes = DefaultPCIHolder> {
     pub merchant_payout_id: Option<String>,
-    pub amount: common_utils::types::Money,
+    pub money: common_utils::types::Money,
     pub destination_currency: common_enums::Currency,
     pub payout_method_data: Option<PayoutMethodData<T>>,
     pub source_bank_data: Option<Bank>,

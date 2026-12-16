@@ -38,12 +38,13 @@ use interfaces::{
     api::ConnectorCommon,
     connector_integration_v2::ConnectorIntegrationV2,
     connector_types::{
-        self, ConnectorServiceTrait, IncomingWebhook, PaymentAuthorizeV2, PaymentCapture,
-        PaymentSyncV2, PaymentVoidPostCaptureV2, PaymentVoidV2, RefundSyncV2, RefundV2,
-        RepeatPaymentV2, ServerSessionAuthentication, SetupMandateV2, ValidationTrait,
+        self, ConnectorServiceTrait, PaymentAuthorizeV2, PaymentCapture, PaymentSyncV2,
+        PaymentVoidPostCaptureV2, PaymentVoidV2, RefundSyncV2, RefundV2, RepeatPaymentV2,
+        ServerSessionAuthentication, SetupMandateV2, ValidationTrait,
     },
     decode::BodyDecoding,
     verification::SourceVerification,
+    webhooks::IncomingWebhook,
 };
 use serde::Serialize;
 
@@ -57,7 +58,7 @@ use self::transformers::{
     AuthorizedotnetSdkSessionTokenRequest, AuthorizedotnetSdkSessionTokenResponse,
     AuthorizedotnetSetupMandateRequest, AuthorizedotnetSetupMandateResponse,
     AuthorizedotnetVoidPCRequest, AuthorizedotnetVoidPCResponse, AuthorizedotnetVoidRequest,
-    AuthorizedotnetVoidResponse, AuthorizedotnetWebhookEventType, AuthorizedotnetWebhookObjectId,
+    AuthorizedotnetVoidResponse, AuthorizedotnetWebhookObjectId,
 };
 use super::macros;
 use crate::{types::ResponseRouterData, utils, with_response_body};
@@ -197,43 +198,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             return Ok(EventType::EndpointVerification);
         }
 
-        let webhook_body: AuthorizedotnetWebhookEventType = request
+        let webhook_body: AuthorizedotnetWebhookObjectId = request
             .body
-            .parse_struct("AuthorizedotnetWebhookEventType")
+            .parse_struct("AuthorizedotnetWebhookObjectId")
             .change_context(WebhookError::WebhookBodyDecodingFailed)
             .attach_printable_lazy(|| {
                 "Failed to parse webhook event type from Authorize.Net webhook body"
             })?;
 
-        let event_type = match webhook_body.event_type {
-            transformers::AuthorizedotnetIncomingWebhookEventType::AuthorizationCreated => {
-                EventType::PaymentIntentAuthorizationSuccess
-            }
-            transformers::AuthorizedotnetIncomingWebhookEventType::PriorAuthCapture
-            | transformers::AuthorizedotnetIncomingWebhookEventType::CaptureCreated => {
-                EventType::PaymentIntentCaptureSuccess
-            }
-            transformers::AuthorizedotnetIncomingWebhookEventType::AuthCapCreated => {
-                EventType::PaymentIntentSuccess // Combined auth+capture
-            }
-            transformers::AuthorizedotnetIncomingWebhookEventType::VoidCreated => {
-                EventType::PaymentIntentCancelled
-            }
-            transformers::AuthorizedotnetIncomingWebhookEventType::RefundCreated => {
-                EventType::RefundSuccess
-            }
-            transformers::AuthorizedotnetIncomingWebhookEventType::CustomerCreated
-            | transformers::AuthorizedotnetIncomingWebhookEventType::CustomerPaymentProfileCreated => {
-                EventType::MandateActive
-            }
-            // Authorize.Net delivers many event types this connector does not act on
-            // (fraud, subscription, settlement, ...). They are acknowledged as
-            // not-supported, as hyperswitch does, instead of failing the delivery.
-            transformers::AuthorizedotnetIncomingWebhookEventType::Unknown => {
-                EventType::IncomingWebhookEventUnspecified
-            }
-        };
-        Ok(event_type)
+        Ok(get_authorizedotnet_webhook_event_type(
+            &webhook_body.event_type,
+            webhook_body.payload.response_code,
+        ))
     }
 
     /// Reference for `EventService.ParseEvent` (stateless: no secret, no verification).
@@ -337,17 +313,22 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )
             })?),
         };
-        let status = transformers::SyncStatus::from(webhook_body.event_type.clone());
+        let status = get_authorizedotnet_webhook_attempt_status(
+            &webhook_body.event_type,
+            webhook_body.payload.response_code,
+        );
         // The merchant's own reference is payload.merchantReferenceId (the echoed refId);
         // it is absent when the request carried no refId, and is never the transId.
         let merchant_reference_id = webhook_body.payload.merchant_reference_id.clone();
 
         Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
             connector_returned_payment_method_details: None,
             resource_id: transaction_id
                 .clone()
                 .map(ResponseId::ConnectorTransactionId),
-            status: common_enums::AttemptStatus::from(status),
+            status,
             status_code: 200,
             mandate_reference: None,
             connector_response_reference_id: transaction_id,
@@ -356,7 +337,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             error_message: None,
             raw_connector_response: Some(String::from_utf8_lossy(&request_body_copy).to_string()),
             response_headers: None,
-            amount_captured: None,
+            captured_money: None,
             error_reason: None,
             network_txn_id: None,
             payment_method_update: None,
@@ -387,6 +368,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         })?;
 
         Ok(RefundWebhookDetailsResponse {
+            raw_connector_status: None,
             connector_refund_id: Some(transaction_id.clone()),
             merchant_transaction_id: None,
             status: common_enums::RefundStatus::Success, // Authorize.Net only sends successful refund webhooks
@@ -399,6 +381,83 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         })
     }
 }
+
+fn get_authorizedotnet_webhook_attempt_status(
+    event: &transformers::AuthorizedotnetWebhookEvent,
+    response_code: Option<i32>,
+) -> common_enums::AttemptStatus {
+    match response_code {
+        Some(2 | 3) => common_enums::AttemptStatus::Failure,
+        Some(4) => common_enums::AttemptStatus::Unresolved,
+        _ => common_enums::AttemptStatus::from(transformers::SyncStatus::from(event.clone())),
+    }
+}
+
+fn get_authorizedotnet_webhook_event_type(
+    event: &transformers::AuthorizedotnetWebhookEvent,
+    response_code: Option<i32>,
+) -> EventType {
+    if matches!(response_code, Some(2 | 3)) {
+        return match event {
+            transformers::AuthorizedotnetWebhookEvent::AuthorizationCreated => {
+                EventType::PaymentIntentAuthorizationFailure
+            }
+            transformers::AuthorizedotnetWebhookEvent::PriorAuthCapture
+            | transformers::AuthorizedotnetWebhookEvent::CaptureCreated => {
+                EventType::PaymentIntentCaptureFailure
+            }
+            transformers::AuthorizedotnetWebhookEvent::AuthCapCreated => {
+                EventType::PaymentIntentFailure
+            }
+            transformers::AuthorizedotnetWebhookEvent::VoidCreated => {
+                EventType::PaymentIntentCancelFailure
+            }
+            _ => get_authorizedotnet_event_type_from_name(event),
+        };
+    }
+
+    if response_code == Some(4)
+        && matches!(
+            event,
+            transformers::AuthorizedotnetWebhookEvent::AuthorizationCreated
+                | transformers::AuthorizedotnetWebhookEvent::PriorAuthCapture
+                | transformers::AuthorizedotnetWebhookEvent::CaptureCreated
+                | transformers::AuthorizedotnetWebhookEvent::AuthCapCreated
+                | transformers::AuthorizedotnetWebhookEvent::VoidCreated
+        )
+    {
+        return EventType::PaymentIntentProcessing;
+    }
+
+    get_authorizedotnet_event_type_from_name(event)
+}
+
+fn get_authorizedotnet_event_type_from_name(
+    event: &transformers::AuthorizedotnetWebhookEvent,
+) -> EventType {
+    match event {
+        transformers::AuthorizedotnetWebhookEvent::AuthorizationCreated => {
+            EventType::PaymentIntentAuthorizationSuccess
+        }
+        transformers::AuthorizedotnetWebhookEvent::PriorAuthCapture
+        | transformers::AuthorizedotnetWebhookEvent::CaptureCreated => {
+            EventType::PaymentIntentCaptureSuccess
+        }
+        transformers::AuthorizedotnetWebhookEvent::AuthCapCreated => {
+            EventType::PaymentIntentSuccess
+        }
+        transformers::AuthorizedotnetWebhookEvent::VoidCreated => EventType::PaymentIntentCancelled,
+        transformers::AuthorizedotnetWebhookEvent::RefundCreated => EventType::RefundSuccess,
+        transformers::AuthorizedotnetWebhookEvent::CustomerCreated
+        | transformers::AuthorizedotnetWebhookEvent::CustomerPaymentProfileCreated => {
+            EventType::MandateActive
+        }
+        transformers::AuthorizedotnetWebhookEvent::Unknown => {
+            EventType::IncomingWebhookEventUnspecified
+        }
+    }
+}
+
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize> RefundSyncV2
     for Authorizedotnet<T>
 {
@@ -414,6 +473,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize> PaymentSyncV2
     for Authorizedotnet<T>
 {
+    fn validate_psync_reference_id(
+        &self,
+        data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), IntegrationError> {
+        connector_types::validate_psync_connector_transaction_id(data)
+    }
 }
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize> PaymentVoidV2
     for Authorizedotnet<T>

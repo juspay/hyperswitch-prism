@@ -1,5 +1,8 @@
 use common_enums::{BankHolderType, BankType};
 use common_utils::{pii::Email, types::FloatMajorUnit};
+use domain_types::connector_types::{
+    GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
+};
 
 use domain_types::{
     connector_types::{
@@ -378,7 +381,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static>
         Ok(Self {
             response: Ok(PaymentMethodTokenResponse {
                 token: res.access_token.expose(),
-                connector_payment_method_id: Some(res.item_id),
+                // Token exchange returns only an Item ID, not a payment account ID.
+                connector_payment_method_id: None,
                 status_code: item.http_code,
             }),
             ..item.router_data
@@ -618,7 +622,7 @@ impl TryFrom<ResponseRouterData<PlaidAuthGetResponse, Self>>
         Ok(Self {
             response: Ok(GetPaymentMethodResponseData {
                 merchant_payment_method_id: None,
-                connector_payment_method_id: Some(res.item.item_id),
+                connector_payment_method_id: None,
                 customer: None,
                 payment_method_details: Some(PaymentMethodDetails::BankAccount(
                     BankAccountDetails { accounts },
@@ -651,14 +655,9 @@ fn plaid_account_to_bank_account(
 ) -> BankAccount {
     let currency = acct.balances.iso_currency_code.or(request_currency);
     let convert = |amount: Option<FloatMajorUnit>| {
-        amount.zip(currency).and_then(|(amt, c)| {
-            super::PlaidAmountConvertor::convert_back(amt, c)
-                .ok()
-                .map(|amount| common_utils::types::Money {
-                    amount,
-                    currency: c,
-                })
-        })
+        amount
+            .zip(currency)
+            .and_then(|(amt, c)| super::PlaidAmountConvertor::convert_back(amt, c).ok())
     };
     BankAccount {
         account_id: acct.account_id.clone(),
@@ -668,10 +667,11 @@ fn plaid_account_to_bank_account(
             PlaidHolderCategory::Personal => BankHolderType::Personal,
             PlaidHolderCategory::Business => BankHolderType::Business,
         }),
-        balance: convert(acct.balances.current),
-        available_balance: convert(acct.balances.available),
+        balance_money: convert(acct.balances.current),
+        available_balance_money: convert(acct.balances.available),
         account_details: None,
         bank_name: institution_name,
+        account_holder_names: Vec::new(),
     }
 }
 
@@ -798,7 +798,7 @@ impl TryFrom<ResponseRouterData<PlaidBalanceGetResponse, Self>>
         data.resource_common_data.raw_connector_response =
             serde_json::to_string(res).ok().map(Secret::new);
 
-        let request_currency = Some(data.request.amount.currency);
+        let request_currency = Some(data.request.money.currency());
         let institution_name = res.item.institution_name.clone();
 
         // Plaid signals failure via HTTP status (the connector error path);
@@ -819,8 +819,8 @@ impl TryFrom<ResponseRouterData<PlaidBalanceGetResponse, Self>>
                 }),
             )
         } else {
-            let request_amount = data.request.amount.amount;
-            let currency = data.request.amount.currency;
+            let request_amount = data.request.money.amount();
+            let currency = data.request.money.currency();
 
             // An account covers the request when its comparable balance
             // (available, else current) converts to more than the request
@@ -830,7 +830,7 @@ impl TryFrom<ResponseRouterData<PlaidBalanceGetResponse, Self>>
                 let comparable = acct.balances.available.or(acct.balances.current);
                 comparable
                     .and_then(|bal| super::PlaidAmountConvertor::convert_back(bal, currency).ok())
-                    .is_some_and(|balance_minor| balance_minor > request_amount)
+                    .is_some_and(|balance| balance.amount() > request_amount)
             };
 
             // When the request pins a specific account (connector_payment_method_id
@@ -931,5 +931,162 @@ impl common_utils::errors::ErrorSwitch<ConnectorError> for PlaidErrorResponse {
                 additional_context: self.error_message.clone(),
             },
         }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct PlaidIdentityGetRequest {
+    pub client_id: Secret<String>,
+    pub secret: Secret<String>,
+    pub access_token: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<PlaidIdentityGetOptions>,
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        PlaidRouterData<
+            RouterDataV2<
+                domain_types::connector_flow::GetPaymentMethodAccountDetails,
+                PaymentFlowData,
+                GetPaymentMethodAccountDetailsData,
+                GetPaymentMethodAccountDetailsResponseData,
+            >,
+            T,
+        >,
+    > for PlaidIdentityGetRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        item: PlaidRouterData<
+            RouterDataV2<
+                domain_types::connector_flow::GetPaymentMethodAccountDetails,
+                PaymentFlowData,
+                GetPaymentMethodAccountDetailsData,
+                GetPaymentMethodAccountDetailsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let auth = PlaidAuthType::try_from(&item.router_data.connector_config)?;
+
+        let access_token = item
+            .router_data
+            .request
+            .payment_method_token
+            .ok_or_else(|| {
+                report!(IntegrationError::MissingRequiredField {
+                    field_name: "payment_method_token (access_token)",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "Plaid /identity/get requires the access_token as payment_method_token"
+                                .to_owned(),
+                        ),
+                        suggested_action: Some(
+                            "Pass the Plaid access_token (obtained from token exchange) as payment_method_token"
+                                .to_owned(),
+                        ),
+                        doc_url: Some(
+                            "https://plaid.com/docs/api/products/identity/#identityget".to_owned(),
+                        ),
+                    },
+                })
+            })?;
+
+        let options = item
+            .router_data
+            .request
+            .connector_payment_method_id
+            .map(|account_id| PlaidIdentityGetOptions {
+                account_ids: vec![account_id],
+            });
+        Ok(Self {
+            options,
+            client_id: auth.client_id,
+            secret: auth.secret,
+            access_token,
+        })
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct PlaidIdentityGetOptions {
+    pub account_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct PlaidIdentityGetResponse {
+    pub accounts: Vec<PlaidIdentityAccount>,
+}
+
+// Identity deliberately consumes only account identity and owner names. Unused
+// balances, holder categories, and contact fields must not prevent name retrieval.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct PlaidIdentityAccount {
+    pub account_id: Secret<String>,
+    pub name: Secret<String>,
+    pub owners: Vec<PlaidIdentityOwner>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct PlaidIdentityOwner {
+    pub names: Vec<Secret<String>>,
+}
+
+impl TryFrom<ResponseRouterData<PlaidIdentityGetResponse, Self>>
+    for RouterDataV2<
+        domain_types::connector_flow::GetPaymentMethodAccountDetails,
+        PaymentFlowData,
+        GetPaymentMethodAccountDetailsData,
+        GetPaymentMethodAccountDetailsResponseData,
+    >
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<PlaidIdentityGetResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let accounts = item
+            .response
+            .accounts
+            .into_iter()
+            .map(|account| BankAccount {
+                account_id: account.account_id,
+                account_name: account.name,
+                account_holder_names: account
+                    .owners
+                    .into_iter()
+                    .flat_map(|owner| owner.names)
+                    .collect(),
+                // Identity supplies no routing credentials. GetPaymentMethod remains
+                // responsible for fetching them independently through Auth.
+                account_details: None,
+                bank_type: None,
+                bank_holder_type: None,
+                balance_money: None,
+                available_balance_money: None,
+                bank_name: None,
+            })
+            .collect();
+        Ok(Self {
+            response: Ok(GetPaymentMethodAccountDetailsResponseData {
+                merchant_payment_method_id: item
+                    .router_data
+                    .request
+                    .merchant_payment_method_id
+                    .clone(),
+                connector_payment_method_id: item
+                    .router_data
+                    .request
+                    .connector_payment_method_id
+                    .clone(),
+                payment_method_details: Some(PaymentMethodDetails::BankAccount(
+                    BankAccountDetails { accounts },
+                )),
+                status_code: item.http_code,
+            }),
+            ..item.router_data
+        })
     }
 }

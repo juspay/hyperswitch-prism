@@ -9,12 +9,13 @@ import asyncio
 import sys
 from payments import PaymentClient
 from payments import PaymentMethodAuthenticationClient
+from payments import MerchantAuthenticationClient
 from payments import EventClient
 from payments import RecurringPaymentClient
 from payments import RefundClient
-from payments.generated import sdk_config_pb2, payment_pb2, events_pb2, payment_methods_pb2
+from payments.generated import common_types_pb2, events_pb2, payment_methods_pb2, payment_pb2, sdk_config_pb2
 
-SUPPORTED_FLOWS = ["authenticate", "authorize", "capture", "get", "incremental_authorization", "parse_event", "post_authenticate", "pre_authenticate", "proxy_authorize", "proxy_setup_recurring", "recurring_charge", "recurring_revoke", "refund", "refund_get", "reverse", "setup_recurring", "token_authorize", "void"]
+SUPPORTED_FLOWS = ["authenticate", "authorize", "capture", "create_client_authentication_token", "get", "incremental_authorization", "parse_event", "post_authenticate", "pre_authenticate", "proxy_authorize", "proxy_setup_recurring", "recurring_charge", "recurring_revoke", "refund", "refund_get", "reverse", "setup_recurring", "token_authorize", "void"]
 
 _default_config = sdk_config_pb2.ConnectorConfig(
     options=sdk_config_pb2.SdkOptions(environment=sdk_config_pb2.Environment.SANDBOX),
@@ -35,9 +36,9 @@ _default_config = sdk_config_pb2.ConnectorConfig(
 
 def _build_authenticate_request():
     return payment_pb2.PaymentMethodAuthenticationServiceAuthenticateRequest(
-        amount=payment_pb2.Money(  # Amount Information.
-            minor_amount=1000,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(  # Amount Information.
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
         payment_method=payment_methods_pb2.PaymentMethod(  # Payment Method.
             card=payment_methods_pb2.CardDetails(
@@ -48,14 +49,14 @@ def _build_authenticate_request():
                 card_holder_name=payment_methods_pb2.SecretString(value="John Doe"),  # Cardholder Information.
             ),
         ),
-        customer=payment_pb2.Customer(  # Customer Information.
-            email=payment_methods_pb2.SecretString(value="test@example.com"),  # Customer's email address.
+        customer=common_types_pb2.Customer(  # Customer Information.
+            email=payment_methods_pb2.SecretString(value="test@example.com"),
         ),
         address=payment_pb2.PaymentAddress(  # Address Information.
-            billing_address=payment_pb2.Address(),
+            billing_address=common_types_pb2.Address(),
         ),
-        metadata=payment_methods_pb2.SecretString(value="{\"device_channel\":\"BRW\"}"),  # Additional metadata for the connector.
-        return_url="https://example.com/3ds-return",  # URLs for Redirection.
+        metadata=payment_methods_pb2.SecretString(value="{\"device_channel\":\"BRW\"}"),  # Connector-specific passthrough. Must NOT carry 3DS values: those have dedicated typed fields below and are never read from here.
+        return_url="https://example.com/3ds-return",  # URLs for Redirection. For 3DS this is the browser challenge return URL (EMVCo notificationURL / threeDSRequestorURL).
         continue_redirection_url="https://example.com/3ds-continue",
         browser_info=payment_pb2.BrowserInformation(  # Contextual Information.
             color_depth=24,  # Display Information.
@@ -78,9 +79,9 @@ def _build_authenticate_request():
 def _build_authorize_request(capture_method: str):
     return payment_pb2.PaymentServiceAuthorizeRequest(
         merchant_transaction_id="probe_txn_001",  # Identification.
-        amount=payment_pb2.Money(  # The amount for the payment.
-            minor_amount=1000,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(  # The amount for the payment.
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
         payment_method=payment_methods_pb2.PaymentMethod(  # Payment method to be used.
             card=payment_methods_pb2.CardDetails(
@@ -92,14 +93,14 @@ def _build_authorize_request(capture_method: str):
             ),
         ),
         capture_method=payment_pb2.CaptureMethod.Value(capture_method),  # Method for capturing the payment.
-        customer=payment_pb2.Customer(  # Customer Information.
-            email=payment_methods_pb2.SecretString(value="test@example.com"),  # Customer's email address.
+        customer=common_types_pb2.Customer(  # Customer Information.
+            email=payment_methods_pb2.SecretString(value="test@example.com"),
         ),
         address=payment_pb2.PaymentAddress(  # Address Information.
-            shipping_address=payment_pb2.Address(
-                first_name=payment_methods_pb2.SecretString(value="Jane"),  # Personal Information.
+            shipping_address=common_types_pb2.Address(
+                first_name=payment_methods_pb2.SecretString(value="Jane"),
                 last_name=payment_methods_pb2.SecretString(value="Doe"),
-                line1=payment_methods_pb2.SecretString(value="123 Main St"),  # Address Details.
+                line1=payment_methods_pb2.SecretString(value="123 Main St"),
                 line2=payment_methods_pb2.SecretString(value="Suite 4"),
                 city=payment_methods_pb2.SecretString(value="Seattle"),
                 state=payment_methods_pb2.SecretString(value="WA"),
@@ -107,7 +108,7 @@ def _build_authorize_request(capture_method: str):
                 country_alpha2_code=payment_methods_pb2.CountryAlpha2.Value("US"),
                 phone_number=payment_methods_pb2.SecretString(value="4155552671"),
             ),
-            billing_address=payment_pb2.Address(),
+            billing_address=common_types_pb2.Address(),
         ),
         auth_type=payment_pb2.AuthenticationType.Value("NO_THREE_DS"),  # Authentication Details.
         return_url="https://example.com/return",  # URLs for Redirection and Webhooks.
@@ -133,9 +134,21 @@ def _build_capture_request(connector_transaction_id: str):
     return payment_pb2.PaymentServiceCaptureRequest(
         merchant_capture_id="probe_capture_001",  # Identification.
         connector_transaction_id=connector_transaction_id,
-        amount_to_capture=payment_pb2.Money(  # Capture Details.
-            minor_amount=1000,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount_to_capture=common_types_pb2.Money(  # Capture Details.
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
+        ),
+    )
+
+def _build_create_client_authentication_token_request():
+    return payment_pb2.MerchantAuthenticationServiceCreateClientAuthenticationTokenRequest(
+        merchant_client_session_id="probe_sdk_session_001",  # Infrastructure.
+        payment=payment_pb2.PaymentClientAuthenticationContext(
+            amount=common_types_pb2.Money(
+                minor_amount=1000,
+                currency=common_types_pb2.Currency.Value("USD"),
+            ),
+            return_url="https://example.com/return",
         ),
     )
 
@@ -143,9 +156,9 @@ def _build_get_request(connector_transaction_id: str):
     return payment_pb2.PaymentServiceGetRequest(
         merchant_transaction_id="probe_merchant_txn_001",  # Identification.
         connector_transaction_id=connector_transaction_id,
-        amount=payment_pb2.Money(  # Amount Information.
-            minor_amount=1000,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(  # Amount Information.
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
     )
 
@@ -153,9 +166,9 @@ def _build_incremental_authorization_request():
     return payment_pb2.PaymentServiceIncrementalAuthorizationRequest(
         merchant_authorization_id="probe_auth_001",  # Identification.
         connector_transaction_id="probe_connector_txn_001",
-        amount=payment_pb2.Money(  # New total authorized amount, including this increase.
-            minor_amount=1100,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(  # New total authorized amount, including this increase.
+            minor_amount=1100,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
         reason="incremental_auth_probe",  # Optional Fields.
     )
@@ -172,9 +185,9 @@ def _build_parse_event_request():
 
 def _build_post_authenticate_request():
     return payment_pb2.PaymentMethodAuthenticationServicePostAuthenticateRequest(
-        amount=payment_pb2.Money(  # Amount Information.
-            minor_amount=1000,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(  # Amount Information.
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
         payment_method=payment_methods_pb2.PaymentMethod(  # Payment Method.
             card=payment_methods_pb2.CardDetails(
@@ -186,7 +199,7 @@ def _build_post_authenticate_request():
             ),
         ),
         address=payment_pb2.PaymentAddress(  # Address Information.
-            billing_address=payment_pb2.Address(),
+            billing_address=common_types_pb2.Address(),
         ),
         redirection_response=payment_pb2.RedirectionResponse(  # Redirection Information after DDC step.
             params="probe_redirect_params",
@@ -196,9 +209,9 @@ def _build_post_authenticate_request():
 
 def _build_pre_authenticate_request():
     return payment_pb2.PaymentMethodAuthenticationServicePreAuthenticateRequest(
-        amount=payment_pb2.Money(  # Amount Information.
-            minor_amount=1000,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(  # Amount Information.
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
         payment_method=payment_methods_pb2.PaymentMethod(  # Payment Method.
             card=payment_methods_pb2.CardDetails(
@@ -210,7 +223,7 @@ def _build_pre_authenticate_request():
             ),
         ),
         address=payment_pb2.PaymentAddress(  # Address Information.
-            billing_address=payment_pb2.Address(),
+            billing_address=common_types_pb2.Address(),
         ),
         enrolled_for_3ds=False,  # Authentication Details.
         return_url="https://example.com/3ds-return",  # URLs for Redirection.
@@ -219,9 +232,9 @@ def _build_pre_authenticate_request():
 def _build_proxy_authorize_request():
     return payment_pb2.PaymentServiceProxyAuthorizeRequest(
         merchant_transaction_id="probe_proxy_txn_001",
-        amount=payment_pb2.Money(
-            minor_amount=1000,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
         card_proxy=payment_methods_pb2.ProxyCardDetails(  # Card proxy for vault-aliased payments (VGS, Basis Theory, Spreedly). Real card values are substituted by the proxy before reaching the connector.
             card_number=payment_methods_pb2.SecretString(value="4111111111111111"),  # Card Identification.
@@ -231,11 +244,11 @@ def _build_proxy_authorize_request():
             card_holder_name=payment_methods_pb2.SecretString(value="John Doe"),  # Cardholder Information.
             card_network=payment_methods_pb2.CardNetwork.Value("VISA"),
         ),
-        customer=payment_pb2.Customer(
-            email=payment_methods_pb2.SecretString(value="test@example.com"),  # Customer's email address.
+        customer=common_types_pb2.Customer(
+            email=payment_methods_pb2.SecretString(value="test@example.com"),
         ),
         address=payment_pb2.PaymentAddress(
-            billing_address=payment_pb2.Address(),
+            billing_address=common_types_pb2.Address(),
         ),
         capture_method=payment_pb2.CaptureMethod.Value("AUTOMATIC"),
         auth_type=payment_pb2.AuthenticationType.Value("NO_THREE_DS"),
@@ -245,9 +258,9 @@ def _build_proxy_authorize_request():
 def _build_proxy_setup_recurring_request():
     return payment_pb2.PaymentServiceProxySetupRecurringRequest(
         merchant_recurring_payment_id="probe_proxy_mandate_001",
-        amount=payment_pb2.Money(
-            minor_amount=0,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(
+            minor_amount=0,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
         card_proxy=payment_methods_pb2.ProxyCardDetails(  # Card proxy for vault-aliased payments.
             card_number=payment_methods_pb2.SecretString(value="4111111111111111"),  # Card Identification.
@@ -257,11 +270,11 @@ def _build_proxy_setup_recurring_request():
             card_holder_name=payment_methods_pb2.SecretString(value="John Doe"),  # Cardholder Information.
             card_network=payment_methods_pb2.CardNetwork.Value("VISA"),
         ),
-        customer=payment_pb2.Customer(
-            email=payment_methods_pb2.SecretString(value="test@example.com"),  # Customer's email address.
+        customer=common_types_pb2.Customer(
+            email=payment_methods_pb2.SecretString(value="test@example.com"),
         ),
         address=payment_pb2.PaymentAddress(
-            billing_address=payment_pb2.Address(),
+            billing_address=common_types_pb2.Address(),
         ),
         customer_acceptance=payment_pb2.CustomerAcceptance(
             acceptance_type=payment_pb2.AcceptanceType.Value("OFFLINE"),  # Type of acceptance (e.g., online, offline).
@@ -278,9 +291,9 @@ def _build_recurring_charge_request():
                 connector_mandate_id="probe-mandate-123",
             ),
         ),
-        amount=payment_pb2.Money(  # Amount Information.
-            minor_amount=1000,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(  # Amount Information.
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
         payment_method=payment_methods_pb2.PaymentMethod(  # Optional payment Method Information (for network transaction flows).
             token=payment_methods_pb2.TokenPaymentMethodType(
@@ -305,9 +318,9 @@ def _build_refund_request(connector_transaction_id: str):
         merchant_refund_id="probe_refund_001",  # Identification.
         connector_transaction_id=connector_transaction_id,
         payment_amount=1000,  # Amount Information.
-        refund_amount=payment_pb2.Money(
-            minor_amount=1000,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        refund_amount=common_types_pb2.Money(
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
         reason="customer_request",  # Reason for the refund.
     )
@@ -328,9 +341,9 @@ def _build_reverse_request(connector_transaction_id: str):
 def _build_setup_recurring_request():
     return payment_pb2.PaymentServiceSetupRecurringRequest(
         merchant_recurring_payment_id="probe_mandate_001",  # Identification.
-        amount=payment_pb2.Money(  # Mandate Details.
-            minor_amount=0,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(  # Mandate Details.
+            minor_amount=0,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
         payment_method=payment_methods_pb2.PaymentMethod(
             card=payment_methods_pb2.CardDetails(
@@ -341,11 +354,11 @@ def _build_setup_recurring_request():
                 card_holder_name=payment_methods_pb2.SecretString(value="John Doe"),  # Cardholder Information.
             ),
         ),
-        customer=payment_pb2.Customer(
-            email=payment_methods_pb2.SecretString(value="test@example.com"),  # Customer's email address.
+        customer=common_types_pb2.Customer(
+            email=payment_methods_pb2.SecretString(value="test@example.com"),
         ),
         address=payment_pb2.PaymentAddress(  # Address Information.
-            billing_address=payment_pb2.Address(),
+            billing_address=common_types_pb2.Address(),
         ),
         auth_type=payment_pb2.AuthenticationType.Value("NO_THREE_DS"),  # Type of authentication to be used.
         enrolled_for_3ds=False,  # Indicates if the customer is enrolled for 3D Secure.
@@ -361,16 +374,16 @@ def _build_setup_recurring_request():
 def _build_token_authorize_request():
     return payment_pb2.PaymentServiceTokenAuthorizeRequest(
         merchant_transaction_id="probe_tokenized_txn_001",
-        amount=payment_pb2.Money(
-            minor_amount=1000,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
         connector_token=payment_methods_pb2.SecretString(value="pm_1AbcXyzStripeTestToken"),  # Connector-issued token. Replaces PaymentMethod entirely. Examples: Stripe pm_xxx, Adyen recurringDetailReference, Braintree nonce.
-        customer=payment_pb2.Customer(
-            email=payment_methods_pb2.SecretString(value="test@example.com"),  # Customer's email address.
+        customer=common_types_pb2.Customer(
+            email=payment_methods_pb2.SecretString(value="test@example.com"),
         ),
         address=payment_pb2.PaymentAddress(
-            billing_address=payment_pb2.Address(),
+            billing_address=common_types_pb2.Address(),
         ),
         capture_method=payment_pb2.CaptureMethod.Value("AUTOMATIC"),
         return_url="https://example.com/return",
@@ -381,9 +394,9 @@ def _build_void_request(connector_transaction_id: str):
         merchant_void_id="probe_void_001",  # Identification.
         connector_transaction_id=connector_transaction_id,
         cancellation_reason="requested_by_customer",  # Void Details.
-        amount=payment_pb2.Money(  # Amount Information.
-            minor_amount=1000,  # Amount in minor units (e.g., 1000 = $10.00).
-            currency=payment_pb2.Currency.Value("USD"),  # ISO 4217 currency code (e.g., "USD", "EUR").
+        amount=common_types_pb2.Money(  # Amount Information.
+            minor_amount=1000,
+            currency=common_types_pb2.Currency.Value("USD"),
         ),
     )
 async def process_checkout_autocapture(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
@@ -524,6 +537,15 @@ async def process_capture(merchant_transaction_id: str, config: sdk_config_pb2.C
     capture_response = await payment_client.capture(_build_capture_request("probe_connector_txn_001"))
 
     return {"status": capture_response.status}
+
+
+async def process_create_client_authentication_token(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
+    """Flow: MerchantAuthenticationService.CreateClientAuthenticationToken"""
+    merchantauthentication_client = MerchantAuthenticationClient(config)
+
+    create_response = await merchantauthentication_client.create_client_authentication_token(_build_create_client_authentication_token_request())
+
+    return {"session_data": create_response.session_data}
 
 
 async def process_get(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):

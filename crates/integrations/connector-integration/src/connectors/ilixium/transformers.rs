@@ -14,6 +14,7 @@ use domain_types::{
         ResponseId,
     },
     errors,
+    payment_address::{AddressDetails, StateDetails},
     payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, RawCardNumber},
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
@@ -685,7 +686,10 @@ pub(super) fn build_ilixium_payments_request<T: PaymentMethodDataTypes + std::fm
             address: IlixiumAddress {
                 address_line1: common.get_optional_billing_line1(),
                 city: common.get_optional_billing_city(),
-                province: common.get_optional_billing_state(),
+                province: common
+                    .get_billing_address()
+                    .ok()
+                    .and_then(to_iso_3166_2_province),
                 postcode: common.get_optional_billing_zip(),
                 country,
             },
@@ -729,7 +733,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = item
             .connector
             .amount_converter
-            .convert(request.amount.amount, request.currency)
+            .convert(&request.money)
             .change_context(errors::IntegrationError::AmountConversionFailed {
                 context: errors::IntegrationErrorContext {
                     suggested_action: None,
@@ -737,7 +741,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     additional_context: Some(format!(
                         "Failed to convert minor_amount {} {} into Ilixium's \
                          transaction.amount (minor units, digits only, sent as a JSON string).",
-                        request.amount.amount.get_amount_as_i64(),
+                        request.money.amount().get_amount_as_i64(),
                         request.currency
                     )),
                 },
@@ -830,7 +834,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = item
             .connector
             .amount_converter
-            .convert(request.amount.amount, currency)
+            .convert(&request.money)
             .change_context(errors::IntegrationError::AmountConversionFailed {
                 context: errors::IntegrationErrorContext {
                     suggested_action: None,
@@ -838,7 +842,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     additional_context: Some(format!(
                         "Failed to convert amount {} {} into Ilixium's transaction.amount \
                          (minor units, digits only, sent as a JSON string).",
-                        request.amount.amount.get_amount_as_i64(),
+                        request.money.amount().get_amount_as_i64(),
                         currency
                     )),
                 },
@@ -1048,7 +1052,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = item
             .connector
             .amount_converter
-            .convert(request.amount_to_capture.amount, request.currency)
+            .convert(&request.capture_money)
             .change_context(errors::IntegrationError::AmountConversionFailed {
                 context: errors::IntegrationErrorContext {
                     suggested_action: None,
@@ -1056,7 +1060,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     additional_context: Some(format!(
                         "Failed to convert minor_amount_to_capture {} {} into Ilixium's \
                          transaction.amount (minor units, digits only, sent as a JSON string).",
-                        request.amount_to_capture.amount.get_amount_as_i64(),
+                        request.capture_money.amount().get_amount_as_i64(),
                         request.currency
                     )),
                 },
@@ -1176,7 +1180,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         };
 
         let minor_amount = request
-            .amount
+            .money
             .as_ref()
             .ok_or_else(|| missing("amount", "amount"))?;
         let currency = request
@@ -1186,7 +1190,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = item
             .connector
             .amount_converter
-            .convert(minor_amount.amount, currency)
+            .convert(minor_amount)
             .change_context(errors::IntegrationError::AmountConversionFailed {
                 context: errors::IntegrationErrorContext {
                     suggested_action: None,
@@ -1194,7 +1198,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     additional_context: Some(format!(
                         "Failed to convert void amount {} {} into Ilixium's \
                          transaction.amount (minor units, digits only, sent as a JSON string).",
-                        minor_amount.amount.get_amount_as_i64(),
+                        minor_amount.amount().get_amount_as_i64(),
                         currency
                     )),
                 },
@@ -1401,7 +1405,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = item
             .connector
             .amount_converter
-            .convert(request.refund_amount.amount, request.currency)
+            .convert(&request.refund_money)
             .change_context(errors::IntegrationError::AmountConversionFailed {
                 context: errors::IntegrationErrorContext {
                     suggested_action: None,
@@ -1409,7 +1413,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     additional_context: Some(format!(
                         "Failed to convert minor_refund_amount {} {} into Ilixium's \
                          transaction.amount (minor units, digits only, sent as a JSON string).",
-                        request.refund_amount.amount.get_amount_as_i64(),
+                        request.refund_money.amount().get_amount_as_i64(),
                         request.currency
                     )),
                 },
@@ -1889,14 +1893,11 @@ fn build_capture_error_response(
     http_code: u16,
 ) -> ErrorResponse {
     let mut error = build_error_response(response, status, http_code);
-    let hints: Vec<String> = response
-        .reason_codes()
-        .iter()
-        .filter_map(|code| capture_failure_hint(code).map(|hint| format!("{code}: {hint}")))
-        .collect();
-    if !hints.is_empty() {
-        error.reason = Some(hints.join("; "));
-    }
+    error.reason = Some(reason_with_hints(
+        &error.message,
+        &response.reason_codes(),
+        capture_failure_hint,
+    ));
     error
 }
 
@@ -1949,14 +1950,11 @@ fn build_void_error_response(
     http_code: u16,
 ) -> ErrorResponse {
     let mut error = build_error_response(response, status, http_code);
-    let hints: Vec<String> = response
-        .reason_codes()
-        .iter()
-        .filter_map(|code| reversal_failure_hint(code).map(|hint| format!("{code}: {hint}")))
-        .collect();
-    if !hints.is_empty() {
-        error.reason = Some(hints.join("; "));
-    }
+    error.reason = Some(reason_with_hints(
+        &error.message,
+        &response.reason_codes(),
+        reversal_failure_hint,
+    ));
     error
 }
 
@@ -2036,35 +2034,21 @@ fn build_refund_error_response(
     http_code: u16,
 ) -> ErrorResponse {
     let reason_codes = response.reason_codes();
-    let attempt_message = response
-        .latest_attempt()
-        .and_then(|attempt| attempt.message.clone());
-    let message = response
-        .status
-        .message
-        .clone()
-        .or(attempt_message)
-        .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string());
-
-    let hints: Vec<String> = reason_codes
-        .iter()
-        .filter_map(|code| refund_failure_hint(code).map(|hint| format!("{code}: {hint}")))
-        .collect();
+    let (code, message) = error_code_and_message(
+        &response.status.code,
+        &reason_codes,
+        response.status.message.as_deref(),
+        response
+            .latest_attempt()
+            .and_then(|attempt| attempt.message.as_deref()),
+    );
+    let reason = reason_with_hints(&message, &reason_codes, refund_failure_hint);
 
     ErrorResponse {
         status_code: http_code,
-        code: reason_codes
-            .first()
-            .cloned()
-            .unwrap_or_else(|| format!("{:?}", response.status.code).to_uppercase()),
+        code,
         message,
-        reason: if !hints.is_empty() {
-            Some(hints.join("; "))
-        } else if reason_codes.is_empty() {
-            response.status.message.clone()
-        } else {
-            Some(reason_codes.join(", "))
-        },
+        reason: Some(reason),
         attempt_status: Some(domain_types::router_data::FlowStatus::Refund(status)),
         connector_transaction_id: response.gateway_ref(),
         network_decline_code: None,
@@ -2212,34 +2196,80 @@ fn build_three_ds_redirect_form(
     })
 }
 
+/// The `(error_code, error_message)` every Ilixium error builder reports.
+///
+/// `code` is the first `status.reasons.reason` entry — the actual Ilixium failure code, e.g.
+/// `136` "Invalid format province" — falling back to the envelope `status.code` when the platform
+/// sends no reasons at all. Generic over the code type because [`IlixiumStatus`] and
+/// [`IlixiumHistoryStatus`] differ in nothing this needs beyond `Debug`.
+///
+/// `message` prefers `status.message`, then the latest payment attempt's message: the `/direct/*`
+/// envelopes carry the ISO-8583-formatted wording there, while a `/history/operations` entry has
+/// no `paymentAttempt` at all, so those callers pass `None`.
+///
+/// Callers put the returned message in **both** [`ErrorResponse::message`] and
+/// [`ErrorResponse::reason`] — they land in separate hyperswitch columns, and echoing the numeric
+/// code into `error_reason`, as this connector used to (storing `error_reason = "136"` beside
+/// `error_code = "136"`), tells the merchant nothing the code had not already said.
+pub(super) fn error_code_and_message(
+    status_code: &impl std::fmt::Debug,
+    reason_codes: &[String],
+    status_message: Option<&str>,
+    attempt_message: Option<&str>,
+) -> (String, String) {
+    let code = reason_codes
+        .first()
+        .cloned()
+        .unwrap_or_else(|| format!("{status_code:?}").to_uppercase());
+    let message = status_message
+        .or(attempt_message)
+        .map(str::to_owned)
+        .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string());
+    (code, message)
+}
+
+/// `message` with any documented hints for `reason_codes` appended — the prose for
+/// [`ErrorResponse::reason`].
+///
+/// Ilixium's `status.message` on a rejected operation is generic ("Validation failed",
+/// "Operation rejected") and the actionable detail is the numeric code, which each flow's hint
+/// table spells out. The connector message always comes first, so `error_reason` is never less
+/// informative than `error_message`.
+fn reason_with_hints(
+    message: &str,
+    reason_codes: &[String],
+    hint: fn(&str) -> Option<&'static str>,
+) -> String {
+    let hints = reason_codes
+        .iter()
+        .filter_map(|code| hint(code).map(|text| format!("{code}: {text}")))
+        .collect::<Vec<_>>();
+    if hints.is_empty() {
+        message.to_owned()
+    } else {
+        format!("{message}; {}", hints.join("; "))
+    }
+}
+
 fn build_error_response(
     response: &IlixiumPaymentResponse,
     status: AttemptStatus,
     http_code: u16,
 ) -> ErrorResponse {
-    let reason_codes = response.reason_codes();
-    let attempt_message = response
-        .latest_attempt()
-        .and_then(|attempt| attempt.message.clone());
-    let message = response
-        .status
-        .message
-        .clone()
-        .or(attempt_message)
-        .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string());
+    let (code, message) = error_code_and_message(
+        &response.status.code,
+        &response.reason_codes(),
+        response.status.message.as_deref(),
+        response
+            .latest_attempt()
+            .and_then(|attempt| attempt.message.as_deref()),
+    );
 
     ErrorResponse {
         status_code: http_code,
-        code: reason_codes
-            .first()
-            .cloned()
-            .unwrap_or_else(|| format!("{:?}", response.status.code).to_uppercase()),
-        message,
-        reason: if reason_codes.is_empty() {
-            response.status.message.clone()
-        } else {
-            Some(reason_codes.join(", "))
-        },
+        code,
+        message: message.clone(),
+        reason: Some(message),
         attempt_status: Some(domain_types::router_data::FlowStatus::Payment(status)),
         connector_transaction_id: response.gateway_ref(),
         network_decline_code: None,
@@ -2947,23 +2977,67 @@ impl IlixiumHistoryResponse {
     /// recent `entryDate` is the current truth. Entries whose `entryDate` is missing or
     /// unparsable sort below every dated entry (`None < Some` for `Option<OffsetDateTime>`), and
     /// ties are broken by document order so that a later duplicate still wins.
+    ///
+    /// **Except a rejected follow-up.** A `CAPTURE` or `REVERSAL` that Ilixium refuses (for
+    /// example a second capture, answered `112` "Transaction already captured") is also appended
+    /// as its own newer entry, but it changes nothing about the payment. When the latest entry is
+    /// such a failed `CAPTURE`/`REVERSAL` and an earlier `SUCCESS` `CAPTURE`/`AUTH_CAP`/`REVERSAL`
+    /// exists, the newest of those successes is returned instead.
     pub fn latest_payment_operation(&self, merchant_ref: &str) -> Option<&IlixiumHistoryOperation> {
-        self.operation
-            .iter()
-            .enumerate()
-            .filter(|(_, operation)| {
+        let candidates = || {
+            self.operation.iter().filter(|operation| {
                 operation.merchant_ref() == Some(merchant_ref)
                     && operation
                         .operation_type
                         .is_some_and(is_payment_lifecycle_operation)
             })
-            .max_by(|(left_index, left), (right_index, right)| {
-                left.entry_instant()
-                    .cmp(&right.entry_instant())
-                    .then_with(|| left_index.cmp(right_index))
-            })
-            .map(|(_, operation)| operation)
+        };
+        let is_follow_up = |operation: &IlixiumHistoryOperation| {
+            matches!(
+                operation.operation_type,
+                Some(IlixiumOperationType::Capture | IlixiumOperationType::Reversal)
+            )
+        };
+
+        let latest = newest_history_entry(candidates())?;
+        let latest_failed = latest.status.as_ref().is_some_and(|status| {
+            matches!(
+                status.code,
+                IlixiumHistoryStatusCode::Declined
+                    | IlixiumHistoryStatusCode::Rejected
+                    | IlixiumHistoryStatusCode::Error
+                    | IlixiumHistoryStatusCode::Exception
+                    | IlixiumHistoryStatusCode::ValidationErrors
+            )
+        });
+        if !(latest_failed && is_follow_up(latest)) {
+            return Some(latest);
+        }
+        newest_history_entry(candidates().filter(|operation| {
+            (is_follow_up(operation)
+                || operation.operation_type == Some(IlixiumOperationType::AuthCap))
+                && operation
+                    .status
+                    .as_ref()
+                    .is_some_and(|status| status.code == IlixiumHistoryStatusCode::Success)
+        }))
+        .or(Some(latest))
     }
+}
+
+/// The entry with the latest `entryDate`, ties broken by document order (see
+/// [`IlixiumHistoryResponse::latest_payment_operation`]).
+fn newest_history_entry<'a>(
+    operations: impl Iterator<Item = &'a IlixiumHistoryOperation>,
+) -> Option<&'a IlixiumHistoryOperation> {
+    operations
+        .enumerate()
+        .max_by(|(left_index, left), (right_index, right)| {
+            left.entry_instant()
+                .cmp(&right.entry_instant())
+                .then_with(|| left_index.cmp(right_index))
+        })
+        .map(|(_, operation)| operation)
 }
 
 /// Maps one history `operation[]` entry onto a UCS attempt status.
@@ -3050,18 +3124,20 @@ fn build_history_query_error(
         .iter()
         .filter_map(|code| history_query_failure_hint(code).map(|hint| format!("{code}: {hint}")))
         .collect();
+    let (code, message) = error_code_and_message(
+        &response.status.code,
+        &reason_codes,
+        response.status.message.as_deref(),
+        None,
+    );
 
     ErrorResponse {
         status_code: http_code,
-        code: reason_codes
-            .first()
-            .cloned()
-            .unwrap_or_else(|| format!("{:?}", response.status.code).to_uppercase()),
-        message: response
-            .status
-            .message
-            .clone()
-            .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
+        code,
+        message,
+        // Unlike every other builder, `reason` here does not echo the connector message: it
+        // explains that the *query* failed and the stored status is therefore unchanged, which
+        // is more use to a merchant than the generic envelope wording.
         reason: Some(if hints.is_empty() {
             format!(
                 "POST /history/operations answered {:?}; the payment's status could not be read \
@@ -3141,22 +3217,20 @@ fn build_history_operation_error(
     gateway_ref: Option<String>,
     http_code: u16,
 ) -> ErrorResponse {
-    let reason_codes = status.reason_codes();
+    // A `/history/operations` entry carries no `paymentAttempt`, so there is no attempt-level
+    // message to fall back to here.
+    let (code, message) = error_code_and_message(
+        &status.code,
+        &status.reason_codes(),
+        status.message.as_deref(),
+        None,
+    );
+
     ErrorResponse {
         status_code: http_code,
-        code: reason_codes
-            .first()
-            .cloned()
-            .unwrap_or_else(|| format!("{:?}", status.code).to_uppercase()),
-        message: status
-            .message
-            .clone()
-            .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
-        reason: if reason_codes.is_empty() {
-            status.message.clone()
-        } else {
-            Some(reason_codes.join(", "))
-        },
+        code,
+        message: message.clone(),
+        reason: Some(message),
         attempt_status: Some(domain_types::router_data::FlowStatus::Payment(
             attempt_status,
         )),
@@ -3530,18 +3604,20 @@ fn build_refund_history_query_error(
         .iter()
         .filter_map(|code| history_query_failure_hint(code).map(|hint| format!("{code}: {hint}")))
         .collect();
+    let (code, message) = error_code_and_message(
+        &response.status.code,
+        &reason_codes,
+        response.status.message.as_deref(),
+        None,
+    );
 
     ErrorResponse {
         status_code: http_code,
-        code: reason_codes
-            .first()
-            .cloned()
-            .unwrap_or_else(|| format!("{:?}", response.status.code).to_uppercase()),
-        message: response
-            .status
-            .message
-            .clone()
-            .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
+        code,
+        message,
+        // Unlike every other builder, `reason` here does not echo the connector message: it
+        // explains that the *query* failed and the stored status is therefore unchanged, which
+        // is more use to a merchant than the generic envelope wording.
         reason: Some(if hints.is_empty() {
             format!(
                 "POST /history/operations answered {:?}; the refund's status could not be read \
@@ -3625,28 +3701,15 @@ fn build_refund_history_operation_error(
     http_code: u16,
 ) -> ErrorResponse {
     let reason_codes = status.reason_codes();
-    let hints: Vec<String> = reason_codes
-        .iter()
-        .filter_map(|code| refund_failure_hint(code).map(|hint| format!("{code}: {hint}")))
-        .collect();
+    let (code, message) =
+        error_code_and_message(&status.code, &reason_codes, status.message.as_deref(), None);
+    let reason = reason_with_hints(&message, &reason_codes, refund_failure_hint);
 
     ErrorResponse {
         status_code: http_code,
-        code: reason_codes
-            .first()
-            .cloned()
-            .unwrap_or_else(|| format!("{:?}", status.code).to_uppercase()),
-        message: status
-            .message
-            .clone()
-            .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
-        reason: if !hints.is_empty() {
-            Some(hints.join("; "))
-        } else if reason_codes.is_empty() {
-            status.message.clone()
-        } else {
-            Some(reason_codes.join(", "))
-        },
+        code,
+        message,
+        reason: Some(reason),
         attempt_status: Some(domain_types::router_data::FlowStatus::Refund(refund_status)),
         connector_transaction_id: gateway_ref,
         network_decline_code: None,
@@ -3735,7 +3798,7 @@ impl TryFrom<crate::types::ResponseRouterData<IlixiumRefundHistoryResponse, Self
         let refund_amount = request
             .refund_money
             .as_ref()
-            .map(|money| money.amount.get_amount_as_i64());
+            .map(|money| money.amount().get_amount_as_i64());
 
         let Some(matched) = response.match_refund_operation(
             &merchant_ref,
@@ -3820,5 +3883,44 @@ impl TryFrom<crate::types::ResponseRouterData<IlixiumRefundHistoryResponse, Self
             },
             ..item.router_data
         })
+    }
+}
+
+/// Ilixium's manual specifies `province` as a full ISO 3166-2 code (`CA-MB`) and rejects anything
+/// it cannot read as a subdivision of `country` with `136` "Invalid format province" — including
+/// an *absent* `province`, so a value that cannot be mapped is still sent rather than dropped,
+/// leaving the rejection to describe what the merchant actually supplied.
+///
+/// A leading `<country>-` is stripped first, so `CA-MB`, `ca-mb`, `MB`, `Manitoba` and
+/// `CA-Manitoba` all become `CA-MB`. The remainder goes through `to_state_code_as_optional`
+/// (2-char codes pass through; full names are mapped for the 42 countries it knows, including
+/// the accented "Québec"). A 1–3 char alphanumeric result is an ISO 3166-2 subdivision code and
+/// gets the country prefix; anything else is sent as the merchant supplied it.
+fn to_iso_3166_2_province(billing: &AddressDetails) -> Option<Secret<String>> {
+    let raw = billing.state.as_ref()?.code_or_name()?.peek().trim();
+    let Some(country) = billing.country else {
+        return Some(Secret::new(raw.to_string()));
+    };
+    let prefix = format!("{country:?}-");
+    let local = raw
+        .get(..prefix.len())
+        .filter(|head| head.eq_ignore_ascii_case(&prefix))
+        .and_then(|_| raw.get(prefix.len()..))
+        .unwrap_or(raw);
+    let code = AddressDetails {
+        state: Some(StateDetails::from_name(Secret::new(local.to_string()))),
+        ..billing.clone()
+    }
+    .to_state_code_as_optional()
+    .ok()
+    .flatten()?;
+    let code = code.peek().trim();
+    if (1..=3).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphanumeric()) {
+        Some(Secret::new(format!(
+            "{country:?}-{}",
+            code.to_ascii_uppercase()
+        )))
+    } else {
+        Some(Secret::new(raw.to_string()))
     }
 }

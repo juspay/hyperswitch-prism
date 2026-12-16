@@ -365,6 +365,8 @@ pub enum FlowName {
     DefendDispute,
     Dsync,
     IncomingWebhook,
+    IncomingWebhookParse,
+    IncomingWebhookHandle,
     VerifyRedirectResponse,
     SetupMandate,
     RepeatPayment,
@@ -372,6 +374,8 @@ pub enum FlowName {
     ServerSessionAuthenticationToken,
     ServerAuthenticationToken,
     SurchargeCalculate,
+    SurchargeRefundInit,
+    SurchargeRefundComplete,
     CreateConnectorCustomer,
     GetConnectorCustomer,
     PaymentMethodToken,
@@ -395,6 +399,7 @@ pub enum FlowName {
     Recharge,
     CreatePaymentMethod,
     GetPaymentMethod,
+    GetPaymentMethodAccountDetails,
     RefreshPaymentMethod,
     PreRiskCheck,
     PostRiskCheck,
@@ -417,6 +422,8 @@ impl FlowName {
             Self::DefendDispute => "DefendDispute",
             Self::Dsync => "Dsync",
             Self::IncomingWebhook => "IncomingWebhook",
+            Self::IncomingWebhookParse => "IncomingWebhookParse",
+            Self::IncomingWebhookHandle => "IncomingWebhookHandle",
             Self::VerifyRedirectResponse => "VerifyRedirectResponse",
             Self::SetupMandate => "SetupMandate",
             Self::RepeatPayment => "RepeatPayment",
@@ -442,10 +449,13 @@ impl FlowName {
             Self::PayoutEligibility => "PayoutEligibility",
             Self::MandateRevoke => "MandateRevoke",
             Self::SurchargeCalculate => "SurchargeCalculate",
+            Self::SurchargeRefundInit => "SurchargeRefundInit",
+            Self::SurchargeRefundComplete => "SurchargeRefundComplete",
             Self::NotifyConnector => "NotifyConnector",
             Self::Recharge => "Recharge",
             Self::CreatePaymentMethod => "CreatePaymentMethod",
             Self::GetPaymentMethod => "GetPaymentMethod",
+            Self::GetPaymentMethodAccountDetails => "GetPaymentMethodAccountDetails",
             Self::RefreshPaymentMethod => "RefreshPaymentMethod",
             Self::PreRiskCheck => "PreRiskCheck",
             Self::PostRiskCheck => "PostRiskCheck",
@@ -657,14 +667,31 @@ pub fn apply_log_fields(
         .then(|| log_utils::Storage::with_current_span(|storage| storage.values().clone()))
         .flatten();
 
+    // `time` is added by the JSON formatter after transformations run, so it is not
+    // available in span storage. Expose it as a virtual source for mappings such as
+    // `timestamp = { source = "time" }` on golden log lines.
+    let implicit_time = compiled
+        .rules
+        .iter()
+        .any(|rule| matches!(&rule.entry, CompiledFieldEntry::Source(field) if field == "time"))
+        .then(|| {
+            time::OffsetDateTime::now_utc()
+                .format(&time::format_description::well_known::Iso8601::DEFAULT)
+                .ok()
+                .map(serde_json::Value::String)
+        })
+        .flatten();
+
     for rule in &compiled.rules {
         let resolved_value = match &rule.entry {
             CompiledFieldEntry::Value(v) => v.clone(),
             CompiledFieldEntry::Source(field) => {
-                match snapshot
+                let stored_value = snapshot
                     .as_ref()
                     .and_then(|s| s.get(field.as_str()))
-                    .cloned()
+                    .cloned();
+                match stored_value
+                    .or_else(|| (field == "time").then(|| implicit_time.clone()).flatten())
                 {
                     Some(v) => v,
                     None => continue, // source field not present in span, skip
@@ -1178,6 +1205,30 @@ mod runtime_metadata_tests {
 
     use super::{Event, EventStage, ExecutionMode, FlowName, RuntimeMetadata};
     use crate::lineage;
+
+    #[test]
+    fn webhook_stage_flow_names_are_distinct() {
+        assert_eq!(
+            FlowName::IncomingWebhookParse.as_str(),
+            "IncomingWebhookParse"
+        );
+        assert_eq!(
+            FlowName::IncomingWebhookHandle.as_str(),
+            "IncomingWebhookHandle"
+        );
+        assert_ne!(
+            FlowName::IncomingWebhookParse,
+            FlowName::IncomingWebhookHandle
+        );
+        assert_eq!(
+            FlowName::IncomingWebhookParse.to_string(),
+            "incoming_webhook_parse"
+        );
+        assert_eq!(
+            FlowName::IncomingWebhookHandle.to_string(),
+            "incoming_webhook_handle"
+        );
+    }
 
     /// Build a minimal event carrying the given runtime metadata (no connector I/O fields set).
     fn sample_event(runtime_metadata: RuntimeMetadata) -> Event {

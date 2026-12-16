@@ -12,7 +12,15 @@
 //!
 //! If a connector needs a real implementation, add it in the connector's own file.
 
-use crate::connectors::*;
+use domain_types::{
+    connector_flow::GetPaymentMethodAccountDetails,
+    connector_types::{
+        GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
+    },
+};
+use interfaces::connector_types::GetPaymentMethodAccountDetailsV2;
+
+use crate::{authenticator_connectors::Netcetera, connectors::*, payout_connectors::EronPayouts};
 use common_utils::{request::Request, CustomResult};
 use domain_types::{
     connector_flow::{
@@ -200,6 +208,7 @@ default_impl_verify_webhook_source_v2!(
         Imerchantsolutions,
         Noon,
         Novalnet,
+        Payhound,
         Payload,
         Phonepe,
         Ppro,
@@ -305,10 +314,18 @@ default_impl_verify_webhook_source_v2!(
         GlobalpaymentsHeartland,
         Worldpayraft,
         Travelhub,
-        D24,
+        Eron,
+        EronPayouts,
+        Revpay,
+        Betterpayment,
+        Reddot,
+        Ecommpay,
+        Kgp,
+        Ipay,
     ],
 );
 // PayPal has its own implementation in paypal.rs
+// FIRE has its own implementation in connectors/fire.rs (JWKS + RS256 JWT).
 
 // ============================================================================
 // RechargeV2 default impls
@@ -382,6 +399,12 @@ macro_rules! default_impl_recharge_v2 {
 }
 
 default_impl_recharge_v2!(
+    Fire,
+    Ipay,
+    Revpay,
+    Betterpayment,
+    Ecommpay,
+    Kgp,
     Citigate,
     JpmorganOrbital,
     Paynearme,
@@ -454,6 +477,7 @@ default_impl_recharge_v2!(
     Nuvei,
     Paybox,
     Payconex,
+    Payhound,
     Payload,
     Payme,
     Paypal,
@@ -491,12 +515,14 @@ default_impl_recharge_v2!(
     Worldpay,
     Worldpayvantiv,
     Worldpayraft,
-    D24,
+    Eron,
+    EronPayouts,
     Worldpayxml,
     Xendit,
     Zift,
     Travelhub,
-    Payhere
+    Payhere,
+    Reddot,
 );
 
 // ============================================================================
@@ -614,14 +640,63 @@ macro_rules! default_impl_get_payment_method_v2_single {
 }
 
 #[macro_export]
+macro_rules! default_impl_get_payment_method_account_details_v2_single {
+    ($connector:ident) => {
+        impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + serde::Serialize>
+            GetPaymentMethodAccountDetailsV2 for $connector<T>
+        {
+        }
+
+        impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + serde::Serialize>
+            ConnectorIntegrationV2<
+                GetPaymentMethodAccountDetails,
+                PaymentFlowData,
+                GetPaymentMethodAccountDetailsData,
+                GetPaymentMethodAccountDetailsResponseData,
+            > for $connector<T>
+        {
+            fn get_url(
+                &self,
+                _req: &RouterDataV2<
+                    GetPaymentMethodAccountDetails,
+                    PaymentFlowData,
+                    GetPaymentMethodAccountDetailsData,
+                    GetPaymentMethodAccountDetailsResponseData,
+                >,
+            ) -> CustomResult<String, IntegrationError> {
+                Err(::domain_types::errors::IntegrationError::connector_flow_not_implemented(
+                    ::interfaces::api::ConnectorCommon::id(self),
+                    "get_payment_method_account_details",
+                    ::domain_types::errors::IntegrationErrorContext::default(),
+                )
+                .into())
+            }
+        }
+    };
+}
+
+#[macro_export]
 macro_rules! default_impl_get_payment_method_v2 {
     ( $( $connector:ident ),* $(,)? ) => {
         $( $crate::default_impl_get_payment_method_v2_single!($connector); )*
     };
 }
 
+#[macro_export]
+macro_rules! default_impl_get_payment_method_account_details_v2 {
+    ( $( $connector:ident ),* $(,)? ) => {
+        $( $crate::default_impl_get_payment_method_account_details_v2_single!($connector); )*
+    };
+}
+
 // Same connector universe as default_impl_recharge_v2! above.
 default_impl_create_payment_method_v2!(
+    Fire,
+    Ipay,
+    Revpay,
+    Betterpayment,
+    Ecommpay,
+    Kgp,
     Citigate,
     JpmorganOrbital,
     Paynearme,
@@ -694,6 +769,7 @@ default_impl_create_payment_method_v2!(
     Nuvei,
     Paybox,
     Payconex,
+    Payhound,
     Payload,
     Payme,
     Paypal,
@@ -731,15 +807,23 @@ default_impl_create_payment_method_v2!(
     Worldpay,
     Worldpayvantiv,
     Worldpayraft,
-    D24,
+    Eron,
+    EronPayouts,
     Worldpayxml,
     Xendit,
     Zift,
     Travelhub,
-    Payhere
+    Payhere,
+    Reddot,
 );
 
 default_impl_get_payment_method_v2!(
+    Fire,
+    Ipay,
+    Revpay,
+    Betterpayment,
+    Ecommpay,
+    Kgp,
     Citigate,
     JpmorganOrbital,
     Paynearme,
@@ -812,6 +896,7 @@ default_impl_get_payment_method_v2!(
     Nuvei,
     Paybox,
     Payconex,
+    Payhound,
     Payload,
     Payme,
     Paypal,
@@ -849,12 +934,142 @@ default_impl_get_payment_method_v2!(
     Worldpay,
     Worldpayvantiv,
     Worldpayraft,
-    D24,
+    Eron,
+    EronPayouts,
     Worldpayxml,
     Xendit,
     Zift,
     Travelhub,
-    Payhere
+    Payhere,
+    Reddot,
+);
+default_impl_get_payment_method_account_details_v2!(
+    Fire,
+    Ipay,
+    Qwikcilver,
+    Maya,
+    Revpay,
+    Betterpayment,
+    Ecommpay,
+    Citigate,
+    JpmorganOrbital,
+    Paynearme,
+    Saferpay,
+    Paydotcom,
+    Boost,
+    Ilixium,
+    ElavonPg,
+    GlobalpaymentsRealex,
+    GlobalpaymentsHeartland,
+    Tesouro,
+    AbsaSanlam,
+    Aci,
+    Adyen,
+    Airwallex,
+    Authipay,
+    Authorizedotnet,
+    Axisbank,
+    Bambora,
+    Bamboraapac,
+    Bankofamerica,
+    Barclaycard,
+    Billwerk,
+    Bluesnap,
+    Braintree,
+    Calida,
+    Cashfree,
+    Cashtocode,
+    Celero,
+    Checkout,
+    Cryptopay,
+    Cybersource,
+    Datatrans,
+    Dlocal,
+    Easebuzz,
+    Elavon,
+    Finix,
+    Fiserv,
+    Fiservcommercehub,
+    Fiservemea,
+    Fiuu,
+    Flywire,
+    Forte,
+    Getnet,
+    Gigadat,
+    Givepayments,
+    Globalpay,
+    Helcim,
+    Hipay,
+    Hyperpg,
+    Iatapay,
+    Imerchantsolutions,
+    Itaubank,
+    Jpmorgan,
+    Juspay,
+    Kgp,
+    Glomopay,
+    Loonio,
+    Mifinity,
+    Mollie,
+    Moneris,
+    Etisalat,
+    Merchante,
+    Multisafepay,
+    Netcetera,
+    Nexinets,
+    Nexixpay,
+    Nmi,
+    Noon,
+    Novalnet,
+    Nuvei,
+    Paybox,
+    Payconex,
+    Payhound,
+    Payload,
+    Payme,
+    Paypal,
+    Paysafe,
+    Paytm,
+    Payu,
+    Peachpayments,
+    Phonepe,
+    PinelabsOnline,
+    Placetopay,
+    Powertranz,
+    Ppro,
+    Rapyd,
+    Razorpay,
+    RazorpayV2,
+    Redsys,
+    Revolut,
+    Revolv3,
+    Shift4,
+    Silverflow,
+    Stax,
+    Stripe,
+    Tamara,
+    Hyperswitch,
+    Affirm,
+    Truelayer,
+    Trustly,
+    Trustpay,
+    Trustpayments,
+    Tsys,
+    TsysTransit,
+    TwocTwopPaco,
+    Volt,
+    Wellsfargo,
+    Worldpay,
+    Worldpayvantiv,
+    Worldpayraft,
+    Eron,
+    EronPayouts,
+    Worldpayxml,
+    Xendit,
+    Zift,
+    Travelhub,
+    Payhere,
+    Reddot,
 );
 
 default_impl_payment_method_eligibility_v2!(
@@ -880,6 +1095,7 @@ default_impl_payment_method_eligibility_v2!(
         Imerchantsolutions,
         Noon,
         Novalnet,
+        Payhound,
         Payload,
         Phonepe,
         Ppro,
@@ -959,7 +1175,8 @@ default_impl_payment_method_eligibility_v2!(
         Wellsfargo,
         Worldpay,
         Worldpayraft,
-        D24,
+        Eron,
+        EronPayouts,
         Worldpayxml,
         Xendit,
         Zift,
@@ -971,6 +1188,13 @@ default_impl_payment_method_eligibility_v2!(
         Affirm,
         Maya,
         Travelhub,
+        Revpay,
+        Betterpayment,
+        Reddot,
+        Ecommpay,
+        Fire,
+        Kgp,
+        Ipay,
     ],
 );
 
@@ -1038,6 +1262,12 @@ macro_rules! default_impl_refresh_payment_method_v2 {
 }
 
 default_impl_refresh_payment_method_v2!(
+    Fire,
+    Ipay,
+    Betterpayment,
+    Ecommpay,
+    Revpay,
+    Kgp,
     Citigate,
     JpmorganOrbital,
     Paynearme,
@@ -1111,6 +1341,7 @@ default_impl_refresh_payment_method_v2!(
     Nuvei,
     Paybox,
     Payconex,
+    Payhound,
     Payload,
     Payme,
     Paypal,
@@ -1148,10 +1379,12 @@ default_impl_refresh_payment_method_v2!(
     Worldpay,
     Worldpayvantiv,
     Worldpayraft,
-    D24,
+    Eron,
+    EronPayouts,
     Worldpayxml,
     Xendit,
     Zift,
     Travelhub,
-    Payhere
+    Payhere,
+    Reddot,
 );

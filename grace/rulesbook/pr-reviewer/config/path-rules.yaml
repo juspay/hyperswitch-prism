@@ -119,7 +119,7 @@ scenarios:
       - "crates/types-traits/domain_types/src/connector_types.rs"
       - "crates/types-traits/domain_types/src/types.rs"
       - "config/superposition.toml"
-      - "data/field_probe/manifest.json"
+      - "data/field_probe/"
     likely_owners:
       - "@juspay/hyperswitch-prism-connectors"
       - "@juspay/hyperswitch-prism-framework"
@@ -138,7 +138,7 @@ scenarios:
       - "crates/types-traits/domain_types/src/connector_flow.rs"
       - "crates/types-traits/interfaces/src/connector_types.rs"
       - "crates/integrations/connector-integration/src/types.rs"
-      - "crates/internal/ucs-connector-tests/src/global_suites/"
+      - "tests/regression/src/global_suites/"
     likely_owners:
       - "@juspay/hyperswitch-prism-connectors"
 
@@ -156,7 +156,7 @@ scenarios:
     must_read_companion_files:
       - "crates/types-traits/domain_types/src/payment_method_data.rs"
       - "crates/common/common_enums/src/enums.rs"
-      - "crates/internal/ucs-connector-tests/src/connector_specs/"
+      - "tests/regression/src/connector_specs/"
     likely_owners:
       - "@juspay/hyperswitch-prism-connectors"
       - "@juspay/hyperswitch-prism-framework"
@@ -274,7 +274,7 @@ scenarios:
     path_triggers:
       - "sdk/**"
       - "crates/ffi/ffi/**"
-      - "crates/internal/uniffi-bindgen/**"
+      - "sdk/codegen/uniffi-bindgen/**"
     diff_signals:
       - "generated flow files changed"
       - "ffi transformers changed"
@@ -292,8 +292,8 @@ scenarios:
     subagent_prompt: grace/rulesbook/pr-reviewer/subagents/tests-specs-docs.md
     description: Changes test harnesses, connector specs, docs, or generated docs.
     path_triggers:
-      - "crates/internal/ucs-connector-tests/**"
-      - "crates/internal/field-probe/**"
+      - "tests/regression/**"
+      - "tools/field-probe/**"
       - "data/field_probe/**"
       - "docs/**"
       - "docs-generated/**"
@@ -307,7 +307,7 @@ scenarios:
     must_read_companion_files:
       - "docs/rules/rules.md"
       - "docs-generated/test-suite/README.md"
-      - "crates/internal/ucs-connector-tests/src/harness/scenario_loader.rs"
+      - "tests/regression/src/harness/scenario_loader.rs"
       - "scripts/generators/docs/generate.py"
     likely_owners:
       - "@juspay/hyperswitch-prism-maintainers"

@@ -182,11 +182,17 @@ impl<T: PaymentMethodDataTypes> TryFrom<&MifinityPayoutRouterData<T>> for Mifini
             }
         };
 
-        let amount = convert_amount(
-            &StringMajorUnitForConnector,
-            req.request.amount,
-            req.request.destination_currency,
-        )?;
+        let amount = convert_amount(&StringMajorUnitForConnector, &{
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Temporary payout currency contract: mifinity-wallet-transfer; see PR #2642"
+            )]
+            let legacy_money = common_utils::types::Money::from_minor_unit(
+                req.request.money.amount(),
+                req.request.destination_currency,
+            );
+            legacy_money
+        })?;
 
         Ok(Self {
             source_account,
@@ -196,10 +202,11 @@ impl<T: PaymentMethodDataTypes> TryFrom<&MifinityPayoutRouterData<T>> for Mifini
                 currency: req.request.destination_currency,
             },
             description: resolve_description(req),
-            trace_id: req
-                .resource_common_data
-                .connector_request_reference_id
-                .clone(),
+            trace_id: crate::utils::get_payout_reference_id(
+                req.request.merchant_payout_id.as_deref(),
+                &req.resource_common_data.connector_request_reference_id,
+            )
+            .to_owned(),
         })
     }
 }
@@ -329,20 +336,27 @@ impl<T: PaymentMethodDataTypes> TryFrom<&MifinityPayoutRouterData<T>> for Mifini
             )
         })?;
 
-        let amount = convert_amount(
-            &StringMajorUnitForConnector,
-            req.request.amount,
-            req.request.destination_currency,
-        )?;
+        let amount = convert_amount(&StringMajorUnitForConnector, &{
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Temporary payout currency contract: mifinity-bank-transfer; see PR #2642"
+            )]
+            let legacy_money = common_utils::types::Money::from_minor_unit(
+                req.request.money.amount(),
+                req.request.destination_currency,
+            );
+            legacy_money
+        })?;
 
         let description = resolve_description(req);
 
         Ok(Self {
             source_account,
-            trace_id: req
-                .resource_common_data
-                .connector_request_reference_id
-                .clone(),
+            trace_id: crate::utils::get_payout_reference_id(
+                req.request.merchant_payout_id.as_deref(),
+                &req.resource_common_data.connector_request_reference_id,
+            )
+            .to_owned(),
             description: description.clone(),
             money: MifinityMoney {
                 amount,

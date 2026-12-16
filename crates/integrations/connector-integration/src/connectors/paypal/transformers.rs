@@ -8,18 +8,20 @@ use cards;
 use common_enums;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
+    pii::Email,
     types::{MinorUnit, StringMajorUnit},
     CustomResult, Method,
 };
 use domain_types::{
     connector_flow::{
-        Authorize, Capture, ClientAuthenticationToken, CreateOrder, PSync, PostAuthenticate,
-        RepeatPayment, VerifyWebhookSource,
+        Authorize, Capture, ClientAuthenticationToken, CreateOrder, IncrementalAuthorization,
+        PSync, PostAuthenticate, RepeatPayment, VerifyWebhookSource,
     },
     connector_types::{
         ClientAuthenticationTokenData, ClientAuthenticationTokenRequestData, MandateReference,
-        PaymentCreateOrderData, PaymentCreateOrderResponse, PaymentFlowData, PaymentsAuthorizeData,
-        PaymentsCaptureData, PaymentsPostAuthenticateData, PaymentsResponseData, PaymentsSyncData,
+        MandateReferenceId, PaymentCreateOrderData, PaymentCreateOrderResponse, PaymentFlowData,
+        PaymentsAuthorizeData, PaymentsCaptureData, PaymentsIncrementalAuthorizationData,
+        PaymentsPostAuthenticateData, PaymentsResponseData, PaymentsSyncData,
         PaypalClientAuthenticationResponse as PaypalClientAuthenticationResponseDomain,
         PaypalFlow as PaypalFlowDomain, PaypalTransactionInfo as PaypalTransactionInfoDomain,
         RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
@@ -137,10 +139,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let value = item
             .connector
             .amount_converter
-            .convert(
-                item.router_data.request.amount.amount,
-                item.router_data.request.currency,
-            )
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -152,13 +151,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .connector
             .amount_converter
             .convert(
-                item.router_data
+                &item
+                    .router_data
                     .request
-                    .shipping_cost
-                    .as_ref()
-                    .map(|money| money.amount)
-                    .unwrap_or(MinorUnit::zero()),
-                item.router_data.request.currency,
+                    .get_shipping_money()
+                    .clone()
+                    .unwrap_or_else(|| {
+                        common_utils::types::Money::zero(item.router_data.request.currency)
+                    }),
             )
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
@@ -210,10 +210,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let value = item
             .connector
             .amount_converter
-            .convert(
-                item.router_data.request.amount.amount,
-                item.router_data.request.currency,
-            )
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -221,13 +218,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .connector
             .amount_converter
             .convert(
-                item.router_data
+                &item
+                    .router_data
                     .request
-                    .shipping_cost
-                    .as_ref()
-                    .map(|money| money.amount)
-                    .unwrap_or(MinorUnit::zero()),
-                item.router_data.request.currency,
+                    .get_shipping_money()
+                    .clone()
+                    .unwrap_or_else(|| {
+                        common_utils::types::Money::zero(item.router_data.request.currency)
+                    }),
             )
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
@@ -310,10 +308,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let value = item
             .connector
             .amount_converter
-            .convert(
-                item.router_data.request.amount.amount,
-                item.router_data.request.currency,
-            )
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -363,10 +358,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let value = item
             .connector
             .amount_converter
-            .convert(
-                item.router_data.request.amount.amount,
-                item.router_data.request.currency,
-            )
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -534,6 +526,189 @@ pub struct CardRequestStruct<
     number: Option<RawCardNumber<T>>,
     security_code: Option<Secret<String>>,
     attributes: Option<CardRequestAttributes>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    network_token: Option<PaypalNetworkTokenRequest>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stored_credential: Option<PaypalCardStoredCredential>,
+}
+
+/// Orders v2 `card_stored_credential`. PayPal rejects ONE_TIME / FIRST with a MERCHANT
+/// initiator, and `previous_network_transaction_reference` with a CUSTOMER initiator.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaypalCardStoredCredential {
+    payment_initiator: PaypalPaymentInitiator,
+    payment_type: PaypalStoredPaymentType,
+    usage: PaypalStoredCredentialUsage,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous_network_transaction_reference: Option<PaypalPreviousNetworkTransactionReference>,
+}
+
+impl PaypalCardStoredCredential {
+    /// Customer-present charge on a card that was saved earlier.
+    fn customer_initiated_repeat() -> Self {
+        Self {
+            payment_initiator: PaypalPaymentInitiator::Customer,
+            payment_type: PaypalStoredPaymentType::OneTime,
+            usage: PaypalStoredCredentialUsage::Subsequent,
+            previous_network_transaction_reference: None,
+        }
+    }
+
+    /// Customer-present charge that saves the card for later merchant-initiated charges.
+    fn customer_initiated_first() -> Self {
+        Self {
+            payment_initiator: PaypalPaymentInitiator::Customer,
+            payment_type: PaypalStoredPaymentType::Unscheduled,
+            usage: PaypalStoredCredentialUsage::First,
+            previous_network_transaction_reference: None,
+        }
+    }
+
+    fn merchant_initiated(
+        mit_category: Option<common_enums::MitCategory>,
+        previous_network_transaction_reference: Option<PaypalPreviousNetworkTransactionReference>,
+    ) -> Self {
+        let payment_type = match mit_category {
+            Some(
+                common_enums::MitCategory::Recurring
+                | common_enums::MitCategory::Subscription
+                | common_enums::MitCategory::Installment,
+            ) => PaypalStoredPaymentType::Recurring,
+            Some(
+                common_enums::MitCategory::Unscheduled | common_enums::MitCategory::Resubmission,
+            )
+            | None => PaypalStoredPaymentType::Unscheduled,
+        };
+        Self {
+            payment_initiator: PaypalPaymentInitiator::Merchant,
+            payment_type,
+            usage: PaypalStoredCredentialUsage::Subsequent,
+            previous_network_transaction_reference,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaypalPaymentInitiator {
+    Customer,
+    Merchant,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaypalStoredPaymentType {
+    OneTime,
+    Recurring,
+    Unscheduled,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaypalStoredCredentialUsage {
+    First,
+    Subsequent,
+}
+
+/// PayPal requires `date` here for Mastercard (and documents it for Discover).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaypalPreviousNetworkTransactionReference {
+    id: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    network: Option<PaypalCardBrand>,
+}
+
+/// Length of the Banknet reference that starts a Mastercard trace id. The trace id is the
+/// Banknet reference followed by the MMDD settlement date.
+const MASTERCARD_BANKNET_REFERENCE_LEN: usize = 9;
+
+impl PaypalPreviousNetworkTransactionReference {
+    /// Splits a Mastercard trace id back into PayPal's `id` and `date`. Other NTIs are sent as is.
+    fn new(network_transaction_id: &str, network: Option<PaypalCardBrand>) -> Self {
+        let trace_id = network_transaction_id.trim();
+        let (id, date) = match trace_id.split_at_checked(MASTERCARD_BANKNET_REFERENCE_LEN) {
+            Some((reference, date))
+                if matches!(network, Some(PaypalCardBrand::Mastercard))
+                    && date.len() == 4
+                    && date.bytes().all(|byte| byte.is_ascii_digit()) =>
+            {
+                (reference, Some(date.to_owned()))
+            }
+            _ => (network_transaction_id, None),
+        };
+        Self {
+            id: Secret::new(id.to_owned()),
+            date,
+            network,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaypalCardBrand {
+    Visa,
+    Mastercard,
+    Discover,
+    Amex,
+    Jcb,
+    Diners,
+    Maestro,
+    ChinaUnionPay,
+    Rupay,
+    CarteBancaire,
+}
+
+impl PaypalCardBrand {
+    /// Prefer the network Hyperswitch sent; fall back to the BIN-derived issuer.
+    fn resolve(
+        network: Option<&common_enums::CardNetwork>,
+        issuer: Option<utils::CardIssuer>,
+    ) -> Option<Self> {
+        match network {
+            Some(common_enums::CardNetwork::Visa) => Some(Self::Visa),
+            Some(common_enums::CardNetwork::Mastercard) => Some(Self::Mastercard),
+            Some(common_enums::CardNetwork::Discover) => Some(Self::Discover),
+            Some(common_enums::CardNetwork::AmericanExpress) => Some(Self::Amex),
+            Some(common_enums::CardNetwork::JCB) => Some(Self::Jcb),
+            Some(common_enums::CardNetwork::DinersClub) => Some(Self::Diners),
+            Some(common_enums::CardNetwork::Maestro) => Some(Self::Maestro),
+            Some(common_enums::CardNetwork::UnionPay) => Some(Self::ChinaUnionPay),
+            Some(common_enums::CardNetwork::RuPay) => Some(Self::Rupay),
+            Some(common_enums::CardNetwork::CartesBancaires) => Some(Self::CarteBancaire),
+            Some(_) => None,
+            None => match issuer? {
+                utils::CardIssuer::Visa => Some(Self::Visa),
+                utils::CardIssuer::Master => Some(Self::Mastercard),
+                utils::CardIssuer::Discover => Some(Self::Discover),
+                utils::CardIssuer::AmericanExpress => Some(Self::Amex),
+                utils::CardIssuer::JCB => Some(Self::Jcb),
+                utils::CardIssuer::DinersClub | utils::CardIssuer::CarteBlanche => {
+                    Some(Self::Diners)
+                }
+                utils::CardIssuer::Maestro => Some(Self::Maestro),
+                utils::CardIssuer::UnionPay => Some(Self::ChinaUnionPay),
+                utils::CardIssuer::CartesBancaires => Some(Self::CarteBancaire),
+            },
+        }
+    }
+}
+
+/// Orders v2 `network_token_request`. The cryptogram is optional for recurring charges.
+#[derive(Debug, Serialize)]
+pub struct PaypalNetworkTokenRequest {
+    number: cards::NetworkToken,
+    expiry: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cryptogram: Option<Secret<String>>,
+}
+
+/// Orders v2 `paypal_wallet_stored_credential`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaypalWalletStoredCredential {
+    payment_initiator: PaypalPaymentInitiator,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -541,6 +716,8 @@ pub struct CardVaultStruct {
     vault_id: Secret<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     attributes: Option<VaultRequestAttributes>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stored_credential: Option<PaypalCardStoredCredential>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -560,6 +737,8 @@ pub struct PaypalVaultStruct {
     // re-approval. Only valid on `payment_source.paypal`.
     #[serde(skip_serializing_if = "Option::is_none")]
     experience_context: Option<ContextStruct>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stored_credential: Option<PaypalWalletStoredCredential>,
 }
 
 #[derive(Debug, Serialize)]
@@ -567,7 +746,7 @@ pub struct PaypalVaultStruct {
 pub enum CardRequest<
     T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
 > {
-    CardRequestStruct(CardRequestStruct<T>),
+    CardRequestStruct(Box<CardRequestStruct<T>>),
     CardVaultStruct(CardVaultStruct),
 }
 #[derive(Debug, Serialize)]
@@ -587,6 +766,7 @@ pub struct ThreeDsMethod {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ThreeDsType {
     ScaAlways,
+    ScaWhenRequired,
 }
 
 #[derive(Debug, Serialize)]
@@ -606,7 +786,33 @@ pub struct ContextStruct {
 
 #[derive(Debug, Serialize)]
 pub struct GooglePayRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_address: Option<Email>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone_number: Option<GooglePayPhoneNumber>,
     pub decrypted_token: GooglePayDecryptedToken,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assurance_details: Option<GooglePayAssuranceDetailsRequest>,
+    pub attributes: GooglePayAttributes,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GooglePayPhoneNumber {
+    pub country_code: String,
+    pub national_number: Secret<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GooglePayAssuranceDetailsRequest {
+    pub account_verified: bool,
+    pub card_holder_authenticated: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GooglePayAttributes {
+    pub verification: ThreeDsMethod,
 }
 
 #[derive(Debug, Serialize)]
@@ -626,10 +832,7 @@ pub struct ApplePayDecryptedToken {
     pub transaction_amount: OrderAmount,
     // Required by PayPal for customer-initiated payments.
     // This is the deviceManufacturerIdentifier from Apple's decrypted token.
-    // UCS domain_types does not currently carry this field through the gRPC layer,
-    // so we use the well-known Apple Pay identifier. A future improvement would
-    // thread the real value from ApplePayDecryptedData.
-    pub device_manufacturer_id: String,
+    pub device_manufacturer_id: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -655,8 +858,6 @@ pub enum GooglePayPaymentMethod {
 
 #[derive(Debug, Serialize)]
 pub struct GooglePayDecryptedToken {
-    pub message_id: String,
-    pub message_expiration: String,
     pub payment_method: GooglePayPaymentMethod,
     pub authentication_method: common_enums::GooglePayAuthMethod,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -668,6 +869,8 @@ pub struct GooglePayDecryptedToken {
 
 #[derive(Debug, Serialize)]
 pub struct GooglePayDecryptedCard {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<Secret<String>>,
     pub number: Secret<String>,
     pub expiry: Secret<String>,
 }
@@ -865,10 +1068,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let value = item
             .connector
             .amount_converter
-            .convert(
-                router_data.request.amount.amount,
-                router_data.request.currency,
-            )
+            .convert(&router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -965,6 +1165,49 @@ pub struct PaypalZeroMandateRequest {
 pub enum ZeroMandateSourceItem {
     Card(CardMandateRequest),
     Paypal(PaypalMandateStruct),
+    Token(SetupTokenSource),
+}
+
+/// Exchanges a buyer-approved Vault v3 setup token for a payment token.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SetupTokenSource {
+    id: Secret<String>,
+    #[serde(rename = "type")]
+    token_type: SetupTokenType,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SetupTokenType {
+    SetupToken,
+}
+
+/// Stored as connector metadata while a PayPal wallet setup token waits for buyer approval.
+/// The return from approval (CompleteAuthorize -> Authorize) exchanges it for a payment token.
+/// It also parses as `PaypalMeta`, so other flows that read the metadata keep working.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PaypalSetupTokenMeta {
+    pub psync_flow: PaypalPaymentIntent,
+    pub setup_token_id: String,
+}
+
+pub fn get_setup_token_id(
+    connector_feature_data: Option<&common_utils::pii::SecretSerdeValue>,
+) -> Option<String> {
+    connector_feature_data
+        .and_then(|data| serde_json::from_value::<PaypalSetupTokenMeta>(data.clone().expose()).ok())
+        .map(|meta| meta.setup_token_id)
+}
+
+impl PaypalZeroMandateRequest {
+    pub fn from_setup_token(setup_token_id: String) -> Self {
+        Self {
+            payment_source: ZeroMandateSourceItem::Token(SetupTokenSource {
+                id: Secret::new(setup_token_id),
+                token_type: SetupTokenType::SetupToken,
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -984,9 +1227,18 @@ pub struct CardMandateRequest {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct PaypalSetupMandatesResponse {
     id: String,
-    customer: Customer,
-    payment_source: ZeroMandateSourceItem,
+    customer: Option<Customer>,
+    // Set on setup tokens only; a payment token has no status.
+    status: Option<PaypalVaultTokenStatus>,
     links: Vec<PaypalLinks>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaypalVaultTokenStatus {
+    PayerActionRequired,
+    #[serde(other)]
+    Other,
 }
 
 // RepeatPayment - reuses Authorize request/response types
@@ -1184,13 +1436,12 @@ fn build_paypal_apple_pay_source<
                 currency_code: currency,
                 value: amount_value,
             },
-            // TODO(#1149): Hardcoded fallback — `deviceManufacturerIdentifier` from Apple's
-            // decrypted token is not currently propagated through the UCS proto / domain_types.
-            // This works in sandbox but will cause failures in production where PayPal validates
-            // the field. Fix requires adding the field to `ApplePayDecryptedData` in
-            // payment_methods.proto, domain_types, and the HS decryption path.
-            // See: https://github.com/juspay/hyperswitch-prism/issues/1149
-            device_manufacturer_id: "040010030273".to_string(),
+            // The identifier from Apple's decrypted token. Callers that do not send it keep
+            // the value from PayPal's sample request, which the sandbox accepts.
+            device_manufacturer_id: apple_pay_decrypted_data
+                .device_manufacturer_identifier
+                .clone()
+                .unwrap_or_else(|| Secret::new("040010030273".to_string())),
         },
     }))
 }
@@ -1289,6 +1540,8 @@ fn get_payment_source<
             },
         })),
         BankRedirectData::BancontactCard { .. }
+        | BankRedirectData::BancontactIntent { .. }
+        | BankRedirectData::BancontactQr { .. }
         | BankRedirectData::Blik { .. }
         | BankRedirectData::Przelewy24 { .. } => Err(IntegrationError::NotImplemented(
             utils::get_unimplemented_payment_method_error_message("Paypal"),
@@ -1394,7 +1647,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 };
 
                 let payment_source = Some(PaymentSourceItem::Card(CardRequest::CardRequestStruct(
-                    CardRequestStruct {
+                    Box::new(CardRequestStruct {
                         billing_address: get_address_info(
                             item.router_data
                                 .resource_common_data
@@ -1431,7 +1684,24 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                     merchant_customer_id: Some(customer_id),
                                 }),
                         }),
-                    },
+                        network_token: None,
+                        // A card being saved now is the first of the series; a saved card
+                        // charged with the customer present (Hyperswitch sends the vaulted
+                        // card through Authorize) is a repeat.
+                        stored_credential: match (
+                            item.router_data.request.setup_future_usage,
+                            item.router_data.request.is_stored_credential,
+                        ) {
+                            (Some(common_enums::FutureUsage::OffSession), Some(true)) => None,
+                            (Some(common_enums::FutureUsage::OffSession), _) => {
+                                Some(PaypalCardStoredCredential::customer_initiated_first())
+                            }
+                            (_, Some(true)) => {
+                                Some(PaypalCardStoredCredential::customer_initiated_repeat())
+                            }
+                            _ => None,
+                        },
+                    }),
                 )));
 
                 Ok(Self {
@@ -1537,18 +1807,51 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         } else {
                             common_enums::GooglePayAuthMethod::PanOnly
                         };
+                        let flow_data = &item.router_data.resource_common_data;
+                        let name = flow_data.get_optional_payment_billing_full_name();
+                        let method = match flow_data.auth_type {
+                            common_enums::AuthenticationType::ThreeDs => ThreeDsType::ScaAlways,
+                            common_enums::AuthenticationType::NoThreeDs => {
+                                ThreeDsType::ScaWhenRequired
+                            }
+                        };
                         let payment_source = Some(PaymentSourceItem::GooglePay(GooglePayRequest {
+                            name: name.clone(),
+                            email_address: flow_data
+                                .get_optional_billing_email()
+                                .or_else(|| item.router_data.request.email.clone()),
+                            // PayPal rejects a phone_number without country_code.
+                            phone_number: flow_data
+                                .get_optional_billing()
+                                .and_then(|billing| billing.phone.as_ref())
+                                .and_then(|phone| {
+                                    Some(GooglePayPhoneNumber {
+                                        country_code: phone
+                                            .country_code
+                                            .as_deref()?
+                                            .trim_start_matches('+')
+                                            .to_owned(),
+                                        national_number: phone.number.clone()?,
+                                    })
+                                }),
+                            assurance_details: gpay_data.info.assurance_details.as_ref().map(
+                                |details| GooglePayAssuranceDetailsRequest {
+                                    account_verified: details.account_verified,
+                                    card_holder_authenticated: details.card_holder_authenticated,
+                                },
+                            ),
+                            attributes: GooglePayAttributes {
+                                verification: ThreeDsMethod { method },
+                            },
                             decrypted_token: GooglePayDecryptedToken {
-                                message_id: common_utils::fp_utils::generate_uuid_v4(),
-                                // TODO: message_expiration is hardcoded because HS does not currently
-                                // forward this field from the decrypted GPay payload through the gRPC
-                                // interface. Tracked in https://github.com/juspay/hyperswitch/issues/11684
-                                message_expiration: "9999999999999".to_string(),
+                                // `message_id` and `message_expiration` are not in the decrypted
+                                // payload the caller sends; PayPal accepts the token without them.
                                 payment_method: GooglePayPaymentMethod::Card,
                                 authentication_method,
                                 cryptogram: decrypted_data.cryptogram.clone(),
                                 eci_indicator: decrypted_data.eci_indicator.clone(),
                                 card: GooglePayDecryptedCard {
+                                    name,
                                     number: Secret::new(
                                         decrypted_data
                                             .application_primary_account_number
@@ -1574,10 +1877,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     let amount_value = item
                         .connector
                         .amount_converter
-                        .convert(
-                            item.router_data.request.amount.amount,
-                            item.router_data.request.currency,
-                        )
+                        .convert(&item.router_data.request.money)
                         .change_context(IntegrationError::AmountConversionFailed {
                             context: Default::default(),
                         })?;
@@ -1623,6 +1923,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::Paze(_)
                 | WalletData::MbWay(_)
                 | WalletData::Satispay(_)
+                | WalletData::SatispayIntent(_)
+                | WalletData::SatispayQr(_)
                 | WalletData::Wero(_)
                 | WalletData::LazyPayRedirect(_)
                 | WalletData::PhonePeRedirect(_)
@@ -1631,6 +1933,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::PayURedirect(_)
                 | WalletData::EaseBuzzRedirect(_)
                 | WalletData::PaymayaRedirect(_)
+                | WalletData::AliPayPlusRedirect {}
+                | WalletData::BoostRedirect {}
                 | WalletData::PayhereRedirect {}
                 | WalletData::QwikcilverWalletDirect(_)
                 | WalletData::Skrill(_)
@@ -1686,6 +1990,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | PaymentMethodData::OpenBanking(_)
             | PaymentMethodData::PaymentMethodToken(_)
             | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
                 Err(error_stack::report!(IntegrationError::NotSupported {
@@ -1913,17 +2218,33 @@ impl<F, T> TryFrom<ResponseRouterData<PaypalAuthUpdateResponse, Self>>
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum PaypalIncrementalStatus {
-    CREATED,
-    CAPTURED,
-    DENIED,
-    PARTIALLYCAPTURED,
-    VOIDED,
-    PENDING,
+    Created,
+    Captured,
+    Denied,
+    PartiallyCaptured,
+    Voided,
+    Pending,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PaypalNetworkTransactionReference {
-    id: String,
+    id: Option<String>,
+    date: Option<String>,
+    network: Option<String>,
+}
+
+impl PaypalNetworkTransactionReference {
+    /// PayPal returns a Mastercard reference as separate `id` and MMDD `date`; join them into
+    /// the standard trace id so the NTI carries the date a later MIT needs.
+    fn network_transaction_id(&self) -> Option<String> {
+        let id = self.id.as_ref()?;
+        Some(match (self.network.as_deref(), &self.date) {
+            (Some("MASTERCARD"), Some(date)) if id.len() == MASTERCARD_BANKNET_REFERENCE_LEN => {
+                format!("{id}{date}")
+            }
+            _ => id.clone(),
+        })
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -1941,11 +2262,11 @@ pub enum PaypalStatusPendingReason {
 impl From<PaypalIncrementalStatus> for common_enums::AuthorizationStatus {
     fn from(item: PaypalIncrementalStatus) -> Self {
         match item {
-            PaypalIncrementalStatus::CREATED
-            | PaypalIncrementalStatus::CAPTURED
-            | PaypalIncrementalStatus::PARTIALLYCAPTURED => Self::Success,
-            PaypalIncrementalStatus::PENDING => Self::Processing,
-            PaypalIncrementalStatus::DENIED | PaypalIncrementalStatus::VOIDED => Self::Failure,
+            PaypalIncrementalStatus::Created
+            | PaypalIncrementalStatus::Captured
+            | PaypalIncrementalStatus::PartiallyCaptured => Self::Success,
+            PaypalIncrementalStatus::Pending => Self::Processing,
+            PaypalIncrementalStatus::Denied | PaypalIncrementalStatus::Voided => Self::Failure,
         }
     }
 }
@@ -1953,11 +2274,11 @@ impl From<PaypalIncrementalStatus> for common_enums::AuthorizationStatus {
 impl From<PaypalIncrementalStatus> for common_enums::AttemptStatus {
     fn from(item: PaypalIncrementalStatus) -> Self {
         match item {
-            PaypalIncrementalStatus::CREATED
-            | PaypalIncrementalStatus::CAPTURED
-            | PaypalIncrementalStatus::PARTIALLYCAPTURED => Self::Authorized,
-            PaypalIncrementalStatus::PENDING => Self::Pending,
-            PaypalIncrementalStatus::DENIED | PaypalIncrementalStatus::VOIDED => Self::Failure,
+            PaypalIncrementalStatus::Created
+            | PaypalIncrementalStatus::Captured
+            | PaypalIncrementalStatus::PartiallyCaptured => Self::Authorized,
+            PaypalIncrementalStatus::Pending => Self::Pending,
+            PaypalIncrementalStatus::Denied | PaypalIncrementalStatus::Voided => Self::Failure,
         }
     }
 }
@@ -2106,6 +2427,7 @@ pub struct PaymentsCollectionItem {
     final_capture: Option<bool>,
     status: PaypalPaymentStatus,
     processor_response: Option<ProcessorResponse>,
+    network_transaction_reference: Option<PaypalNetworkTransactionReference>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2144,12 +2466,29 @@ pub enum PaypalPostAuthenticateResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaypalLiabilityResponse {
-    pub payment_source: CardParams,
+    pub payment_source: PostAuthenticatePaymentSource<CardParams>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaypalNonLiabilityResponse {
-    payment_source: CardsData,
+    payment_source: PostAuthenticatePaymentSource<CardsData>,
+}
+
+/// PayPal nests the 3DS result under `payment_source.card` for cards and under
+/// `payment_source.google_pay.card` for decrypted Google Pay.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PostAuthenticatePaymentSource<T> {
+    Card(T),
+    GooglePay { google_pay: T },
+}
+
+impl<T> PostAuthenticatePaymentSource<T> {
+    fn source(&self) -> &T {
+        match self {
+            Self::Card(source) | Self::GooglePay { google_pay: source } => source,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2442,6 +2781,10 @@ where
         // `DECLINED` capture maps to `AttemptStatus::Failure` and is handled by the branch below.
         let status = payment_collection_item.status.clone();
         let status = common_enums::AttemptStatus::from(status);
+        let network_txn_id = payment_collection_item
+            .network_transaction_reference
+            .as_ref()
+            .and_then(PaypalNetworkTransactionReference::network_transaction_id);
 
         match utils::is_payment_failure(status) {
             true => {
@@ -2532,7 +2875,7 @@ where
                     })),
                     status_code: item.http_code,
                     connector_metadata: Some(connector_meta),
-                    network_txn_id: None,
+                    network_txn_id,
                     network_txn_link_id: None,
                     connector_response_reference_id: purchase_units
                         .invoice_id
@@ -2638,13 +2981,10 @@ impl TryFrom<ResponseRouterData<PaypalRedirectResponse, Self>>
             },
             response: Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
-                redirection_data: Some(Box::new(RedirectForm::from((
-                    link.ok_or(crate::utils::response_handling_fail_for_connector(
-                        item.http_code,
-                        "paypal",
-                    ))?,
-                    Method::Get,
-                )))),
+                // An order only carries a payer-action link while it is waiting on the payer.
+                // Once the payer finishes (e.g. a wallet 3DS order moves to APPROVED), PayPal
+                // drops the link, so its absence is a valid state, not a malformed response.
+                redirection_data: link.map(|url| Box::new(RedirectForm::from((url, Method::Get)))),
                 mandate_reference: None,
                 connector_metadata: Some(connector_meta),
                 network_txn_id: None,
@@ -2932,10 +3272,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let value = item
             .connector
             .amount_converter
-            .convert(
-                item.router_data.request.amount_to_capture.amount,
-                item.router_data.request.currency,
-            )
+            .convert(&item.router_data.request.capture_money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -2945,7 +3282,88 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         };
         Ok(Self {
             amount,
-            final_capture: true,
+            // Non-final when Hyperswitch is doing multiple partial captures, so PayPal keeps
+            // the remaining authorization open for the next one.
+            final_capture: item.router_data.request.multiple_capture_data.is_none(),
+        })
+    }
+}
+
+/// Body of `POST v2/payments/authorizations/{id}/reauthorize`. PayPal only allows it after the
+/// 3-day honor period (day 4 to 29), capped at 115% of the original (US: at most +$75).
+#[derive(Debug, Serialize)]
+pub struct PaypalIncrementalAuthRequest {
+    amount: OrderAmount,
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        PaypalRouterData<
+            RouterDataV2<
+                IncrementalAuthorization,
+                PaymentFlowData,
+                PaymentsIncrementalAuthorizationData,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for PaypalIncrementalAuthRequest
+{
+    type Error = Report<IntegrationError>;
+    fn try_from(
+        item: PaypalRouterData<
+            RouterDataV2<
+                IncrementalAuthorization,
+                PaymentFlowData,
+                PaymentsIncrementalAuthorizationData,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        // `money` is the new authorized total, which is what PayPal's reauthorize takes.
+        let value = item
+            .connector
+            .amount_converter
+            .convert(&item.router_data.request.money)
+            .change_context(IntegrationError::AmountConversionFailed {
+                context: Default::default(),
+            })?;
+        Ok(Self {
+            amount: OrderAmount {
+                currency_code: item.router_data.request.money.currency(),
+                value,
+            },
+        })
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PaypalIncrementalAuthResponse {
+    id: String,
+    status: PaypalIncrementalStatus,
+}
+
+impl TryFrom<ResponseRouterData<PaypalIncrementalAuthResponse, Self>>
+    for RouterDataV2<
+        IncrementalAuthorization,
+        PaymentFlowData,
+        PaymentsIncrementalAuthorizationData,
+        PaymentsResponseData,
+    >
+{
+    type Error = Report<ConnectorError>;
+    fn try_from(
+        item: ResponseRouterData<PaypalIncrementalAuthResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        Ok(Self {
+            response: Ok(PaymentsResponseData::IncrementalAuthorizationResponse {
+                status: item.response.status.into(),
+                // Reauthorize returns a new authorization id; capture accepts either id.
+                connector_authorization_id: Some(item.response.id),
+                status_code: item.http_code,
+            }),
+            ..item.router_data
         })
     }
 }
@@ -3034,17 +3452,24 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | common_enums::AttemptStatus::VoidPostCaptureInitiated
             | common_enums::AttemptStatus::Expired
             | common_enums::AttemptStatus::Unknown
-            | common_enums::AttemptStatus::PartiallyAuthorized => {
-                Some(common_utils::types::Money {
-                    amount: MinorUnit::zero(),
-                    currency: item.router_data.request.currency,
-                })
-            }
+            | common_enums::AttemptStatus::PartiallyAuthorized => Some(
+                utils::convert_back_amount_to_money(
+                    &common_utils::types::MinorUnitForConnector,
+                    MinorUnit::zero(),
+                    item.router_data.request.currency,
+                )
+                .map_err(|_| {
+                    crate::utils::response_deserialization_fail(
+                        item.http_code,
+                        "paypal: failed to convert captured amount",
+                    )
+                })?,
+            ),
             common_enums::AttemptStatus::Charged
             | common_enums::AttemptStatus::PartialCharged
             | common_enums::AttemptStatus::PartialChargedAndChargeable
             | common_enums::AttemptStatus::IntegrityFailure => {
-                Some(item.router_data.request.amount_to_capture.clone())
+                Some(item.router_data.request.capture_money.clone())
             }
         };
         let connector_payment_id: PaypalMeta = match to_connector_meta(
@@ -3075,7 +3500,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
-                amount_captured,
+                captured_money: amount_captured,
                 ..item.router_data.resource_common_data
             },
             response: Ok(PaymentsResponseData::TransactionResponse {
@@ -3162,6 +3587,48 @@ impl<F, T> TryFrom<ResponseRouterData<PaypalSetupMandatesResponse, Self>>
     ) -> Result<Self, Self::Error> {
         let info_response = item.response;
 
+        // PayPal wallet setup token: the buyer must approve it before it can be exchanged.
+        if let Some(PaypalVaultTokenStatus::PayerActionRequired) = info_response.status {
+            let approve_link = info_response
+                .links
+                .iter()
+                .find(|link| link.rel == "approve")
+                .and_then(|link| link.href.clone())
+                .ok_or_else(|| {
+                    Report::new(ConnectorError::response_handling_failed_with_context(
+                        item.http_code,
+                        Some("PayPal setup token response has no approve link".to_string()),
+                    ))
+                })?;
+            let connector_meta = serde_json::json!(PaypalSetupTokenMeta {
+                psync_flow: PaypalPaymentIntent::Authenticate,
+                setup_token_id: info_response.id.clone(),
+            });
+            return Ok(Self {
+                resource_common_data: PaymentFlowData {
+                    status: common_enums::AttemptStatus::AuthenticationPending,
+                    ..item.router_data.resource_common_data
+                },
+                response: Ok(PaymentsResponseData::TransactionResponse {
+                    resource_id: ResponseId::ConnectorTransactionId(info_response.id.clone()),
+                    redirection_data: Some(Box::new(RedirectForm::from((
+                        approve_link,
+                        Method::Get,
+                    )))),
+                    mandate_reference: None,
+                    connector_metadata: Some(connector_meta),
+                    network_txn_id: None,
+                    network_txn_link_id: None,
+                    connector_response_reference_id: Some(info_response.id),
+                    incremental_authorization_allowed: None,
+                    status_code: item.http_code,
+                    splits: None,
+                    payment_account_reference: None,
+                }),
+                ..item.router_data
+            });
+        }
+
         let mandate_reference = Some(Box::new(MandateReference {
             connector_mandate_id: Some(info_response.id.clone()),
             payment_method_id: None,
@@ -3247,6 +3714,30 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 ),
             }),
 
+            // Zero-amount PayPal wallet setup: create a Vault v3 setup token for the buyer to
+            // approve; the return (CompleteAuthorize) exchanges it for a payment token.
+            PaymentMethodData::Wallet(WalletData::PaypalRedirect(_)) => {
+                let return_url = item
+                    .router_data
+                    .request
+                    .complete_authorize_url
+                    .clone()
+                    .or_else(|| item.router_data.request.router_return_url.clone())
+                    .ok_or(IntegrationError::MissingRequiredField {
+                        field_name: "complete_authorize_url",
+                        context: Default::default(),
+                    })?;
+                ZeroMandateSourceItem::Paypal(PaypalMandateStruct {
+                    experience_context: Some(ContextStruct {
+                        return_url: Some(return_url.clone()),
+                        cancel_url: Some(return_url),
+                        user_action: None,
+                        shipping_preference: ShippingPreference::GetFromFile,
+                    }),
+                    usage_type: UsageType::Merchant,
+                })
+            }
+
             PaymentMethodData::Wallet(_)
             | PaymentMethodData::CardRedirect(_)
             | PaymentMethodData::PayLater(_)
@@ -3264,6 +3755,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
             | PaymentMethodData::NetworkToken(_)
             | PaymentMethodData::OpenBanking(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
             | PaymentMethodData::CardWithNoCvc(_)
             | PaymentMethodData::MobilePayment(_) => {
@@ -3300,6 +3792,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 match (
                     liability_response
                         .payment_source
+                        .source()
                         .card
                         .authentication_result
                         .three_d_secure
@@ -3307,6 +3800,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         .as_ref(),
                     liability_response
                         .payment_source
+                        .source()
                         .card
                         .authentication_result
                         .three_d_secure
@@ -3314,6 +3808,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         .as_ref(),
                     &liability_response
                         .payment_source
+                        .source()
                         .card
                         .authentication_result
                         .liability_shift,
@@ -3351,20 +3846,24 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         // Failed: Authentication checks failed
                         let error_message = format!(
                             "Cannot continue with Authorization due to failed Liability Shift. Connector Responded with LiabilityShift: {:?}, EnrollmentStatus: {:?}, and AuthenticationStatus: {:?}",
-                            liability_response.payment_source.card.authentication_result.liability_shift,
+                            liability_response.payment_source.source().card.authentication_result.liability_shift,
                             liability_response
                                 .payment_source
+                                .source()
                                 .card
                                 .authentication_result
                                 .three_d_secure
                                 .enrollment_status
+                                .clone()
                                 .unwrap_or(EnrollmentStatus::Null),
                             liability_response
                                 .payment_source
+                                .source()
                                 .card
                                 .authentication_result
                                 .three_d_secure
                                 .authentication_status
+                                .clone()
                                 .unwrap_or(AuthenticationStatus::Null),
                         );
 
@@ -3492,10 +3991,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let value = item
             .connector
             .amount_converter
-            .convert(
-                item.router_data.request.refund_amount.amount,
-                item.router_data.request.currency,
-            )
+            .convert(&item.router_data.request.refund_money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -3592,25 +4088,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             T,
         >,
     ) -> Result<Self, Self::Error> {
-        // Extract connector mandate ID (vault_id) from mandate_reference
-        let connector_mandate_id = match &item.router_data.request.mandate_reference {
-            domain_types::connector_types::MandateReferenceId::ConnectorMandateId(data) => data
-                .get_connector_mandate_id()
-                .ok_or(IntegrationError::MissingRequiredField {
-                    field_name: "connector_mandate_id",
-                    context: Default::default(),
-                })?,
-            domain_types::connector_types::MandateReferenceId::NetworkMandateId(_)
-            | domain_types::connector_types::MandateReferenceId::NetworkTokenWithNTI(_) => {
-                return Err(error_stack::report!(IntegrationError::NotSupported {
-                    message: "Network mandate ID not supported for PayPal repeat payments"
-                        .to_string(),
-                    connector: "paypal",
-                    context: Default::default()
-                }));
-            }
-        };
-
         // Determine intent based on capture_method
         let intent = if item.router_data.request.is_auto_capture() {
             PaypalPaymentIntent::Capture
@@ -3641,64 +4118,187 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             items: item_details,
         }];
 
-        let payment_method_type = item.router_data.request.payment_method_type.ok_or(
-            IntegrationError::MissingRequiredField {
-                field_name: "payment_method_type",
-                context: Default::default(),
-            },
-        )?;
-
-        let payment_source = match payment_method_type {
-            common_enums::PaymentMethodType::Card => Some(PaymentSourceItem::Card(
-                CardRequest::CardVaultStruct(CardVaultStruct {
-                    vault_id: Secret::new(connector_mandate_id),
-                    attributes: item
-                        .router_data
-                        .resource_common_data
-                        .customer_id
-                        .clone()
-                        .map(|customer_id| VaultRequestAttributes {
-                            customer: Some(CustomerRequestData {
-                                merchant_customer_id: Some(customer_id),
+        let request = &item.router_data.request;
+        let payment_source = match &request.mandate_reference {
+            MandateReferenceId::ConnectorMandateId(data) => {
+                let vault_id = Secret::new(data.get_connector_mandate_id().ok_or(
+                    IntegrationError::MissingRequiredField {
+                        field_name: "connector_mandate_id",
+                        context: Default::default(),
+                    },
+                )?);
+                // Hyperswitch marks a customer-present charge on a saved method with
+                // off_session = false; everything else is merchant-initiated.
+                let is_customer_initiated = request.off_session == Some(false);
+                let payment_method_type =
+                    request
+                        .payment_method_type
+                        .ok_or(IntegrationError::MissingRequiredField {
+                            field_name: "payment_method_type",
+                            context: Default::default(),
+                        })?;
+                match payment_method_type {
+                    common_enums::PaymentMethodType::Card => {
+                        PaymentSourceItem::Card(CardRequest::CardVaultStruct(CardVaultStruct {
+                            vault_id,
+                            attributes: item
+                                .router_data
+                                .resource_common_data
+                                .customer_id
+                                .clone()
+                                .map(|customer_id| VaultRequestAttributes {
+                                    customer: Some(CustomerRequestData {
+                                        merchant_customer_id: Some(customer_id),
+                                    }),
+                                }),
+                            stored_credential: Some(if is_customer_initiated {
+                                PaypalCardStoredCredential::customer_initiated_repeat()
+                            } else {
+                                PaypalCardStoredCredential::merchant_initiated(
+                                    request.mit_category.clone(),
+                                    None,
+                                )
                             }),
+                        }))
+                    }
+                    common_enums::PaymentMethodType::Paypal => PaymentSourceItem::Paypal(
+                        PaypalRedirectionRequest::PaypalVaultStruct(PaypalVaultStruct {
+                            vault_id,
+                            // If PayPal requires buyer re-approval for this wallet MIT, return the
+                            // buyer to Hyperswitch's complete-authorize endpoint so the order can be
+                            // captured on return. Falls back to router_return_url when unset.
+                            experience_context: request
+                                .complete_authorize_url
+                                .clone()
+                                .or_else(|| request.router_return_url.clone())
+                                .map(|url| ContextStruct {
+                                    return_url: Some(url.clone()),
+                                    cancel_url: Some(url),
+                                    user_action: Some(UserAction::PayNow),
+                                    shipping_preference: ShippingPreference::GetFromFile,
+                                }),
+                            // Only the customer-present case is marked; a wallet MIT keeps
+                            // PayPal's default, which existing recurring flows rely on.
+                            stored_credential: is_customer_initiated.then_some(
+                                PaypalWalletStoredCredential {
+                                    payment_initiator: PaypalPaymentInitiator::Customer,
+                                },
+                            ),
                         }),
-                }),
-            )),
-            common_enums::PaymentMethodType::Paypal => Some(PaymentSourceItem::Paypal(
-                PaypalRedirectionRequest::PaypalVaultStruct(PaypalVaultStruct {
-                    vault_id: Secret::new(connector_mandate_id),
-                    // If PayPal requires buyer re-approval for this wallet MIT, return the
-                    // buyer to Hyperswitch's complete-authorize endpoint so the order can be
-                    // captured on return. Falls back to router_return_url when unset.
-                    experience_context: item
-                        .router_data
-                        .request
-                        .complete_authorize_url
-                        .clone()
-                        .or_else(|| item.router_data.request.router_return_url.clone())
-                        .map(|url| ContextStruct {
-                            return_url: Some(url.clone()),
-                            cancel_url: Some(url),
-                            user_action: Some(UserAction::PayNow),
-                            shipping_preference: ShippingPreference::GetFromFile,
-                        }),
-                }),
-            )),
-            _ => {
-                return Err(error_stack::report!(IntegrationError::NotSupported {
-                    message: format!(
-                        "Payment method type {payment_method_type:?} not supported for PayPal repeat payments"
                     ),
-                    connector: "paypal",
-                context: Default::default()
-                }));
+                    _ => {
+                        return Err(error_stack::report!(IntegrationError::NotSupported {
+                            message: format!(
+                                "Payment method type {payment_method_type:?} not supported for PayPal repeat payments"
+                            ),
+                            connector: "paypal",
+                            context: Default::default()
+                        }));
+                    }
+                }
             }
+            MandateReferenceId::NetworkMandateId(nti) => match &request.payment_method_data {
+                PaymentMethodData::CardDetailsForNetworkTransactionId(card) => {
+                    let previous_reference = PaypalPreviousNetworkTransactionReference::new(
+                        &nti.network_transaction_id,
+                        PaypalCardBrand::resolve(
+                            card.card_network.as_ref(),
+                            card.get_card_issuer().ok(),
+                        ),
+                    );
+                    PaymentSourceItem::Card(CardRequest::CardRequestStruct(Box::new(
+                        CardRequestStruct {
+                            billing_address: get_address_info(
+                                item.router_data
+                                    .resource_common_data
+                                    .get_optional_payment_billing(),
+                            ),
+                            expiry: Some(card.get_expiry_date_as_yyyymm("-")),
+                            name: card.card_holder_name.clone().or_else(|| {
+                                item.router_data
+                                    .resource_common_data
+                                    .get_optional_payment_billing_full_name()
+                            }),
+                            number: Some(card.card_number.clone()),
+                            security_code: None,
+                            attributes: None,
+                            network_token: None,
+                            stored_credential: Some(
+                                PaypalCardStoredCredential::merchant_initiated(
+                                    request.mit_category.clone(),
+                                    Some(previous_reference),
+                                ),
+                            ),
+                        },
+                    )))
+                }
+                _ => {
+                    return Err(error_stack::report!(
+                        IntegrationError::MissingRequiredField {
+                            field_name:
+                                "payment_method_data.card_details_for_network_transaction_id",
+                            context: Default::default(),
+                        }
+                    ));
+                }
+            },
+            MandateReferenceId::NetworkTokenWithNTI(nti) => match &request.payment_method_data {
+                PaymentMethodData::NetworkToken(token) => {
+                    let previous_reference = PaypalPreviousNetworkTransactionReference::new(
+                        &nti.network_transaction_id,
+                        PaypalCardBrand::resolve(
+                            token.card_network.as_ref(),
+                            token.get_card_issuer().ok(),
+                        ),
+                    );
+                    PaymentSourceItem::Card(CardRequest::CardRequestStruct(Box::new(
+                        CardRequestStruct {
+                            billing_address: get_address_info(
+                                item.router_data
+                                    .resource_common_data
+                                    .get_optional_payment_billing(),
+                            ),
+                            expiry: None,
+                            name: item
+                                .router_data
+                                .resource_common_data
+                                .get_optional_payment_billing_full_name(),
+                            number: None,
+                            security_code: None,
+                            attributes: None,
+                            network_token: Some(PaypalNetworkTokenRequest {
+                                number: token.get_network_token(),
+                                expiry: Secret::new(format!(
+                                    "{}-{}",
+                                    token.get_expiry_year_4_digit().expose(),
+                                    token.get_network_token_expiry_month().expose()
+                                )),
+                                cryptogram: token.get_cryptogram(),
+                            }),
+                            stored_credential: Some(
+                                PaypalCardStoredCredential::merchant_initiated(
+                                    request.mit_category.clone(),
+                                    Some(previous_reference),
+                                ),
+                            ),
+                        },
+                    )))
+                }
+                _ => {
+                    return Err(error_stack::report!(
+                        IntegrationError::MissingRequiredField {
+                            field_name: "payment_method_data.network_token",
+                            context: Default::default(),
+                        }
+                    ));
+                }
+            },
         };
 
         Ok(Self {
             intent,
             purchase_units,
-            payment_source,
+            payment_source: Some(payment_source),
         })
     }
 }
@@ -3894,6 +4494,29 @@ fn webhook_headers_lowercase(
 impl TryFrom<&VerifyWebhookSourceRequestData> for PaypalSourceVerificationRequest {
     type Error = Report<IntegrationError>;
     fn try_from(req: &VerifyWebhookSourceRequestData) -> Result<Self, Self::Error> {
+        // PayPal requires the configured webhook ID, not a shared signing key.
+        // Validate it before constructing or sending a verification request.
+        let secrets =
+            req.merchant_secret
+                .as_ref()
+                .ok_or(IntegrationError::MissingRequiredField {
+                    field_name: "webhook_secrets.secret",
+                    context: Default::default(),
+                })?;
+        let webhook_id = std::str::from_utf8(&secrets.secret).change_context(
+            IntegrationError::InvalidDataFormat {
+                field_name: "webhook_secrets.secret",
+                context: Default::default(),
+            },
+        )?;
+        if webhook_id.trim().is_empty() {
+            return Err(IntegrationError::MissingRequiredField {
+                field_name: "webhook_secrets.secret",
+                context: Default::default(),
+            }
+            .into());
+        }
+
         // Parse the webhook body into serde_json::Value
         // With preserve_order feature enabled, this preserves field order (uses IndexMap, not BTreeMap)
         let webhook_event = serde_json::from_slice(&req.webhook_body)
@@ -3941,12 +4564,7 @@ impl TryFrom<&VerifyWebhookSourceRequestData> for PaypalSourceVerificationReques
                     context: Default::default(),
                 })?
                 .clone(),
-            webhook_id: String::from_utf8(req.merchant_secret.secret.to_vec())
-                .change_context(IntegrationError::NotImplemented(
-                    "webhook verification secret not found".to_string(),
-                    Default::default(),
-                ))
-                .attach_printable("Could not convert secret to UTF-8")?,
+            webhook_id: webhook_id.to_string(),
             webhook_event,
         })
     }
@@ -4265,7 +4883,7 @@ impl TryFrom<ResponseRouterData<PaypalClientAuthTokenResponse, Self>>
                 transaction_info: Some(PaypalTransactionInfoDomain {
                     flow: PaypalFlowDomain::Checkout,
                     currency_code: item.router_data.request.currency,
-                    total_price: item.router_data.request.amount.amount,
+                    total_price: item.router_data.request.money.amount(),
                 }),
             },
         ));

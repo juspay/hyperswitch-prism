@@ -1,9 +1,5 @@
 use common_enums::{self, enums, AttemptStatus, RefundStatus};
-use common_utils::{
-    consts,
-    pii::Email,
-    types::{FloatMajorUnit, MinorUnit},
-};
+use common_utils::{consts, pii::Email, types::FloatMajorUnit};
 use domain_types::{
     connector_flow::{
         Authorize, CreateConnectorCustomer, PSync, RSync, Refund, RepeatPayment,
@@ -511,6 +507,8 @@ impl<T: PaymentMethodDataTypes> TryFrom<&WalletData> for PaymentDetails<T> {
             | WalletData::RevolutPay(_)
             | WalletData::MbWay(_)
             | WalletData::Satispay(_)
+            | WalletData::SatispayIntent(_)
+            | WalletData::SatispayQr(_)
             | WalletData::Wero(_)
             | WalletData::LazyPayRedirect(_)
             | WalletData::PhonePeRedirect(_)
@@ -519,6 +517,8 @@ impl<T: PaymentMethodDataTypes> TryFrom<&WalletData> for PaymentDetails<T> {
             | WalletData::PayURedirect(_)
             | WalletData::EaseBuzzRedirect(_)
             | WalletData::PaymayaRedirect(_)
+            | WalletData::AliPayPlusRedirect {}
+            | WalletData::BoostRedirect {}
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
@@ -536,7 +536,8 @@ impl<T: PaymentMethodDataTypes> TryFrom<&WalletData> for PaymentDetails<T> {
 /// Returns `None` for an encrypted token (and for every other wallet), which
 /// stays on the `opaqueData` path above.
 ///
-/// - Apple Pay decrypted data always carries an online payment cryptogram.
+/// - Apple Pay decrypted data always carries an online payment cryptogram; an
+///   empty one is rejected here, before Authorize.Net sees the request.
 /// - Google Pay decrypted data carries one for `CRYPTOGRAM_3DS` tokens only; a
 ///   `PAN_ONLY` token has none and is a plain card, so `isPaymentToken` is omitted.
 fn get_decrypted_wallet_card(
@@ -544,12 +545,23 @@ fn get_decrypted_wallet_card(
 ) -> Result<Option<DecryptedWalletCardDetails>, Error> {
     match wallet_data {
         WalletData::ApplePay(apple_pay) => match &apple_pay.payment_data {
-            ApplePayPaymentData::Decrypted(decrypted) => Ok(Some(DecryptedWalletCardDetails {
-                card_number: decrypted.application_primary_account_number.clone(),
-                expiration_date: decrypted.get_expiry_date_as_yyyymm("-"),
-                is_payment_token: Some(true),
-                cryptogram: Some(decrypted.payment_data.online_payment_cryptogram.clone()),
-            })),
+            ApplePayPaymentData::Decrypted(decrypted) => {
+                let cryptogram = decrypted.payment_data.online_payment_cryptogram.clone();
+                if cryptogram.peek().is_empty() {
+                    return Err(error_stack::report!(
+                        IntegrationError::MissingRequiredField {
+                            field_name: "apple_pay_cryptogram",
+                            context: Default::default(),
+                        }
+                    ));
+                }
+                Ok(Some(DecryptedWalletCardDetails {
+                    card_number: decrypted.application_primary_account_number.clone(),
+                    expiration_date: decrypted.get_expiry_date_as_yyyymm("-"),
+                    is_payment_token: Some(true),
+                    cryptogram: Some(cryptogram),
+                }))
+            }
             ApplePayPaymentData::Encrypted(_) => Ok(None),
         },
         WalletData::GooglePay(google_pay) => match &google_pay.tokenization_data {
@@ -611,6 +623,8 @@ fn get_decrypted_wallet_card(
         | WalletData::RevolutPay(_)
         | WalletData::MbWay(_)
         | WalletData::Satispay(_)
+        | WalletData::SatispayIntent(_)
+        | WalletData::SatispayQr(_)
         | WalletData::Wero(_)
         | WalletData::LazyPayRedirect(_)
         | WalletData::PhonePeRedirect(_)
@@ -619,6 +633,8 @@ fn get_decrypted_wallet_card(
         | WalletData::PayURedirect(_)
         | WalletData::EaseBuzzRedirect(_)
         | WalletData::PaymayaRedirect(_)
+        | WalletData::AliPayPlusRedirect {}
+        | WalletData::BoostRedirect {}
         | WalletData::PayhereRedirect {}
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
@@ -716,7 +732,7 @@ impl From<&Address> for BillTo {
             // line1, line2 and line3 joined under the 60-character limit
             address: details.and_then(|a| get_address_line(&a.line1, &a.line2, &a.line3)),
             city: details.and_then(|a| a.city.clone()),
-            state: details.and_then(|a| a.state.clone()),
+            state: details.and_then(|a| a.get_optional_state()),
             zip: details.and_then(|a| a.zip.clone()),
             country: details.and_then(|a| a.country),
             // Country code + number. `phoneNumber` is limited to 25 characters and an
@@ -759,7 +775,7 @@ impl From<&Address> for ShipTo {
             // Same 60-character joining rule as billTo.address
             address: details.and_then(|a| get_address_line(&a.line1, &a.line2, &a.line3)),
             city: details.and_then(|a| a.city.clone()),
-            state: details.and_then(|a| a.state.clone()),
+            state: details.and_then(|a| a.get_optional_state()),
             zip: details.and_then(|a| a.zip.clone()),
             country: details.and_then(|a| a.country),
         }
@@ -909,7 +925,7 @@ pub struct AuthorizedotnetTransactionRequest<T: PaymentMethodDataTypes> {
     // Authorize.Net validates the element order of `transactionRequest` against its
     // XSD (`transactionRequestType`); a field in the wrong position is rejected with
     // E00003. Keep: order, lineItems, tax, duty, shipping, taxExempt, poNumber,
-    // customer, billTo, shipTo, cardholderAuthentication, userFields,
+    // customer, billTo, shipTo, cardholderAuthentication, retail, userFields,
     // merchantDescriptor, processingOptions, subsequentAuthInformation.
     line_items: Option<LineItems>,
     tax: Option<ExtendedAmount>,
@@ -921,11 +937,48 @@ pub struct AuthorizedotnetTransactionRequest<T: PaymentMethodDataTypes> {
     bill_to: Option<BillTo>,
     ship_to: Option<ShipTo>,
     cardholder_authentication: Option<CardholderAuthentication>,
+    retail: Option<Retail>,
     user_fields: Option<UserFields>,
     merchant_descriptor: Option<String>,
     processing_options: Option<ProcessingOptions>,
     subsequent_auth_information: Option<SubsequentAuthInformation>,
     ref_trans_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Retail {
+    market_type: MarketType,
+    device_type: DeviceType,
+}
+
+/// `retail.marketType` (a numeric string).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum MarketType {
+    #[serde(rename = "1")]
+    Moto,
+}
+
+/// `retail.deviceType` (a numeric string). A MOTO payment is keyed in by the merchant
+/// through this API, not captured on a terminal, so the device is reported as unknown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum DeviceType {
+    #[serde(rename = "1")]
+    Unknown,
+}
+
+/// The `retail` element for a MOTO card payment; `None` otherwise. MOTO applies to keyed
+/// card payments only: a wallet or bank payment is never a mail / telephone order.
+fn build_moto_retail<T: PaymentMethodDataTypes>(
+    payment_method_data: &PaymentMethodData<T>,
+    payment_channel: Option<&common_enums::PaymentChannel>,
+) -> Option<Retail> {
+    (matches!(payment_method_data, PaymentMethodData::Card(_))
+        && crate::utils::is_moto_payment_channel(payment_channel))
+    .then_some(Retail {
+        market_type: MarketType::Moto,
+        device_type: DeviceType::Unknown,
+    })
 }
 
 /// `transactionRequest.cardholderAuthentication`: the result of a 3D Secure
@@ -1118,6 +1171,10 @@ fn create_regular_transaction_request<
     >,
     currency: api_enums::Currency,
 ) -> Result<AuthorizedotnetTransactionRequest<T>, Error> {
+    let retail = build_moto_retail(
+        &item.router_data.request.payment_method_data,
+        item.router_data.request.payment_channel.as_ref(),
+    );
     // External 3DS data is carried on card payments only (never on the wallet or
     // bank arms: Apple Pay opaque data may not include 3D Secure data).
     let mut cardholder_authentication = None;
@@ -1277,23 +1334,21 @@ fn create_regular_transaction_request<
 
     // Level 2 / Level 3 data. Every amount goes through the connector's
     // FloatMajorUnit converter; nothing is computed here.
-    let to_major_unit =
-        |amount: MinorUnit, currency: enums::Currency| -> Result<FloatMajorUnit, Error> {
-            item.connector
-                .amount_converter
-                .convert(amount, currency)
-                .change_context(IntegrationError::AmountConversionFailed {
-                    context: IntegrationErrorContext {
-                        suggested_action: None,
-                        doc_url: None,
-                        additional_context: Some(
-                            "Failed to convert a Level 2/3 amount for the authorize transaction"
-                                .to_owned(),
-                        ),
-                    },
-                })
-        };
-    let request_currency = item.router_data.request.currency;
+    let to_major_unit = |money: &common_utils::types::Money| -> Result<FloatMajorUnit, Error> {
+        item.connector
+            .amount_converter
+            .convert(money)
+            .change_context(IntegrationError::AmountConversionFailed {
+                context: IntegrationErrorContext {
+                    suggested_action: None,
+                    doc_url: None,
+                    additional_context: Some(
+                        "Failed to convert a Level 2/3 amount for the authorize transaction"
+                            .to_owned(),
+                    ),
+                },
+            })
+    };
     let l2_l3_data = item.router_data.resource_common_data.l2_l3_data.as_deref();
     let order_info = l2_l3_data.and_then(|data| data.order_info.as_ref());
     let tax_info = l2_l3_data.and_then(|data| data.tax_info.as_ref());
@@ -1326,15 +1381,19 @@ fn create_regular_transaction_request<
                         name: detail.product_name.clone(),
                         description: detail.description.clone(),
                         quantity: detail.quantity,
-                        unit_price: to_major_unit(detail.amount, request_currency)?,
+                        unit_price: to_major_unit(
+                            &detail.get_unit_money(&item.router_data.request.money),
+                        )?,
                         unit_of_measure: detail.unit_of_measure.clone(),
                         tax_amount: detail
-                            .total_tax_amount
-                            .map(|amount| to_major_unit(amount, request_currency))
+                            .get_total_tax_money(&item.router_data.request.money)
+                            .as_ref()
+                            .map(to_major_unit)
                             .transpose()?,
                         total_amount: detail
-                            .total_amount
-                            .map(|amount| to_major_unit(amount, request_currency))
+                            .get_total_money(&item.router_data.request.money)
+                            .as_ref()
+                            .map(to_major_unit)
                             .transpose()?,
                         commodity_code: detail.commodity_code.clone(),
                     })
@@ -1348,16 +1407,19 @@ fn create_regular_transaction_request<
     let tax = item
         .router_data
         .request
-        .order_tax_amount
+        .get_order_tax_money()
+        .or_else(|| {
+            tax_info.and_then(|info| info.get_order_tax_money(&item.router_data.request.money))
+        })
         .as_ref()
-        .or_else(|| tax_info.and_then(|info| info.order_tax_amount.as_ref()))
-        .map(|money| to_major_unit(money.amount, money.currency))
+        .map(to_major_unit)
         .transpose()?
         .map(|amount| ExtendedAmount { amount });
 
     let duty = order_info
-        .and_then(|info| info.duty_amount.as_ref())
-        .map(|money| to_major_unit(money.amount, money.currency))
+        .and_then(|info| info.get_duty_money(&item.router_data.request.money))
+        .as_ref()
+        .map(to_major_unit)
         .transpose()?
         .map(|amount| ExtendedAmount { amount });
 
@@ -1365,10 +1427,12 @@ fn create_regular_transaction_request<
     let shipping = item
         .router_data
         .request
-        .shipping_cost
+        .get_shipping_money()
+        .or_else(|| {
+            order_info.and_then(|info| info.get_shipping_money(&item.router_data.request.money))
+        })
         .as_ref()
-        .or_else(|| order_info.and_then(|info| info.shipping_cost.as_ref()))
-        .map(|money| to_major_unit(money.amount, money.currency))
+        .map(to_major_unit)
         .transpose()?
         .map(|amount| ExtendedAmount { amount });
 
@@ -1444,10 +1508,7 @@ fn create_regular_transaction_request<
         amount: Some(
             item.connector
                 .amount_converter
-                .convert(
-                    item.router_data.request.amount.amount,
-                    item.router_data.request.currency,
-                )
+                .convert(&item.router_data.request.money)
                 .change_context(IntegrationError::AmountConversionFailed {
                     context: Default::default(),
                 })
@@ -1467,6 +1528,7 @@ fn create_regular_transaction_request<
         bill_to,
         ship_to,
         cardholder_authentication,
+        retail,
         user_fields,
         merchant_descriptor,
         processing_options: None,
@@ -1660,6 +1722,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         }
                     }
                     PaymentMethodData::CardWithNoCvc(_)
+                    | PaymentMethodData::WalletProxy(_)
                     | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
                     | PaymentMethodData::CardRedirect(_)
                     | PaymentMethodData::Wallet(_)
@@ -1805,10 +1868,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             amount: item
                 .connector
                 .amount_converter
-                .convert(
-                    item.router_data.request.amount.amount,
-                    item.router_data.request.currency,
-                )
+                .convert(&item.router_data.request.money)
                 .change_context(IntegrationError::AmountConversionFailed {
                     context: Default::default(),
                 })
@@ -1908,10 +1968,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             amount: item
                 .connector
                 .amount_converter
-                .convert(
-                    item.router_data.request.amount_to_capture.amount,
-                    item.router_data.request.currency,
-                )
+                .convert(&item.router_data.request.capture_money)
                 .change_context(IntegrationError::AmountConversionFailed {
                     context: Default::default(),
                 })
@@ -2069,7 +2126,6 @@ pub struct AuthorizedotnetTransactionVoidPCDetails {
     // Transaction details for VoidPostCapture (same structure as Void)
     transaction_type: TransactionType,
     ref_trans_id: String,
-    amount: Option<f64>,
 }
 
 #[skip_serializing_none]
@@ -2151,7 +2207,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let transaction_void_pc_details = AuthorizedotnetTransactionVoidPCDetails {
             transaction_type: TransactionType::VoidTransaction,
             ref_trans_id: transaction_id,
-            amount: None,
         };
 
         let merchant_authentication =
@@ -2185,9 +2240,6 @@ impl<F> TryFrom<ResponseRouterData<AuthorizedotnetVoidPCResponse, Self>>
 
         // VoidPC carries its outcome through PostCaptureVoidStatus, so map the
         // Authorize.net response directly instead of going through the generic
-        // AttemptStatus-deriving helper used by the other payment flows. Failures
-        // are surfaced as PostCaptureVoidStatus::Failed with the error text in
-        // `description`, rather than as ErrorResponse.
         let connector_response_data = match &inner.transaction_response {
             Some(TransactionResponse::AuthorizedotnetTransactionResponse(trans_res)) => {
                 convert_to_additional_payment_method_connector_response(trans_res).map(
@@ -2197,69 +2249,61 @@ impl<F> TryFrom<ResponseRouterData<AuthorizedotnetVoidPCResponse, Self>>
             _ => None,
         };
 
-        // Carry the connector's top-level message text through as the
-        // PostCaptureVoidResponse description (e.g. "This transaction has been approved.").
-        let response_description = inner.messages.message.first().map(|m| m.text.clone());
-
-        let (post_capture_void_status, connector_reference_id, description) =
-            if inner.messages.result_code == ResultCode::Error {
-                let (_error_code, error_message) = extract_error_details(inner, None);
-                (
-                    common_enums::PostCaptureVoidStatus::Failed,
-                    None,
-                    Some(error_message),
-                )
-            } else {
-                match &inner.transaction_response {
-                    Some(TransactionResponse::AuthorizedotnetTransactionResponse(trans_res)) => {
-                        match trans_res.response_code {
-                            AuthorizedotnetPaymentStatus::Approved => (
-                                common_enums::PostCaptureVoidStatus::Succeeded,
-                                Some(trans_res.transaction_id.clone()),
-                                response_description.clone(),
-                            ),
-                            // An undocumented responseCode is not a verdict either way.
-                            AuthorizedotnetPaymentStatus::HeldForReview
-                            | AuthorizedotnetPaymentStatus::RequiresAction
-                            | AuthorizedotnetPaymentStatus::Unknown => (
-                                common_enums::PostCaptureVoidStatus::Pending,
-                                Some(trans_res.transaction_id.clone()),
-                                response_description.clone(),
-                            ),
-                            AuthorizedotnetPaymentStatus::Declined
-                            | AuthorizedotnetPaymentStatus::Error => {
-                                let (_error_code, error_message) =
-                                    extract_error_details(inner, Some(trans_res));
-                                (
-                                    common_enums::PostCaptureVoidStatus::Failed,
-                                    Some(trans_res.transaction_id.clone()),
-                                    Some(error_message),
-                                )
-                            }
-                        }
-                    }
-                    Some(TransactionResponse::AuthorizedotnetTransactionResponseError(_)) => {
-                        let (_error_code, error_message) = extract_error_details(inner, None);
-                        (
-                            common_enums::PostCaptureVoidStatus::Failed,
-                            None,
-                            Some(error_message),
-                        )
-                    }
-                    None => (
-                        common_enums::PostCaptureVoidStatus::Succeeded,
+        let void_failure =
+            |connector_transaction_id: Option<String>,
+             trans_res: Option<&AuthorizedotnetTransactionResponse>| {
+                let (error_code, error_message) = extract_error_details(inner, trans_res);
+                Err(ErrorResponse {
+                    attempt_status: None,
+                    ..create_error_response(
+                        http_code,
+                        error_code,
+                        error_message,
+                        AttemptStatus::Unspecified,
+                        connector_transaction_id,
+                        trans_res,
                         None,
-                        response_description.clone(),
-                    ),
-                }
+                    )
+                })
             };
 
-        let response_result = Ok(PaymentsResponseData::PostCaptureVoidResponse {
-            post_capture_void_status,
-            connector_reference_id,
-            description,
-            status_code: http_code,
-        });
+        let void_response = |post_capture_void_status, connector_reference_id| {
+            Ok(PaymentsResponseData::PostCaptureVoidResponse {
+                post_capture_void_status,
+                connector_reference_id,
+                status_code: http_code,
+            })
+        };
+
+        let response_result = if inner.messages.result_code == ResultCode::Error {
+            void_failure(None, None)
+        } else {
+            match &inner.transaction_response {
+                Some(TransactionResponse::AuthorizedotnetTransactionResponse(trans_res)) => {
+                    match trans_res.response_code {
+                        AuthorizedotnetPaymentStatus::Approved => void_response(
+                            common_enums::PostCaptureVoidStatus::Succeeded,
+                            Some(trans_res.transaction_id.clone()),
+                        ),
+                        // An undocumented responseCode is not a verdict either way.
+                        AuthorizedotnetPaymentStatus::HeldForReview
+                        | AuthorizedotnetPaymentStatus::RequiresAction
+                        | AuthorizedotnetPaymentStatus::Unknown => void_response(
+                            common_enums::PostCaptureVoidStatus::Pending,
+                            Some(trans_res.transaction_id.clone()),
+                        ),
+                        AuthorizedotnetPaymentStatus::Declined
+                        | AuthorizedotnetPaymentStatus::Error => {
+                            void_failure(Some(trans_res.transaction_id.clone()), Some(trans_res))
+                        }
+                    }
+                }
+                Some(TransactionResponse::AuthorizedotnetTransactionResponseError(_)) => {
+                    void_failure(None, None)
+                }
+                None => void_response(common_enums::PostCaptureVoidStatus::Pending, None),
+            }
+        };
 
         let mut new_router_data = router_data;
         let mut resource_common_data = new_router_data.resource_common_data.clone();
@@ -2472,10 +2516,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             amount: item
                 .connector
                 .amount_converter
-                .convert(
-                    item.router_data.request.refund_amount.amount,
-                    item.router_data.request.currency,
-                )
+                .convert(&item.router_data.request.refund_money)
                 .change_context(IntegrationError::AmountConversionFailed {
                     context: Default::default(),
                 })
@@ -2695,6 +2736,13 @@ fn convert_to_additional_payment_method_connector_response(
             card_network: None,
             domestic_network: None,
             auth_code: None,
+            processor_card_network: None,
+            card_subtype: None,
+            card_segment_type: None,
+            funding_source: None,
+            card_type: None,
+            issuer_name: None,
+            issuer_country: None,
         }
     })
 }
@@ -3499,7 +3547,7 @@ pub enum ResultCode {
 #[derive(Debug, Default, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResponseMessages {
-    result_code: ResultCode,
+    pub result_code: ResultCode,
     pub message: Vec<ResponseMessage>,
 }
 
@@ -3718,7 +3766,6 @@ pub fn convert_to_payments_response_data_or_error(
                 Ok(PaymentsResponseData::PostCaptureVoidResponse {
                     post_capture_void_status: common_enums::PostCaptureVoidStatus::Succeeded,
                     connector_reference_id: Some(trans_res.transaction_id.clone()),
-                    description: None,
                     status_code: http_status_code,
                 })
             } else {
@@ -3796,7 +3843,6 @@ pub fn convert_to_payments_response_data_or_error(
             Ok(PaymentsResponseData::PostCaptureVoidResponse {
                 post_capture_void_status: common_enums::PostCaptureVoidStatus::Succeeded,
                 connector_reference_id: None,
-                description: None,
                 status_code: http_status_code,
             })
         }
@@ -4033,7 +4079,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 last_name: address.last_name.clone(),
                 address: get_address_line(&address.line1, &address.line2, &address.line3),
                 city: address.city.clone(),
-                state: address.state.clone(),
+                state: address.get_optional_state(),
                 zip: address.zip.clone(),
                 country: address.country,
                 // The stored payment profile keeps its existing billTo shape.
@@ -4054,6 +4100,20 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     expiration_date: Secret::new(expiration_date),
                     card_code: Some(ccard.card_cvc.clone()),
                 })
+            }
+            // A saved profile is charged later, but the cryptogram of a decrypted token is
+            // single-use, so only the encrypted Apple Pay token is stored
+            PaymentMethodData::Wallet(WalletData::ApplePay(applepay_token))
+                if matches!(
+                    applepay_token.payment_data,
+                    ApplePayPaymentData::Decrypted(_)
+                ) =>
+            {
+                return Err(error_stack::report!(IntegrationError::NotSupported {
+                    message: "Decrypted Apple Pay token for saving a payment profile".to_string(),
+                    connector: "authorizedotnet",
+                    context: Default::default()
+                }))
             }
             PaymentMethodData::Wallet(wallet_data) => PaymentDetails::try_from(wallet_data)?,
             pm => {
@@ -4208,6 +4268,7 @@ pub struct AuthorizedotnetWebhookObjectId {
 #[serde(rename_all = "camelCase")]
 pub struct AuthorizedotnetWebhookPayload {
     pub id: Option<String>,
+    pub response_code: Option<i32>,
     /// `payload.merchantReferenceId`: echo of the request `refId`; absent when no
     /// `refId` was sent (techspec "IncomingWebhook").
     pub merchant_reference_id: Option<String>,
@@ -4476,7 +4537,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         // line2 was present-but-empty.
                         address: address.line1.clone(),
                         city: address.city.clone(),
-                        state: address.state.clone(),
+                        state: address.get_optional_state(),
                         zip: address.zip.clone(),
                         country: address.country,
                         phone_number: shipping

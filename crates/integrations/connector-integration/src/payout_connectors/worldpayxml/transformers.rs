@@ -196,18 +196,30 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + serde
             },
         );
 
-        let converted_amount =
-            WorldpayxmlAmountConvertor::convert(request.amount, request.destination_currency)?;
+        let converted_amount = WorldpayxmlAmountConvertor::convert(&{
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Temporary payout currency contract: worldpayxml-transfer; see PR #2642"
+            )]
+            let legacy_money = common_utils::types::Money::from_minor_unit(
+                request.money.amount(),
+                request.destination_currency,
+            );
+            legacy_money
+        })?;
 
         Ok(Self {
             version: API_VERSION.to_string(),
             merchant_code: auth.merchant_code,
             submit: requests::WorldpayxmlPayoutSubmit {
                 order: requests::WorldpayxmlPayoutOrder {
-                    order_code: router_data
-                        .resource_common_data
-                        .connector_request_reference_id
-                        .clone(),
+                    order_code: crate::utils::get_payout_reference_id(
+                        request.merchant_payout_id.as_deref(),
+                        &router_data
+                            .resource_common_data
+                            .connector_request_reference_id,
+                    )
+                    .to_owned(),
                     description: router_data
                         .resource_common_data
                         .description
@@ -306,12 +318,20 @@ impl TryFrom<&RouterDataV2<PayoutGet, PayoutFlowData, PayoutGetRequest, PayoutGe
     ) -> Result<Self, Self::Error> {
         let auth = WorldpayxmlAuthType::try_from(&router_data.connector_config)?;
 
-        let order_code = router_data.request.connector_payout_id.clone().ok_or(
-            IntegrationError::MissingRequiredField {
-                field_name: "connector_payout_id",
-                context: Default::default(),
-            },
-        )?;
+        // Order inquiries can use the original order code when no payout ID is stored.
+        let order_code = router_data
+            .request
+            .connector_payout_id
+            .clone()
+            .unwrap_or_else(|| {
+                crate::utils::get_payout_reference_id(
+                    router_data.request.merchant_payout_id.as_deref(),
+                    &router_data
+                        .resource_common_data
+                        .connector_request_reference_id,
+                )
+                .to_owned()
+            });
 
         Ok(Self {
             version: API_VERSION.to_string(),

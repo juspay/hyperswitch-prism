@@ -1,4 +1,5 @@
 use core::result::Result;
+use grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsResponse;
 use std::{borrow::Cow, collections::HashMap, fmt::Debug, str::FromStr};
 
 pub use crate::payment_method_data::{
@@ -7,12 +8,15 @@ pub use crate::payment_method_data::{
 
 use crate::{
     connector_flow::{
-        CreatePaymentMethod, GetPaymentMethod, MandateRevoke, PaymentMethodEligibility, Recharge,
+        CreatePaymentMethod, GetPaymentMethod, GetPaymentMethodAccountDetails, MandateRevoke,
+        PaymentMethodEligibility, Recharge,
     },
     connector_types::{
         self, AuthenticatorConnectorEnum, CaptureSyncResponse, ConnectorEnum,
         CreatePaymentMethodData, CreatePaymentMethodResponseData, EligibilityErrorInfo,
-        FrmConnectorEnum, GetPaymentMethodData, GetPaymentMethodResponseData, PMEligibility,
+        FrmConnectorEnum, GetPaymentMethodAccountDetailsData,
+        GetPaymentMethodAccountDetailsResponseData, GetPaymentMethodData,
+        GetPaymentMethodResponseData, IntegritySpecifications, PMEligibility,
         PaymentMethodEligibilityData, PaymentMethodEligibilityResponse, PayoutConnectorEnum,
         RechargeRequestData, RechargeResponseData, SurchargeConnectorEnum,
     },
@@ -26,7 +30,7 @@ use common_enums::{
 };
 use common_utils::config_patch::Patch;
 use common_utils::{
-    consts::{self, NO_ERROR_CODE, X_EXTERNAL_VAULT_METADATA},
+    consts::{self, X_EXTERNAL_VAULT_METADATA},
     id_type::CustomerId,
     metadata::MaskedMetadata,
     pii::Email,
@@ -35,9 +39,10 @@ use common_utils::{
 use error_stack::{report, ResultExt};
 use grpc_api_types::payments::{
     self as grpc_payment_types, recipient_account::AccountType as RecipientAccountType,
-    recipient_bank_account::BankAccountType as RecipientBankAccountType, AuthenticationType,
-    ConnectorState, DisputeResponse, DisputeServiceAcceptResponse, DisputeServiceDefendRequest,
-    DisputeServiceDefendResponse, DisputeServiceSubmitEvidenceResponse,
+    recipient_bank_account::BankAccountType as RecipientBankAccountType,
+    sender_details::SenderType, AuthenticationType, ConnectorState, DisputeResponse,
+    DisputeServiceAcceptResponse, DisputeServiceDefendRequest, DisputeServiceDefendResponse,
+    DisputeServiceSubmitEvidenceResponse,
     MerchantAuthenticationServiceCreateClientAuthenticationTokenRequest,
     MerchantAuthenticationServiceCreateClientAuthenticationTokenResponse,
     MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse,
@@ -77,7 +82,7 @@ pub(crate) fn extract_headers_from_metadata(
     }
 }
 
-fn convert_optional_country_alpha2(
+pub(crate) fn convert_optional_country_alpha2(
     value: grpc_api_types::payments::CountryAlpha2,
 ) -> Result<Option<CountryAlpha2>, error_stack::Report<IntegrationError>> {
     if matches!(value, grpc_api_types::payments::CountryAlpha2::Unspecified) {
@@ -320,7 +325,7 @@ use crate::{
     mandates::{self, MandateData},
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_address::{
-        Address, AddressDetails, OrderDetailsWithAmount, PaymentAddress, PhoneDetails,
+        Address, AddressDetails, OrderDetailsWithAmount, PaymentAddress, PhoneDetails, StateDetails,
     },
     payment_method_data,
     payment_method_data::{
@@ -452,6 +457,7 @@ pub struct Connectors {
     pub affirm: ConnectorParams,
     pub kount: ConnectorParams,
     pub nsure: ConnectorParams,
+    pub clearsale_br: ConnectorParams,
     pub plaid: ConnectorParams,
     pub givepayments: ConnectorParams,
     pub grabpay: ConnectorParams,
@@ -469,11 +475,19 @@ pub struct Connectors {
     pub saferpay: ConnectorParams,
     pub travelhub: ConnectorParams,
     pub paynearme: ConnectorParams,
-    pub d24: ConnectorParams,
+    pub eron: ConnectorParams,
     pub paydotcom: ConnectorParams,
     pub elavon_pg: ConnectorParams,
     pub globalpayments_realex: ConnectorParams,
     pub payhere: ConnectorParams,
+    pub betterpayment: ConnectorParams,
+    pub reddot: ConnectorParams,
+    pub ecommpay: ConnectorParams,
+    pub payhound: ConnectorParams,
+    pub revpay: ConnectorParams,
+    pub fire: ConnectorParams,
+    pub kgp: ConnectorParams,
+    pub ipay: ConnectorParams,
 }
 
 #[derive(Clone, Deserialize, Serialize, Debug, Default, PartialEq, config_patch_derive::Patch)]
@@ -603,7 +617,6 @@ impl Connectors {
     ///
     /// # Returns
     /// `Ok(Connectors)` - A new `Connectors` instance with the patched connector params.
-    /// `Err(IntegrationError)` - If the connector is not supported for URL patching.
     ///
     /// # Example
     /// ```ignore
@@ -633,6 +646,9 @@ impl Connectors {
         match connector {
             ConnectorEnum::Stripe => {
                 patched.stripe.apply(params_patch);
+            }
+            ConnectorEnum::Ppro => {
+                patched.ppro.apply(params_patch);
             }
             ConnectorEnum::Adyen => {
                 patched.adyen.apply(params_patch);
@@ -675,6 +691,9 @@ impl Connectors {
             }
             ConnectorEnum::Novalnet => {
                 patched.novalnet.apply(params_patch);
+            }
+            ConnectorEnum::Nuvei => {
+                patched.nuvei.apply(params_patch);
             }
             ConnectorEnum::Forte => {
                 patched.forte.apply(params_patch);
@@ -864,8 +883,8 @@ impl Connectors {
             ConnectorEnum::Travelhub => {
                 patched.travelhub.apply(params_patch);
             }
-            ConnectorEnum::D24 => {
-                patched.d24.apply(params_patch);
+            ConnectorEnum::Eron => {
+                patched.eron.apply(params_patch);
             }
             ConnectorEnum::GlobalpaymentsRealex => {
                 patched.globalpayments_realex.apply(params_patch);
@@ -873,20 +892,136 @@ impl Connectors {
             ConnectorEnum::Payhere => {
                 patched.payhere.apply(params_patch);
             }
-            _ => {
-                // Connector not supported for URL patching - return error
-                return Err(IntegrationError::InvalidDataFormat {
-                    field_name: "connector",
-                    context: IntegrationErrorContext {
-                        additional_context: Some(format!(
-                            "Connector '{}' is not supported for dynamic URL patching from superposition. \
-                             Supported connectors: stripe, adyen, paypal, braintree, checkout, cybersource, revolut, aci, bankofamerica, worldpay, rapyd, fiserv, nexinets, elavon, novalnet, trustpay, forte, bambora, bamboraapac, barclaycard, billwerk, bluesnap, calida, cashfree, celero, cryptopay, datatrans, finix, fiservcommercehub, fiservemea, globalpay, helcim, hipay, imerchantsolutions, jpmorgan, loonio, mifinity, mollie, moneris, merchante, multisafepay, nexixpay, payload, payme, tamara, placetopay, powertranz, revolv3, absa_sanlam, shift4, silverflow, stax, truelayer, trustly, trustpayments, tsys, wellsfargo, worldpayvantiv, worldpayxml, zift, gigadat, givepayments, boost, ilixium, jpmorganorbital, travelhub, d24, globalpayments_heartland, payhere, elavon_pg, globalpayments_realex",
-                            connector
-                        )),
-                        ..Default::default()
-                    }
-                });
+            ConnectorEnum::Betterpayment => {
+                patched.betterpayment.apply(params_patch);
             }
+            ConnectorEnum::Reddot => {
+                patched.reddot.apply(params_patch);
+            }
+            ConnectorEnum::Ecommpay => {
+                patched.ecommpay.apply(params_patch);
+            }
+            ConnectorEnum::Payhound => {
+                patched.payhound.apply(params_patch);
+            }
+            ConnectorEnum::Revpay => {
+                patched.revpay.apply(params_patch);
+            }
+            ConnectorEnum::Airwallex => {
+                patched.airwallex.apply(params_patch);
+            }
+            ConnectorEnum::Authipay => {
+                patched.authipay.apply(params_patch);
+            }
+            ConnectorEnum::Authorizedotnet => {
+                patched.authorizedotnet.apply(params_patch);
+            }
+            ConnectorEnum::Axisbank => {
+                patched.axisbank.apply(params_patch);
+            }
+            ConnectorEnum::Cashtocode => {
+                patched.cashtocode.apply(params_patch);
+            }
+            ConnectorEnum::Citigate => {
+                patched.citigate.apply(params_patch);
+            }
+            ConnectorEnum::Dlocal => {
+                patched.dlocal.apply(params_patch);
+            }
+            ConnectorEnum::Easebuzz => {
+                patched.easebuzz.apply(params_patch);
+            }
+            ConnectorEnum::Fiuu => {
+                patched.fiuu.apply(params_patch);
+            }
+            ConnectorEnum::Getnet => {
+                patched.getnet.apply(params_patch);
+            }
+            ConnectorEnum::Hyperpg => {
+                patched.hyperpg.apply(params_patch);
+            }
+            ConnectorEnum::Hyperswitch => {
+                patched.hyperswitch.apply(params_patch);
+            }
+            ConnectorEnum::Iatapay => {
+                patched.iatapay.apply(params_patch);
+            }
+            ConnectorEnum::Itaubank => {
+                patched.itaubank.apply(params_patch);
+            }
+            ConnectorEnum::Juspay => {
+                patched.juspay.apply(params_patch);
+            }
+            ConnectorEnum::Nmi => {
+                patched.nmi.apply(params_patch);
+            }
+            ConnectorEnum::Noon => {
+                patched.noon.apply(params_patch);
+            }
+            ConnectorEnum::Paybox => {
+                patched.paybox.apply(params_patch);
+            }
+            ConnectorEnum::Payconex => {
+                patched.payconex.apply(params_patch);
+            }
+            ConnectorEnum::Paydotcom => {
+                patched.paydotcom.apply(params_patch);
+            }
+            ConnectorEnum::Paynearme => {
+                patched.paynearme.apply(params_patch);
+            }
+            ConnectorEnum::Paysafe => {
+                patched.paysafe.apply(params_patch);
+            }
+            ConnectorEnum::Paytm => {
+                patched.paytm.apply(params_patch);
+            }
+            ConnectorEnum::Payu => {
+                patched.payu.apply(params_patch);
+            }
+            ConnectorEnum::Peachpayments => {
+                patched.peachpayments.apply(params_patch);
+            }
+            ConnectorEnum::Phonepe => {
+                patched.phonepe.apply(params_patch);
+            }
+            ConnectorEnum::PinelabsOnline => {
+                patched.pinelabs_online.apply(params_patch);
+            }
+            ConnectorEnum::Razorpay => {
+                patched.razorpay.apply(params_patch);
+            }
+            ConnectorEnum::RazorpayV2 => {
+                patched.razorpayv2.apply(params_patch);
+            }
+            ConnectorEnum::Redsys => {
+                patched.redsys.apply(params_patch);
+            }
+            ConnectorEnum::Saferpay => {
+                patched.saferpay.apply(params_patch);
+            }
+            ConnectorEnum::Tesouro => {
+                patched.tesouro.apply(params_patch);
+            }
+            ConnectorEnum::TsysTransit => {
+                patched.tsys_transit.apply(params_patch);
+            }
+            ConnectorEnum::Volt => {
+                patched.volt.apply(params_patch);
+            }
+            ConnectorEnum::Worldpayraft => {
+                patched.worldpayraft.apply(params_patch);
+            }
+            ConnectorEnum::Xendit => {
+                patched.xendit.apply(params_patch);
+            }
+            ConnectorEnum::Fire => {
+                patched.fire.apply(params_patch);
+            }
+            ConnectorEnum::Kgp => {
+                patched.kgp.apply(params_patch);
+            }
+            ConnectorEnum::Ipay => patched.ipay.apply(params_patch),
         }
 
         Ok(patched)
@@ -905,7 +1040,9 @@ impl Connectors {
             third_base_url: Some(urls.third_base_url.clone()),
         };
         match connector {
+            PayoutConnectorEnum::Eron => patched.eron.apply(params_patch),
             PayoutConnectorEnum::Nuvei => patched.nuvei.apply(params_patch),
+            PayoutConnectorEnum::Checkout => patched.checkout.apply(params_patch),
             PayoutConnectorEnum::Loonio => patched.loonio.apply(params_patch),
             PayoutConnectorEnum::Paypal => patched.paypal.apply(params_patch),
             PayoutConnectorEnum::Itaubank => patched.itaubank.apply(params_patch),
@@ -931,6 +1068,7 @@ impl Connectors {
             }
             PayoutConnectorEnum::Truelayer => patched.truelayer.apply(params_patch),
             PayoutConnectorEnum::Mifinity => patched.mifinity.apply(params_patch),
+            PayoutConnectorEnum::Paysafe => patched.paysafe.apply(params_patch),
         }
         Ok(patched)
     }
@@ -950,6 +1088,7 @@ impl Connectors {
         match connector {
             FrmConnectorEnum::Kount => patched.kount.apply(params_patch),
             FrmConnectorEnum::Nsure => patched.nsure.apply(params_patch),
+            FrmConnectorEnum::ClearsaleBr => patched.clearsale_br.apply(params_patch),
         }
         Ok(patched)
     }
@@ -986,6 +1125,7 @@ impl Connectors {
         };
         match connector {
             AuthenticatorConnectorEnum::Plaid => patched.plaid.apply(params_patch),
+            AuthenticatorConnectorEnum::Netcetera => patched.netcetera.apply(params_patch),
         }
         Ok(patched)
     }
@@ -1018,6 +1158,10 @@ pub struct ProxyConfig {
     pub idle_pool_connection_timeout: Option<u64>,
     /// Total timeout (seconds) for a single connector API call.
     pub connector_request_timeout: Option<u64>,
+    /// Host names that should bypass the proxy.
+    #[patch(ignore)]
+    pub bypass_hosts: Vec<String>,
+    /// Complete request URLs that should bypass the proxy.
     pub bypass_urls: Vec<String>,
     /// Named proxy entries. Treated as a full replacement on config override (same as api_tags.tags).
     pub proxies: HashMap<String, Proxy>,
@@ -1030,6 +1174,8 @@ struct ProxyConfigLegacy {
     idle_pool_connection_timeout: Option<u64>,
     #[serde(default)]
     connector_request_timeout: Option<u64>,
+    #[serde(default)]
+    bypass_hosts: Vec<String>,
     // `bypass_proxy_urls` is the pre-named-proxy-map field name; accepted as an alias so old configs keep working.
     #[serde(default, alias = "bypass_proxy_urls")]
     bypass_urls: Vec<String>,
@@ -1063,6 +1209,7 @@ impl<'de> Deserialize<'de> for ProxyConfig {
         Ok(ProxyConfig {
             idle_pool_connection_timeout: raw.idle_pool_connection_timeout,
             connector_request_timeout: raw.connector_request_timeout,
+            bypass_hosts: raw.bypass_hosts,
             bypass_urls: raw.bypass_urls,
             proxies,
         })
@@ -1119,6 +1266,212 @@ impl ForeignTryFrom<grpc_api_types::payments::CaptureMethod> for CaptureMethod {
     }
 }
 
+impl ForeignTryFrom<grpc_api_types::payments::DeviceChannel> for connector_types::DeviceChannel {
+    type Error = IntegrationError;
+    fn foreign_try_from(
+        value: grpc_api_types::payments::DeviceChannel,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        match value {
+            grpc_api_types::payments::DeviceChannel::App => Ok(Self::App),
+            grpc_api_types::payments::DeviceChannel::Browser => Ok(Self::Browser),
+            grpc_api_types::payments::DeviceChannel::ThreeRi => Ok(Self::ThreeRi),
+            grpc_api_types::payments::DeviceChannel::Unspecified => {
+                Err(IntegrationError::InvalidDataFormat {
+                    field_name: "device_channel",
+                    context: three_ds_enum_context("device_channel"),
+                }
+                .into())
+            }
+        }
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payments::ThreeDsRequestorChallengeIndicator>
+    for connector_types::ThreeDsRequestorChallengeIndicator
+{
+    type Error = IntegrationError;
+    fn foreign_try_from(
+        value: grpc_api_types::payments::ThreeDsRequestorChallengeIndicator,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        use grpc_api_types::payments::ThreeDsRequestorChallengeIndicator as G;
+        match value {
+            G::NoPreference => Ok(Self::NoPreference),
+            G::NoChallengeRequested => Ok(Self::NoChallengeRequested),
+            G::ChallengeRequested => Ok(Self::ChallengeRequested),
+            G::ChallengeMandated => Ok(Self::ChallengeMandated),
+            G::NoChallengeTra => Ok(Self::NoChallengeTransactionalRiskAnalysis),
+            G::NoChallengeDataShareOnly => Ok(Self::NoChallengeDataShareOnly),
+            G::NoChallengeScaAlreadyPerformed => Ok(Self::NoChallengeScaAlreadyPerformed),
+            G::NoChallengeWhitelistExemption => Ok(Self::NoChallengeWhitelistExemption),
+            G::ChallengeWhitelistPrompt => Ok(Self::ChallengeWhitelistPrompt),
+            G::Unspecified => Err(IntegrationError::InvalidDataFormat {
+                field_name: "three_ds_requestor_challenge_indicator",
+                context: three_ds_enum_context("three_ds_requestor_challenge_indicator"),
+            }
+            .into()),
+        }
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payments::ThreeDsRequestorAuthenticationIndicator>
+    for connector_types::ThreeDsRequestorAuthenticationIndicator
+{
+    type Error = IntegrationError;
+    fn foreign_try_from(
+        value: grpc_api_types::payments::ThreeDsRequestorAuthenticationIndicator,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        use grpc_api_types::payments::ThreeDsRequestorAuthenticationIndicator as G;
+        match value {
+            G::Payment => Ok(Self::Payment),
+            G::Recurring => Ok(Self::Recurring),
+            G::Installment => Ok(Self::Installment),
+            G::AddCard => Ok(Self::AddCard),
+            G::MaintainCard => Ok(Self::MaintainCard),
+            G::CardholderVerification => Ok(Self::CardholderVerification),
+            G::BillingAgreement => Ok(Self::BillingAgreement),
+            G::Unspecified => Err(IntegrationError::InvalidDataFormat {
+                field_name: "three_ds_requestor_authentication_indicator",
+                context: three_ds_enum_context("three_ds_requestor_authentication_indicator"),
+            }
+            .into()),
+        }
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payments::ThreeDsMessageCategory>
+    for connector_types::ThreeDsMessageCategory
+{
+    type Error = IntegrationError;
+    fn foreign_try_from(
+        value: grpc_api_types::payments::ThreeDsMessageCategory,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        match value {
+            grpc_api_types::payments::ThreeDsMessageCategory::PaymentAuthentication => {
+                Ok(Self::PaymentAuthentication)
+            }
+            grpc_api_types::payments::ThreeDsMessageCategory::NonPaymentAuthentication => {
+                Ok(Self::NonPaymentAuthentication)
+            }
+            grpc_api_types::payments::ThreeDsMessageCategory::Unspecified => {
+                Err(IntegrationError::InvalidDataFormat {
+                    field_name: "message_category",
+                    context: three_ds_enum_context("message_category"),
+                }
+                .into())
+            }
+        }
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payments::ThreeDsSdkType> for connector_types::SdkType {
+    type Error = IntegrationError;
+    fn foreign_try_from(
+        value: grpc_api_types::payments::ThreeDsSdkType,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        match value {
+            grpc_api_types::payments::ThreeDsSdkType::Default => Ok(Self::DefaultSdk),
+            grpc_api_types::payments::ThreeDsSdkType::Split => Ok(Self::SplitSdk),
+            grpc_api_types::payments::ThreeDsSdkType::Limited => Ok(Self::LimitedSdk),
+            grpc_api_types::payments::ThreeDsSdkType::Browser => Ok(Self::BrowserSdk),
+            grpc_api_types::payments::ThreeDsSdkType::Shell => Ok(Self::ShellSdk),
+            grpc_api_types::payments::ThreeDsSdkType::Unspecified => {
+                Err(IntegrationError::InvalidDataFormat {
+                    field_name: "sdk_information.sdk_type",
+                    context: three_ds_enum_context("sdk_information.sdk_type"),
+                }
+                .into())
+            }
+        }
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payments::ThreeDsSdkInformation>
+    for connector_types::SdkInformation
+{
+    type Error = IntegrationError;
+    fn foreign_try_from(
+        value: grpc_api_types::payments::ThreeDsSdkInformation,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let sdk_type = value
+            .sdk_type
+            .map(|_| value.sdk_type())
+            .map(connector_types::SdkType::foreign_try_from)
+            .transpose()?;
+        // EMVCo requires sdkEphemPubKey for the APP channel (the only channel carrying
+        // sdkInformation) under every SDK type, so a missing or partial JWK is never valid.
+        let sdk_ephem_pub_key = value
+            .sdk_ephem_pub_key
+            .filter(|jwk| {
+                [&jwk.kty, &jwk.crv, &jwk.x, &jwk.y]
+                    .iter()
+                    .all(|member| !member.is_empty())
+            })
+            .map(|jwk| {
+                HashMap::from([
+                    ("kty".to_string(), jwk.kty),
+                    ("crv".to_string(), jwk.crv),
+                    ("x".to_string(), jwk.x),
+                    ("y".to_string(), jwk.y),
+                ])
+            })
+            .ok_or(IntegrationError::MissingRequiredField {
+                field_name: "sdk_information.sdk_ephem_pub_key",
+                context: IntegrationErrorContext::default(),
+            })?;
+        let sdk_max_timeout = u8::try_from(value.sdk_max_timeout).change_context(
+            IntegrationError::InvalidDataFormat {
+                field_name: "sdk_information.sdk_max_timeout",
+                context: IntegrationErrorContext::default(),
+            },
+        )?;
+        Ok(Self {
+            sdk_app_id: value.sdk_app_id,
+            // EMVCo requires sdkEncData alongside sdkEphemPubKey for the APP channel.
+            sdk_enc_data: value
+                .sdk_enc_data
+                .filter(|data| !data.peek().is_empty())
+                .ok_or(IntegrationError::MissingRequiredField {
+                    field_name: "sdk_information.sdk_enc_data",
+                    context: IntegrationErrorContext::default(),
+                })?,
+            sdk_ephem_pub_key,
+            sdk_trans_id: value.sdk_trans_id,
+            sdk_reference_number: value.sdk_reference_number,
+            sdk_max_timeout,
+            sdk_type,
+            sdk_server_signed_content: value.sdk_server_signed_content,
+            device_details: value
+                .device_details
+                .map(|details| connector_types::DeviceDetails {
+                    device_type: details.device_type,
+                    device_brand: details.device_brand,
+                    device_os: details.device_os,
+                    device_display: details.device_display,
+                }),
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payments::AcquirerDetails>
+    for connector_types::AcquirerDetails
+{
+    type Error = IntegrationError;
+    fn foreign_try_from(
+        value: grpc_api_types::payments::AcquirerDetails,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let acquirer_country_code = value
+            .acquirer_country_code
+            .map(|_| convert_optional_country_alpha2(value.acquirer_country_code()))
+            .transpose()?
+            .flatten();
+        Ok(Self {
+            acquirer_bin: value.acquirer_bin,
+            acquirer_merchant_id: value.acquirer_merchant_id,
+            acquirer_country_code,
+        })
+    }
+}
+
 impl ForeignTryFrom<grpc_api_types::payments::ThreeDsCompletionIndicator>
     for connector_types::ThreeDsCompletionIndicator
 {
@@ -1160,6 +1513,12 @@ impl ForeignTryFrom<grpc_api_types::payments::CardNetwork> for CardNetwork {
             grpc_api_types::payments::CardNetwork::Prop => Ok(Self::Prop),
             grpc_api_types::payments::CardNetwork::PrivateLabel => Ok(Self::PrivateLabel),
             grpc_api_types::payments::CardNetwork::Dinacard => Ok(Self::Dinacard),
+            grpc_api_types::payments::CardNetwork::AirPlus => Ok(Self::AirPlus),
+            grpc_api_types::payments::CardNetwork::Aurore => Ok(Self::Aurore),
+            grpc_api_types::payments::CardNetwork::EftposAustralia => Ok(Self::EftposAustralia),
+            grpc_api_types::payments::CardNetwork::GeCapital => Ok(Self::GeCapital),
+            grpc_api_types::payments::CardNetwork::Uatp => Ok(Self::Uatp),
+            grpc_api_types::payments::CardNetwork::Mydebit => Ok(Self::MyDebit),
             grpc_api_types::payments::CardNetwork::Unspecified => {
                 Err(IntegrationError::InvalidDataFormat {
                     field_name: "card_network",
@@ -1422,6 +1781,27 @@ impl From<crate::connector_types::SettlementStatus> for grpc_api_types::payments
             SettlementStatus::Unspecified => Self::Unspecified,
             SettlementStatus::Settled => Self::Settled,
             SettlementStatus::NotSettled => Self::NotSettled,
+        }
+    }
+}
+
+impl ForeignFrom<grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod>
+    for Option<payment_method_data::TokenPaymentMethod>
+{
+    fn foreign_from(
+        value: grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod,
+    ) -> Self {
+        match value {
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::ApplePay => {
+                Some(payment_method_data::TokenPaymentMethod::ApplePay)
+            }
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::GooglePay => {
+                Some(payment_method_data::TokenPaymentMethod::GooglePay)
+            }
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Klarna => {
+                Some(payment_method_data::TokenPaymentMethod::Klarna)
+            }
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Unspecified => None,
         }
     }
 }
@@ -1708,6 +2088,7 @@ impl<
                 // ============================================================================
                 grpc_api_types::payments::payment_method::PaymentMethod::Card(_) |
                 grpc_api_types::payments::payment_method::PaymentMethod::CardProxy(_) |
+                grpc_api_types::payments::payment_method::PaymentMethod::WalletProxy(_) |
                 grpc_api_types::payments::payment_method::PaymentMethod::CardWithNoCvc(_) => {
                     Err(report!(IntegrationError::NotImplemented(("UNSUPPORTED_PAYMENT_METHOD: This flow should never be hit for card or cardproxy types. Please check payment method dispatch/branching logic.").into(), Default::default())))
                 }
@@ -1738,15 +2119,9 @@ impl<
                 }
                 grpc_api_types::payments::payment_method::PaymentMethod::Token(token) => {
                     Ok(Self::PaymentMethodToken(payment_method_data::PaymentMethodToken {
-                        token_payment_method_type: match token.token_payment_method_type() {
-                            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::ApplePay => {
-                                Some(payment_method_data::TokenPaymentMethod::ApplePay)
-                            }
-                            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::GooglePay => {
-                                Some(payment_method_data::TokenPaymentMethod::GooglePay)
-                            }
-                            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Unspecified => None,
-                        },
+                        token_payment_method_type: <Option<payment_method_data::TokenPaymentMethod>>::foreign_from(
+                            token.token_payment_method_type(),
+                        ),
                         token: token
                             .token
                             .ok_or_else(|| report!(IntegrationError::MissingRequiredField {
@@ -1942,6 +2317,12 @@ impl<
                 grpc_api_types::payments::payment_method::PaymentMethod::PayhereRedirect(_) => {
                     Ok(Self::Wallet(payment_method_data::WalletData::PayhereRedirect {}))
                 }
+                grpc_api_types::payments::payment_method::PaymentMethod::BoostRedirect(_) => {
+                    Ok(Self::Wallet(payment_method_data::WalletData::BoostRedirect {}))
+                }
+                grpc_api_types::payments::payment_method::PaymentMethod::AliPayPlusRedirect(_) => {
+                    Ok(Self::Wallet(payment_method_data::WalletData::AliPayPlusRedirect {}))
+                }
                 grpc_api_types::payments::payment_method::PaymentMethod::CashappQr(_) => {
                     Ok(Self::Wallet(payment_method_data::WalletData::CashappQr(
                         Box::new(payment_method_data::CashappQr {}),
@@ -1960,6 +2341,16 @@ impl<
                 grpc_api_types::payments::payment_method::PaymentMethod::Satispay(_) => {
                     Ok(Self::Wallet(payment_method_data::WalletData::Satispay(
                         payment_method_data::SatispayData {},
+                    )))
+                }
+                grpc_api_types::payments::payment_method::PaymentMethod::SatispayIntent(_) => {
+                    Ok(Self::Wallet(payment_method_data::WalletData::SatispayIntent(
+                        payment_method_data::SatispayIntentData {},
+                    )))
+                }
+                grpc_api_types::payments::payment_method::PaymentMethod::SatispayQr(_) => {
+                    Ok(Self::Wallet(payment_method_data::WalletData::SatispayQr(
+                        payment_method_data::SatispayQrData {},
                     )))
                 }
                 grpc_api_types::payments::payment_method::PaymentMethod::Wero(_) => {
@@ -2125,8 +2516,7 @@ impl<
                             .token
                             .ok_or_else(|| {
                                 IntegrationError::InvalidDataFormat { field_name: "payment_method.paypal_sdk.token", context: IntegrationErrorContext { additional_context: Some("PayPal SDK token is required".to_string()), ..Default::default() } }
-                            })?
-                            .expose(),
+                            })?,
                     },
                 ))),
                 grpc_api_types::payments::payment_method::PaymentMethod::PaypalRedirect(
@@ -2364,9 +2754,15 @@ impl<
                         card_holder_name: bancontactcard.card_holder_name,
                     },
                 )),
+                grpc_api_types::payments::payment_method::PaymentMethod::BancontactIntent(_) => Ok(
+                    Self::BankRedirect(payment_method_data::BankRedirectData::BancontactIntent {}),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::BancontactQr(_) => Ok(
+                    Self::BankRedirect(payment_method_data::BankRedirectData::BancontactQr {}),
+                ),
                 grpc_payment_types::payment_method::PaymentMethod::Blik(blik) => Ok(
                     Self::BankRedirect(payment_method_data::BankRedirectData::Blik {
-                        blik_code: blik.blik_code,
+                        blik_code: blik.blik_code.map(Secret::new),
                     }),
                 ),
                 grpc_payment_types::payment_method::PaymentMethod::Interac(interac) => Ok(
@@ -2612,6 +3008,7 @@ impl<
                         bank_code: network_token_data.bank_code,
                         nick_name: network_token_data.nick_name,
                         eci: network_token_data.eci,
+                        card_holder_name: network_token_data.card_holder_name,
                     }))
                 }
 
@@ -2681,17 +3078,27 @@ impl<
                 // INDONESIAN BANK TRANSFERS - Doku Integration
                 // ============================================================================
                 grpc_api_types::payments::payment_method::PaymentMethod::Pix(pix_data) => {
-                    // Parse expiry_date from ISO 8601 string if provided
+                    // Parse expiry_date from ISO 8601 string if provided. A malformed value is
+                    // an error: dropping it would silently apply the connector's default expiry.
                     let expiry_date = pix_data
                         .expiry_date
                         .as_ref()
-                        .and_then(|date_str| {
+                        .map(|date_str| {
                             time::PrimitiveDateTime::parse(
                                 date_str,
                                 &time::format_description::well_known::Iso8601::DEFAULT,
                             )
-                            .ok()
-                        });
+                            .change_context(IntegrationError::InvalidDataFormat {
+                                field_name: "payment_method.pix.expiry_date",
+                                context: IntegrationErrorContext {
+                                    additional_context: Some(
+                                        "expiry_date must be an ISO 8601 date-time".to_string(),
+                                    ),
+                                    ..Default::default()
+                                },
+                            })
+                        })
+                        .transpose()?;
 
                     Ok(Self::BankTransfer(Box::new(
                         payment_method_data::BankTransferData::Pix {
@@ -2784,13 +3191,26 @@ impl<
                 // ============================================================================
                 grpc_api_types::payments::payment_method::PaymentMethod::Boleto(boleto) => {
                     // Parse the merchant-supplied boleto due date from an ISO 8601 string if provided.
-                    let expiration_date = boleto.expiration_date.as_ref().and_then(|date_str| {
-                        time::PrimitiveDateTime::parse(
-                            date_str,
-                            &time::format_description::well_known::Iso8601::DEFAULT,
-                        )
-                        .ok()
-                    });
+                    // A malformed value is an error rather than silently using the default expiry.
+                    let expiration_date = boleto
+                        .expiration_date
+                        .as_ref()
+                        .map(|date_str| {
+                            time::PrimitiveDateTime::parse(
+                                date_str,
+                                &time::format_description::well_known::Iso8601::DEFAULT,
+                            )
+                            .change_context(IntegrationError::InvalidDataFormat {
+                                field_name: "payment_method.boleto.expiration_date",
+                                context: IntegrationErrorContext {
+                                    additional_context: Some(
+                                        "expiration_date must be an ISO 8601 date-time".to_string(),
+                                    ),
+                                    ..Default::default()
+                                },
+                            })
+                        })
+                        .transpose()?;
                     Ok(Self::Voucher(payment_method_data::VoucherData::Boleto(Box::new(
                         payment_method_data::BoletoVoucherData {
                             social_security_number: boleto.social_security_number.map(Secret::new),
@@ -3057,6 +3477,12 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
                 Ok(PaymentMethodType::Payhere)
             }
             grpc_api_types::payments::PaymentMethodType::Cashapp => Ok(PaymentMethodType::Cashapp),
+            grpc_api_types::payments::PaymentMethodType::BoostWallet => {
+                Ok(PaymentMethodType::Boost)
+            }
+            grpc_api_types::payments::PaymentMethodType::AliPayPlusWallet => {
+                Ok(PaymentMethodType::AliPayPlus)
+            }
             grpc_api_types::payments::PaymentMethodType::SepaBankTransfer => {
                 Ok(PaymentMethodType::SepaBankTransfer)
             }
@@ -3211,6 +3637,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             }
             grpc_api_types::payments::PaymentMethodType::Pix => Ok(PaymentMethodType::Pix),
             grpc_api_types::payments::PaymentMethodType::Ted => Ok(PaymentMethodType::Ted),
+            grpc_api_types::payments::PaymentMethodType::Tes => Ok(PaymentMethodType::Tes),
             grpc_api_types::payments::PaymentMethodType::PaySafeCard => {
                 Ok(PaymentMethodType::PaySafeCard)
             }
@@ -3264,14 +3691,16 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::DirectCarrierBilling => {
                 Ok(PaymentMethodType::DirectCarrierBilling)
             }
-            grpc_api_types::payments::PaymentMethodType::Klarna => Ok(PaymentMethodType::Klarna),
+            grpc_api_types::payments::PaymentMethodType::KlarnaBnpl => {
+                Ok(PaymentMethodType::Klarna)
+            }
             grpc_api_types::payments::PaymentMethodType::Bluecode => {
                 Ok(PaymentMethodType::Bluecode)
             }
             grpc_api_types::payments::PaymentMethodType::IndonesianBankTransfer => {
                 Ok(PaymentMethodType::IndonesianBankTransfer)
             }
-            grpc_api_types::payments::PaymentMethodType::Mifinity => {
+            grpc_api_types::payments::PaymentMethodType::MifinityWallet => {
                 Ok(PaymentMethodType::Mifinity)
             }
             grpc_api_types::payments::PaymentMethodType::Paysera => Ok(PaymentMethodType::Paysera),
@@ -3343,6 +3772,16 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::ProxyCardDetailsForNetworkTransactionId(_) => {
                     Ok(Some(PaymentMethodType::Card))
                 }
+                grpc_api_types::payments::payment_method::PaymentMethod::WalletProxy(wallet_proxy) => {
+                    match wallet_proxy.wallet {
+                        Some(grpc_api_types::payments::wallet_proxy_details::Wallet::ApplePay(_)) => Ok(Some(PaymentMethodType::ApplePay)),
+                        Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(_)) => Ok(Some(PaymentMethodType::GooglePay)),
+                        None => Err(report!(IntegrationError::MissingRequiredField {
+                            field_name: "payment_method.wallet_proxy.wallet",
+                            context: IntegrationErrorContext::default(),
+                        })),
+                    }
+                }
                 grpc_api_types::payments::payment_method::PaymentMethod::CardWithNoCvc(_) => {
                     Ok(Some(PaymentMethodType::Card))
                 }
@@ -3371,8 +3810,12 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                         }
                     }
                 }
-                grpc_api_types::payments::payment_method::PaymentMethod::Token(_) => {
-                    Ok(None)
+                // See `TokenPaymentMethod::payment_method_type`: only a Klarna token reports one.
+                grpc_api_types::payments::payment_method::PaymentMethod::Token(token) => {
+                    Ok(<Option<payment_method_data::TokenPaymentMethod>>::foreign_from(
+                        token.token_payment_method_type(),
+                    )
+                    .and_then(payment_method_data::TokenPaymentMethod::payment_method_type))
                 },
                 grpc_api_types::payments::payment_method::PaymentMethod::UpiCollect(_) => Ok(Some(PaymentMethodType::UpiCollect)),
                 grpc_api_types::payments::payment_method::PaymentMethod::UpiIntent(_) => Ok(Some(PaymentMethodType::UpiIntent)),
@@ -3397,7 +3840,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::AmazonPayRedirect(_) => Ok(Some(PaymentMethodType::AmazonPay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::CashappQr(_) => Ok(Some(PaymentMethodType::Cashapp)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PaypalRedirect(_) => Ok(Some(PaymentMethodType::Paypal)),
-                grpc_api_types::payments::payment_method::PaymentMethod::WeChatPayQr(_) => Ok(Some(PaymentMethodType::WeChatPay)),
+                grpc_api_types::payments::payment_method::PaymentMethod::WeChatPayQr(_) => Ok(Some(PaymentMethodType::WeChatPayQr)),
                 grpc_api_types::payments::payment_method::PaymentMethod::WeChatPayRedirect(_) => Ok(Some(PaymentMethodType::WeChatPay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::AliPayRedirect(_) => Ok(Some(PaymentMethodType::AliPay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::RevolutPay(_) => Ok(Some(PaymentMethodType::RevolutPay)),
@@ -3419,6 +3862,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::SamsungPaySdk(_) => Ok(Some(PaymentMethodType::SamsungPay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::MbWay(_) => Ok(Some(PaymentMethodType::MbWay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::Satispay(_) => Ok(Some(PaymentMethodType::Satispay)),
+                grpc_api_types::payments::payment_method::PaymentMethod::SatispayIntent(_) => Ok(Some(PaymentMethodType::SatispayIntent)),
+                grpc_api_types::payments::payment_method::PaymentMethod::SatispayQr(_) => Ok(Some(PaymentMethodType::SatispayQr)),
                 grpc_api_types::payments::payment_method::PaymentMethod::Wero(_) => Ok(Some(PaymentMethodType::Wero)),
                 grpc_api_types::payments::payment_method::PaymentMethod::LazypayRedirect(_) => Ok(Some(PaymentMethodType::LazyPay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PhonepeRedirect(_) => Ok(Some(PaymentMethodType::PhonePe)),
@@ -3433,6 +3878,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::PayseraRedirect(_) => Ok(Some(PaymentMethodType::Paysera)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PaymayaRedirect(_) => Ok(Some(PaymentMethodType::Paymaya)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PayhereRedirect(_) => Ok(Some(PaymentMethodType::Payhere)),
+                grpc_api_types::payments::payment_method::PaymentMethod::BoostRedirect(_) => Ok(Some(PaymentMethodType::Boost)),
+                grpc_api_types::payments::payment_method::PaymentMethod::AliPayPlusRedirect(_) => Ok(Some(PaymentMethodType::AliPayPlus)),
                 grpc_api_types::payments::payment_method::PaymentMethod::RevolutPayRedirect(_) => Ok(Some(PaymentMethodType::RevolutPay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::SatispayRedirect(_) => Ok(Some(PaymentMethodType::Satispay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::WeroRedirect(_) => Ok(Some(PaymentMethodType::Wero)),
@@ -3460,6 +3907,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::Eps(_) => Ok(Some(PaymentMethodType::Eps)),
                 grpc_api_types::payments::payment_method::PaymentMethod::Przelewy24(_) => Ok(Some(PaymentMethodType::Przelewy24)),
                 grpc_api_types::payments::payment_method::PaymentMethod::BancontactCard(_) => Ok(Some(PaymentMethodType::BancontactCard)),
+                grpc_api_types::payments::payment_method::PaymentMethod::BancontactIntent(_) => Ok(Some(PaymentMethodType::BancontactIntent)),
+                grpc_api_types::payments::payment_method::PaymentMethod::BancontactQr(_) => Ok(Some(PaymentMethodType::BancontactQr)),
                 grpc_api_types::payments::payment_method::PaymentMethod::Blik(_) => Ok(Some(PaymentMethodType::Blik)),
                 grpc_api_types::payments::payment_method::PaymentMethod::Sofort(_) => Ok(Some(PaymentMethodType::Sofort)),
                 grpc_api_types::payments::payment_method::PaymentMethod::Bizum(_) => Ok(Some(PaymentMethodType::Bizum)),
@@ -3606,6 +4055,9 @@ pub enum PaymentMethodDataAction {
     /// A vault-aliased card for an MIT: alias + expiry, no CVC. Must run under
     /// `VaultTokenHolder` with injector token data, like `CardProxy`.
     CardProxyForNti(grpc_api_types::payments::ProxyCardDetailsForNetworkTransactionId),
+    /// An Apple Pay / Google Pay network token held by the external vault: DPAN, cryptogram and
+    /// ECI are vault tokens. Must run under `VaultTokenHolder` with injector token data.
+    WalletProxy(grpc_api_types::payments::WalletProxyDetails),
     CardWithNoCvc(grpc_api_types::payments::CardDetailsWithNoCvc),
     Default,
 }
@@ -3620,6 +4072,9 @@ impl From<grpc_api_types::payments::payment_method::PaymentMethod> for PaymentMe
             grpc_api_types::payments::payment_method::PaymentMethod::ProxyCardDetailsForNetworkTransactionId(
                 proxy_card,
             ) => Self::CardProxyForNti(proxy_card),
+            grpc_api_types::payments::payment_method::PaymentMethod::WalletProxy(wallet_proxy) => {
+                Self::WalletProxy(wallet_proxy)
+            }
             grpc_api_types::payments::payment_method::PaymentMethod::CardWithNoCvc(card) => {
                 Self::CardWithNoCvc(card)
             }
@@ -3679,6 +4134,12 @@ impl PaymentMethodDataAction {
                     Default::default()
                 )))
             }
+            PaymentMethodDataAction::WalletProxy(_) => {
+                Err(report!(IntegrationError::NotImplemented(
+                    ("WalletProxy not supported in this flow; use the proxy endpoint").into(),
+                    Default::default()
+                )))
+            }
             // There is no FFI proxy charge (only `proxy_authorize` / `proxy_setup_recurring`), so
             // alias + NTI is served by the gRPC repeat-payment flow alone.
             PaymentMethodDataAction::CardProxyForNti(_) => {
@@ -3693,6 +4154,20 @@ impl PaymentMethodDataAction {
                 )))
             }
         }
+    }
+}
+
+/// Reuses the non-vault conversion path for cards, network tokens, and wallets.
+impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod>
+    for payment_method_data::PaymentMethodData<payment_method_data::DefaultPCIHolder>
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        payment_method: grpc_api_types::payments::PaymentMethod,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        PaymentMethodDataAction::get_payment_method_data_action(payment_method.clone())?
+            .into_default_pci_payment_method_data(Some(payment_method))
     }
 }
 
@@ -3780,9 +4255,9 @@ pub struct AuthorizationRequest {
     pub merchant_transaction_id: Option<String>,
     // Amount Information
     pub amount: Option<grpc_payment_types::Money>,
-    pub order_tax_amount: Option<grpc_payment_types::Money>,
+    pub order_tax_amount: Option<common_utils::MinorUnit>,
     pub surcharge_amount: Option<grpc_payment_types::Money>,
-    pub shipping_cost: Option<grpc_payment_types::Money>,
+    pub shipping_cost: Option<common_utils::MinorUnit>,
     // Payment Method and Capture Settings
     pub payment_method: Option<grpc_payment_types::PaymentMethod>,
     pub capture_method: grpc_payment_types::CaptureMethod,
@@ -3809,9 +4284,12 @@ pub struct AuthorizationRequest {
     // Behavioral Flags
     pub setup_future_usage: grpc_payment_types::FutureUsage,
     pub off_session: Option<bool>,
+    /// Whether this payment uses a previously stored credential.
+    pub is_stored_credential: Option<bool>,
     pub request_incremental_authorization: Option<bool>,
     pub request_extended_authorization: Option<bool>,
     pub enable_partial_authorization: Option<bool>,
+    pub integrity_specifications: Option<grpc_payment_types::IntegritySpecifications>,
     // Contextual Information
     pub customer_acceptance: Option<grpc_payment_types::CustomerAcceptance>,
     pub browser_info: Option<grpc_payment_types::BrowserInformation>,
@@ -3841,6 +4319,9 @@ pub struct AuthorizationRequest {
     pub connector_order_id: Option<String>,
     /// Domain-specific data (e.g. airline itinerary) for connectors that need it.
     pub domain_data: Option<grpc_payment_types::DomainData>,
+    /// Merchant-supplied customer risk-assessment signals for connectors that
+    /// factor customer risk into authorization / onboarding decisions.
+    pub risk_assessment_data: Option<grpc_payment_types::RiskAssessmentData>,
     pub split_payments: Option<grpc_payment_types::SplitPaymentsDetails>,
     pub split_settlement: Option<grpc_payment_types::SplitSettlement>,
     /// Partner / merchant application identifiers (e.g. Adyen applicationInfo).
@@ -3850,12 +4331,21 @@ pub struct AuthorizationRequest {
     pub currency_conversion_data: Option<grpc_payment_types::CurrencyConversionData>,
     pub is_account_funding_transaction: Option<bool>,
     pub recipient_details: Option<grpc_payment_types::RecipientDetails>,
-    /// Connector-specific additional details (e.g. purpose of payment for Checkout.com).
+    pub sender_details: Option<grpc_payment_types::SenderDetails>,
+    /// Transaction purpose
+    pub purpose_of_payment: Option<String>,
+    /// Additional details required by the connectors
     pub additional_connector_details: Option<grpc_payment_types::AdditionalConnectorDetails>,
     /// Merchant business country (ISO 3166-1 alpha-2) for country-specific connector rules.
     pub business_country: Option<String>,
+    pub merchant_details: Option<crate::frm::frm_types::MerchantDetails>,
     /// Authorize-only opt-in for address verification using supplied billing details.
     pub enable_avs_check: Option<bool>,
+    /// Opt-in for account name verification.
+    pub enable_account_name_verification: Option<bool>,
+    /// Payment-request expiry, in Unix epoch seconds, for connectors that support
+    /// an expiry on the payment request (e.g. Fire).
+    pub payment_expiry: Option<u64>,
 }
 
 /// Intermediate setup recurring request that accepts both CardDetails and ProxyCardDetails.
@@ -3879,16 +4369,19 @@ pub struct SetupRecurringRequest {
     pub setup_future_usage: grpc_payment_types::FutureUsage,
     pub request_incremental_authorization: bool,
     pub enable_partial_authorization: Option<bool>,
+    pub enable_account_name_verification: Option<bool>,
     pub browser_info: Option<grpc_payment_types::BrowserInformation>,
     pub billing_descriptor: Option<grpc_payment_types::BillingDescriptor>,
     pub locale: Option<String>,
     pub payment_channel: Option<grpc_payment_types::PaymentChannel>,
     pub complete_authorize_url: Option<String>,
     pub off_session: Option<bool>,
+    /// Whether this payment uses a previously stored credential.
+    pub is_stored_credential: Option<bool>,
     pub order_category: Option<String>,
     pub order_id: Option<String>,
-    pub order_tax_amount: Option<grpc_payment_types::Money>,
-    pub shipping_cost: Option<grpc_payment_types::Money>,
+    pub order_tax_amount: Option<common_utils::MinorUnit>,
+    pub shipping_cost: Option<common_utils::MinorUnit>,
     pub merchant_order_id: Option<String>,
     pub connector_testing_data: Option<Secret<String>>,
     pub l2_l3_data: Option<grpc_payment_types::L2l3Data>,
@@ -3897,7 +4390,9 @@ pub struct SetupRecurringRequest {
         Option<grpc_payment_types::PartnerMerchantIdentifierDetails>,
     pub is_account_funding_transaction: Option<bool>,
     pub recipient_details: Option<grpc_payment_types::RecipientDetails>,
-    /// Connector-specific additional details (e.g. purpose of payment for Checkout.com).
+    pub sender_details: Option<grpc_payment_types::SenderDetails>,
+    /// Transaction purpose
+    pub purpose_of_payment: Option<String>,
     pub additional_connector_details: Option<grpc_payment_types::AdditionalConnectorDetails>,
     /// Sandbox/test mode flag (true for test environment). Connectors that branch
     /// endpoint construction on this (e.g. Adyen's merchant-prefixed live URL) need
@@ -3908,6 +4403,7 @@ pub struct SetupRecurringRequest {
     /// `additionalData.authorisationType`/`manualCapture`) need the real value.
     pub capture_method: Option<grpc_payment_types::CaptureMethod>,
     pub split_payments: Option<grpc_payment_types::SplitPaymentsDetails>,
+    pub enable_avs_check: Option<bool>,
 }
 
 /// ============================================================================
@@ -3915,7 +4411,6 @@ pub struct SetupRecurringRequest {
 /// ============================================================================
 impl From<grpc_payment_types::PaymentServiceAuthorizeRequest> for AuthorizationRequest {
     fn from(req: grpc_payment_types::PaymentServiceAuthorizeRequest) -> Self {
-        let currency = req.amount.as_ref().map(|amount| amount.currency);
         let tokenization_strategy = req
             .tokenization_strategy
             .map(|_| req.tokenization_strategy());
@@ -3926,21 +4421,9 @@ impl From<grpc_payment_types::PaymentServiceAuthorizeRequest> for AuthorizationR
         Self {
             merchant_transaction_id: req.merchant_transaction_id.clone(),
             amount: req.amount,
-            order_tax_amount: req
-                .order_tax_amount
-                .zip(currency)
-                .map(|(minor_amount, currency)| grpc_payment_types::Money {
-                    minor_amount,
-                    currency,
-                }),
+            order_tax_amount: req.order_tax_amount.map(common_utils::MinorUnit::new),
             surcharge_amount: req.surcharge_amount,
-            shipping_cost: req
-                .shipping_cost
-                .zip(currency)
-                .map(|(minor_amount, currency)| grpc_payment_types::Money {
-                    minor_amount,
-                    currency,
-                }),
+            shipping_cost: req.shipping_cost.map(common_utils::MinorUnit::new),
             payment_method: req.payment_method.clone(),
             capture_method: req.capture_method(),
             customer: req.customer.clone(),
@@ -3958,9 +4441,11 @@ impl From<grpc_payment_types::PaymentServiceAuthorizeRequest> for AuthorizationR
             merchant_order_id: req.merchant_order_id.clone(),
             setup_future_usage: req.setup_future_usage(),
             off_session: req.off_session,
+            is_stored_credential: req.is_stored_credential,
             request_incremental_authorization: req.request_incremental_authorization,
             request_extended_authorization: req.request_extended_authorization,
             enable_partial_authorization: req.enable_partial_authorization,
+            integrity_specifications: req.integrity_specifications,
             customer_acceptance: req.customer_acceptance.clone(),
             browser_info: req.browser_info.clone(),
             billing_descriptor: req.billing_descriptor.clone(),
@@ -3984,22 +4469,27 @@ impl From<grpc_payment_types::PaymentServiceAuthorizeRequest> for AuthorizationR
             merchant_request_id: req.merchant_request_id,
             connector_order_id: req.connector_order_id,
             domain_data: req.domain_data,
+            risk_assessment_data: req.risk_assessment_data,
             split_payments: req.split_payments,
             split_settlement: req.split_settlement,
             partner_merchant_identifier_details: req.partner_merchant_identifier_details,
             currency_conversion_data: req.currency_conversion_data,
             is_account_funding_transaction: req.is_account_funding_transaction,
             recipient_details: req.recipient_details,
+            sender_details: req.sender_details,
+            purpose_of_payment: req.purpose_of_payment,
             additional_connector_details: req.additional_connector_details,
             business_country: req.business_country,
+            merchant_details: req.merchant_details.map(ForeignFrom::foreign_from),
             enable_avs_check: req.enable_avs_check,
+            enable_account_name_verification: req.enable_account_name_verification,
+            payment_expiry: req.payment_expiry,
         }
     }
 }
 
 impl From<grpc_payment_types::PaymentServiceProxyAuthorizeRequest> for AuthorizationRequest {
     fn from(req: grpc_payment_types::PaymentServiceProxyAuthorizeRequest) -> Self {
-        let currency = req.amount.as_ref().map(|amount| amount.currency);
         // Convert ProxyCardDetails to PaymentMethod with CardProxy variant
         let payment_method =
             req.card_proxy
@@ -4017,13 +4507,7 @@ impl From<grpc_payment_types::PaymentServiceProxyAuthorizeRequest> for Authoriza
             amount: req.amount,
             order_tax_amount: None,
             surcharge_amount: None,
-            shipping_cost: req
-                .shipping_cost
-                .zip(currency)
-                .map(|(minor_amount, currency)| grpc_payment_types::Money {
-                    minor_amount,
-                    currency,
-                }),
+            shipping_cost: req.shipping_cost.map(common_utils::MinorUnit::new),
             payment_method,
             capture_method: req.capture_method(),
             customer: req.customer.clone(),
@@ -4041,9 +4525,11 @@ impl From<grpc_payment_types::PaymentServiceProxyAuthorizeRequest> for Authoriza
             merchant_order_id: req.merchant_order_id.clone(),
             setup_future_usage: req.setup_future_usage(),
             off_session: None,
+            is_stored_credential: None,
             request_incremental_authorization: None,
             request_extended_authorization: None,
-            enable_partial_authorization: None,
+            enable_partial_authorization: req.enable_partial_authorization,
+            integrity_specifications: req.integrity_specifications,
             customer_acceptance: req.customer_acceptance.clone(),
             browser_info: req.browser_info,
             billing_descriptor: req.billing_descriptor,
@@ -4067,22 +4553,27 @@ impl From<grpc_payment_types::PaymentServiceProxyAuthorizeRequest> for Authoriza
             merchant_request_id: None,
             connector_order_id: req.connector_order_id,
             domain_data: req.domain_data,
+            risk_assessment_data: None,
             split_payments: None,
             split_settlement: None,
             partner_merchant_identifier_details: None,
             currency_conversion_data: None,
             is_account_funding_transaction: None,
             recipient_details: None,
+            sender_details: None,
+            purpose_of_payment: None,
             additional_connector_details: None,
             business_country: None,
+            merchant_details: None,
             enable_avs_check: req.enable_avs_check,
+            enable_account_name_verification: None,
+            payment_expiry: None,
         }
     }
 }
 
 impl From<grpc_payment_types::PaymentServiceSetupRecurringRequest> for SetupRecurringRequest {
     fn from(req: grpc_payment_types::PaymentServiceSetupRecurringRequest) -> Self {
-        let currency = req.amount.as_ref().map(|amount| amount.currency);
         let mit_category = match req.mit_category() {
             grpc_payment_types::MitCategory::Unspecified => None,
             other => Some(common_enums::MitCategory::foreign_from(other)),
@@ -4112,24 +4603,14 @@ impl From<grpc_payment_types::PaymentServiceSetupRecurringRequest> for SetupRecu
                 .and_then(|v| grpc_payment_types::PaymentChannel::try_from(v).ok()),
             complete_authorize_url: req.complete_authorize_url,
             off_session: req.off_session,
+            is_stored_credential: req.is_stored_credential,
             request_incremental_authorization: req.request_incremental_authorization,
             enable_partial_authorization: req.enable_partial_authorization,
+            enable_account_name_verification: req.enable_account_name_verification,
             order_category: req.order_category,
             order_id: req.order_id,
-            order_tax_amount: req
-                .order_tax_amount
-                .zip(currency)
-                .map(|(minor_amount, currency)| grpc_payment_types::Money {
-                    minor_amount,
-                    currency,
-                }),
-            shipping_cost: req
-                .shipping_cost
-                .zip(currency)
-                .map(|(minor_amount, currency)| grpc_payment_types::Money {
-                    minor_amount,
-                    currency,
-                }),
+            order_tax_amount: req.order_tax_amount.map(common_utils::MinorUnit::new),
+            shipping_cost: req.shipping_cost.map(common_utils::MinorUnit::new),
             merchant_order_id: req.merchant_order_id,
             connector_testing_data: req.connector_testing_data,
             l2_l3_data: req.l2_l3_data,
@@ -4137,12 +4618,15 @@ impl From<grpc_payment_types::PaymentServiceSetupRecurringRequest> for SetupRecu
             partner_merchant_identifier_details: req.partner_merchant_identifier_details,
             is_account_funding_transaction: req.is_account_funding_transaction,
             recipient_details: req.recipient_details,
+            sender_details: req.sender_details,
+            purpose_of_payment: req.purpose_of_payment,
             additional_connector_details: req.additional_connector_details,
             test_mode: req.test_mode,
             capture_method: req
                 .capture_method
                 .and_then(|v| grpc_payment_types::CaptureMethod::try_from(v).ok()),
             split_payments: req.split_payments,
+            enable_avs_check: req.enable_avs_check,
         }
     }
 }
@@ -4160,6 +4644,7 @@ impl From<grpc_payment_types::PaymentServiceProxySetupRecurringRequest> for Setu
                 });
 
         Self {
+            purpose_of_payment: None,
             auth_type: req.auth_type(),
             setup_future_usage: req.setup_future_usage(),
             merchant_recurring_payment_id: req.merchant_recurring_payment_id,
@@ -4178,12 +4663,14 @@ impl From<grpc_payment_types::PaymentServiceProxySetupRecurringRequest> for Setu
             authentication_data: req.authentication_data,
             request_incremental_authorization: false,
             enable_partial_authorization: None,
+            enable_account_name_verification: None,
             browser_info: req.browser_info,
             billing_descriptor: None,
             locale: None,
             payment_channel: None,
             complete_authorize_url: None,
             off_session: None,
+            is_stored_credential: None,
             order_category: req.order_category,
             order_id: None,
             order_tax_amount: None,
@@ -4195,10 +4682,12 @@ impl From<grpc_payment_types::PaymentServiceProxySetupRecurringRequest> for Setu
             partner_merchant_identifier_details: None,
             is_account_funding_transaction: None,
             recipient_details: None,
+            sender_details: None,
             additional_connector_details: None,
             test_mode: req.test_mode,
             capture_method: None,
             split_payments: None,
+            enable_avs_check: None,
         }
     }
 }
@@ -4408,6 +4897,72 @@ impl ForeignTryFrom<grpc_api_types::payments::ProxyCardDetails>
     }
 }
 
+/// A vault-held Apple Pay / Google Pay wallet: the DPAN, expiry, cryptogram and ECI become vault
+/// placeholders; their tokens travel only in the injector token data, never in the connector
+/// request.
+impl ForeignTryFrom<grpc_api_types::payments::WalletProxyDetails>
+    for payment_method_data::WalletProxyData
+{
+    type Error = IntegrationError;
+    fn foreign_try_from(
+        details: grpc_api_types::payments::WalletProxyDetails,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let to_card_network = |card_network: Option<i32>| {
+            card_network.and_then(|card_network| {
+                grpc_api_types::payments::CardNetwork::try_from(card_network)
+                    .inspect_err(|error| {
+                        tracing::warn!(
+                            ?error,
+                            "unrecognized wallet proxy card network; omitting it"
+                        )
+                    })
+                    .ok()
+                    .and_then(|card_network| {
+                        CardNetwork::foreign_try_from(card_network)
+                            .inspect_err(|error| {
+                                tracing::warn!(
+                                    ?error,
+                                    "unsupported wallet proxy card network; omitting it"
+                                )
+                            })
+                            .ok()
+                    })
+            })
+        };
+        let has_token =
+            |token: Option<&Secret<String>>| token.is_some_and(|token| !token.peek().is_empty());
+        match details.wallet {
+            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::ApplePay(apple_pay)) => {
+                Ok(Self::ApplePay(
+                    payment_method_data::WalletProxyApplePay::new(
+                        has_token(apple_pay.eci_indicator.as_ref()),
+                        has_token(apple_pay.device_manufacturer_identifier.as_ref()),
+                        apple_pay
+                            .transaction_identifier
+                            .filter(|transaction_identifier| !transaction_identifier.is_empty()),
+                        to_card_network(apple_pay.card_network),
+                        apple_pay.last4,
+                    ),
+                ))
+            }
+            Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(google_pay)) => {
+                Ok(Self::GooglePay(
+                    payment_method_data::WalletProxyGooglePay::new(
+                        has_token(google_pay.eci_indicator.as_ref()),
+                        has_token(google_pay.auth_method.as_ref()),
+                        to_card_network(google_pay.card_network),
+                        google_pay.last4,
+                    ),
+                ))
+            }
+            None => Err(report!(IntegrationError::MissingRequiredField {
+                field_name: "payment_method.wallet_proxy.wallet",
+                context: IntegrationErrorContext::default(),
+            })),
+        }
+    }
+}
+
 impl ForeignTryFrom<grpc_api_types::payments::Currency> for common_enums::Currency {
     type Error = IntegrationError;
     fn foreign_try_from(
@@ -4571,19 +5126,6 @@ impl ForeignTryFrom<grpc_api_types::payments::Currency> for common_enums::Curren
     }
 }
 
-impl ForeignTryFrom<grpc_api_types::payments::Money> for common_utils::types::Money {
-    type Error = IntegrationError;
-
-    fn foreign_try_from(
-        value: grpc_api_types::payments::Money,
-    ) -> Result<Self, error_stack::Report<Self::Error>> {
-        Ok(Self {
-            amount: common_utils::types::MinorUnit::new(value.minor_amount),
-            currency: common_enums::Currency::foreign_try_from(value.currency())?,
-        })
-    }
-}
-
 /// Core proto -> domain mapping for the document kind. `UNSPECIFIED` (the proto
 /// default, set when the field is absent) has no domain equivalent, so it is the
 /// only failing case; callers map that `Err` to "no document" via `.ok()`.
@@ -4605,7 +5147,7 @@ impl TryFrom<grpc_payment_types::DocumentKind> for crate::payment_method_data::D
 /// `None` when the document type is `UNSPECIFIED` or the document number is missing
 /// — i.e. there is no usable customer document. Shared by the Authorize,
 /// SetupMandate (CIT) and RepeatPayment (MIT) request conversions.
-fn map_customer_document_details(
+pub(crate) fn map_customer_document_details(
     doc: &grpc_payment_types::CustomerDocumentDetails,
 ) -> Option<CustomerDocumentDetails> {
     crate::payment_method_data::DocumentKind::try_from(doc.document_type())
@@ -4619,6 +5161,100 @@ fn map_customer_document_details(
 
 // ---- proto DomainData / AirlineData -> domain types (all fields optional) ----
 
+// Proto enums convert to their `common_enums` counterpart via `ForeignFrom` into
+// `Option`. The proto `UNSPECIFIED` zero value means the optional field was left
+// unset, which is not an error, so it maps to `None`.
+macro_rules! impl_enum_foreign_from {
+    ($($proto_enum:ident => $domain_enum:ident { $($proto_variant:ident => $domain_variant:ident),+ $(,)? }),+ $(,)?) => {
+        $(
+            impl ForeignFrom<grpc_payment_types::$proto_enum> for Option<common_enums::$domain_enum> {
+                fn foreign_from(value: grpc_payment_types::$proto_enum) -> Self {
+                    match value {
+                        $(grpc_payment_types::$proto_enum::$proto_variant => {
+                            Some(common_enums::$domain_enum::$domain_variant)
+                        })+
+                        grpc_payment_types::$proto_enum::Unspecified => None,
+                    }
+                }
+            }
+        )+
+    };
+}
+
+impl_enum_foreign_from! {
+    TicketRefundability => TicketRefundability {
+        Refundable => Refundable,
+        NonRefundable => NonRefundable,
+    },
+    TicketDeliveryType => TicketDeliveryType {
+        Electronic => Electronic,
+        Paper => Paper,
+    },
+    CardholderTravelStatus => CardholderTravelStatus {
+        CardholderTraveling => Traveling,
+        CardholderNotTraveling => NotTraveling,
+    },
+    TripType => TripType {
+        OneWay => OneWay,
+        Return => Return,
+        MultipleDestination => MultipleDestination,
+    },
+    RoomClass => RoomClass {
+        Standard => Standard,
+        Suite => Suite,
+        Deluxe => Deluxe,
+    },
+    AccommodationType => AccommodationType {
+        Room => Room,
+        Apartment => Apartment,
+        Villa => Villa,
+        Suite => Suite,
+    },
+    EducationType => EducationType {
+        Course => Course,
+        Workshop => Workshop,
+        Tutoring => Tutoring,
+    },
+    OnlineStatus => OnlineStatus {
+        Online => Online,
+        Offline => Offline,
+    },
+    PurchaseType => PurchaseType {
+        Online => Online,
+        Offline => Offline,
+    },
+    HostType => HostType {
+        RentalAgency => RentalAgency,
+        Owner => Owner,
+        Hotel => Hotel,
+        Hostel => Hostel,
+    },
+    TravelMode => TravelMode {
+        Train => Train,
+        Bus => Bus,
+        Ferry => Ferry,
+    },
+    Gender => Gender {
+        Male => Male,
+        Female => Female,
+        Other => Other,
+    },
+    DepositPaymentType => DepositPaymentType {
+        Cash => Cash,
+        CreditCard => CreditCard,
+        DebitCard => DebitCard,
+        PrepaidCard => PrepaidCard,
+    },
+    DistanceUnit => DistanceUnit {
+        Miles => Miles,
+        Kilometers => Kilometers,
+    },
+    PremiumCustomerStatus => PremiumCustomerStatus {
+        PremiumCustomer => PremiumCustomer,
+        NonPremiumCustomer => NonPremiumCustomer,
+    },
+}
+
 impl ForeignTryFrom<grpc_payment_types::DomainData> for connector_types::DomainData {
     type Error = IntegrationError;
 
@@ -4630,18 +5266,81 @@ impl ForeignTryFrom<grpc_payment_types::DomainData> for connector_types::DomainD
                 .airline_data
                 .map(connector_types::AirlineData::foreign_try_from)
                 .transpose()?,
-            education_data: domain_data.education_data.map(|education_data| {
-                connector_types::EducationData {
-                    student_details: education_data.student_details.map(|student_details| {
-                        connector_types::StudentDetails {
-                            student_id: student_details.student_id,
-                            student_first_name: student_details.student_first_name,
-                            student_last_name: student_details.student_last_name,
-                            student_email: student_details.student_email,
-                        }
-                    }),
+            education_data: domain_data
+                .education_data
+                .map(connector_types::EducationData::foreign_try_from)
+                .transpose()?,
+            hotel_data: domain_data
+                .hotel_data
+                .map(connector_types::HotelData::foreign_try_from)
+                .transpose()?,
+            travel_data: domain_data
+                .travel_data
+                .map(connector_types::TravelData::foreign_try_from)
+                .transpose()?,
+            sales_data: domain_data
+                .sales_data
+                .map(connector_types::SalesData::foreign_try_from)
+                .transpose()?,
+            rental_data: domain_data
+                .rental_data
+                .map(connector_types::RentalData::foreign_try_from)
+                .transpose()?,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::EducationData> for connector_types::EducationData {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        education_data: grpc_payment_types::EducationData,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        // Read enum getters (which borrow `education_data`) before moving fields out.
+        let education_type =
+            Option::<common_enums::EducationType>::foreign_from(education_data.education_type());
+        let is_online =
+            Option::<common_enums::OnlineStatus>::foreign_from(education_data.is_online());
+        let purchase_type =
+            Option::<common_enums::PurchaseType>::foreign_from(education_data.purchase_type());
+        Ok(Self {
+            student_details: education_data.student_details.map(|student_details| {
+                connector_types::StudentDetails {
+                    student_id: student_details.student_id,
+                    student_first_name: student_details.student_first_name,
+                    student_last_name: student_details.student_last_name,
+                    student_email: student_details.student_email,
                 }
             }),
+            education_type,
+            start_date: education_data.start_date,
+            end_date: education_data.end_date,
+            is_online,
+            purchase_type,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::RiskAssessmentData>
+    for connector_types::RiskAssessmentData
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        risk_assessment_data: grpc_payment_types::RiskAssessmentData,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let is_premium_customer = Option::<common_enums::PremiumCustomerStatus>::foreign_from(
+            risk_assessment_data.is_premium_customer(),
+        );
+        Ok(Self {
+            is_premium_customer,
+            customer_account_creation_date: risk_assessment_data.customer_account_creation_date,
+            number_of_orders: risk_assessment_data.number_of_orders,
+            risk_score: risk_assessment_data.risk_score,
+            date_first_paid: risk_assessment_data.date_first_paid,
+            date_last_paid: risk_assessment_data.date_last_paid,
+            number_of_orders_in_past_24h: risk_assessment_data.number_of_orders_in_past_24h,
+            customer_reference: risk_assessment_data.customer_reference,
         })
     }
 }
@@ -4737,9 +5436,9 @@ impl ForeignTryFrom<grpc_payment_types::CurrencyConversionQuote>
         value: grpc_payment_types::CurrencyConversionQuote,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            merchant_order_amount: value
+            merchant_order_money: value
                 .merchant_order_amount
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
             exchange_rate: value.exchange_rate,
             connector_quote_id: value.connector_quote_id,
@@ -4747,9 +5446,9 @@ impl ForeignTryFrom<grpc_payment_types::CurrencyConversionQuote>
             provider: value.provider,
             rate_source: value.rate_source,
             markup_percentage: value.markup_percentage,
-            markup_amount: value
+            markup_money: value
                 .markup_amount
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
             currency_conversion_type: value
                 .currency_conversion_type
@@ -4772,6 +5471,8 @@ impl ForeignTryFrom<grpc_payment_types::CurrencyConversionQuote>
                 .transpose()?,
             quoted_at: value.quoted_at,
             expires_at: value.expires_at,
+            conversion_reason_code: value.conversion_reason_code,
+            user_id: value.user_id,
         })
     }
 }
@@ -4815,33 +5516,15 @@ impl ForeignTryFrom<grpc_payment_types::AirlineData> for connector_types::Airlin
         airline_data: grpc_payment_types::AirlineData,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         // Read enum getters (which borrow `airline_data`) before moving fields out.
-        let refundability = match airline_data.refundability() {
-            grpc_payment_types::TicketRefundability::Refundable => {
-                Some(common_enums::TicketRefundability::Refundable)
-            }
-            grpc_payment_types::TicketRefundability::NonRefundable => {
-                Some(common_enums::TicketRefundability::NonRefundable)
-            }
-            grpc_payment_types::TicketRefundability::Unspecified => None,
-        };
-        let ticket_delivery_type = match airline_data.ticket_delivery_type() {
-            grpc_payment_types::TicketDeliveryType::Electronic => {
-                Some(common_enums::TicketDeliveryType::Electronic)
-            }
-            grpc_payment_types::TicketDeliveryType::Paper => {
-                Some(common_enums::TicketDeliveryType::Paper)
-            }
-            grpc_payment_types::TicketDeliveryType::Unspecified => None,
-        };
-        let cardholder_travel_status = match airline_data.cardholder_travel_status() {
-            grpc_payment_types::CardholderTravelStatus::CardholderTraveling => {
-                Some(common_enums::CardholderTravelStatus::Traveling)
-            }
-            grpc_payment_types::CardholderTravelStatus::CardholderNotTraveling => {
-                Some(common_enums::CardholderTravelStatus::NotTraveling)
-            }
-            grpc_payment_types::CardholderTravelStatus::Unspecified => None,
-        };
+        let refundability =
+            Option::<common_enums::TicketRefundability>::foreign_from(airline_data.refundability());
+        let ticket_delivery_type = Option::<common_enums::TicketDeliveryType>::foreign_from(
+            airline_data.ticket_delivery_type(),
+        );
+        let cardholder_travel_status = Option::<common_enums::CardholderTravelStatus>::foreign_from(
+            airline_data.cardholder_travel_status(),
+        );
+        let trip_type = Option::<common_enums::TripType>::foreign_from(airline_data.trip_type());
         Ok(Self {
             pnr_code: airline_data.pnr_code,
             booking_reference: airline_data.booking_reference,
@@ -4862,26 +5545,39 @@ impl ForeignTryFrom<grpc_payment_types::AirlineData> for connector_types::Airlin
                 .map(AddressDetails::foreign_try_from)
                 .transpose()?,
             booking_system_unique_id: airline_data.booking_system_unique_id,
+            trip_type,
             agency_code: airline_data.agency_code,
             agency_name: airline_data.agency_name,
             agency_invoice_number: airline_data.agency_invoice_number,
             agency_plan_name: airline_data.agency_plan_name,
-            total_fare: airline_data
+            total_fare_money: airline_data
                 .total_fare
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
-            total_taxes: airline_data
+            total_taxes_money: airline_data
                 .total_taxes
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
-            total_fee: airline_data
+            total_fee_money: airline_data
                 .total_fee
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
-            boarding_fee: airline_data
+            boarding_fee_money: airline_data
                 .boarding_fee
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
+            flight_journeys: airline_data
+                .flight_journeys
+                .into_iter()
+                .map(|journey| connector_types::AirlineJourneyDetails {
+                    journey_no: journey.journey_no,
+                    departure: journey
+                        .departure
+                        .map(connector_types::AirlineLocation::from),
+                    arrival: journey.arrival.map(connector_types::AirlineLocation::from),
+                    utc_departure: journey.utc_departure,
+                })
+                .collect(),
             flight_segments: airline_data
                 .flight_segments
                 .into_iter()
@@ -4904,6 +5600,7 @@ impl ForeignTryFrom<grpc_payment_types::AirlineSegment> for connector_types::Air
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
             sequence_no: segment.sequence_no,
+            journey_no: segment.journey_no,
             marketing_carrier_code: segment.marketing_carrier_code,
             flight_number: segment.flight_number,
             flight_type: segment.flight_type,
@@ -4914,17 +5611,17 @@ impl ForeignTryFrom<grpc_payment_types::AirlineSegment> for connector_types::Air
                 .departure
                 .map(connector_types::AirlineLocation::from),
             arrival: segment.arrival.map(connector_types::AirlineLocation::from),
-            fare_amount: segment
+            fare_money: segment
                 .fare_amount
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
-            fee_amount: segment
+            fee_money: segment
                 .fee_amount
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
-            tax_amount: segment
+            tax_money: segment
                 .tax_amount
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
             exchange_ticket_number: segment.exchange_ticket_number,
             conjunction_ticket: segment.conjunction_ticket,
@@ -4932,6 +5629,11 @@ impl ForeignTryFrom<grpc_payment_types::AirlineSegment> for connector_types::Air
             endorsements_restrictions: segment.endorsements_restrictions,
             operating_carrier_code: segment.operating_carrier_code,
             operating_flight_number: segment.operating_flight_number,
+            marketing_carrier_name: segment.marketing_carrier_name,
+            ticket_delivery_recipient: segment
+                .ticket_delivery_recipient
+                .map(connector_types::TicketDeliveryContact::foreign_try_from)
+                .transpose()?,
         })
     }
 }
@@ -4971,6 +5673,395 @@ impl ForeignTryFrom<grpc_payment_types::AirlinePassenger> for connector_types::A
             passport_number: passenger.passport_number,
             nationality: passenger.nationality,
             ticket_number: passenger.ticket_number,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::TicketDeliveryContact>
+    for connector_types::TicketDeliveryContact
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        contact: grpc_payment_types::TicketDeliveryContact,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            email: contact.email,
+            phone_number: contact.phone_number,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::InsuranceDetails> for connector_types::InsuranceDetails {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        insurance: grpc_payment_types::InsuranceDetails,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            insurance_type: insurance.insurance_type,
+            company: insurance.company,
+            price_money: insurance
+                .price
+                .map(crate::money::from_proto_money)
+                .transpose()?,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::TaxItem> for connector_types::TaxItem {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        tax_item: grpc_payment_types::TaxItem,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            tax_type: tax_item.tax_type,
+            rate: tax_item.rate,
+            money: tax_item
+                .amount
+                .map(crate::money::from_proto_money)
+                .transpose()?,
+            tax_exempt: tax_item.tax_exempt,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::ExtraCharge> for connector_types::ExtraCharge {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        extra_charge: grpc_payment_types::ExtraCharge,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            charge_type: extra_charge.charge_type,
+            money: extra_charge
+                .amount
+                .map(crate::money::from_proto_money)
+                .transpose()?,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::HostDetails> for connector_types::HostDetails {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        host: grpc_payment_types::HostDetails,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let host_type = Option::<common_enums::HostType>::foreign_from(host.host_type());
+        Ok(Self {
+            name: host.name,
+            host_id: host.host_id,
+            host_type,
+            host_country_of_domicile: host.host_country_of_domicile,
+            registered_at: host.registered_at,
+            number_of_reservations: host.number_of_reservations,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::HotelData> for connector_types::HotelData {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        hotel_data: grpc_payment_types::HotelData,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        // Read enum getters (which borrow `hotel_data`) before moving fields out.
+        let refundability =
+            Option::<common_enums::TicketRefundability>::foreign_from(hotel_data.refundability());
+        Ok(Self {
+            booking_id: hotel_data.booking_id,
+            number_of_guests: hotel_data.number_of_guests,
+            refundability,
+            ticket_delivery_recipient: hotel_data
+                .ticket_delivery_recipient
+                .map(connector_types::TicketDeliveryContact::foreign_try_from)
+                .transpose()?,
+            insurances: hotel_data
+                .insurances
+                .into_iter()
+                .map(connector_types::InsuranceDetails::foreign_try_from)
+                .collect::<Result<Vec<_>, _>>()?,
+            booking_money: hotel_data
+                .booking_amount
+                .map(crate::money::from_proto_money)
+                .transpose()?,
+            tax_items: hotel_data
+                .tax_items
+                .into_iter()
+                .map(connector_types::TaxItem::foreign_try_from)
+                .collect::<Result<Vec<_>, _>>()?,
+            extra_charges: hotel_data
+                .extra_charges
+                .into_iter()
+                .map(connector_types::ExtraCharge::foreign_try_from)
+                .collect::<Result<Vec<_>, _>>()?,
+            no_show: hotel_data.no_show,
+            prepaid_money: hotel_data
+                .prepaid_amount
+                .map(crate::money::from_proto_money)
+                .transpose()?,
+            cash_advances_money: hotel_data
+                .cash_advances
+                .map(crate::money::from_proto_money)
+                .transpose()?,
+            discount_code: hotel_data.discount_code,
+            hotel_segments: hotel_data
+                .hotel_segments
+                .into_iter()
+                .map(connector_types::HotelSegment::foreign_try_from)
+                .collect::<Result<Vec<_>, _>>()?,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::HotelSegment> for connector_types::HotelSegment {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        segment: grpc_payment_types::HotelSegment,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        // Read enum getters (which borrow `segment`) before moving fields out.
+        let room_class = Option::<common_enums::RoomClass>::foreign_from(segment.room_class());
+        let accommodation_type =
+            Option::<common_enums::AccommodationType>::foreign_from(segment.accommodation_type());
+        Ok(Self {
+            sequence_no: segment.sequence_no,
+            hotel_name: segment.hotel_name,
+            hotel_city: segment.hotel_city,
+            hotel_country: segment.hotel_country,
+            checkin: segment.checkin,
+            checkout: segment.checkout,
+            number_of_night_stay: segment.number_of_night_stay,
+            number_of_guests: segment.number_of_guests,
+            guests: segment
+                .guests
+                .iter()
+                .map(CustomerInfo::foreign_try_from)
+                .collect::<Result<Vec<_>, _>>()?,
+            number_of_rooms: segment.number_of_rooms,
+            room_class,
+            accommodation_type,
+            host: segment
+                .host
+                .map(connector_types::HostDetails::foreign_try_from)
+                .transpose()?,
+            daily_rate_money: segment
+                .daily_rate
+                .map(crate::money::from_proto_money)
+                .transpose()?,
+            hotel_state: segment.hotel_state,
+            reservation_date_time: segment.reservation_date_time,
+            reservation_expires_date_time: segment.reservation_expires_date_time,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::Traveller> for connector_types::Traveller {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        traveller: grpc_payment_types::Traveller,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        // Read enum getters (which borrow `traveller`) before moving fields out.
+        let gender = Option::<common_enums::Gender>::foreign_from(traveller.gender());
+        Ok(Self {
+            first_name: traveller.first_name,
+            last_name: traveller.last_name,
+            phone_number: traveller.phone_number,
+            date_of_birth: traveller.date_of_birth,
+            document: traveller
+                .document
+                .as_ref()
+                .and_then(map_customer_document_details),
+            gender,
+            loyalty_card: traveller.loyalty_card,
+            loyalty_card_issuer: traveller.loyalty_card_issuer,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::TravelData> for connector_types::TravelData {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        travel_data: grpc_payment_types::TravelData,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        // Read enum getters (which borrow `travel_data`) before moving fields out.
+        let mode = Option::<common_enums::TravelMode>::foreign_from(travel_data.mode());
+        let refundability =
+            Option::<common_enums::TicketRefundability>::foreign_from(travel_data.refundability());
+        Ok(Self {
+            mode,
+            carrier_name: travel_data.carrier_name,
+            number_of_passengers: travel_data.number_of_passengers,
+            travel_date: travel_data.travel_date,
+            refundability,
+            travel_segments: travel_data
+                .travel_segments
+                .into_iter()
+                .map(connector_types::TravelSegment::foreign_try_from)
+                .collect::<Result<Vec<_>, _>>()?,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::TravelSegment> for connector_types::TravelSegment {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        segment: grpc_payment_types::TravelSegment,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            origin: segment.origin,
+            destination: segment.destination,
+            travel_class: segment.travel_class,
+            passengers: segment
+                .passengers
+                .into_iter()
+                .map(connector_types::Traveller::foreign_try_from)
+                .collect::<Result<Vec<_>, _>>()?,
+            arrival_date_time: segment.arrival_date_time,
+            boarding_date_time: segment.boarding_date_time,
+            departure_date_time: segment.departure_date_time,
+            identification_number: segment.identification_number,
+            trip_type: segment.trip_type,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::SalesData> for connector_types::SalesData {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        sales_data: grpc_payment_types::SalesData,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            year: sales_data.year,
+            make: sales_data.make,
+            model: sales_data.model,
+            trim: sales_data.trim,
+            odometer_km: sales_data.odometer_km,
+            number_of_previous_owners: sales_data.number_of_previous_owners,
+            market_spec: sales_data.market_spec,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::Driver> for connector_types::Driver {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        driver: grpc_payment_types::Driver,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            driver: driver
+                .driver
+                .as_ref()
+                .map(CustomerInfo::foreign_try_from)
+                .transpose()?,
+            identification_number: driver.identification_number,
+            tax_number: driver.tax_number,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::Vehicle> for connector_types::Vehicle {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        vehicle: grpc_payment_types::Vehicle,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            car_class: vehicle.car_class,
+            vehicle_type: vehicle.vehicle_type,
+            make: vehicle.make,
+            model: vehicle.model,
+            vin: vehicle.vin,
+            odometer: vehicle.odometer,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::TotalDistance> for connector_types::TotalDistance {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        distance: grpc_payment_types::TotalDistance,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let unit = Option::<common_enums::DistanceUnit>::foreign_from(distance.unit());
+        Ok(Self {
+            amount: distance.amount,
+            unit,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_payment_types::RentalData> for connector_types::RentalData {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        rental_data: grpc_payment_types::RentalData,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        // Read enum getters (which borrow `rental_data`) before moving fields out.
+        let deposit_payment_type = Option::<common_enums::DepositPaymentType>::foreign_from(
+            rental_data.deposit_payment_type(),
+        );
+        Ok(Self {
+            booking_id: rental_data.booking_id,
+            rental_company: rental_data.rental_company,
+            pickup: rental_data
+                .pickup
+                .map(AddressDetails::foreign_try_from)
+                .transpose()?,
+            dropoff: rental_data
+                .dropoff
+                .map(AddressDetails::foreign_try_from)
+                .transpose()?,
+            days_rented: rental_data.days_rented,
+            renter_name: rental_data.renter_name,
+            drivers: rental_data
+                .drivers
+                .into_iter()
+                .map(connector_types::Driver::foreign_try_from)
+                .collect::<Result<Vec<_>, _>>()?,
+            number_of_drivers: rental_data.number_of_drivers,
+            vehicle: rental_data
+                .vehicle
+                .map(connector_types::Vehicle::foreign_try_from)
+                .transpose()?,
+            insurances: rental_data
+                .insurances
+                .into_iter()
+                .map(connector_types::InsuranceDetails::foreign_try_from)
+                .collect::<Result<Vec<_>, _>>()?,
+            deposit_payment_type,
+            rental_money: rental_data
+                .rental_amount
+                .map(crate::money::from_proto_money)
+                .transpose()?,
+            rate_per_unit_money: rental_data
+                .rate_per_unit
+                .map(crate::money::from_proto_money)
+                .transpose()?,
+            rate_unit: rental_data.rate_unit,
+            tax_items: rental_data
+                .tax_items
+                .into_iter()
+                .map(connector_types::TaxItem::foreign_try_from)
+                .collect::<Result<Vec<_>, _>>()?,
+            extra_charges: rental_data
+                .extra_charges
+                .into_iter()
+                .map(connector_types::ExtraCharge::foreign_try_from)
+                .collect::<Result<Vec<_>, _>>()?,
+            no_show: rental_data.no_show,
+            distance: rental_data
+                .distance
+                .map(connector_types::TotalDistance::foreign_try_from)
+                .transpose()?,
+            coupon: rental_data.coupon,
         })
     }
 }
@@ -5045,11 +6136,8 @@ impl<
                 ))
             })
             .transpose()?;
-        let amount = common_utils::types::Money {
-            amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-            currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-        };
-        let merchant_config_currency = amount.currency;
+        let amount = crate::money::from_proto_money(amount)?;
+        let merchant_config_currency = amount.currency();
 
         let connector_feature_data = value
             .clone()
@@ -5078,10 +6166,7 @@ impl<
             .map(ServerAuthenticationTokenResponseData::foreign_try_from)
             .transpose()?;
 
-        let shipping_cost = value
-            .shipping_cost
-            .map(common_utils::types::Money::foreign_try_from)
-            .transpose()?;
+        let shipping_cost = value.shipping_cost;
         // Connector testing data should be sent as a separate field (for adyen) (to be implemented)
         // For now, set to None as Hyperswitch needs to be updated to send this data properly
         let connector_testing_data: Option<Secret<serde_json::Value>> = None;
@@ -5132,8 +6217,8 @@ impl<
             authentication_data,
             capture_method: Some(CaptureMethod::foreign_try_from(value.capture_method)?),
             payment_method_data,
-            amount: amount.clone(),
-            currency: amount.currency,
+            money: amount.clone(),
+            currency: amount.currency(),
             confirm: true,
             webhook_url: value.webhook_url.clone(),
             browser_info: value
@@ -5166,6 +6251,7 @@ impl<
             setup_future_usage,
             mandate_id: None,
             off_session: value.off_session,
+            is_stored_credential: value.is_stored_credential,
             order_category: value.order_category,
             session_token: value.session_token,
             access_token,
@@ -5186,17 +6272,17 @@ impl<
                 .map(|m| ForeignTryFrom::foreign_try_from((m, "metadata")))
                 .transpose()?,
             merchant_order_id: value.merchant_order_id,
-            order_tax_amount: value
-                .order_tax_amount
-                .map(common_utils::types::Money::foreign_try_from)
-                .transpose()?,
-            surcharge_amount: value
+            order_tax_amount: value.order_tax_amount,
+            surcharge_money: value
                 .surcharge_amount
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
             shipping_cost,
             merchant_account_id,
             integrity_object: None,
+            integrity_specifications: value
+                .integrity_specifications
+                .map(IntegritySpecifications::from),
             merchant_config_currency: Some(merchant_config_currency),
             all_keys_required: None, // Field not available in new proto structure
             split_payments: value
@@ -5241,12 +6327,19 @@ impl<
                 .business_country
                 .as_ref()
                 .and_then(|c| common_enums::CountryAlpha2::from_str(c).ok()),
+            merchant_details: value.merchant_details,
             enable_avs_check: value.enable_avs_check,
+            enable_account_name_verification: value.enable_account_name_verification,
+            payment_expiry: value.payment_expiry,
             tokenization,
             mit_category: value.mit_category,
             domain_data: value
                 .domain_data
                 .map(connector_types::DomainData::foreign_try_from)
+                .transpose()?,
+            risk_assessment_data: value
+                .risk_assessment_data
+                .map(connector_types::RiskAssessmentData::foreign_try_from)
                 .transpose()?,
             partner_merchant_identifier_details: value
                 .partner_merchant_identifier_details
@@ -5261,6 +6354,11 @@ impl<
                 .recipient_details
                 .map(connector_types::RecipientDetails::foreign_try_from)
                 .transpose()?,
+            sender_details: value
+                .sender_details
+                .map(connector_types::SenderDetails::foreign_try_from)
+                .transpose()?,
+            purpose_of_payment: value.purpose_of_payment.clone(),
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),
@@ -5350,6 +6448,7 @@ impl<
             mandate_id: None,
             setup_future_usage,
             off_session: value.off_session,
+            is_stored_credential: value.is_stored_credential,
             setup_mandate_details: value
                 .setup_mandate_details
                 .map(MandateData::foreign_try_from)
@@ -5388,14 +6487,8 @@ impl<
                 .map(CaptureMethod::foreign_try_from)
                 .transpose()?,
             merchant_order_id: value.merchant_order_id,
-            amount: Some(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-            }),
-            shipping_cost: value
-                .shipping_cost
-                .map(common_utils::types::Money::foreign_try_from)
-                .transpose()?,
+            money: Some(crate::money::from_proto_money(amount)?),
+            shipping_cost: value.shipping_cost,
             customer_id: value
                 .customer
                 .as_ref()
@@ -5412,7 +6505,9 @@ impl<
             integrity_object: None,
             payment_channel,
             enable_partial_authorization: value.enable_partial_authorization,
+            enable_account_name_verification: value.enable_account_name_verification,
             locale: value.locale.clone(),
+            order_category: value.order_category.clone(),
             mit_category: value.mit_category,
             connector_testing_data,
             split_payments: value
@@ -5434,6 +6529,11 @@ impl<
                 .recipient_details
                 .map(connector_types::RecipientDetails::foreign_try_from)
                 .transpose()?,
+            sender_details: value
+                .sender_details
+                .map(connector_types::SenderDetails::foreign_try_from)
+                .transpose()?,
+            purpose_of_payment: value.purpose_of_payment.clone(),
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),
@@ -5442,6 +6542,7 @@ impl<
                 .as_ref()
                 .map(connector_types::CustomerInfo::foreign_try_from)
                 .transpose()?,
+            enable_avs_check: value.enable_avs_check,
         })
     }
 }
@@ -5820,6 +6921,14 @@ impl ForeignTryFrom<grpc_api_types::payments::Address> for AddressDetails {
         } else {
             Some(CountryAlpha2::foreign_try_from(country_code)?)
         };
+        let state = match (value.state, value.state_code_iso) {
+            (None, None) => None,
+            (state_name, state_code_iso) => Some(StateDetails::foreign_try_from((
+                state_name,
+                state_code_iso,
+                country,
+            ))?),
+        };
 
         Ok(Self {
             country,
@@ -5828,10 +6937,10 @@ impl ForeignTryFrom<grpc_api_types::payments::Address> for AddressDetails {
             line2: value.line2,
             line3: value.line3,
             zip: value.zip_code,
-            state: value.state,
+            state,
             first_name: value.first_name,
             last_name: value.last_name,
-            origin_zip: None,
+            origin_zip: value.origin_zip,
         })
     }
 }
@@ -5881,7 +6990,7 @@ impl ForeignTryFrom<grpc_api_types::payments::OrderDetailsWithAmount> for OrderD
             unit_discount_amount: item
                 .unit_discount_amount
                 .map(common_utils::types::MinorUnit::new),
-            total_amount: None,
+            total_amount: item.total_amount.map(common_utils::types::MinorUnit::new),
             discount_name: item.discount_name,
             discount_percentage: item.discount_percentage,
             discount_type: item.discount_type,
@@ -5970,24 +7079,10 @@ impl ForeignTryFrom<(PaymentServiceAuthorizeRequest, Connectors, &MaskedMetadata
             }
         };
 
-        let l2_l3_currency = value
-            .amount
-            .as_ref()
-            .map(|amount| common_enums::Currency::foreign_try_from(amount.currency()))
-            .transpose()?;
-
         let l2_l3_data = value
             .l2_l3_data
             .as_ref()
-            .map(|l2_l3| {
-                let currency = l2_l3_currency.ok_or_else(|| {
-                    report!(IntegrationError::MissingRequiredField {
-                        field_name: "amount",
-                        context: IntegrationErrorContext::default(),
-                    })
-                })?;
-                L2L3Data::foreign_try_from((l2_l3, &address, value.customer.as_ref(), currency))
-            })
+            .map(L2L3Data::foreign_try_from)
             .transpose()?;
 
         let merchant_id_from_header = extract_merchant_id_from_metadata(metadata)?;
@@ -6055,9 +7150,9 @@ impl ForeignTryFrom<(PaymentServiceAuthorizeRequest, Connectors, &MaskedMetadata
             description: value.description,
             return_url: value.return_url.clone(),
             connector_feature_data,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: value.session_token,
             reference_id: value.merchant_order_id.clone(),
@@ -6078,7 +7173,7 @@ impl ForeignTryFrom<(PaymentServiceAuthorizeRequest, Connectors, &MaskedMetadata
             recurring_mandate_payment_data: None,
             order_details,
             l2_l3_data: l2_l3_data.map(Box::new),
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: value.merchant_request_id.clone(),
             sender_payment_instrument_id: None,
             connector_returned_payment_method_details: None,
@@ -6108,24 +7203,10 @@ impl ForeignTryFrom<(AuthorizationRequest, Connectors, &MaskedMetadata)> for Pay
             }
         };
 
-        let l2_l3_currency = value
-            .amount
-            .as_ref()
-            .map(|amount| common_enums::Currency::foreign_try_from(amount.currency()))
-            .transpose()?;
-
         let l2_l3_data = value
             .l2_l3_data
             .as_ref()
-            .map(|l2_l3| {
-                let currency = l2_l3_currency.ok_or_else(|| {
-                    report!(IntegrationError::MissingRequiredField {
-                        field_name: "amount",
-                        context: IntegrationErrorContext::default(),
-                    })
-                })?;
-                L2L3Data::foreign_try_from((l2_l3, &address, value.customer.as_ref(), currency))
-            })
+            .map(L2L3Data::foreign_try_from)
             .transpose()?;
 
         let merchant_id_from_header = extract_merchant_id_from_metadata(metadata)?;
@@ -6159,7 +7240,12 @@ impl ForeignTryFrom<(AuthorizationRequest, Connectors, &MaskedMetadata)> for Pay
             payment_id: "IRRELEVANT_PAYMENT_ID".to_string(),
             attempt_id: "IRRELEVANT_ATTEMPT_ID".to_string(),
             status: common_enums::AttemptStatus::Unspecified,
-            payment_method: PaymentMethod::Card,
+            // Unmapped or absent payment method data keeps the previous Card default.
+            payment_method: value
+                .payment_method
+                .clone()
+                .and_then(|pm| PaymentMethod::foreign_try_from(pm).ok())
+                .unwrap_or(PaymentMethod::Card),
             payment_method_type: value
                 .payment_method
                 .map(<Option<PaymentMethodType>>::foreign_try_from)
@@ -6177,17 +7263,12 @@ impl ForeignTryFrom<(AuthorizationRequest, Connectors, &MaskedMetadata)> for Pay
             description: value.description,
             return_url: value.return_url.clone(),
             connector_feature_data,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: value
+            captured_money: None,
+            capturable_money: None,
+            money: value
                 .amount
                 .as_ref()
-                .map(|money| {
-                    Ok::<_, error_stack::Report<IntegrationError>>(common_utils::types::Money {
-                        amount: common_utils::types::MinorUnit::new(money.minor_amount),
-                        currency: common_enums::Currency::foreign_try_from(money.currency())?,
-                    })
-                })
+                .map(|money| crate::money::from_proto_money(*money))
                 .transpose()?,
             access_token,
             session_token: value.session_token,
@@ -6208,7 +7289,7 @@ impl ForeignTryFrom<(AuthorizationRequest, Connectors, &MaskedMetadata)> for Pay
             vault_headers,
             recurring_mandate_payment_data: None,
             order_details,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: value.merchant_request_id.clone(),
             l2_l3_data: l2_l3_data.map(Box::new),
             sender_payment_instrument_id: None,
@@ -6234,24 +7315,10 @@ impl ForeignTryFrom<(SetupRecurringRequest, Connectors, &MaskedMetadata)> for Pa
             }
         };
 
-        let l2_l3_currency = value
-            .amount
-            .as_ref()
-            .map(|amount| common_enums::Currency::foreign_try_from(amount.currency()))
-            .transpose()?;
-
         let l2_l3_data = value
             .l2_l3_data
             .as_ref()
-            .map(|l2_l3| {
-                let currency = l2_l3_currency.ok_or_else(|| {
-                    report!(IntegrationError::MissingRequiredField {
-                        field_name: "amount",
-                        context: IntegrationErrorContext::default(),
-                    })
-                })?;
-                L2L3Data::foreign_try_from((l2_l3, &address, value.customer.as_ref(), currency))
-            })
+            .map(L2L3Data::foreign_try_from)
             .transpose()?;
 
         let merchant_id_from_header = extract_merchant_id_from_metadata(metadata)?;
@@ -6277,7 +7344,12 @@ impl ForeignTryFrom<(SetupRecurringRequest, Connectors, &MaskedMetadata)> for Pa
             payment_id: "IRRELEVANT_PAYMENT_ID".to_string(),
             attempt_id: "IRRELEVANT_ATTEMPT_ID".to_string(),
             status: common_enums::AttemptStatus::Unspecified,
-            payment_method: PaymentMethod::Card,
+            // Unmapped or absent payment method data keeps the previous Card default.
+            payment_method: value
+                .payment_method
+                .clone()
+                .and_then(|pm| PaymentMethod::foreign_try_from(pm).ok())
+                .unwrap_or(PaymentMethod::Card),
             payment_method_type: value
                 .payment_method
                 .map(<Option<PaymentMethodType>>::foreign_try_from)
@@ -6295,9 +7367,9 @@ impl ForeignTryFrom<(SetupRecurringRequest, Connectors, &MaskedMetadata)> for Pa
             description: None,
             return_url: value.return_url.clone(),
             connector_feature_data,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: value.session_token,
             reference_id: value.order_id.clone(),
@@ -6317,7 +7389,7 @@ impl ForeignTryFrom<(SetupRecurringRequest, Connectors, &MaskedMetadata)> for Pa
             vault_headers,
             recurring_mandate_payment_data: None,
             order_details,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             sender_payment_instrument_id: None,
             connector_returned_payment_method_details: None,
@@ -6362,24 +7434,10 @@ impl
             }
         };
 
-        let l2_l3_currency = value
-            .amount
-            .as_ref()
-            .map(|amount| common_enums::Currency::foreign_try_from(amount.currency()))
-            .transpose()?;
-
         let l2_l3_data = value
             .l2_l3_data
             .as_ref()
-            .map(|l2_l3| {
-                let currency = l2_l3_currency.ok_or_else(|| {
-                    report!(IntegrationError::MissingRequiredField {
-                        field_name: "amount",
-                        context: IntegrationErrorContext::default(),
-                    })
-                })?;
-                L2L3Data::foreign_try_from((l2_l3, &address, value.customer.as_ref(), currency))
-            })
+            .map(L2L3Data::foreign_try_from)
             .transpose()?;
 
         let merchant_id_from_header = extract_merchant_id_from_metadata(metadata)?;
@@ -6416,10 +7474,9 @@ impl
                 Ok::<_, error_stack::Report<IntegrationError>>(
                     connector_types::RecurringMandatePaymentData {
                         payment_method_type: None,
-                        original_payment_authorized_amount: Some(common_utils::types::Money {
-                            amount: common_utils::types::MinorUnit::new(money.minor_amount),
-                            currency: common_enums::Currency::foreign_try_from(money.currency())?,
-                        }),
+                        original_payment_authorized_money: Some(crate::money::from_proto_money(
+                            *money,
+                        )?),
                         mandate_metadata: None,
                     },
                 )
@@ -6449,17 +7506,12 @@ impl
                 .connector_feature_data
                 .map(|m| ForeignTryFrom::foreign_try_from((m, "feature_data")))
                 .transpose()?,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: value
+            captured_money: None,
+            capturable_money: None,
+            money: value
                 .amount
                 .as_ref()
-                .map(|money| {
-                    Ok::<_, error_stack::Report<IntegrationError>>(common_utils::types::Money {
-                        amount: common_utils::types::MinorUnit::new(money.minor_amount),
-                        currency: common_enums::Currency::foreign_try_from(money.currency())?,
-                    })
-                })
+                .map(|money| crate::money::from_proto_money(*money))
                 .transpose()?,
             access_token,
             session_token: value.session_token,
@@ -6484,7 +7536,7 @@ impl
             vault_headers: extract_headers_from_metadata(metadata),
             recurring_mandate_payment_data,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: l2_l3_data.map(Box::new),
             sender_payment_instrument_id: None,
@@ -6546,17 +7598,12 @@ impl
                 .connector_feature_data
                 .map(|m| ForeignTryFrom::foreign_try_from((m, "merchant account metadata")))
                 .transpose()?,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: value
+            captured_money: None,
+            capturable_money: None,
+            money: value
                 .amount
                 .as_ref()
-                .map(|money| {
-                    Ok::<_, error_stack::Report<IntegrationError>>(common_utils::types::Money {
-                        amount: common_utils::types::MinorUnit::new(money.minor_amount),
-                        currency: common_enums::Currency::foreign_try_from(money.currency())?,
-                    })
-                })
+                .map(|money| crate::money::from_proto_money(*money))
                 .transpose()?,
             access_token,
             session_token: None,
@@ -6581,7 +7628,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: value.merchant_request_id.clone(),
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -6637,9 +7684,9 @@ impl ForeignTryFrom<(PaymentServiceVoidRequest, Connectors, &MaskedMetadata)> fo
             description: None,
             return_url: None,
             connector_feature_data,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: None,
             reference_id: None,
@@ -6659,7 +7706,7 @@ impl ForeignTryFrom<(PaymentServiceVoidRequest, Connectors, &MaskedMetadata)> fo
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: value.merchant_request_id.clone(),
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -6734,9 +7781,9 @@ impl
                 .connector_feature_data
                 .map(|d| ForeignTryFrom::foreign_try_from((d, "connector_feature_data")))
                 .transpose()?,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: None,
             reference_id: None,
@@ -6756,7 +7803,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             sender_payment_instrument_id: None,
             connector_returned_payment_method_details: None,
@@ -6793,6 +7840,10 @@ impl ForeignTryFrom<router_request_types::AuthenticationData>
             .exemption_indicator
             .map(|ei| grpc_api_types::payments::ExemptionIndicator::foreign_from(ei).into());
         Ok(Self {
+            authentication_stage: value
+                .authentication_stage
+                .map(grpc_api_types::payments::AuthenticationStage::foreign_from)
+                .map(i32::from),
             ucaf_collection_indicator: value.ucaf_collection_indicator,
             eci: value.eci,
             cavv: value.cavv.map(|cavv| cavv.expose()),
@@ -6821,7 +7872,48 @@ impl ForeignTryFrom<router_request_types::AuthenticationData>
                 )
                 .into()
             }),
+            acs_signed_content: value.acs_signed_content,
+            acs_reference_number: value.acs_reference_number,
+            directory_server_id: value.directory_server_id,
+            scheme_id: value.scheme_id,
         })
+    }
+}
+
+impl ForeignFrom<common_enums::AuthenticationStage>
+    for grpc_api_types::payments::AuthenticationStage
+{
+    fn foreign_from(stage: common_enums::AuthenticationStage) -> Self {
+        match stage {
+            common_enums::AuthenticationStage::DeviceDataCollectionPending => {
+                Self::DeviceDataCollectionPending
+            }
+            common_enums::AuthenticationStage::ChallengePending => Self::ChallengePending,
+            common_enums::AuthenticationStage::ReadyToAuthorize => Self::ReadyToAuthorize,
+            common_enums::AuthenticationStage::Failed => Self::Failed,
+        }
+    }
+}
+
+impl ForeignFrom<grpc_api_types::payments::AuthenticationStage>
+    for Option<common_enums::AuthenticationStage>
+{
+    fn foreign_from(stage: grpc_api_types::payments::AuthenticationStage) -> Self {
+        match stage {
+            grpc_api_types::payments::AuthenticationStage::Unspecified => None,
+            grpc_api_types::payments::AuthenticationStage::DeviceDataCollectionPending => {
+                Some(common_enums::AuthenticationStage::DeviceDataCollectionPending)
+            }
+            grpc_api_types::payments::AuthenticationStage::ChallengePending => {
+                Some(common_enums::AuthenticationStage::ChallengePending)
+            }
+            grpc_api_types::payments::AuthenticationStage::ReadyToAuthorize => {
+                Some(common_enums::AuthenticationStage::ReadyToAuthorize)
+            }
+            grpc_api_types::payments::AuthenticationStage::Failed => {
+                Some(common_enums::AuthenticationStage::Failed)
+            }
+        }
     }
 }
 
@@ -6981,6 +8073,13 @@ impl ForeignTryFrom<ConnectorResponseData> for grpc_api_types::payments::Connect
                             card_network,
                             domestic_network,
                             auth_code,
+                            processor_card_network,
+                            card_subtype,
+                            card_segment_type,
+                            funding_source,
+                            card_type,
+                            issuer_name,
+                            issuer_country,
                         } => grpc_api_types::payments::AdditionalPaymentMethodConnectorResponse {
                             payment_method_data: Some(
                                 grpc_api_types::payments::additional_payment_method_connector_response::PaymentMethodData::Card(
@@ -6994,6 +8093,30 @@ impl ForeignTryFrom<ConnectorResponseData> for grpc_api_types::payments::Connect
                                         card_network: card_network.clone(),
                                         domestic_network: domestic_network.clone(),
                                         auth_code: auth_code.clone(),
+                                        processor_card_network: processor_card_network.clone().map(|network| {
+                                            let grpc_network: grpc_api_types::payments::CardNetwork = ForeignFrom::foreign_from(network);
+                                            i32::from(grpc_network)
+                                        }),
+                                        card_subtype: card_subtype.clone(),
+                                        card_segment_type: card_segment_type.map(|segment| {
+                                            let grpc_segment: grpc_api_types::payments::CardSegmentType = ForeignFrom::foreign_from(segment);
+                                            i32::from(grpc_segment)
+                                        }),
+                                        funding_source: funding_source.map(|source| {
+                                            let grpc_source: grpc_api_types::payments::FundingSource = ForeignFrom::foreign_from(source);
+                                            i32::from(grpc_source)
+                                        }),
+                                        card_type: card_type.map(|card_type| {
+                                            let grpc_card_type: grpc_api_types::payments::CardType = ForeignFrom::foreign_from(card_type);
+                                            i32::from(grpc_card_type)
+                                        }),
+                                        issuer_name: issuer_name.clone(),
+                                        issuer_country: issuer_country.and_then(|country| {
+                                            grpc_api_types::payments::CountryAlpha2::foreign_try_from(country)
+                                                .inspect_err(|error| tracing::warn!(?error, "Failed to convert processor issuer country to gRPC"))
+                                                .ok()
+                                                .map(i32::from)
+                                        }),
                                     }
                                 )
                             ),
@@ -7014,6 +8137,7 @@ impl ForeignTryFrom<ConnectorResponseData> for grpc_api_types::payments::Connect
                         }
                         AdditionalPaymentMethodConnectorResponse::GooglePay {
                             auth_code,
+                            payment_checks,
                             device_pan_bin,
                             card_bin,
                             card_subtype,
@@ -7047,6 +8171,9 @@ impl ForeignTryFrom<ConnectorResponseData> for grpc_api_types::payments::Connect
                                             issuer_country: issuer_country.and_then(|c| {
                                                 grpc_api_types::payments::CountryAlpha2::foreign_try_from(c).ok().map(|v| v as i32)
                                             }),
+                                            payment_checks: payment_checks
+                                                .as_ref()
+                                                .and_then(|checks| serde_json::to_vec(checks).ok()),
                                         }
                                     )
                                 ),
@@ -7054,6 +8181,7 @@ impl ForeignTryFrom<ConnectorResponseData> for grpc_api_types::payments::Connect
                         }
                         AdditionalPaymentMethodConnectorResponse::ApplePay {
                             auth_code,
+                            payment_checks,
                             device_pan_bin,
                             card_bin,
                             card_subtype,
@@ -7082,6 +8210,9 @@ impl ForeignTryFrom<ConnectorResponseData> for grpc_api_types::payments::Connect
                                             issuer_country: issuer_country.and_then(|c| {
                                                 grpc_api_types::payments::CountryAlpha2::foreign_try_from(c).ok().map(|v| v as i32)
                                             }),
+                                            payment_checks: payment_checks
+                                                .as_ref()
+                                                .and_then(|checks| serde_json::to_vec(checks).ok()),
                                         }
                                     )
                                 ),
@@ -7420,6 +8551,12 @@ impl ForeignFrom<CardNetwork> for grpc_payment_types::CardNetwork {
             CardNetwork::Prop => Self::Prop,
             CardNetwork::PrivateLabel => Self::PrivateLabel,
             CardNetwork::Dinacard => Self::Dinacard,
+            CardNetwork::AirPlus => Self::AirPlus,
+            CardNetwork::Aurore => Self::Aurore,
+            CardNetwork::EftposAustralia => Self::EftposAustralia,
+            CardNetwork::GeCapital => Self::GeCapital,
+            CardNetwork::Uatp => Self::Uatp,
+            CardNetwork::MyDebit => Self::Mydebit,
         }
     }
 }
@@ -7437,6 +8574,8 @@ impl ForeignFrom<connector_types::MandateReference> for grpc_payment_types::Mand
                         mandate_metadata: mandate_reference
                             .mandate_metadata
                             .map(|metadata| Secret::new(metadata.expose().to_string())),
+                        network_transaction_id: None,
+                        transaction_link_id: None,
                     },
                 ),
             ),
@@ -7469,6 +8608,8 @@ impl ForeignTryFrom<grpc_api_types::payments::MandateReference> for MandateRefer
                     })
                     .transpose()?,
                 connector_mandate_id.connector_mandate_request_reference_id,
+                connector_mandate_id.network_transaction_id,
+                connector_mandate_id.transaction_link_id,
             ))),
             Some(grpc_api_types::payments::mandate_reference::MandateIdType::NetworkMandateId(
                 network_mandate_id,
@@ -7519,6 +8660,29 @@ impl TryFrom<&AuthoriseIntegrityObject> for grpc_api_types::payments::Money {
                 ))? as i32,
         })
     }
+}
+
+/// Converts a connector-reported amount (e.g. `amount_captured`, `amount_capturable`) into the
+/// gRPC `Money` returned to callers.
+fn connector_money_to_grpc(
+    money: &common_utils::types::Money,
+) -> Result<grpc_api_types::payments::Money, error_stack::Report<ConnectorError>> {
+    Ok(grpc_api_types::payments::Money {
+        minor_amount: money.amount().get_amount_as_i64(),
+        currency: grpc_api_types::payments::Currency::foreign_try_from(money.currency())
+            .change_context(ConnectorError::ResponseHandlingFailed {
+                context: ResponseTransformationErrorContext {
+                    http_status_code: None,
+                    additional_context: Some(
+                        "Failed to convert currency to gRPC Currency type".to_string(),
+                    ),
+                },
+            })
+            .attach_printable(format!(
+                "source currency for connector-reported amount: {:?}",
+                money.currency()
+            ))? as i32,
+    })
 }
 
 // Déjà call-graph skeleton span; inert unless the `deja` feature is on.
@@ -7660,19 +8824,19 @@ pub fn generate_payment_authorize_response<T: PaymentMethodDataTypes>(
                     state,
                     captured_amount: router_data_v2
                         .resource_common_data
-                        .amount_captured
+                        .captured_money
                         .as_ref()
-                        .map(|amount_captured| amount_captured.amount.get_amount_as_i64()),
+                        .map(|amount_captured| amount_captured.amount().get_amount_as_i64()),
                     capturable_amount: router_data_v2
                         .resource_common_data
-                        .amount_capturable
+                        .capturable_money
                         .as_ref()
-                        .map(|amount_capturable| amount_capturable.amount.get_amount_as_i64()),
+                        .map(|amount_capturable| amount_capturable.amount().get_amount_as_i64()),
                     authorized_amount: router_data_v2
                         .resource_common_data
-                        .amount_authorized
+                        .authorized_money
                         .as_ref()
-                        .map(|amount_authorized| amount_authorized.amount.get_amount_as_i64()),
+                        .map(|amount_authorized| amount_authorized.amount().get_amount_as_i64()),
                     authorized_money,
                     connector_response,
                     network_txn_link_id,
@@ -7775,6 +8939,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             } => Ok(Self::Card),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::WalletProxy(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::CardWithNoCvc(_)),
             } => Ok(Self::Card),
             grpc_api_types::payments::PaymentMethod {
@@ -7789,10 +8957,14 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::NetworkToken(_)),
             } => Ok(Self::NetworkToken),
+            // See `TokenPaymentMethod::payment_method`; an untyped token stays `Wallet`.
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
-                    Some(grpc_api_types::payments::payment_method::PaymentMethod::Token(_)),
-            } => Ok(Self::Wallet),
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::Token(token)),
+            } => Ok(<Option<payment_method_data::TokenPaymentMethod>>::foreign_from(
+                token.token_payment_method_type(),
+            )
+            .map_or(Self::Wallet, payment_method_data::TokenPaymentMethod::payment_method)),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::UpiCollect(_)),
@@ -7947,6 +9119,14 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::SatispayIntent(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::SatispayQr(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::LazypayRedirect(_)),
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
@@ -7976,6 +9156,14 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::PayhereRedirect(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::BoostRedirect(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::AliPayPlusRedirect(_)),
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
@@ -8080,6 +9268,14 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::BancontactCard(_)),
+            } => Ok(Self::BankRedirect),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::BancontactIntent(_)),
+            } => Ok(Self::BankRedirect),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::BancontactQr(_)),
             } => Ok(Self::BankRedirect),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
@@ -8317,14 +9513,16 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceGetRequest> for Paym
         // Read before any field of `value` is moved out below.
         let payment_method_type =
             <Option<PaymentMethodType>>::foreign_try_from(value.payment_method_type())?;
+        let card_type = match value.payment_method_type() {
+            grpc_payment_types::PaymentMethodType::Credit => Some(common_enums::CardType::Credit),
+            grpc_payment_types::PaymentMethodType::Debit => Some(common_enums::CardType::Debit),
+            _ => None,
+        };
         let amount = value.amount.ok_or(IntegrationError::MissingRequiredField {
             field_name: "amount",
             context: IntegrationErrorContext::default(),
         })?;
-        let amount = common_utils::types::Money {
-            amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-            currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-        };
+        let amount = crate::money::from_proto_money(amount)?;
         // An empty id from the caller means "no connector transaction id yet". Keep that as
         // `NoResponseId` so connector-level checks (`validate_psync_reference_id`,
         // `get_connector_transaction_id`) reject the sync instead of building a request URL
@@ -8361,16 +9559,21 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceGetRequest> for Paym
 
         Ok(Self {
             connector_transaction_id,
+            card_type,
             encoded_data: value.encoded_data,
             capture_method,
             connector_feature_data,
             sync_type,
             mandate_id: None,
             payment_method_type,
-            currency: amount.currency,
             payment_experience,
-            amount,
+            money: amount,
             integrity_object: None,
+            integrity_specifications: value
+                .integrity_specifications
+                .map(IntegritySpecifications::from),
+            is_overcapture_enabled: value.is_overcapture_enabled,
+            enable_partial_authorization: value.enable_partial_authorization,
             all_keys_required: None, // Field not available in new proto structure
             split_payments: value
                 .split_payments
@@ -8421,6 +9624,7 @@ impl ForeignFrom<common_enums::AttemptStatus> for grpc_api_types::payments::Paym
             common_enums::AttemptStatus::VoidPostCaptureInitiated => Self::VoidInitiated,
             common_enums::AttemptStatus::VoidFailed => Self::VoidFailed,
             common_enums::AttemptStatus::Voided => Self::Voided,
+            #[allow(deprecated)] // Preserve the legacy payment status mapping for compatibility.
             common_enums::AttemptStatus::VoidedPostCapture => Self::VoidedPostCapture,
             common_enums::AttemptStatus::Unresolved => Self::Unresolved,
             common_enums::AttemptStatus::PaymentMethodAwaited => Self::PaymentMethodAwaited,
@@ -8486,6 +9690,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentStatus> for common_enums::A
             grpc_api_types::payments::PaymentStatus::VoidInitiated => Ok(Self::VoidInitiated),
             grpc_api_types::payments::PaymentStatus::VoidFailed => Ok(Self::VoidFailed),
             grpc_api_types::payments::PaymentStatus::Voided => Ok(Self::Voided),
+            #[allow(deprecated)] // Accept the legacy payment status for compatibility.
             grpc_api_types::payments::PaymentStatus::VoidedPostCapture => {
                 Ok(Self::VoidedPostCapture)
             }
@@ -8512,6 +9717,18 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentStatus> for common_enums::A
             }
             grpc_api_types::payments::PaymentStatus::Unspecified => Ok(Self::Unknown),
             grpc_api_types::payments::PaymentStatus::Conflicted => Ok(Self::IntegrityFailure),
+        }
+    }
+}
+
+impl ForeignFrom<common_enums::PostCaptureVoidStatus>
+    for grpc_api_types::payments::PostCaptureVoidStatus
+{
+    fn foreign_from(status: common_enums::PostCaptureVoidStatus) -> Self {
+        match status {
+            common_enums::PostCaptureVoidStatus::Succeeded => Self::Succeeded,
+            common_enums::PostCaptureVoidStatus::Pending => Self::Pending,
+            common_enums::PostCaptureVoidStatus::Failed => Self::Failed,
         }
     }
 }
@@ -8885,66 +10102,25 @@ pub fn generate_payment_void_post_capture_response(
         .clone()
         .map(ForeignFrom::foreign_from);
 
+    // The id of the payment being voided, echoed back as connector_transaction_id.
+    let original_connector_transaction_id = router_data_v2.request.connector_transaction_id.clone();
+
     match transaction_response {
         Ok(response) => match response {
-            PaymentsResponseData::TransactionResponse {
-                resource_id,
-                redirection_data: _,
-                connector_metadata: _,
-                network_txn_id: _,
-                network_txn_link_id: _,
-                connector_response_reference_id,
-                incremental_authorization_allowed: _,
-                mandate_reference: _,
-                status_code,
-                splits: _,
-                payment_account_reference: _,
-            } => {
-                let status = router_data_v2.resource_common_data.status;
-                let grpc_status = grpc_api_types::payments::PaymentStatus::foreign_from(status);
-
-                let grpc_resource_id = Option::foreign_try_from(resource_id)?;
-
-                Ok(PaymentServiceReverseResponse {
-                    connector_transaction_id: extract_connector_request_reference_id(
-                        &grpc_resource_id,
-                    ),
-                    status: grpc_status.into(),
-                    connector_reference_id: connector_response_reference_id.clone(),
-                    // Populated for backward compatibility; will be removed once Hyperswitch migrates to connector_reference_id
-                    merchant_reverse_id: connector_response_reference_id,
-                    error: None,
-                    status_code: u32::from(status_code),
-                    response_headers: router_data_v2
-                        .resource_common_data
-                        .get_connector_response_headers_as_map(),
-                    raw_connector_request,
-                    typed_connector_request,
-                    raw_connector_response,
-                    typed_connector_response,
-                    raw_connector_status,
-                })
-            }
             PaymentsResponseData::PostCaptureVoidResponse {
                 post_capture_void_status,
                 connector_reference_id,
-                description: _,
                 status_code,
             } => {
-                let grpc_status = match post_capture_void_status {
-                    common_enums::PostCaptureVoidStatus::Succeeded => {
-                        grpc_api_types::payments::PaymentStatus::VoidedPostCapture
-                    }
-                    common_enums::PostCaptureVoidStatus::Pending => {
-                        grpc_api_types::payments::PaymentStatus::Pending
-                    }
-                    common_enums::PostCaptureVoidStatus::Failed => {
-                        grpc_api_types::payments::PaymentStatus::Failure
-                    }
-                };
+                #[allow(deprecated)]
                 Ok(PaymentServiceReverseResponse {
-                    connector_transaction_id: connector_reference_id.clone().unwrap_or_default(),
-                    status: grpc_status.into(),
+                    connector_transaction_id: original_connector_transaction_id,
+                    status: grpc_api_types::payments::PaymentStatus::Unspecified.into(),
+                    post_capture_void_status:
+                        grpc_api_types::payments::PostCaptureVoidStatus::foreign_from(
+                            post_capture_void_status,
+                        )
+                        .into(),
                     // Populated for backward compatibility; will be removed once Hyperswitch migrates to connector_reference_id
                     merchant_reverse_id: connector_reference_id.clone(),
                     connector_reference_id,
@@ -8969,21 +10145,21 @@ pub fn generate_payment_void_post_capture_response(
                 },
             })),
         },
+        // Connectors report a declined void (2xx included) as an ErrorResponse, so it lands here.
+        // Server errors leave the void outcome uncertain; report them as pending.
+        // Report void errors through post_capture_void_status, never through the payment status.
         Err(e) => {
-            let status = match e.get_attempt_status_for_grpc(
-                e.status_code,
-                router_data_v2.resource_common_data.status,
-            ) {
-                Some(attempt_status) => {
-                    grpc_api_types::payments::PaymentStatus::foreign_from(attempt_status)
-                }
-                None => grpc_api_types::payments::PaymentStatus::Unspecified,
+            let post_capture_void_status = if (500..=599).contains(&e.status_code) {
+                grpc_api_types::payments::PostCaptureVoidStatus::Pending
+            } else {
+                grpc_api_types::payments::PostCaptureVoidStatus::Failed
             };
+
+            #[allow(deprecated)]
             Ok(PaymentServiceReverseResponse {
-                connector_transaction_id: extract_connector_request_reference_id(
-                    &e.connector_transaction_id,
-                ),
-                status: status.into(),
+                connector_transaction_id: original_connector_transaction_id.clone(),
+                status: grpc_api_types::payments::PaymentStatus::Unspecified.into(),
+                post_capture_void_status: post_capture_void_status.into(),
                 connector_reference_id: None,
                 merchant_reverse_id: None,
                 error: Some(grpc_api_types::payments::ErrorInfo {
@@ -9220,12 +10396,12 @@ pub fn generate_payment_sync_response(
 
                 let amount = router_data_v2
                     .resource_common_data
-                    .amount
+                    .money
                     .as_ref()
                     .map(|money| {
-                        grpc_api_types::payments::Currency::foreign_try_from(money.currency).map(
+                        grpc_api_types::payments::Currency::foreign_try_from(money.currency()).map(
                             |currency| grpc_api_types::payments::Money {
-                                minor_amount: money.amount.get_amount_as_i64(),
+                                minor_amount: money.amount().get_amount_as_i64(),
                                 currency: currency as i32,
                             },
                         )
@@ -9257,9 +10433,32 @@ pub fn generate_payment_sync_response(
                     amount,
                     captured_amount: router_data_v2
                         .resource_common_data
-                        .amount_captured
+                        .captured_money
                         .as_ref()
-                        .map(|amount_captured| amount_captured.amount.get_amount_as_i64()),
+                        .map(|amount_captured| amount_captured.amount().get_amount_as_i64()),
+                    captured_money: router_data_v2
+                        .resource_common_data
+                        .captured_money
+                        .as_ref()
+                        .map(connector_money_to_grpc)
+                        .transpose()?,
+                    capturable_money: router_data_v2
+                        .resource_common_data
+                        .capturable_money
+                        .as_ref()
+                        .map(connector_money_to_grpc)
+                        .transpose()?,
+                    authorized_money: router_data_v2
+                        .request
+                        .integrity_object
+                        .as_ref()
+                        .map(|integrity_object| {
+                            connector_money_to_grpc(&common_utils::types::Money::from_minor_unit(
+                                integrity_object.amount,
+                                integrity_object.currency,
+                            ))
+                        })
+                        .transpose()?,
                     payment_method_type: None,
                     capture_method: None,
                     auth_type: None,
@@ -9355,12 +10554,12 @@ pub fn generate_payment_sync_response(
 
                 let amount = router_data_v2
                     .resource_common_data
-                    .amount
+                    .money
                     .as_ref()
                     .map(|money| {
-                        grpc_api_types::payments::Currency::foreign_try_from(money.currency).map(
+                        grpc_api_types::payments::Currency::foreign_try_from(money.currency()).map(
                             |currency| grpc_api_types::payments::Money {
-                                minor_amount: money.amount.get_amount_as_i64(),
+                                minor_amount: money.amount().get_amount_as_i64(),
                                 currency: currency as i32,
                             },
                         )
@@ -9388,9 +10587,32 @@ pub fn generate_payment_sync_response(
                     amount,
                     captured_amount: router_data_v2
                         .resource_common_data
-                        .amount_captured
+                        .captured_money
                         .as_ref()
-                        .map(|amount_captured| amount_captured.amount.get_amount_as_i64()),
+                        .map(|amount_captured| amount_captured.amount().get_amount_as_i64()),
+                    captured_money: router_data_v2
+                        .resource_common_data
+                        .captured_money
+                        .as_ref()
+                        .map(connector_money_to_grpc)
+                        .transpose()?,
+                    capturable_money: router_data_v2
+                        .resource_common_data
+                        .capturable_money
+                        .as_ref()
+                        .map(connector_money_to_grpc)
+                        .transpose()?,
+                    authorized_money: router_data_v2
+                        .request
+                        .integrity_object
+                        .as_ref()
+                        .map(|integrity_object| {
+                            connector_money_to_grpc(&common_utils::types::Money::from_minor_unit(
+                                integrity_object.amount,
+                                integrity_object.currency,
+                            ))
+                        })
+                        .transpose()?,
                     payment_method_type: None,
                     capture_method: None,
                     auth_type: None,
@@ -9449,12 +10671,12 @@ pub fn generate_payment_sync_response(
             };
             let amount = router_data_v2
                 .resource_common_data
-                .amount
+                .money
                 .as_ref()
                 .map(|money| {
-                    grpc_api_types::payments::Currency::foreign_try_from(money.currency).map(
+                    grpc_api_types::payments::Currency::foreign_try_from(money.currency()).map(
                         |currency| grpc_api_types::payments::Money {
-                            minor_amount: money.amount.get_amount_as_i64(),
+                            minor_amount: money.amount().get_amount_as_i64(),
                             currency: currency as i32,
                         },
                     )
@@ -9495,6 +10717,29 @@ pub fn generate_payment_sync_response(
                 network_txn_link_id: None,
                 amount,
                 captured_amount: None,
+                captured_money: router_data_v2
+                    .resource_common_data
+                    .captured_money
+                    .as_ref()
+                    .map(connector_money_to_grpc)
+                    .transpose()?,
+                capturable_money: router_data_v2
+                    .resource_common_data
+                    .capturable_money
+                    .as_ref()
+                    .map(connector_money_to_grpc)
+                    .transpose()?,
+                authorized_money: router_data_v2
+                    .request
+                    .integrity_object
+                    .as_ref()
+                    .map(|integrity_object| {
+                        connector_money_to_grpc(&common_utils::types::Money::from_minor_unit(
+                            integrity_object.amount,
+                            integrity_object.currency,
+                        ))
+                    })
+                    .transpose()?,
                 payment_method_type: None,
                 capture_method: None,
                 auth_type: None,
@@ -9569,7 +10814,7 @@ impl ForeignTryFrom<grpc_api_types::payments::RefundServiceGetRequest> for Refun
                 .transpose()?,
             refund_money: value
                 .refund_amount
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
             connector_order_id: value.connector_order_id,
         })
@@ -9604,18 +10849,14 @@ impl
             .map(|m| ForeignTryFrom::foreign_try_from((m, "merchant account metadata")))
             .transpose()?;
 
-        let payment_method = value
-            .payment_method_type
-            .map(|pm_type_i32| {
-                // Convert i32 to gRPC PaymentMethodType enum
-                let grpc_pm_type =
-                    grpc_api_types::payments::PaymentMethodType::try_from(pm_type_i32)
-                        .unwrap_or(grpc_api_types::payments::PaymentMethodType::Unspecified);
+        let payment_method = value.payment_method_type.and_then(|pm_type_i32| {
+            // Convert i32 to gRPC PaymentMethodType enum
+            let grpc_pm_type = grpc_api_types::payments::PaymentMethodType::try_from(pm_type_i32)
+                .unwrap_or(grpc_api_types::payments::PaymentMethodType::Unspecified);
 
-                // Convert from gRPC enum to internal PaymentMethod using ForeignTryFrom
-                PaymentMethod::foreign_try_from(grpc_pm_type)
-            })
-            .transpose()?;
+            // Unspecified or not-yet-mapped types leave payment_method unset
+            PaymentMethod::foreign_try_from(grpc_pm_type).ok()
+        });
         let merchant_id_from_header = extract_merchant_id_from_metadata(metadata)?;
 
         Ok(Self {
@@ -9722,18 +10963,14 @@ impl
             .map(|m| ForeignTryFrom::foreign_try_from((m, "merchant account metadata")))
             .transpose()?;
 
-        let payment_method = value
-            .payment_method_type
-            .map(|pm_type_i32| {
-                // Convert i32 to gRPC PaymentMethodType enum
-                let grpc_pm_type =
-                    grpc_api_types::payments::PaymentMethodType::try_from(pm_type_i32)
-                        .unwrap_or(grpc_api_types::payments::PaymentMethodType::Unspecified);
+        let payment_method = value.payment_method_type.and_then(|pm_type_i32| {
+            // Convert i32 to gRPC PaymentMethodType enum
+            let grpc_pm_type = grpc_api_types::payments::PaymentMethodType::try_from(pm_type_i32)
+                .unwrap_or(grpc_api_types::payments::PaymentMethodType::Unspecified);
 
-                // Convert from gRPC enum to internal PaymentMethod using ForeignTryFrom
-                PaymentMethod::foreign_try_from(grpc_pm_type)
-            })
-            .transpose()?;
+            // Unspecified or not-yet-mapped types leave payment_method unset
+            PaymentMethod::foreign_try_from(grpc_pm_type).ok()
+        });
 
         let merchant_id_from_header = extract_merchant_id_from_metadata(metadata)?;
         let refund_id = value.merchant_refund_id.clone();
@@ -9797,6 +11034,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::PayHere
             | grpc_api_types::payments::PaymentMethodType::PayhereWallet => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::Gcash => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethodType::BoostWallet => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethodType::AliPayPlusWallet => Ok(Self::Wallet),
 
             grpc_api_types::payments::PaymentMethodType::UpiCollect => Ok(Self::Upi),
             grpc_api_types::payments::PaymentMethodType::UpiIntent => Ok(Self::Upi),
@@ -9807,7 +11046,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::Atome => Ok(Self::PayLater),
             grpc_api_types::payments::PaymentMethodType::TamaraRedirect
             | grpc_api_types::payments::PaymentMethodType::TamaraBnpl => Ok(Self::PayLater),
-            grpc_api_types::payments::PaymentMethodType::Klarna => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethodType::KlarnaBnpl => Ok(Self::PayLater),
 
             grpc_api_types::payments::PaymentMethodType::BancontactCard => Ok(Self::BankRedirect),
             grpc_api_types::payments::PaymentMethodType::Interac => Ok(Self::BankRedirect),
@@ -9828,6 +11067,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::Ach => Ok(Self::BankTransfer),
             grpc_api_types::payments::PaymentMethodType::Sepa => Ok(Self::BankTransfer),
             grpc_api_types::payments::PaymentMethodType::Bacs => Ok(Self::BankTransfer),
+            grpc_api_types::payments::PaymentMethodType::Tes => Ok(Self::BankTransfer),
 
             grpc_api_types::payments::PaymentMethodType::ClassicReward => Ok(Self::Reward),
             grpc_api_types::payments::PaymentMethodType::Evoucher => Ok(Self::Reward),
@@ -9926,12 +11166,29 @@ impl ForeignTryFrom<router_response_types::RedirectForm>
                     grpc_api_types::payments::UriData { uri },
                 )),
             }),
+            router_response_types::RedirectForm::Qr {
+                payload,
+                image_base64,
+                image_url,
+                fallback_url,
+                expires_at,
+            } => Ok(Self {
+                form_type: Some(grpc_api_types::payments::redirect_form::FormType::QrData(
+                    grpc_api_types::payments::QrData {
+                        payload,
+                        image_base64,
+                        image_url,
+                        fallback_url,
+                        expires_at,
+                    },
+                )),
+            }),
             router_response_types::RedirectForm::Mifinity {
                 initialization_token,
             } => Ok(Self {
                 form_type: Some(grpc_api_types::payments::redirect_form::FormType::Mifinity(
                     grpc_api_types::payments::MifinityData {
-                        initialization_token,
+                        initialization_token: initialization_token.expose(),
                     },
                 )),
             }),
@@ -9944,8 +11201,8 @@ impl ForeignTryFrom<router_response_types::RedirectForm>
                 form_type: Some(
                     grpc_api_types::payments::redirect_form::FormType::Braintree(
                         grpc_api_types::payments::BraintreeData {
-                            client_token,
-                            card_token,
+                            client_token: client_token.expose(),
+                            card_token: card_token.expose(),
                             bin,
                             acs_url,
                         },
@@ -10038,6 +11295,18 @@ pub fn generate_accept_dispute_response(
         .resource_common_data
         .get_typed_connector_request()
         .map(Secret::new);
+    let raw_connector_response = router_data_v2
+        .resource_common_data
+        .get_raw_connector_response();
+    let typed_connector_response = router_data_v2
+        .resource_common_data
+        .get_typed_connector_response()
+        .map(Secret::new);
+    let merchant_dispute_id = router_data_v2.resource_common_data.dispute_id.clone();
+    let connector_dispute_id = router_data_v2
+        .resource_common_data
+        .connector_dispute_id
+        .clone();
 
     match dispute_response {
         Ok(response) => {
@@ -10046,14 +11315,16 @@ pub fn generate_accept_dispute_response(
 
             Ok(DisputeServiceAcceptResponse {
                 dispute_status: grpc_status.into(),
-                dispute_id: response.connector_dispute_id,
+                connector_dispute_id: response.connector_dispute_id,
                 connector_status_code: None,
                 error: None,
-                merchant_dispute_id: None,
+                merchant_dispute_id,
                 status_code: response.status_code as u32,
                 response_headers,
                 raw_connector_request,
                 typed_connector_request,
+                raw_connector_response,
+                typed_connector_response,
             })
         }
         Err(e) => {
@@ -10061,7 +11332,7 @@ pub fn generate_accept_dispute_response(
 
             Ok(DisputeServiceAcceptResponse {
                 dispute_status: grpc_dispute_status as i32,
-                dispute_id: e.connector_transaction_id.clone().unwrap_or_default(),
+                connector_dispute_id,
                 connector_status_code: None,
                 error: Some(grpc_api_types::payments::ErrorInfo {
                     unified_details: None,
@@ -10074,11 +11345,13 @@ pub fn generate_accept_dispute_response(
                     }),
                     issuer_details: None,
                 }),
-                merchant_dispute_id: None,
+                merchant_dispute_id,
                 status_code: e.status_code as u32,
                 response_headers,
                 raw_connector_request,
                 typed_connector_request,
+                raw_connector_response,
+                typed_connector_response,
             })
         }
     }
@@ -10099,9 +11372,9 @@ impl
         ),
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            dispute_id: None,
+            dispute_id: value.merchant_dispute_id.clone(),
             connectors: connectors.into(),
-            connector_dispute_id: value.dispute_id,
+            connector_dispute_id: value.connector_dispute_id,
             defense_reason_code: None,
             connector_request_reference_id: extract_connector_request_reference_id(
                 &value.merchant_dispute_id.clone(),
@@ -10135,9 +11408,9 @@ impl
             connector_request_reference_id: extract_connector_request_reference_id(
                 &value.merchant_dispute_id.clone(),
             ),
-            dispute_id: None,
+            dispute_id: value.merchant_dispute_id.clone(),
             connectors: connectors.into(),
-            connector_dispute_id: value.dispute_id,
+            connector_dispute_id: value.connector_dispute_id,
             defense_reason_code: None,
             raw_connector_response: None,
             raw_connector_request: None,
@@ -10168,6 +11441,18 @@ pub fn generate_submit_evidence_response(
         .resource_common_data
         .get_typed_connector_request()
         .map(Secret::new);
+    let raw_connector_response = router_data_v2
+        .resource_common_data
+        .get_raw_connector_response();
+    let typed_connector_response = router_data_v2
+        .resource_common_data
+        .get_typed_connector_response()
+        .map(Secret::new);
+    let merchant_dispute_id = router_data_v2.resource_common_data.dispute_id.clone();
+    let connector_dispute_id = router_data_v2
+        .resource_common_data
+        .connector_dispute_id
+        .clone();
 
     match dispute_response {
         Ok(response) => {
@@ -10176,15 +11461,17 @@ pub fn generate_submit_evidence_response(
 
             Ok(DisputeServiceSubmitEvidenceResponse {
                 dispute_status: grpc_status.into(),
-                dispute_id: Some(response.connector_dispute_id),
+                connector_dispute_id: Some(response.connector_dispute_id),
                 submitted_evidence_ids: vec![],
                 connector_status_code: None,
                 error: None,
-                merchant_dispute_id: None,
+                merchant_dispute_id,
                 status_code: response.status_code as u32,
                 response_headers,
                 raw_connector_request,
                 typed_connector_request,
+                raw_connector_response,
+                typed_connector_response,
             })
         }
         Err(e) => {
@@ -10195,7 +11482,7 @@ pub fn generate_submit_evidence_response(
 
             Ok(DisputeServiceSubmitEvidenceResponse {
                 dispute_status: status.into(),
-                dispute_id: e.connector_transaction_id.clone(),
+                connector_dispute_id: Some(connector_dispute_id),
                 submitted_evidence_ids: vec![],
                 connector_status_code: None,
                 error: Some(grpc_api_types::payments::ErrorInfo {
@@ -10209,11 +11496,13 @@ pub fn generate_submit_evidence_response(
                     }),
                     issuer_details: None,
                 }),
-                merchant_dispute_id: None,
+                merchant_dispute_id,
                 status_code: e.status_code as u32,
                 response_headers,
                 raw_connector_request,
                 typed_connector_request,
+                raw_connector_response,
+                typed_connector_response,
             })
         }
     }
@@ -10234,9 +11523,9 @@ impl
         ),
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            dispute_id: None,
+            dispute_id: value.merchant_dispute_id.clone(),
             connectors: connectors.into(),
-            connector_dispute_id: value.dispute_id,
+            connector_dispute_id: value.connector_dispute_id,
             defense_reason_code: None,
             connector_request_reference_id: value.merchant_dispute_id.unwrap_or_default(),
             raw_connector_response: None,
@@ -10269,9 +11558,9 @@ impl
                 &value.merchant_dispute_id,
             ),
 
-            dispute_id: None,
+            dispute_id: value.merchant_dispute_id.clone(),
             connectors: connectors.into(),
-            connector_dispute_id: value.dispute_id,
+            connector_dispute_id: value.connector_dispute_id,
             defense_reason_code: None,
             raw_connector_response: None,
             raw_connector_request: None,
@@ -10494,7 +11783,7 @@ impl ForeignTryFrom<WebhookDetailsResponse> for PaymentServiceGetResponse {
         });
         Ok(Self {
             split_settlement: None,
-            raw_connector_status: None,
+            raw_connector_status: value.raw_connector_status.map(ForeignFrom::foreign_from),
             connector_transaction_id: extract_connector_request_reference_id(
                 &value
                     .resource_id
@@ -10520,11 +11809,24 @@ impl ForeignTryFrom<WebhookDetailsResponse> for PaymentServiceGetResponse {
             }),
             network_transaction_id: value.network_txn_id,
             network_txn_link_id: None,
-            amount: None,
-            captured_amount: value
-                .amount_captured
+            amount: value
+                .amount
                 .as_ref()
-                .map(|amount_captured| amount_captured.amount.get_amount_as_i64()),
+                .map(connector_money_to_grpc)
+                .transpose()?,
+            captured_amount: value
+                .captured_money
+                .as_ref()
+                .map(|amount_captured| amount_captured.amount().get_amount_as_i64()),
+            captured_money: value
+                .captured_money
+                .as_ref()
+                .map(connector_money_to_grpc)
+                .transpose()?,
+            // Webhook details don't carry a capturable amount.
+            capturable_money: None,
+            // Webhook amounts do not represent a separate authorized amount.
+            authorized_money: None,
             payment_method_type: None,
             capture_method: None,
             auth_type: None,
@@ -10580,10 +11882,7 @@ impl ForeignTryFrom<PaymentMethodServiceEligibilityRequest> for PaymentMethodEli
                 },
             })
         })?;
-        let amount = common_utils::types::Money {
-            amount: common_utils::types::MinorUnit::new(money.minor_amount),
-            currency: common_enums::Currency::foreign_try_from(money.currency())?,
-        };
+        let amount = crate::money::from_proto_money(money)?;
 
         // Resolve fields read via prost accessors (which borrow all of `value`)
         // before moving any owned fields out of `value`.
@@ -10615,7 +11914,7 @@ impl ForeignTryFrom<PaymentMethodServiceEligibilityRequest> for PaymentMethodEli
             .transpose()?;
 
         Ok(Self {
-            amount,
+            money: amount,
             customer,
             connector_payment_method_id: value.connector_payment_method_id,
             payment_method_token: value.payment_method_token,
@@ -10643,16 +11942,17 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
                         None,
                     )
                 } else {
-                    Ok(Some(common_utils::types::Money {
-                        amount: common_utils::types::MinorUnit::new(a.minor_amount),
-                        currency: common_enums::Currency::foreign_try_from(a.currency())?,
-                    }))
+                    Ok(Some(crate::money::from_proto_money(a)?))
                 }
             })
             .transpose()?
             .flatten();
-        let currency = amount.as_ref().map(|amount| amount.currency);
+        let currency = amount.as_ref().map(|amount| amount.currency());
         Ok(Self {
+            payment_method_data: value
+                .payment_method
+                .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
+                .transpose()?,
             browser_info: value
                 .browser_info
                 .map(BrowserInformation::foreign_try_from)
@@ -10665,7 +11965,7 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
             cancellation_reason: value.cancellation_reason,
             raw_connector_response: None,
             integrity_object: None,
-            amount,
+            money: amount,
             currency,
             connector_feature_data: value
                 .connector_feature_data
@@ -10688,12 +11988,22 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceReverseRequest>
     fn foreign_try_from(
         value: grpc_api_types::payments::PaymentServiceReverseRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let capture_method = Some(CaptureMethod::foreign_try_from(value.capture_method())?);
         Ok(Self {
+            payment_method_data: value
+                .payment_method
+                .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
+                .transpose()?,
+            capture_method,
             browser_info: value
                 .browser_info
                 .map(BrowserInformation::foreign_try_from)
                 .transpose()?,
             connector_transaction_id: value.connector_transaction_id,
+            money: value
+                .amount
+                .map(crate::money::from_proto_money)
+                .transpose()?,
             cancellation_reason: value.cancellation_reason,
             raw_connector_response: None,
             integrity_object: None,
@@ -10717,6 +12027,10 @@ impl ForeignTryFrom<RefundServiceVoidPostRefundRequest> for RefundVoidPostRefund
                 .map(BrowserInformation::foreign_try_from)
                 .transpose()?,
             connector_refund_id: value.connector_refund_id,
+            payment_method_data: value
+                .payment_method
+                .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
+                .transpose()?,
             cancellation_reason: value.cancellation_reason,
             refund_connector_metadata: value
                 .refund_metadata
@@ -10724,7 +12038,10 @@ impl ForeignTryFrom<RefundServiceVoidPostRefundRequest> for RefundVoidPostRefund
                 .transpose()?,
             refund_status: common_enums::RefundStatus::Success,
             connector_feature_data,
-            refund_money: None,
+            refund_money: value
+                .refund_amount
+                .map(crate::money::from_proto_money)
+                .transpose()?,
             connector_order_id: value.connector_order_id,
             integrity_object: None,
         })
@@ -10926,32 +12243,17 @@ impl
 
         let merchant_id_from_header = extract_merchant_id_from_metadata(metadata)?;
 
-        // PaymentServiceReverseRequest has no `state` field. Connectors that require an
-        // OAuth Bearer token for post-capture reversal (e.g. JPMorgan) can pass the token
-        // via `connector_feature_data` as a JSON object:
-        //   {"access_token": "<token>", "token_type": "Bearer", "expires_in": 3600}
         let connector_feature_data = value
             .connector_feature_data
             .map(|m| ForeignTryFrom::foreign_try_from((m, "connector_feature_data")))
             .transpose()?;
 
-        let access_token =
-            connector_feature_data
-                .as_ref()
-                .and_then(|serde_val: &SecretSerdeValue| {
-                    let obj = serde_val.peek();
-                    let token_str = obj.get("access_token").and_then(|v| v.as_str())?;
-                    let token_type = obj
-                        .get("token_type")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string);
-                    let expires_in = obj.get("expires_in").and_then(|v| v.as_i64());
-                    Some(ServerAuthenticationTokenResponseData {
-                        access_token: Secret::new(token_str.to_string()),
-                        token_type,
-                        expires_in,
-                    })
-                });
+        let access_token = value
+            .state
+            .as_ref()
+            .and_then(|state| state.access_token.as_ref())
+            .map(ServerAuthenticationTokenResponseData::foreign_try_from)
+            .transpose()?;
 
         Ok(Self {
             raw_connector_status: None,
@@ -10971,7 +12273,7 @@ impl
             description: None,
             return_url: None,
             connector_feature_data,
-            amount_captured: None,
+            captured_money: None,
             access_token,
             session_token: None,
             reference_id: None,
@@ -10988,12 +12290,12 @@ impl
             typed_connector_response: None,
             connector_response_headers: None,
             vault_headers: None,
-            amount_capturable: None,
-            amount: None,
+            capturable_money: None,
+            money: None,
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: value.merchant_request_id.clone(),
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -11034,16 +12336,20 @@ impl ForeignTryFrom<PaymentServiceIncrementalAuthorizationRequest>
             context: IntegrationErrorContext::default(),
         })?;
 
-        let amount = common_utils::types::Money::foreign_try_from(amount)?;
+        let amount = crate::money::from_proto_money(amount)?;
         let additional_amount = value
             .additional_amount
-            .map(common_utils::types::Money::foreign_try_from)
+            .map(crate::money::from_proto_money)
             .transpose()?;
 
         Ok(Self {
-            currency: amount.currency,
-            amount,
-            additional_amount,
+            payment_method_data: value
+                .payment_method
+                .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
+                .transpose()?,
+            currency: amount.currency(),
+            money: amount,
+            additional_money: additional_amount,
             network_transaction_id: value.network_transaction_id,
             connector_transaction_id,
             connector_feature_data,
@@ -11078,6 +12384,12 @@ impl
         );
 
         let merchant_id_from_header = extract_merchant_id_from_metadata(metadata)?;
+        let access_token = value
+            .state
+            .as_ref()
+            .and_then(|state| state.access_token.as_ref())
+            .map(ServerAuthenticationTokenResponseData::foreign_try_from)
+            .transpose()?;
 
         Ok(Self {
             raw_connector_status: None,
@@ -11097,8 +12409,8 @@ impl
             description: None,
             return_url: None,
             connector_feature_data: None,
-            amount_captured: None,
-            access_token: None,
+            captured_money: None,
+            access_token,
             session_token: None,
             reference_id: None,
             connector_order_id: None,
@@ -11114,12 +12426,12 @@ impl
             typed_connector_response: None,
             connector_response_headers: None,
             vault_headers: None,
-            amount_capturable: None,
-            amount: None,
+            capturable_money: None,
+            money: None,
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -11194,7 +12506,7 @@ impl ForeignTryFrom<RefundWebhookDetailsResponse> for RefundResponse {
 
         Ok(Self {
             split_settlement: None,
-            raw_connector_status: None,
+            raw_connector_status: value.raw_connector_status.map(ForeignFrom::foreign_from),
             connector_transaction_id: None,
             connector_refund_id: value.connector_refund_id.unwrap_or_default(),
             status: status.into(),
@@ -11245,6 +12557,19 @@ impl ForeignTryFrom<DisputeWebhookDetailsResponse> for DisputeResponse {
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let grpc_status = grpc_api_types::payments::DisputeStatus::foreign_from(value.status);
         let grpc_stage = grpc_api_types::payments::DisputeStage::foreign_from(value.stage);
+        let money = crate::utils::convert_back_amount_to_money(
+            &common_utils::types::StringMinorUnitForConnector,
+            value.amount,
+            value.currency,
+        )
+        .change_context(IntegrationError::AmountConversionFailed {
+            context: Default::default(),
+        })?;
+        let dispute_amount = connector_money_to_grpc(&money).change_context(
+            IntegrationError::AmountConversionFailed {
+                context: Default::default(),
+            },
+        )?;
         let response_headers = value
             .response_headers
             .map(|headers| {
@@ -11266,7 +12591,7 @@ impl ForeignTryFrom<DisputeWebhookDetailsResponse> for DisputeResponse {
             dispute_stage: grpc_stage.into(),
             connector_status_code: None,
             error: None,
-            dispute_amount: None,
+            dispute_amount: Some(dispute_amount),
             dispute_date: None,
             service_date: None,
             shipping_date: None,
@@ -11281,6 +12606,8 @@ impl ForeignTryFrom<DisputeWebhookDetailsResponse> for DisputeResponse {
             response_headers,
             raw_connector_request: None,
             typed_connector_request: None,
+            raw_connector_response: None,
+            typed_connector_response: None,
             additional_details: value.additional_details.map(|details| {
                 grpc_api_types::payments::DisputeAdditionalDetails {
                     network_details: details.network_details.map(|network| match network {
@@ -11616,10 +12943,7 @@ impl ForeignTryFrom<grpc_api_types::payments::SplitSettlementMarketplace>
         let split_value = match value.split_value {
             Some(grpc_api_types::payments::split_settlement_marketplace::SplitValue::Amount(
                 money,
-            )) => connector_types::SplitValue::Amount(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(money.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(money.currency())?,
-            }),
+            )) => connector_types::SplitValue::Amount(crate::money::from_proto_money(money)?),
             Some(
                 grpc_api_types::payments::split_settlement_marketplace::SplitValue::Percentage(
                     percentage,
@@ -11655,10 +12979,7 @@ impl ForeignTryFrom<grpc_api_types::payments::SplitSettlementVendor>
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let split_value = match value.split_value {
             Some(grpc_api_types::payments::split_settlement_vendor::SplitValue::Amount(money)) => {
-                connector_types::SplitValue::Amount(common_utils::types::Money {
-                    amount: common_utils::types::MinorUnit::new(money.minor_amount),
-                    currency: common_enums::Currency::foreign_try_from(money.currency())?,
-                })
+                connector_types::SplitValue::Amount(crate::money::from_proto_money(money)?)
             }
             Some(grpc_api_types::payments::split_settlement_vendor::SplitValue::Percentage(
                 percentage,
@@ -11718,10 +13039,7 @@ impl ForeignTryFrom<grpc_api_types::payments::SplitSettlementRefundMarketplace>
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let split_value = match value.split_value {
             Some(grpc_api_types::payments::split_settlement_refund_marketplace::SplitValue::RefundAmount(money)) => {
-                connector_types::SplitValue::Amount(common_utils::types::Money {
-                    amount: common_utils::types::MinorUnit::new(money.minor_amount),
-                    currency: common_enums::Currency::foreign_try_from(money.currency())?,
-                })
+                connector_types::SplitValue::Amount(crate::money::from_proto_money(money)?)
             }
             Some(grpc_api_types::payments::split_settlement_refund_marketplace::SplitValue::Percentage(percentage)) => {
                 connector_types::SplitValue::Percentage(percentage)
@@ -11759,10 +13077,7 @@ impl ForeignTryFrom<grpc_api_types::payments::SplitSettlementRefundVendor>
                 grpc_api_types::payments::split_settlement_refund_vendor::SplitValue::RefundAmount(
                     money,
                 ),
-            ) => connector_types::SplitValue::Amount(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(money.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(money.currency())?,
-            }),
+            ) => connector_types::SplitValue::Amount(crate::money::from_proto_money(money)?),
             Some(
                 grpc_api_types::payments::split_settlement_refund_vendor::SplitValue::Percentage(
                     percentage,
@@ -11903,14 +13218,11 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceRefundRequest> for R
             })?;
 
         let currency = common_enums::Currency::foreign_try_from(refund_amount.currency())?;
-        let refund_amount = common_utils::types::Money {
-            amount: common_utils::types::MinorUnit::new(refund_amount.minor_amount),
+        let refund_amount = crate::money::from_proto_money(refund_amount)?;
+        let payment_amount = common_utils::types::Money::from_minor_unit(
+            common_utils::types::MinorUnit::new(value.payment_amount),
             currency,
-        };
-        let payment_amount = common_utils::types::Money {
-            amount: common_utils::types::MinorUnit::new(value.payment_amount),
-            currency,
-        };
+        );
 
         // Extract transaction_id as connector_transaction_id
         let connector_transaction_id = value.connector_transaction_id;
@@ -11923,6 +13235,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceRefundRequest> for R
                 .transpose()?
                 .map(Box::new),
             refund_id: extract_connector_request_reference_id(&value.merchant_refund_id.clone()),
+            currency_conversion_data: value
+                .currency_conversion_data
+                .map(connector_types::CurrencyConversionData::foreign_try_from)
+                .transpose()?,
             connector_transaction_id,
             connector_refund_id: None, // refund_id field is used as refund_id, not connector_refund_id
             customer_id: value.customer_id.clone(),
@@ -11938,8 +13254,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceRefundRequest> for R
                 .refund_metadata
                 .map(|m| ForeignTryFrom::foreign_try_from((m, "refund metadata")))
                 .transpose()?,
-            payment_amount,
-            refund_amount,
+            payment_money: payment_amount,
+            refund_money: refund_amount,
             refund_status: common_enums::RefundStatus::Pending,
             merchant_account_id: value.merchant_account_id,
             capture_method: value
@@ -11960,12 +13276,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceRefundRequest> for R
                 .map(connector_types::SplitRefundsDetails::foreign_try_from)
                 .transpose()?,
             connector_order_id: value.connector_order_id,
-            payment_method_data: value.payment_method.and_then(|pm| {
-                payment_method_data::PaymentMethodData::<
-                    payment_method_data::DefaultPCIHolder,
-                >::convert_to_domain_model_for_non_card_payment_methods(pm)
-                .ok()
-            }),
+            payment_method_data: value
+                .payment_method
+                .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
+                .transpose()?,
         })
     }
 }
@@ -11977,10 +13291,48 @@ impl ForeignTryFrom<grpc_api_types::payments::DisputeServiceAcceptRequest> for A
         value: grpc_api_types::payments::DisputeServiceAcceptRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            connector_dispute_id: value.dispute_id,
+            connector_dispute_id: value.connector_dispute_id,
             integrity_object: None,
         })
     }
+}
+
+// Dispute connectors currently accept address evidence as a single text field.
+// Preserve the existing free-text value in line1 while also accepting callers
+// that populate the shared structured Address message.
+fn dispute_address_to_text(address: grpc_payment_types::Address) -> Option<String> {
+    let name = [address.first_name, address.last_name]
+        .into_iter()
+        .flatten()
+        .map(ExposeInterface::expose)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let country = address
+        .country_alpha2_code
+        .and_then(|code| grpc_payment_types::CountryAlpha2::try_from(code).ok())
+        .filter(|country| *country != grpc_payment_types::CountryAlpha2::Unspecified)
+        .map(|country| country.as_str_name().to_owned());
+    let parts = [
+        address.line1,
+        address.line2,
+        address.line3,
+        address.city,
+        address.state,
+        address.zip_code,
+    ];
+    let mut parts = parts
+        .into_iter()
+        .flatten()
+        .map(ExposeInterface::expose)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    if !name.is_empty() {
+        parts.insert(0, name);
+    }
+    parts.extend(country);
+    let text = parts.join(", ");
+    (!text.is_empty()).then_some(text)
 }
 
 impl ForeignTryFrom<grpc_api_types::payments::DisputeServiceSubmitEvidenceRequest>
@@ -11993,45 +13345,47 @@ impl ForeignTryFrom<grpc_api_types::payments::DisputeServiceSubmitEvidenceReques
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         // Initialize all fields to None
         let mut result = Self {
-            dispute_id: Some(value.dispute_id.clone()),
-            connector_dispute_id: value.dispute_id,
+            dispute_id: value.merchant_dispute_id,
+            connector_dispute_id: value.connector_dispute_id,
             integrity_object: None,
-            access_activity_log: None,
-            billing_address: None,
+            access_activity_log: value.access_activity_log,
+            billing_address: value.billing_address.and_then(dispute_address_to_text),
             cancellation_policy: None,
             cancellation_policy_file_type: None,
             cancellation_policy_provider_file_id: None,
-            cancellation_policy_disclosure: None,
-            cancellation_rebuttal: None,
+            cancellation_policy_disclosure: value.cancellation_policy_disclosure,
+            cancellation_rebuttal: value.cancellation_rebuttal,
             customer_communication: None,
             customer_communication_file_type: None,
             customer_communication_provider_file_id: None,
-            customer_email_address: None,
-            customer_name: None,
-            customer_purchase_ip: None,
+            customer_email_address: value
+                .customer_email_address
+                .map(|email| Secret::new(email.expose())),
+            customer_name: value.customer_name.map(ExposeInterface::expose),
+            customer_purchase_ip: value.customer_purchase_ip.map(ExposeInterface::expose),
             customer_signature: None,
             customer_signature_file_type: None,
             customer_signature_provider_file_id: None,
-            product_description: None,
+            product_description: value.product_description,
             receipt: None,
             receipt_file_type: None,
             receipt_provider_file_id: None,
             refund_policy: None,
             refund_policy_file_type: None,
             refund_policy_provider_file_id: None,
-            refund_policy_disclosure: None,
-            refund_refusal_explanation: None,
+            refund_policy_disclosure: value.refund_policy_disclosure,
+            refund_refusal_explanation: value.refund_refusal_explanation,
             service_date: value.service_date.map(|date| date.to_string()),
             service_documentation: None,
             service_documentation_file_type: None,
             service_documentation_provider_file_id: None,
-            shipping_address: None,
-            shipping_carrier: None,
+            shipping_address: value.shipping_address.and_then(dispute_address_to_text),
+            shipping_carrier: value.shipping_carrier,
             shipping_date: value.shipping_date.map(|date| date.to_string()),
             shipping_documentation: None,
             shipping_documentation_file_type: None,
             shipping_documentation_provider_file_id: None,
-            shipping_tracking_number: None,
+            shipping_tracking_number: value.shipping_tracking_number,
             invoice_showing_distinct_transactions: None,
             invoice_showing_distinct_transactions_file_type: None,
             invoice_showing_distinct_transactions_provider_file_id: None,
@@ -12118,6 +13472,21 @@ impl ForeignTryFrom<grpc_api_types::payments::DisputeServiceSubmitEvidenceReques
 pub fn generate_refund_response(
     router_data_v2: RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
 ) -> Result<RefundResponse, error_stack::Report<ConnectorError>> {
+    let refund_metadata = router_data_v2
+        .request
+        .refund_connector_metadata
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .change_context(ConnectorError::ResponseHandlingFailed {
+            context: ResponseTransformationErrorContext {
+                http_status_code: None,
+                additional_context: Some(
+                    "Refund: failed to serialise connector refund metadata".to_string(),
+                ),
+            },
+        })?
+        .map(Secret::new);
     let refund_response = router_data_v2.response;
     let raw_connector_response = router_data_v2
         .resource_common_data
@@ -12189,7 +13558,7 @@ pub fn generate_refund_response(
                 raw_connector_response,
                 typed_connector_response,
                 metadata: None,
-                refund_metadata: None,
+                refund_metadata: refund_metadata.clone(),
                 status_code: response.status_code as u32,
                 response_headers: router_data_v2
                     .resource_common_data
@@ -12244,7 +13613,7 @@ pub fn generate_refund_response(
                 typed_connector_response,
                 merchant_order_id: None,
                 metadata: None,
-                refund_metadata: None,
+                refund_metadata,
                 status_code: e.status_code as u32,
                 response_headers: router_data_v2
                     .resource_common_data
@@ -12291,10 +13660,10 @@ impl ForeignTryFrom<MerchantAuthenticationServiceCreateClientAuthenticationToken
                     .transpose()?;
 
                 Ok(Self {
-                    amount: common_utils::types::Money {
-                        amount: common_utils::types::MinorUnit::new(0),
-                        currency: common_enums::Currency::USD,
-                    },
+                    money: common_utils::types::Money::from_minor_unit(
+                        common_utils::types::MinorUnit::new(0),
+                        common_enums::Currency::USD,
+                    ),
                     currency: common_enums::Currency::USD,
                     country: None,
                     order_details: None,
@@ -12312,10 +13681,7 @@ impl ForeignTryFrom<MerchantAuthenticationServiceCreateClientAuthenticationToken
             Some(DomainContext::Payment(payment_ctx)) => {
                 // Payment SDK session flow (Adyen, Braintree, Shift4, etc.)
                 let money = match payment_ctx.amount {
-                    Some(amount) => Ok(common_utils::types::Money {
-                        amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                        currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-                    }),
+                    Some(amount) => Ok(crate::money::from_proto_money(amount)?),
                     None => Err(report!(IntegrationError::MissingRequiredField {
                         field_name: "amount",
                         context: IntegrationErrorContext::default(),
@@ -12344,23 +13710,15 @@ impl ForeignTryFrom<MerchantAuthenticationServiceCreateClientAuthenticationToken
                     .transpose()?;
 
                 Ok(Self {
-                    amount: money.clone(),
-                    currency: money.currency,
+                    money: money.clone(),
+                    currency: money.currency(),
                     country,
                     order_details: None,
                     customer,
-                    order_tax_amount: payment_ctx.order_tax_amount.map(|amount| {
-                        common_utils::types::Money {
-                            amount: common_utils::types::MinorUnit::new(amount),
-                            currency: money.currency,
-                        }
-                    }),
-                    shipping_cost: payment_ctx.shipping_cost.map(|amount| {
-                        common_utils::types::Money {
-                            amount: common_utils::types::MinorUnit::new(amount),
-                            currency: money.currency,
-                        }
-                    }),
+                    order_tax_amount: payment_ctx
+                        .order_tax_amount
+                        .map(common_utils::MinorUnit::new),
+                    shipping_cost: payment_ctx.shipping_cost.map(common_utils::MinorUnit::new),
                     payment_method_type,
                     permissions,
                     webhook_url: None,
@@ -12405,10 +13763,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
                 });
 
         let amount = match value.amount_to_capture {
-            Some(amount) => Ok(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-            }),
+            Some(amount) => Ok(crate::money::from_proto_money(amount)?),
             None => Err(report!(IntegrationError::MissingRequiredField {
                 field_name: "amount_to_capture",
                 context: IntegrationErrorContext::default(),
@@ -12416,14 +13771,22 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
         }?;
 
         Ok(Self {
+            payment_method_data: value
+                .payment_method
+                .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
+                .transpose()?,
             split_settlement: value
                 .split_settlement
                 .clone()
                 .map(connector_types::SplitSettlement::foreign_try_from)
                 .transpose()?
                 .map(Box::new),
-            amount_to_capture: amount.clone(),
-            currency: amount.currency,
+            domain_data: value
+                .domain_data
+                .map(connector_types::DomainData::foreign_try_from)
+                .transpose()?,
+            capture_money: amount.clone(),
+            currency: amount.currency(),
             connector_transaction_id,
             multiple_capture_data,
             metadata: value
@@ -12435,15 +13798,23 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
                 .map(BrowserInformation::foreign_try_from)
                 .transpose()?,
             integrity_object: None,
+            integrity_specifications: value
+                .integrity_specifications
+                .map(IntegritySpecifications::from),
+            is_overcapture_enabled: value.is_overcapture_enabled,
             capture_method,
             connector_feature_data: value
                 .connector_feature_data
                 .map(|m| ForeignTryFrom::foreign_try_from((m, "connector metadata")))
                 .transpose()?,
+            currency_conversion_data: value
+                .currency_conversion_data
+                .map(connector_types::CurrencyConversionData::foreign_try_from)
+                .transpose()?,
             merchant_order_id: value.merchant_order_id,
-            order_tax_amount: value
+            order_tax_money: value
                 .order_tax_amount
-                .map(common_utils::types::Money::foreign_try_from)
+                .map(crate::money::from_proto_money)
                 .transpose()?,
             split_payments: value
                 .split_payments
@@ -12496,9 +13867,9 @@ impl
             description: None,
             return_url: None,
             connector_feature_data,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: None,
             reference_id: None,
@@ -12518,7 +13889,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: value.merchant_request_id.clone(),
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -12823,9 +14194,9 @@ pub fn generate_payment_capture_response(
                     mandate_reference_details,
                     captured_amount: router_data_v2
                         .resource_common_data
-                        .amount_captured
+                        .captured_money
                         .as_ref()
-                        .map(|amount_captured| amount_captured.amount.get_amount_as_i64()),
+                        .map(|amount_captured| amount_captured.amount().get_amount_as_i64()),
                     connector_feature_data: convert_connector_metadata_to_secret_string(
                         connector_metadata,
                     ),
@@ -12934,24 +14305,10 @@ impl
             }
         };
 
-        let l2_l3_currency = value
-            .amount
-            .as_ref()
-            .map(|amount| common_enums::Currency::foreign_try_from(amount.currency()))
-            .transpose()?;
-
         let l2_l3_data = value
             .l2_l3_data
             .as_ref()
-            .map(|l2_l3| {
-                let currency = l2_l3_currency.ok_or_else(|| {
-                    report!(IntegrationError::MissingRequiredField {
-                        field_name: "amount",
-                        context: IntegrationErrorContext::default(),
-                    })
-                })?;
-                L2L3Data::foreign_try_from((l2_l3, &address, value.customer.as_ref(), currency))
-            })
+            .map(L2L3Data::foreign_try_from)
             .transpose()?;
 
         let test_mode = match environment {
@@ -13003,9 +14360,9 @@ impl
             description,
             return_url: None,
             connector_feature_data,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: value.session_token,
             reference_id: value.order_id.clone(),
@@ -13025,7 +14382,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: l2_l3_data.map(Box::new),
             sender_payment_instrument_id: None,
@@ -13104,9 +14461,9 @@ impl
             description,
             return_url: None,
             connector_feature_data,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: value.session_token,
             reference_id: value.order_id.clone(),
@@ -13126,7 +14483,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -13191,10 +14548,7 @@ impl<
         })?;
 
         let amount = match value.amount {
-            Some(amount) => Ok(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-            }),
+            Some(amount) => Ok(crate::money::from_proto_money(amount)?),
             None => Err(report!(IntegrationError::MissingRequiredField {
                 field_name: "amount",
                 context: IntegrationErrorContext::default(),
@@ -13203,12 +14557,38 @@ impl<
 
         let setup_future_usage = value.setup_future_usage();
 
+        // The mandate type (and its amount) comes from setup_mandate_details when the
+        // caller sends it; customer acceptance stays sourced from the request itself.
+        // Only mandate_type is converted here: the embedded customer_acceptance and
+        // update_mandate_id are not parsed on this path, so they cannot fail SetupRecurring.
+        //
+        // This field was previously hardcoded `None` for every connector, so a malformed
+        // mandate_type was silently ignored. It is converted leniently here for that reason:
+        // a conversion failure falls back to `None` and is logged, so no SetupRecurring that
+        // succeeded before can start failing on this path. A connector that requires the
+        // mandate amount validates it itself and raises its own field-specific error.
+        let mandate_type = match foreign_mandate_data_type(
+            value
+                .setup_mandate_details
+                .as_ref()
+                .and_then(|details| details.mandate_type.clone()),
+        ) {
+            Ok(mandate_type) => mandate_type,
+            Err(error) => {
+                tracing::warn!(
+                    ?error,
+                    "SetupRecurring: setup_mandate_details.mandate_type could not be converted; \
+                     treating it as absent"
+                );
+                None
+            }
+        };
         let setup_mandate_details = MandateData {
             update_mandate_id: None,
             customer_acceptance: Some(mandates::CustomerAcceptance::foreign_try_from(
                 customer_acceptance.clone(),
             )?),
-            mandate_type: None,
+            mandate_type,
         };
 
         let billing_descriptor =
@@ -13232,7 +14612,7 @@ impl<
         };
 
         Ok(Self {
-            currency: amount.currency,
+            currency: amount.currency(),
             payment_method_data,
             confirm: true,
             customer_acceptance: Some(mandates::CustomerAcceptance::foreign_try_from(
@@ -13243,6 +14623,7 @@ impl<
                 setup_future_usage,
             )?),
             off_session: value.off_session,
+            is_stored_credential: value.is_stored_credential,
             setup_mandate_details: Some(setup_mandate_details),
             router_return_url: value.return_url.clone(),
             webhook_url: value.webhook_url,
@@ -13278,13 +14659,8 @@ impl<
                 })
                 .transpose()?,
             integrity_object: None,
-            amount: Some(amount.clone()),
-            shipping_cost: value
-                .shipping_cost
-                .map(|shipping_cost| common_utils::types::Money {
-                    amount: common_utils::types::MinorUnit::new(shipping_cost),
-                    currency: amount.currency,
-                }),
+            money: Some(amount.clone()),
+            shipping_cost: value.shipping_cost.map(common_utils::MinorUnit::new),
             customer_id: value
                 .customer
                 .as_ref()
@@ -13303,7 +14679,9 @@ impl<
             merchant_order_id: value.merchant_order_id,
             payment_channel,
             enable_partial_authorization: value.enable_partial_authorization,
+            enable_account_name_verification: value.enable_account_name_verification,
             locale: value.locale.clone(),
+            order_category: value.order_category.clone(),
             connector_testing_data: value.connector_testing_data.and_then(|s| {
                 serde_json::from_str(&s.expose())
                     .ok()
@@ -13329,6 +14707,11 @@ impl<
                 .recipient_details
                 .map(connector_types::RecipientDetails::foreign_try_from)
                 .transpose()?,
+            sender_details: value
+                .sender_details
+                .map(connector_types::SenderDetails::foreign_try_from)
+                .transpose()?,
+            purpose_of_payment: value.purpose_of_payment.clone(),
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),
@@ -13337,6 +14720,7 @@ impl<
                 .as_ref()
                 .map(connector_types::CustomerInfo::foreign_try_from)
                 .transpose()?,
+            enable_avs_check: value.enable_avs_check,
         })
     }
 }
@@ -13421,58 +14805,55 @@ impl
     }
 }
 
-impl
-    ForeignTryFrom<(
-        &grpc_api_types::payments::L2l3Data,
-        &PaymentAddress,
-        Option<&grpc_api_types::payments::Customer>,
-        common_enums::Currency,
-    )> for L2L3Data
-{
+impl ForeignTryFrom<&grpc_api_types::payments::L2l3Data> for L2L3Data {
     type Error = IntegrationError;
     fn foreign_try_from(
-        (l2l3_data, payment_address, customer, currency): (
-            &grpc_api_types::payments::L2l3Data,
-            &PaymentAddress,
-            Option<&grpc_api_types::payments::Customer>,
-            common_enums::Currency,
-        ),
+        l2l3_data: &grpc_api_types::payments::L2l3Data,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let order_info = l2l3_data
             .order_info
             .as_ref()
-            .map(|order_info| OrderInfo::foreign_try_from((order_info, currency)))
+            .map(OrderInfo::foreign_try_from)
             .transpose()?;
 
         let tax_info = l2l3_data
             .tax_info
             .as_ref()
-            .map(|tax_info| TaxInfo::foreign_try_from((tax_info, currency)))
+            .map(TaxInfo::foreign_try_from)
             .transpose()?;
 
-        let customer_info = customer.map(CustomerInfo::foreign_try_from).transpose()?;
+        let customer_info = l2l3_data
+            .customer_info
+            .as_ref()
+            .map(CustomerInfo::foreign_try_from)
+            .transpose()?;
 
-        let shipping_address = payment_address.get_shipping();
-        let billing_address = payment_address.get_payment_billing();
+        let billing_details = l2l3_data
+            .billing_details
+            .clone()
+            .map(AddressDetails::foreign_try_from)
+            .transpose()?;
+
+        let shipping_details = l2l3_data
+            .shipping_details
+            .clone()
+            .map(AddressDetails::foreign_try_from)
+            .transpose()?;
 
         Ok(Self {
             order_info,
             tax_info,
             customer_info,
-            billing_details: billing_address
-                .and_then(|address| address.address.as_ref())
-                .cloned(),
-            shipping_details: shipping_address
-                .and_then(|address| address.address.as_ref())
-                .cloned(),
+            billing_details,
+            shipping_details,
         })
     }
 }
 
-impl ForeignTryFrom<(&grpc_api_types::payments::OrderInfo, common_enums::Currency)> for OrderInfo {
+impl ForeignTryFrom<&grpc_api_types::payments::OrderInfo> for OrderInfo {
     type Error = IntegrationError;
     fn foreign_try_from(
-        (value, currency): (&grpc_api_types::payments::OrderInfo, common_enums::Currency),
+        value: &grpc_api_types::payments::OrderInfo,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let order_details = (!value.order_details.is_empty())
             .then(|| {
@@ -13497,28 +14878,18 @@ impl ForeignTryFrom<(&grpc_api_types::payments::OrderInfo, common_enums::Currenc
             merchant_order_reference_id: value.merchant_order_reference_id.clone(),
             discount_amount: value
                 .discount_amount
-                .map(|amount| common_utils::types::Money {
-                    amount: common_utils::types::MinorUnit::new(amount),
-                    currency,
-                }),
-            shipping_cost: value
-                .shipping_cost
-                .map(|amount| common_utils::types::Money {
-                    amount: common_utils::types::MinorUnit::new(amount),
-                    currency,
-                }),
-            duty_amount: value.duty_amount.map(|amount| common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount),
-                currency,
-            }),
+                .map(common_utils::types::MinorUnit::new),
+            shipping_cost: value.shipping_cost.map(common_utils::types::MinorUnit::new),
+            duty_amount: value.duty_amount.map(common_utils::types::MinorUnit::new),
+            order_commodity_code: value.order_commodity_code.clone(),
         })
     }
 }
 
-impl ForeignTryFrom<(&grpc_api_types::payments::TaxInfo, common_enums::Currency)> for TaxInfo {
+impl ForeignTryFrom<&grpc_api_types::payments::TaxInfo> for TaxInfo {
     type Error = IntegrationError;
     fn foreign_try_from(
-        (value, currency): (&grpc_api_types::payments::TaxInfo, common_enums::Currency),
+        value: &grpc_api_types::payments::TaxInfo,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let tax_status = match value.tax_status() {
             grpc_api_types::payments::TaxStatus::Unspecified => None,
@@ -13531,18 +14902,18 @@ impl ForeignTryFrom<(&grpc_api_types::payments::TaxInfo, common_enums::Currency)
             tax_status,
             customer_tax_registration_id: value.customer_tax_registration_id.clone(),
             merchant_tax_registration_id: value.merchant_tax_registration_id.clone(),
-            shipping_amount_tax: value.shipping_amount_tax.map(|amount| {
-                common_utils::types::Money {
-                    amount: common_utils::types::MinorUnit::new(amount),
-                    currency,
-                }
-            }),
+            merchant_vat_registration_id: value.merchant_vat_registration_id.clone(),
+            shipping_amount_tax: value
+                .shipping_amount_tax
+                .map(common_utils::types::MinorUnit::new),
             order_tax_amount: value
                 .order_tax_amount
-                .map(|amount| common_utils::types::Money {
-                    amount: common_utils::types::MinorUnit::new(amount),
-                    currency,
-                }),
+                .map(common_utils::types::MinorUnit::new),
+            value_added_tax_amount: value
+                .value_added_tax_amount
+                .map(common_utils::types::MinorUnit::new),
+            value_added_tax_percent: value.value_added_tax_percent,
+            vat_invoice_reference_number: value.vat_invoice_reference_number.clone(),
         })
     }
 }
@@ -13740,12 +15111,9 @@ impl ForeignTryFrom<grpc_api_types::payments::MandateAmountData> for mandates::M
                 .ok()
                 .map(|offset_dt| time::PrimitiveDateTime::new(offset_dt.date(), offset_dt.time()))
         };
-        let amount =
+        let money =
             match amount_data.amount_money {
-                Some(amount_money) => common_utils::types::Money {
-                    amount: common_utils::types::MinorUnit::new(amount_money.minor_amount),
-                    currency: common_enums::Currency::foreign_try_from(amount_money.currency())?,
-                },
+                Some(amount_money) => crate::money::from_proto_money(amount_money)?,
                 None => {
                     let amount = amount_data.amount.ok_or_else(|| {
                         IntegrationError::MissingRequiredField {
@@ -13760,9 +15128,9 @@ impl ForeignTryFrom<grpc_api_types::payments::MandateAmountData> for mandates::M
                         }
                     })?;
 
-                    common_utils::types::Money {
-                        amount: common_utils::types::MinorUnit::new(amount),
-                        currency: common_enums::Currency::foreign_try_from(
+                    common_utils::types::Money::from_minor_unit(
+                        common_utils::types::MinorUnit::new(amount),
+                        common_enums::Currency::foreign_try_from(
                             grpc_api_types::payments::Currency::try_from(currency).map_err(
                                 |_| IntegrationError::InvalidDataFormat {
                                     field_name: "mandate_data.currency",
@@ -13770,28 +15138,21 @@ impl ForeignTryFrom<grpc_api_types::payments::MandateAmountData> for mandates::M
                                 },
                             )?,
                         )?,
-                    }
+                    )
                 }
             };
 
         Ok(Self {
-            amount,
+            money,
             start_date: amount_data.start_date.and_then(to_primitive_date_time),
             end_date: amount_data.end_date.and_then(to_primitive_date_time),
             metadata: None,
             amount_type: amount_data.amount_type,
             frequency: amount_data.frequency,
-            initial_billing_amount: if let Some(initial_billing_amount) =
+            initial_billing_money: if let Some(initial_billing_amount) =
                 amount_data.initial_billing_amount
             {
-                Some(common_utils::types::Money {
-                    amount: common_utils::types::MinorUnit::new(
-                        initial_billing_amount.minor_amount,
-                    ),
-                    currency: common_enums::Currency::foreign_try_from(
-                        initial_billing_amount.currency(),
-                    )?,
-                })
+                Some(crate::money::from_proto_money(initial_billing_amount)?)
             } else {
                 None
             },
@@ -13815,11 +15176,26 @@ impl ForeignTryFrom<grpc_api_types::payments::SetupMandateDetails> for MandateDa
         value: grpc_api_types::payments::SetupMandateDetails,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         // Map the mandate_type from grpc type to domain type
-        #[allow(deprecated)]
-        let mandate_type = match value
-            .mandate_type
-            .and_then(|grpc_mandate_type| grpc_mandate_type.mandate_type)
-        {
+        let mandate_type = foreign_mandate_data_type(value.mandate_type)?;
+
+        Ok(Self {
+            update_mandate_id: value.update_mandate_id,
+            customer_acceptance: value
+                .customer_acceptance
+                .map(mandates::CustomerAcceptance::foreign_try_from)
+                .transpose()?,
+            mandate_type,
+        })
+    }
+}
+
+/// Converts a grpc `MandateType` into the domain `MandateDataType`.
+fn foreign_mandate_data_type(
+    mandate_type: Option<grpc_api_types::payments::MandateType>,
+) -> Result<Option<mandates::MandateDataType>, error_stack::Report<IntegrationError>> {
+    #[allow(deprecated)]
+    let mandate_type =
+        match mandate_type.and_then(|grpc_mandate_type| grpc_mandate_type.mandate_type) {
             Some(grpc_api_types::payments::mandate_type::MandateType::SingleUse(amount_data)) => {
                 Some(mandates::MandateDataType::SingleUse(
                     mandates::MandateAmountData::foreign_try_from(amount_data)?,
@@ -13832,16 +15208,7 @@ impl ForeignTryFrom<grpc_api_types::payments::SetupMandateDetails> for MandateDa
             }
             None => None,
         };
-
-        Ok(Self {
-            update_mandate_id: value.update_mandate_id,
-            customer_acceptance: value
-                .customer_acceptance
-                .map(mandates::CustomerAcceptance::foreign_try_from)
-                .transpose()?,
-            mandate_type,
-        })
-    }
+    Ok(mandate_type)
 }
 
 impl ForeignTryFrom<grpc_api_types::payments::FutureUsage> for common_enums::FutureUsage {
@@ -13959,9 +15326,9 @@ pub fn generate_setup_mandate_response<T: PaymentMethodDataTypes>(
 
     let captured_amount = router_data_v2
         .resource_common_data
-        .amount_captured
+        .captured_money
         .as_ref()
-        .map(|amount_captured| amount_captured.amount.get_amount_as_i64());
+        .map(|amount_captured| amount_captured.amount().get_amount_as_i64());
     let minor_captured_amount = captured_amount;
 
     let response = match transaction_response {
@@ -13999,80 +15366,7 @@ pub fn generate_setup_mandate_response<T: PaymentMethodDataTypes>(
                         .map(ForeignFrom::foreign_from),
                     connector_recurring_payment_id: Option::foreign_try_from(resource_id)?,
                     redirection_data: redirection_data
-                        .map(|form| match *form {
-                            router_response_types::RedirectForm::Form {
-                                endpoint,
-                                method,
-                                form_fields,
-                            } => Ok::<
-                                grpc_api_types::payments::RedirectForm,
-                                error_stack::Report<ConnectorError>,
-                            >(
-                                grpc_api_types::payments::RedirectForm {
-                                    form_type: Some(
-                                        grpc_api_types::payments::redirect_form::FormType::Form(
-                                            grpc_api_types::payments::FormData {
-                                                endpoint,
-                                                method: match method {
-                                                    Method::Get => 1,
-                                                    Method::Post => 2,
-                                                    Method::Put => 3,
-                                                    Method::Delete => 4,
-                                                    _ => 0,
-                                                },
-                                                form_fields,
-                                            },
-                                        ),
-                                    ),
-                                },
-                            ),
-                            router_response_types::RedirectForm::Html { html_data } => {
-                                Ok(grpc_api_types::payments::RedirectForm {
-                                    form_type: Some(
-                                        grpc_api_types::payments::redirect_form::FormType::Html(
-                                            grpc_api_types::payments::HtmlData { html_data },
-                                        ),
-                                    ),
-                                })
-                            }
-                            router_response_types::RedirectForm::Script { script_data } => {
-                                Ok(grpc_api_types::payments::RedirectForm {
-                                    form_type: Some(
-                                        grpc_api_types::payments::redirect_form::FormType::Script(
-                                            grpc_api_types::payments::ScriptData { script_data },
-                                        ),
-                                    ),
-                                })
-                            }
-                            router_response_types::RedirectForm::Nmi {
-                                amount,
-                                public_key,
-                                customer_vault_id,
-                                order_id,
-                                continue_redirection_url,
-                            } => Ok(grpc_api_types::payments::RedirectForm {
-                                form_type: Some(
-                                    grpc_api_types::payments::redirect_form::FormType::Nmi(
-                                        grpc_api_types::payments::NmiData {
-                                            amount: Some(amount),
-                                            public_key: Some(public_key),
-                                            customer_vault_id,
-                                            order_id,
-                                            continue_redirection_url,
-                                        },
-                                    ),
-                                ),
-                            }),
-                            _ => Err(report!(ConnectorError::UnexpectedResponseError {
-                                context: ResponseTransformationErrorContext {
-                                    http_status_code: None,
-                                    additional_context: Some(
-                                        "Invalid redirect form type from connector response"
-                                            .to_owned()
-                                    )
-                                }
-                            })),
-                        })
+                        .map(|form| grpc_api_types::payments::RedirectForm::foreign_try_from(*form))
                         .transpose()?,
                     network_transaction_id: network_txn_id,
                     merchant_recurring_payment_id: extract_connector_request_reference_id(
@@ -14182,9 +15476,9 @@ impl ForeignTryFrom<(DisputeServiceDefendRequest, Connectors)> for DisputeFlowDa
         (value, connectors): (DisputeServiceDefendRequest, Connectors),
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            dispute_id: Some(value.dispute_id.clone()),
+            dispute_id: value.merchant_dispute_id.clone(),
             connectors: connectors.into(),
-            connector_dispute_id: value.dispute_id,
+            connector_dispute_id: value.connector_dispute_id,
             defense_reason_code: Some(value.reason_code.unwrap_or_default()),
             connector_request_reference_id: extract_connector_request_reference_id(
                 &value.merchant_dispute_id,
@@ -14210,9 +15504,9 @@ impl ForeignTryFrom<(DisputeServiceDefendRequest, Connectors, &MaskedMetadata)>
             connector_request_reference_id: extract_connector_request_reference_id(
                 &value.merchant_dispute_id,
             ),
-            dispute_id: Some(value.dispute_id.clone()),
+            dispute_id: value.merchant_dispute_id.clone(),
             connectors: connectors.into(),
-            connector_dispute_id: value.dispute_id,
+            connector_dispute_id: value.connector_dispute_id,
             defense_reason_code: Some(value.reason_code.unwrap_or_default()),
             raw_connector_response: None,
             raw_connector_request: None,
@@ -14227,7 +15521,7 @@ impl ForeignTryFrom<DisputeServiceDefendRequest> for DisputeDefendData {
     fn foreign_try_from(
         value: DisputeServiceDefendRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
-        let connector_dispute_id = value.dispute_id;
+        let connector_dispute_id = value.connector_dispute_id;
         Ok(Self {
             dispute_id: connector_dispute_id.clone(),
             connector_dispute_id,
@@ -14254,27 +15548,42 @@ pub fn generate_defend_dispute_response(
         .resource_common_data
         .get_typed_connector_request()
         .map(Secret::new);
+    let raw_connector_response = router_data_v2
+        .resource_common_data
+        .get_raw_connector_response();
+    let typed_connector_response = router_data_v2
+        .resource_common_data
+        .get_typed_connector_response()
+        .map(Secret::new);
+    let merchant_dispute_id = router_data_v2.resource_common_data.dispute_id.clone();
+    let connector_dispute_id = router_data_v2
+        .resource_common_data
+        .connector_dispute_id
+        .clone();
 
     match defend_dispute_response {
         Ok(response) => Ok(DisputeServiceDefendResponse {
-            dispute_id: response.connector_dispute_id,
-            dispute_status: response.dispute_status as i32,
+            connector_dispute_id: response.connector_dispute_id,
+            dispute_status: grpc_api_types::payments::DisputeStatus::foreign_from(
+                response.dispute_status,
+            ) as i32,
             connector_status_code: None,
             error: None,
-            merchant_dispute_id: None,
+            merchant_dispute_id,
             status_code: response.status_code as u32,
             response_headers: router_data_v2
                 .resource_common_data
                 .get_connector_response_headers_as_map(),
             raw_connector_request,
             typed_connector_request,
+            raw_connector_response,
+            typed_connector_response,
         }),
         Err(e) => Ok(DisputeServiceDefendResponse {
-            dispute_id: e
-                .connector_transaction_id
-                .clone()
-                .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
-            dispute_status: common_enums::DisputeStatus::DisputeLost as i32,
+            connector_dispute_id,
+            // A failed defend call says nothing about the dispute outcome; report it as
+            // unspecified, as the Accept error path does.
+            dispute_status: grpc_api_types::payments::DisputeStatus::default() as i32,
             connector_status_code: None,
             error: Some(grpc_api_types::payments::ErrorInfo {
                 unified_details: None,
@@ -14287,13 +15596,15 @@ pub fn generate_defend_dispute_response(
                 }),
                 issuer_details: None,
             }),
-            merchant_dispute_id: None,
+            merchant_dispute_id,
             status_code: e.status_code as u32,
             response_headers: router_data_v2
                 .resource_common_data
                 .get_connector_response_headers_as_map(),
             raw_connector_request,
             typed_connector_request,
+            raw_connector_response,
+            typed_connector_response,
         }),
     }
 }
@@ -14352,10 +15663,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCreateOrderRequest>
         value: grpc_api_types::payments::PaymentServiceCreateOrderRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let amount = match value.amount {
-            Some(amount) => Ok(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-            }),
+            Some(amount) => Ok(crate::money::from_proto_money(amount)?),
             None => Err(report!(IntegrationError::MissingRequiredField {
                 field_name: "amount",
                 context: IntegrationErrorContext::default(),
@@ -14371,6 +15679,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCreateOrderRequest>
         // in their CreateOrder transformer are unaffected.
         let customer_id = Option::<CustomerId>::foreign_try_from(value.customer.clone())?;
 
+        let currency = amount.currency();
+
         let order_details = (!value.order_details.is_empty())
             .then(|| {
                 value
@@ -14381,10 +15691,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCreateOrderRequest>
             })
             .transpose()?;
 
-        let currency = amount.currency;
-
         Ok(Self {
-            amount,
+            money: amount,
             currency,
             integrity_object: None,
             metadata: value
@@ -14459,12 +15767,12 @@ impl
             ),
             customer_id: None, // PaymentServiceCreateOrderRequest doesn't have customer_id field
             connector_customer,
-            description: None,
-            return_url: None,
+            description: value.description,
+            return_url: value.return_url,
             connector_feature_data,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: None,
             reference_id: None,
@@ -14484,7 +15792,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -14781,6 +16089,8 @@ pub enum PaymentMethodDataType {
     EaseBuzzRedirect,
     PaymayaRedirect,
     PayhereRedirect,
+    BoostRedirect,
+    AliPayPlusRedirect,
     SepaGuaranteedBankDebit,
     IndonesianBankTransfer,
     Netbanking,
@@ -15070,27 +16380,157 @@ impl ForeignTryFrom<grpc_api_types::payments::RecipientDetails>
     }
 }
 
+/// Normalises an optional sender name: a blank value is treated as absent. Presence is not
+/// enforced here because `sender_details` can arrive on non-AFT payments, where it is unused;
+/// connectors enforce the names when they build an AFT sender.
+fn optional_sender_field(value: Option<Secret<String>>) -> Option<Secret<String>> {
+    value.filter(|secret| !secret.peek().trim().is_empty())
+}
+
+fn sender_email(
+    email: Option<Secret<String>>,
+    field_name: &'static str,
+) -> Result<Option<Email>, error_stack::Report<IntegrationError>> {
+    email
+        .map(|email_secret| {
+            Email::try_from(email_secret.expose()).map_err(|_| {
+                report!(IntegrationError::InvalidDataFormat {
+                    field_name,
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "The provided value is not a valid RFC 5322 email address".to_string(),
+                        ),
+                        suggested_action: Some(
+                            "Provide a valid email address for the sender".to_string(),
+                        ),
+                        doc_url: None,
+                    },
+                })
+            })
+        })
+        .transpose()
+}
+
+impl ForeignTryFrom<grpc_api_types::payments::SenderAddress> for connector_types::SenderAddress {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        value: grpc_api_types::payments::SenderAddress,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let country = match value.country_alpha2_code() {
+            grpc_api_types::payments::CountryAlpha2::Unspecified => None,
+            country_code => Some(CountryAlpha2::foreign_try_from(country_code)?),
+        };
+        Ok(Self {
+            line1: value.line1,
+            line2: value.line2,
+            line3: value.line3,
+            city: value.city,
+            state: value.state,
+            zip: value.zip_code,
+            country,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payments::SenderDetails> for connector_types::SenderDetails {
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        value: grpc_api_types::payments::SenderDetails,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        match value.sender_type {
+            Some(SenderType::Individual(individual)) => {
+                Ok(Self::Individual(connector_types::IndividualSenderDetails {
+                    first_name: optional_sender_field(individual.first_name),
+                    last_name: optional_sender_field(individual.last_name),
+                    date_of_birth: individual
+                        .date_of_birth
+                        .map(|date_of_birth| {
+                            Secret::<time::Date>::foreign_try_from((
+                                date_of_birth.expose(),
+                                "sender_details.individual.date_of_birth",
+                            ))
+                        })
+                        .transpose()?,
+                    address: individual
+                        .address
+                        .map(connector_types::SenderAddress::foreign_try_from)
+                        .transpose()?,
+                    email: sender_email(individual.email, "sender_details.individual.email")?,
+                    phone_number: individual.phone_number,
+                    phone_country_code: individual.phone_country_code,
+                }))
+            }
+            Some(SenderType::Corporate(corporate)) => {
+                Ok(Self::Corporate(connector_types::CorporateSenderDetails {
+                    company_name: optional_sender_field(corporate.company_name),
+                    address: corporate
+                        .address
+                        .map(connector_types::SenderAddress::foreign_try_from)
+                        .transpose()?,
+                    email: sender_email(corporate.email, "sender_details.corporate.email")?,
+                    phone_number: corporate.phone_number,
+                    phone_country_code: corporate.phone_country_code,
+                }))
+            }
+            None => Err(report!(IntegrationError::InvalidDataFormat {
+                field_name: "sender_details.sender_type",
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "No sender variant was set; exactly one of individual or corporate \
+                         must be provided"
+                            .to_string(),
+                    ),
+                    suggested_action: Some(
+                        "Set exactly one sender_type variant in SenderDetails".to_string(),
+                    ),
+                    doc_url: None,
+                },
+            })),
+        }
+    }
+}
+
+#[allow(deprecated)]
 impl ForeignFrom<grpc_api_types::payments::AdditionalConnectorDetails>
     for connector_types::AdditionalConnectorDetails
 {
     fn foreign_from(value: grpc_api_types::payments::AdditionalConnectorDetails) -> Self {
         Self {
-            checkout: value
-                .checkout
-                .map(|c| connector_types::CheckoutAdditionalInformation {
-                    purpose_of_payment: c.purpose_of_payment,
-                }),
-            worldpayxml: value.worldpayxml.map(|w| {
+            funding_transaction_type: value.funding_transaction_type.or_else(|| {
+                value
+                    .worldpayxml
+                    .as_ref()
+                    .and_then(|w| w.funding_transaction_type.clone())
+            }),
+            error_on_requires_action: value.error_on_requires_action.or_else(|| {
+                value
+                    .stripe
+                    .as_ref()
+                    .and_then(|s| s.error_on_requires_action)
+            }),
+            checkout: value.checkout.map(|checkout| {
+                connector_types::CheckoutAdditionalInformation {
+                    purpose_of_payment: checkout.purpose_of_payment,
+                }
+            }),
+            worldpayxml: value.worldpayxml.map(|worldpayxml| {
                 connector_types::WorldpayxmlAdditionalInformation {
-                    funding_transaction_type: w.funding_transaction_type,
-                    payment_purpose: w.payment_purpose,
+                    funding_transaction_type: worldpayxml.funding_transaction_type,
+                    payment_purpose: worldpayxml.payment_purpose,
                 }
             }),
             stripe: value
                 .stripe
-                .map(|s| connector_types::StripeAdditionalInformation {
-                    error_on_requires_action: s.error_on_requires_action,
+                .map(|stripe| connector_types::StripeAdditionalInformation {
+                    error_on_requires_action: stripe.error_on_requires_action,
                 }),
+            request_sca_exemption: value.request_sca_exemption,
+            user_data1: value.user_data1,
+            user_data2: value.user_data2,
+            user_data3: value.user_data3,
+            ewallet: value.ewallet,
         }
     }
 }
@@ -15102,6 +16542,7 @@ impl ForeignTryFrom<grpc_api_types::payments::BrowserInformation> for BrowserInf
         value: grpc_api_types::payments::BrowserInformation,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
+            challenge_window_size: value.challenge_window_size,
             color_depth: value.color_depth.map(|cd| cd as u8),
             java_enabled: value.java_enabled,
             java_script_enabled: value.java_script_enabled,
@@ -15135,10 +16576,7 @@ impl ForeignTryFrom<PaymentServiceAuthorizeRequest>
                 context: IntegrationErrorContext::default(),
             })
         })?;
-        let amount = common_utils::types::Money {
-            amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-            currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-        };
+        let amount = crate::money::from_proto_money(amount)?;
         let customer_id = value
             .customer
             .as_ref()
@@ -15159,8 +16597,8 @@ impl ForeignTryFrom<PaymentServiceAuthorizeRequest>
             .transpose()?;
 
         Ok(Self {
-            amount: amount.clone(),
-            currency: amount.currency,
+            money: amount.clone(),
+            currency: amount.currency(),
             browser_info: value
                 .browser_info
                 .map(BrowserInformation::foreign_try_from)
@@ -15273,7 +16711,7 @@ impl<T: PaymentMethodDataTypes> From<&PaymentsAuthorizeData<T>>
             payment_method_data: data.payment_method_data.clone(),
             browser_info: data.browser_info.clone(),
             currency: data.currency,
-            amount: data.amount.clone(),
+            money: data.money.clone(),
             capture_method: data.capture_method,
             split_payments: data.split_payments.clone(),
             customer_acceptance: data.customer_acceptance.clone(),
@@ -15281,6 +16719,7 @@ impl<T: PaymentMethodDataTypes> From<&PaymentsAuthorizeData<T>>
             setup_mandate_details: data.setup_mandate_details.clone(),
             mandate_id: data.mandate_id.clone(),
             integrity_object: None,
+            integrity_specifications: data.integrity_specifications,
             connector_feature_data: data.connector_feature_data.clone(),
             metadata: None,
         }
@@ -15303,10 +16742,7 @@ impl
         };
 
         let amount = match payment_ctx.amount {
-            Some(amount) => Ok(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-            }),
+            Some(amount) => Ok(crate::money::from_proto_money(amount)?),
             None => Err(report!(IntegrationError::MissingRequiredField {
                 field_name: "amount",
                 context: IntegrationErrorContext::default(),
@@ -15333,8 +16769,8 @@ impl
             .transpose()?;
 
         Ok(Self {
-            amount: amount.clone(),
-            currency: amount.currency,
+            money: amount.clone(),
+            currency: amount.currency(),
             browser_info: payment_ctx
                 .browser_info
                 .map(BrowserInformation::foreign_try_from)
@@ -15447,16 +16883,13 @@ impl<
         ),
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let money = match value.amount {
-            Some(amount) => Ok(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-            }),
+            Some(amount) => Ok(crate::money::from_proto_money(amount)?),
             None => Err(report!(IntegrationError::MissingRequiredField {
                 field_name: "amount",
                 context: IntegrationErrorContext::default(),
             })),
         }?;
-        let currency = money.currency;
+        let currency = money.currency();
 
         let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
         let customer_acceptance = value
@@ -15468,7 +16901,7 @@ impl<
             .map(MandateData::foreign_try_from)
             .transpose()?;
         Ok(Self {
-            amount: money.clone(),
+            money: money.clone(),
             currency,
             payment_method_data,
             browser_info: value
@@ -15481,6 +16914,9 @@ impl<
             mandate_id: None,
             setup_mandate_details,
             integrity_object: None,
+            integrity_specifications: value
+                .integrity_specifications
+                .map(IntegritySpecifications::from),
             split_payments: value
                 .split_payments
                 .map(connector_types::SplitPaymentsDetails::foreign_try_from)
@@ -15563,9 +16999,9 @@ impl
             description: None,
             return_url: value.return_url,
             connector_feature_data: None,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: None,
             reference_id: None,
@@ -15585,7 +17021,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -15660,10 +17096,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodServiceRechargeReques
         value: grpc_api_types::payments::PaymentMethodServiceRechargeRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let money = match value.amount {
-            Some(amount) => Ok(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-            }),
+            Some(amount) => Ok(crate::money::from_proto_money(amount)?),
             None => Err(report!(IntegrationError::MissingRequiredField {
                 field_name: "amount",
                 context: IntegrationErrorContext::default(),
@@ -15685,8 +17118,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodServiceRechargeReques
             merchant_request_id: value.merchant_request_id,
             merchant_recharge_id: value.merchant_recharge_id,
             product_id: value.product_id,
-            amount: money.clone(),
-            currency: money.currency,
+            money: money.clone(),
+            currency: money.currency(),
             description: value.description,
             payment_method_type,
         })
@@ -15739,13 +17172,15 @@ impl
                 .connector_feature_data
                 .map(|m| ForeignTryFrom::foreign_try_from((m, "feature data")))
                 .transpose()?,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: value.amount.map(|amt| common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amt.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amt.currency())
-                    .ok()
-                    .unwrap_or_default(),
+            captured_money: None,
+            capturable_money: None,
+            money: value.amount.map(|amt| {
+                common_utils::types::Money::from_minor_unit(
+                    common_utils::types::MinorUnit::new(amt.minor_amount),
+                    common_enums::Currency::foreign_try_from(amt.currency())
+                        .ok()
+                        .unwrap_or_default(),
+                )
             }),
             access_token,
             session_token: None,
@@ -15766,7 +17201,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: value.merchant_request_id,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -15859,9 +17294,9 @@ impl
                 .connector_feature_data
                 .map(|m| ForeignTryFrom::foreign_try_from((m, "feature data")))
                 .transpose()?,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: None,
             reference_id: None,
@@ -15881,7 +17316,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -15916,6 +17351,35 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodServiceGetRequest>
             merchant_payment_method_id: value.merchant_payment_method_id,
             connector_payment_method_id: value.connector_payment_method_id,
             customer,
+            payment_method_type,
+            connector_feature_data: value
+                .connector_feature_data
+                .map(|m| ForeignTryFrom::foreign_try_from((m, "feature data")))
+                .transpose()?,
+            payment_method_token: value.payment_method_token.map(Secret::new),
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsRequest>
+    for connector_types::GetPaymentMethodAccountDetailsData
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        value: grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsRequest,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let payment_method_type =
+            grpc_api_types::payments::PaymentMethodType::try_from(value.payment_method_type)
+                .change_context(IntegrationError::MissingRequiredField {
+                    field_name: "payment_method_type",
+                    context: IntegrationErrorContext::default(),
+                })
+                .and_then(common_enums::PaymentMethodType::foreign_try_from)?;
+
+        Ok(Self {
+            merchant_payment_method_id: value.merchant_payment_method_id,
+            connector_payment_method_id: value.connector_payment_method_id,
             payment_method_type,
             connector_feature_data: value
                 .connector_feature_data
@@ -15970,9 +17434,9 @@ impl
                 .connector_feature_data
                 .map(|m| ForeignTryFrom::foreign_try_from((m, "feature data")))
                 .transpose()?,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: None,
             reference_id: None,
@@ -15992,7 +17456,86 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
+            merchant_request_id: None,
+            l2_l3_data: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+            settlement_status: None,
+        })
+    }
+}
+
+impl
+    ForeignTryFrom<(
+        grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsRequest,
+        Connectors,
+        &MaskedMetadata,
+    )> for PaymentFlowData
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        (value, _connectors, metadata): (
+            grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsRequest,
+            Connectors,
+            &MaskedMetadata,
+        ),
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let merchant_id_from_header = extract_merchant_id_from_metadata(metadata)?;
+        let payment_method_type =
+            grpc_api_types::payments::PaymentMethodType::try_from(value.payment_method_type)
+                .change_context(IntegrationError::MissingRequiredField {
+                    field_name: "payment_method_type",
+                    context: IntegrationErrorContext::default(),
+                })?;
+        let payment_method = PaymentMethod::foreign_try_from(payment_method_type)?;
+        let payment_method_type =
+            common_enums::PaymentMethodType::foreign_try_from(payment_method_type)?;
+        Ok(Self {
+            raw_connector_status: None,
+            merchant_id: merchant_id_from_header,
+            payment_id: "IRRELEVANT_PAYMENT_ID".to_string(),
+            attempt_id: "IRRELEVANT_ATTEMPT_ID".to_string(),
+            status: common_enums::AttemptStatus::Unspecified,
+            payment_method,
+            payment_method_type: Some(payment_method_type),
+            address: PaymentAddress::default(),
+            auth_type: common_enums::AuthenticationType::default(),
+            connector_request_reference_id: extract_connector_request_reference_id(
+                &value.merchant_payment_method_id,
+            ),
+            customer_id: None,
+            connector_customer: None,
+            description: None,
+            return_url: None,
+            connector_feature_data: value
+                .connector_feature_data
+                .map(|m| ForeignTryFrom::foreign_try_from((m, "feature data")))
+                .transpose()?,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
+            access_token: None,
+            session_token: None,
+            reference_id: None,
+            connector_order_id: None,
+            preprocessing_id: None,
+            connector_api_version: None,
+            test_mode: value.test_mode,
+            connector_http_status_code: None,
+            external_latency: None,
+            connectors: _connectors.into(),
+            raw_connector_response: None,
+            raw_connector_request: None,
+            typed_connector_request: None,
+            typed_connector_response: None,
+            connector_response_headers: None,
+            vault_headers: None,
+            connector_response: None,
+            recurring_mandate_payment_data: None,
+            order_details: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -16268,9 +17811,9 @@ impl
             description: None, // description field not available in this proto
             return_url: None,
             connector_feature_data,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token: None,
             session_token: None,
             reference_id: None,
@@ -16290,7 +17833,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -16358,9 +17901,9 @@ impl
             description: None,
             return_url: None,
             connector_feature_data: None,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token: None,
             session_token: None,
             reference_id: None,
@@ -16380,7 +17923,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -16587,10 +18130,7 @@ impl<
             .map(router_request_types::AuthenticationData::try_from)
             .transpose()?;
         let amount = match value.amount {
-            Some(amount) => Ok(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-            }),
+            Some(amount) => Ok(crate::money::from_proto_money(amount)?),
             None => Err(report!(IntegrationError::MissingRequiredField {
                 field_name: "amount",
                 context: IntegrationErrorContext::default(),
@@ -16605,8 +18145,8 @@ impl<
                 .transpose()?
                 .map(Box::new),
             mandate_reference: mandate_ref,
-            amount: amount.clone(),
-            currency: amount.currency,
+            money: amount.clone(),
+            currency: amount.currency(),
             merchant_order_id,
             metadata: value
                 .metadata
@@ -16616,6 +18156,9 @@ impl<
             router_return_url: value.return_url,
             complete_authorize_url: value.complete_authorize_url,
             integrity_object: None,
+            integrity_specifications: value
+                .integrity_specifications
+                .map(IntegritySpecifications::from),
             capture_method: Some(CaptureMethod::foreign_try_from(capture_method)?),
             email,
             customer_document_details,
@@ -16636,20 +18179,12 @@ impl<
             recurring_mandate_payment_data: match value.original_payment_authorized_amount {
                 Some(money) => Some(RecurringMandatePaymentData {
                     payment_method_type: None,
-                    original_payment_authorized_amount: Some(common_utils::types::Money {
-                        amount: common_utils::types::MinorUnit::new(money.minor_amount),
-                        currency: common_enums::Currency::foreign_try_from(money.currency())?,
-                    }),
+                    original_payment_authorized_money: Some(crate::money::from_proto_money(money)?),
                     mandate_metadata: None,
                 }),
                 None => None,
             },
-            shipping_cost: value
-                .shipping_cost
-                .map(|shipping_cost| common_utils::types::Money {
-                    amount: common_utils::types::MinorUnit::new(shipping_cost),
-                    currency: amount.currency,
-                }),
+            shipping_cost: value.shipping_cost.map(common_utils::MinorUnit::new),
             payment_channel,
             mit_category,
             billing_descriptor,
@@ -16665,6 +18200,10 @@ impl<
             }),
             merchant_account_id: value.merchant_account_id,
             merchant_configured_currency,
+            currency_conversion_data: value
+                .currency_conversion_data
+                .map(connector_types::CurrencyConversionData::foreign_try_from)
+                .transpose()?,
             additional_payment_data: value
                 .additional_payment_data
                 .and_then(Option::<AdditionalPaymentData>::foreign_from),
@@ -16677,6 +18216,11 @@ impl<
                 .recipient_details
                 .map(connector_types::RecipientDetails::foreign_try_from)
                 .transpose()?,
+            sender_details: value
+                .sender_details
+                .map(connector_types::SenderDetails::foreign_try_from)
+                .transpose()?,
+            purpose_of_payment: value.purpose_of_payment.clone(),
             additional_connector_details: value
                 .additional_connector_details
                 .map(connector_types::AdditionalConnectorDetails::foreign_from),
@@ -16828,9 +18372,34 @@ pub fn generate_repeat_payment_response<T: PaymentMethodDataTypes>(
                         connector_response,
                         captured_amount: router_data_v2
                             .resource_common_data
-                            .amount_captured
+                            .captured_money
                             .as_ref()
-                            .map(|amount_captured| amount_captured.amount.get_amount_as_i64()),
+                            .map(|amount_captured| amount_captured.amount().get_amount_as_i64()),
+                        captured_money: router_data_v2
+                            .resource_common_data
+                            .captured_money
+                            .as_ref()
+                            .map(connector_money_to_grpc)
+                            .transpose()?,
+                        capturable_money: router_data_v2
+                            .resource_common_data
+                            .capturable_money
+                            .as_ref()
+                            .map(connector_money_to_grpc)
+                            .transpose()?,
+                        authorized_money: router_data_v2
+                            .request
+                            .integrity_object
+                            .as_ref()
+                            .map(|integrity_object| {
+                                connector_money_to_grpc(
+                                    &common_utils::types::Money::from_minor_unit(
+                                        integrity_object.amount,
+                                        integrity_object.currency,
+                                    ),
+                                )
+                            })
+                            .transpose()?,
                         incremental_authorization_allowed,
                         splits: splits.map(|split_response| {
                             grpc_api_types::payments::ConnectorSplitResponseData::foreign_from(
@@ -16899,6 +18468,29 @@ pub fn generate_repeat_payment_response<T: PaymentMethodDataTypes>(
                     typed_connector_response: None,
                     connector_response,
                     captured_amount: None,
+                    captured_money: router_data_v2
+                        .resource_common_data
+                        .captured_money
+                        .as_ref()
+                        .map(connector_money_to_grpc)
+                        .transpose()?,
+                    capturable_money: router_data_v2
+                        .resource_common_data
+                        .capturable_money
+                        .as_ref()
+                        .map(connector_money_to_grpc)
+                        .transpose()?,
+                    authorized_money: router_data_v2
+                        .request
+                        .integrity_object
+                        .as_ref()
+                        .map(|integrity_object| {
+                            connector_money_to_grpc(&common_utils::types::Money::from_minor_unit(
+                                integrity_object.amount,
+                                integrity_object.currency,
+                            ))
+                        })
+                        .transpose()?,
                     incremental_authorization_allowed: None,
                     splits: None,
                     payment_account_reference: None,
@@ -17974,6 +19566,12 @@ impl ForeignTryFrom<grpc_api_types::payments::BankNames> for common_enums::BankN
             grpc_api_types::payments::BankNames::AlliedIrishBankCorporate => {
                 Ok(Self::AlliedIrishBankCorporate)
             }
+            grpc_api_types::payments::BankNames::AlliedIrishBankNi => Ok(Self::AlliedIrishBankNi),
+            grpc_api_types::payments::BankNames::AlliedIrishBankNiCorporate => {
+                Ok(Self::AlliedIrishBankNiCorporate)
+            }
+            grpc_api_types::payments::BankNames::FireBusiness => Ok(Self::FireBusiness),
+            grpc_api_types::payments::BankNames::FirePersonal => Ok(Self::FirePersonal),
             grpc_api_types::payments::BankNames::AltoAdige => Ok(Self::AltoAdige),
             grpc_api_types::payments::BankNames::AltoAdigeBancaSuedtirolBank => {
                 Ok(Self::AltoAdigeBancaSuedtirolBank)
@@ -18124,6 +19722,9 @@ impl ForeignTryFrom<grpc_api_types::payments::BankNames> for common_enums::BankN
                 Ok(Self::BankOfIrelandBusiness)
             }
             grpc_api_types::payments::BankNames::BankOfIrelandUk => Ok(Self::BankOfIrelandUk),
+            grpc_api_types::payments::BankNames::BankOfIrelandUkBusiness => {
+                Ok(Self::BankOfIrelandUkBusiness)
+            }
             grpc_api_types::payments::BankNames::BankOfScotlandBusiness => {
                 Ok(Self::BankOfScotlandBusiness)
             }
@@ -19055,6 +20656,10 @@ impl ForeignFrom<common_enums::BankNames> for grpc_api_types::payments::BankName
             common_enums::BankNames::AllianzBanque => Self::AllianzBanque,
             common_enums::BankNames::AlliedIrishBank => Self::AlliedIrishBank,
             common_enums::BankNames::AlliedIrishBankCorporate => Self::AlliedIrishBankCorporate,
+            common_enums::BankNames::AlliedIrishBankNi => Self::AlliedIrishBankNi,
+            common_enums::BankNames::AlliedIrishBankNiCorporate => Self::AlliedIrishBankNiCorporate,
+            common_enums::BankNames::FireBusiness => Self::FireBusiness,
+            common_enums::BankNames::FirePersonal => Self::FirePersonal,
             common_enums::BankNames::AltoAdige => Self::AltoAdige,
             common_enums::BankNames::AltoAdigeBancaSuedtirolBank => {
                 Self::AltoAdigeBancaSuedtirolBank
@@ -19153,6 +20758,7 @@ impl ForeignFrom<common_enums::BankNames> for grpc_api_types::payments::BankName
             common_enums::BankNames::BankOfIreland => Self::BankOfIreland,
             common_enums::BankNames::BankOfIrelandBusiness => Self::BankOfIrelandBusiness,
             common_enums::BankNames::BankOfIrelandUk => Self::BankOfIrelandUk,
+            common_enums::BankNames::BankOfIrelandUkBusiness => Self::BankOfIrelandUkBusiness,
             common_enums::BankNames::BankOfScotlandBusiness => Self::BankOfScotlandBusiness,
             common_enums::BankNames::Bankinter => Self::Bankinter,
             common_enums::BankNames::BanqueDeSavoie => Self::BanqueDeSavoie,
@@ -19704,10 +21310,7 @@ impl<
         };
 
         let amount = match value.amount {
-            Some(amount) => Ok(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-            }),
+            Some(amount) => Ok(crate::money::from_proto_money(amount)?),
             None => Err(report!(IntegrationError::MissingRequiredField {
                 field_name: "amount",
                 context: IntegrationErrorContext::default(),
@@ -19721,8 +21324,8 @@ impl<
 
         Ok(Self {
             payment_method_data,
-            amount: amount.clone(),
-            currency: Some(amount.currency),
+            money: amount.clone(),
+            currency: Some(amount.currency()),
             email,
             // Post-redirect auth legs (Paysafe's handle re-fetch) carry no card: an absent or
             // proto-default (empty oneof) payment_method yields `None`, while a populated but
@@ -19828,10 +21431,7 @@ impl<
         };
 
         let amount = match value.amount {
-            Some(amount) => Ok(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-            }),
+            Some(amount) => Ok(crate::money::from_proto_money(amount)?),
             None => Err(report!(IntegrationError::MissingRequiredField {
                 field_name: "amount",
                 context: IntegrationErrorContext::default(),
@@ -19858,9 +21458,9 @@ impl<
 
         Ok(Self {
             payment_method_data,
-            amount: amount.clone(),
+            money: amount.clone(),
             email,
-            currency: Some(amount.currency),
+            currency: Some(amount.currency()),
             // Post-redirect auth legs (Paysafe's handle re-fetch) carry no card: an absent or
             // proto-default (empty oneof) payment_method yields `None`, while a populated but
             // invalid value still fails the conversion.
@@ -19910,16 +21510,67 @@ impl<
                 .map(connector_types::DomainData::foreign_try_from)
                 .transpose()?,
             sdk_information: value
-                .metadata
-                .as_ref()
-                .and_then(|m| serde_json::from_str::<AuthenticateSdkMetadata>(m.peek()).ok())
-                .and_then(|m| m.sdk_information),
+                .sdk_information
+                .map(connector_types::SdkInformation::foreign_try_from)
+                .transpose()?,
             device_channel: value
-                .metadata
-                .as_ref()
-                .and_then(|m| serde_json::from_str::<AuthenticateSdkMetadata>(m.peek()).ok())
-                .and_then(|m| m.device_channel),
-
+                .device_channel
+                .map(|raw| {
+                    grpc_api_types::payments::DeviceChannel::try_from(raw)
+                        .map_err(|_| unknown_enum_value("device_channel"))
+                        .and_then(connector_types::DeviceChannel::foreign_try_from)
+                })
+                .transpose()?,
+            merchant_details: value
+                .merchant_details
+                .map(crate::frm::frm_types::MerchantDetails::foreign_try_from)
+                .transpose()?,
+            acquirer_details: value
+                .acquirer_details
+                .map(connector_types::AcquirerDetails::foreign_try_from)
+                .transpose()?,
+            three_ds_requestor_challenge_indicator: value
+                .three_ds_requestor_challenge_indicator
+                .map(|raw| {
+                    connector_types::ThreeDsRequestorChallengeIndicator::foreign_try_from(
+                        grpc_api_types::payments::ThreeDsRequestorChallengeIndicator::try_from(raw)
+                            .map_err(|_| {
+                                unknown_enum_value("three_ds_requestor_challenge_indicator")
+                            })?,
+                    )
+                })
+                .transpose()?,
+            three_ds_requestor_authentication_indicator: value
+                .three_ds_requestor_authentication_indicator
+                .map(|raw| {
+                    connector_types::ThreeDsRequestorAuthenticationIndicator::foreign_try_from(
+                        grpc_api_types::payments::ThreeDsRequestorAuthenticationIndicator::try_from(
+                            raw,
+                        )
+                        .map_err(|_| {
+                            unknown_enum_value("three_ds_requestor_authentication_indicator")
+                        })?,
+                    )
+                })
+                .transpose()?,
+            message_category: value
+                .message_category
+                .map(|raw| {
+                    connector_types::ThreeDsMessageCategory::foreign_try_from(
+                        grpc_api_types::payments::ThreeDsMessageCategory::try_from(raw)
+                            .map_err(|_| unknown_enum_value("message_category"))?,
+                    )
+                })
+                .transpose()?,
+            threeds_completion_indicator: value
+                .threeds_completion_indicator
+                .map(|raw| {
+                    connector_types::ThreeDsCompletionIndicator::foreign_try_from(
+                        grpc_api_types::payments::ThreeDsCompletionIndicator::try_from(raw)
+                            .map_err(|_| unknown_enum_value("threeds_completion_indicator"))?,
+                    )
+                })
+                .transpose()?,
             setup_future_usage,
             customer_acceptance,
             enable_partial_authorization: value.enable_partial_authorization,
@@ -19929,10 +21580,41 @@ impl<
     }
 }
 
-#[derive(serde::Deserialize)]
-struct AuthenticateSdkMetadata {
-    device_channel: Option<connector_types::DeviceChannel>,
-    sdk_information: Option<connector_types::SdkInformation>,
+/// A field carried an enum discriminant this build does not know, i.e. the caller is newer
+/// than this server. Distinct from an absent field, which is never an error.
+fn unknown_enum_value(field_name: &'static str) -> error_stack::Report<IntegrationError> {
+    let mut context = three_ds_enum_context(field_name);
+    context.additional_context = Some(
+        "This server does not recognize the supplied enum value; check client/server contract compatibility."
+            .to_string(),
+    );
+    error_stack::report!(IntegrationError::InvalidDataFormat {
+        field_name,
+        context,
+    })
+}
+
+fn three_ds_enum_context(field_name: &'static str) -> IntegrationErrorContext {
+    let expected = match field_name {
+        "device_channel" => "APP, BROWSER, or THREE_RI",
+        "three_ds_requestor_challenge_indicator" => {
+            "a defined ThreeDsRequestorChallengeIndicator value other than UNSPECIFIED (1 through 9)"
+        }
+        "three_ds_requestor_authentication_indicator" => {
+            "a defined ThreeDsRequestorAuthenticationIndicator value other than UNSPECIFIED (1 through 7)"
+        }
+        "message_category" => "PAYMENT_AUTHENTICATION or NON_PAYMENT_AUTHENTICATION",
+        "sdk_information.sdk_type" => "DEFAULT, SPLIT, LIMITED, BROWSER, or SHELL",
+        "threeds_completion_indicator" => "SUCCESS, FAILURE, or NOT_AVAILABLE",
+        _ => "a defined value from the corresponding 3DS enum",
+    };
+    IntegrationErrorContext {
+        suggested_action: Some(format!(
+            "Set {field_name} to {expected}, subject to connector support, or omit the optional field."
+        )),
+        additional_context: Some("An explicitly invalid enum value was supplied.".to_string()),
+        doc_url: None,
+    }
 }
 
 impl<
@@ -19978,10 +21660,7 @@ impl<
         };
 
         let amount = match value.amount {
-            Some(amount) => Ok(common_utils::types::Money {
-                amount: common_utils::types::MinorUnit::new(amount.minor_amount),
-                currency: common_enums::Currency::foreign_try_from(amount.currency())?,
-            }),
+            Some(amount) => Ok(crate::money::from_proto_money(amount)?),
             None => Err(report!(IntegrationError::MissingRequiredField {
                 field_name: "amount",
                 context: IntegrationErrorContext::default(),
@@ -20007,8 +21686,8 @@ impl<
                 });
         Ok(Self {
             payment_method_data,
-            amount: amount.clone(),
-            currency: Some(amount.currency),
+            money: amount.clone(),
+            currency: Some(amount.currency()),
             email,
             // The PostAuthenticate (RReq / results) flow carries no payment method, so
             // `payment_method` is absent; map that to `None` instead of failing the conversion
@@ -20047,6 +21726,10 @@ impl<
                         grpc_api_types::payments::CaptureMethod::try_from(cm).unwrap_or_default(),
                     )
                 })
+                .transpose()?,
+            authentication_data: value
+                .authentication_data
+                .map(router_request_types::AuthenticationData::try_from)
                 .transpose()?,
             connector_order_reference_id: value.connector_order_reference_id,
         })
@@ -20133,9 +21816,9 @@ impl
                 .connector_feature_data
                 .map(|m| ForeignTryFrom::foreign_try_from((m, "feature data")))
                 .transpose()?,
-            amount_captured: None,
-            amount_capturable: None,
-            amount: None,
+            captured_money: None,
+            capturable_money: None,
+            money: None,
             access_token,
             session_token: value.session_token,
             reference_id: None,
@@ -20158,7 +21841,7 @@ impl
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -20218,24 +21901,10 @@ impl
             .map(ServerAuthenticationTokenResponseData::foreign_try_from)
             .transpose()?;
 
-        let l2_l3_currency = value
-            .amount
-            .as_ref()
-            .map(|amount| common_enums::Currency::foreign_try_from(amount.currency()))
-            .transpose()?;
-
         let l2_l3_data = value
             .l2_l3_data
             .as_ref()
-            .map(|l2_l3| {
-                let currency = l2_l3_currency.ok_or_else(|| {
-                    report!(IntegrationError::MissingRequiredField {
-                        field_name: "amount",
-                        context: IntegrationErrorContext::default(),
-                    })
-                })?;
-                L2L3Data::foreign_try_from((l2_l3, &address, value.customer.as_ref(), currency))
-            })
+            .map(L2L3Data::foreign_try_from)
             .transpose()?;
         let customer_id = Option::<CustomerId>::foreign_try_from(value.customer.clone())?;
 
@@ -20270,7 +21939,7 @@ impl
                 .connector_feature_data
                 .map(|m| ForeignTryFrom::foreign_try_from((m, "feature data")))
                 .transpose()?,
-            amount_captured: None,
+            captured_money: None,
             access_token,
             session_token: None,
             reference_id: None,
@@ -20287,12 +21956,12 @@ impl
             raw_connector_request: None,
             typed_connector_request: None,
             typed_connector_response: None,
-            amount_capturable: None,
-            amount: None,
+            capturable_money: None,
+            money: None,
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: l2_l3_data.map(Box::new),
             sender_payment_instrument_id: None,
@@ -20377,7 +22046,7 @@ impl
                 .connector_feature_data
                 .map(|m| ForeignTryFrom::foreign_try_from((m, "feature data")))
                 .transpose()?,
-            amount_captured: None,
+            captured_money: None,
             access_token,
             session_token: None,
             reference_id: value.connector_order_reference_id.clone(),
@@ -20394,12 +22063,12 @@ impl
             raw_connector_request: None,
             typed_connector_request: None,
             typed_connector_response: None,
-            amount_capturable: None,
-            amount: None,
+            capturable_money: None,
+            money: None,
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -20460,7 +22129,7 @@ impl
             description: Some("Mandate revoke operation".to_string()),
             return_url: None,
             connector_feature_data: None,
-            amount_captured: None,
+            captured_money: None,
             access_token: None,
             session_token: None,
             reference_id: None,
@@ -20477,12 +22146,12 @@ impl
             typed_connector_response: None,
             connector_response_headers: None,
             vault_headers: None,
-            amount_capturable: None,
-            amount: None,
+            capturable_money: None,
+            money: None,
             connector_response: None,
             recurring_mandate_payment_data: None,
             order_details: None,
-            amount_authorized: None,
+            authorized_money: None,
             merchant_request_id: None,
             l2_l3_data: None,
             sender_payment_instrument_id: None,
@@ -20510,11 +22179,13 @@ impl ForeignTryFrom<(bool, RedirectDetailsResponse)>
             merchant_order_id: redirect_details_response
                 .connector_response_reference_id
                 .clone(),
-            response_amount: match redirect_details_response.response_amount {
+            response_amount: match redirect_details_response.response_money {
                 Some(money) => Some(grpc_api_types::payments::Money {
-                    minor_amount: money.amount.get_amount_as_i64(),
-                    currency: grpc_api_types::payments::Currency::foreign_try_from(money.currency)?
-                        .into(),
+                    minor_amount: money.amount().get_amount_as_i64(),
+                    currency: grpc_api_types::payments::Currency::foreign_try_from(
+                        money.currency(),
+                    )?
+                    .into(),
                 }),
                 None => None,
             },
@@ -20647,9 +22318,9 @@ pub fn generate_payment_pre_authenticate_response<T: PaymentMethodDataTypes>(
                             initialization_token,
                         } => Ok(grpc_api_types::payments::RedirectForm {
                             form_type: Some(
-                                grpc_api_types::payments::redirect_form::FormType::Uri(
-                                    grpc_api_types::payments::UriData {
-                                        uri: initialization_token,
+                                grpc_api_types::payments::redirect_form::FormType::Mifinity(
+                                    grpc_api_types::payments::MifinityData {
+                                        initialization_token: initialization_token.expose(),
                                     },
                                 ),
                             ),
@@ -20700,7 +22371,7 @@ pub fn generate_payment_pre_authenticate_response<T: PaymentMethodDataTypes>(
                             reference_id,
                         } => {
                             let mut form_fields = HashMap::new();
-                            form_fields.insert("access_token".to_string(), access_token);
+                            form_fields.insert("access_token".to_string(), access_token.expose());
                             form_fields.insert("ddc_url".to_string(), ddc_url.clone());
                             form_fields.insert("reference_id".to_string(), reference_id);
 
@@ -20920,9 +22591,9 @@ pub fn generate_payment_authenticate_response<T: PaymentMethodDataTypes>(
                             initialization_token,
                         } => Ok(grpc_api_types::payments::RedirectForm {
                             form_type: Some(
-                                grpc_api_types::payments::redirect_form::FormType::Uri(
-                                    grpc_api_types::payments::UriData {
-                                        uri: initialization_token,
+                                grpc_api_types::payments::redirect_form::FormType::Mifinity(
+                                    grpc_api_types::payments::MifinityData {
+                                        initialization_token: initialization_token.expose(),
                                     },
                                 ),
                             ),
@@ -20949,7 +22620,7 @@ pub fn generate_payment_authenticate_response<T: PaymentMethodDataTypes>(
                             step_up_url,
                         } => {
                             let mut form_fields = HashMap::new();
-                            form_fields.insert("access_token".to_string(), access_token);
+                            form_fields.insert("access_token".to_string(), access_token.expose());
                             form_fields.insert("step_up_url".to_string(), step_up_url.clone());
 
                             Ok(grpc_api_types::payments::RedirectForm {
@@ -21206,6 +22877,7 @@ pub fn tokenized_authorize_to_base(
     v: grpc_payment_types::PaymentServiceTokenAuthorizeRequest,
 ) -> PaymentServiceAuthorizeRequest {
     PaymentServiceAuthorizeRequest {
+        purpose_of_payment: None,
         split_settlement: None,
         merchant_transaction_id: v.merchant_transaction_id,
         amount: v.amount,
@@ -21238,14 +22910,16 @@ pub fn tokenized_authorize_to_base(
         description: v.description,
         payment_channel: v.payment_channel,
         test_mode: v.test_mode,
+        enable_partial_authorization: v.enable_partial_authorization,
+        integrity_specifications: v.integrity_specifications,
         // Fields not in TokenAuthorizeRequest - set to None/default
         authentication_data: None,
         complete_authorize_url: None,
         continue_redirection_url: None,
         enrolled_for_3ds: None,
-        enable_partial_authorization: None,
         locale: None,
         off_session: None,
+        is_stored_credential: None,
         order_category: None,
         order_details: Vec::new(),
         order_tax_amount: None,
@@ -21268,9 +22942,14 @@ pub fn tokenized_authorize_to_base(
         currency_conversion_data: None,
         is_account_funding_transaction: None,
         recipient_details: None,
+        sender_details: None,
         additional_connector_details: None,
         business_country: None,
+        merchant_details: None,
         enable_avs_check: v.enable_avs_check,
+        enable_account_name_verification: None,
+        payment_expiry: None,
+        risk_assessment_data: None,
     }
 }
 
@@ -21342,6 +23021,7 @@ pub fn tokenized_setup_recurring_to_base(
         l2_l3_data: None,
         merchant_order_id: None,
         off_session: None,
+        is_stored_credential: None,
         order_category: None,
         order_id: None,
         order_tax_amount: None,
@@ -21355,10 +23035,14 @@ pub fn tokenized_setup_recurring_to_base(
         partner_merchant_identifier_details: None,
         is_account_funding_transaction: None,
         recipient_details: None,
+        sender_details: None,
         additional_connector_details: None,
+        enable_account_name_verification: None,
         // TokenSetupRecurringRequest has no test_mode or capture_method field
         test_mode: None,
         capture_method: None,
+        purpose_of_payment: None,
+        enable_avs_check: None,
     }
 }
 
@@ -21437,11 +23121,13 @@ pub fn proxied_authorize_to_base(
         complete_authorize_url: None,
         continue_redirection_url: None,
         description: v.description,
+        enable_partial_authorization: v.enable_partial_authorization,
+        integrity_specifications: v.integrity_specifications,
         // Fields absent from PaymentServiceProxyAuthorizeRequest - set to None/default
         enrolled_for_3ds: None,
-        enable_partial_authorization: None,
         locale: None,
         off_session: None,
+        is_stored_credential: None,
         request_incremental_authorization: None,
         request_extended_authorization: None,
         payment_channel: None,
@@ -21463,9 +23149,15 @@ pub fn proxied_authorize_to_base(
         currency_conversion_data: None,
         is_account_funding_transaction: None,
         recipient_details: None,
+        sender_details: None,
         additional_connector_details: None,
         business_country: None,
+        merchant_details: None,
         enable_avs_check: v.enable_avs_check,
+        enable_account_name_verification: None,
+        payment_expiry: None,
+        risk_assessment_data: None,
+        purpose_of_payment: None,
     })
 }
 
@@ -21574,6 +23266,7 @@ pub fn proxied_setup_recurring_to_base(
         l2_l3_data: None,
         merchant_order_id: None,
         off_session: None,
+        is_stored_credential: None,
         order_id: None,
         order_tax_amount: None,
         payment_channel: None,
@@ -21586,9 +23279,13 @@ pub fn proxied_setup_recurring_to_base(
         partner_merchant_identifier_details: None,
         is_account_funding_transaction: None,
         recipient_details: None,
+        sender_details: None,
         additional_connector_details: None,
+        enable_account_name_verification: None,
         test_mode: v.test_mode,
         capture_method: None,
+        purpose_of_payment: None,
+        enable_avs_check: None,
     })
 }
 
@@ -21760,11 +23457,11 @@ impl ForeignFrom<payment_method_data::WalletItem> for grpc_api_types::payments::
             wallet_item_id: item.wallet_item_id,
             product_id: item.product_id,
             status: grpc_api_types::payments::WalletItemStatus::foreign_from(item.status).into(),
-            available_balance: item.available_balance.and_then(|money| {
-                grpc_api_types::payments::Currency::foreign_try_from(money.currency)
+            available_balance: item.available_balance_money.and_then(|money| {
+                grpc_api_types::payments::Currency::foreign_try_from(money.currency())
                     .ok()
                     .map(|currency| grpc_api_types::payments::Money {
-                        minor_amount: money.amount.get_amount_as_i64(),
+                        minor_amount: money.amount().get_amount_as_i64(),
                         currency: currency.into(),
                     })
             }),
@@ -21840,19 +23537,19 @@ impl ForeignFrom<payment_method_data::PaymentMethodDetails>
                                         grpc_api_types::payments::BankHolderType::foreign_from(t)
                                             .into()
                                     }),
-                                    balance: acct.balance.and_then(|m| {
-                                        grpc_api_types::payments::Currency::foreign_try_from(m.currency)
+                                    balance: acct.balance_money.and_then(|m| {
+                                        grpc_api_types::payments::Currency::foreign_try_from(m.currency())
                                             .ok()
                                             .map(|currency| grpc_api_types::payments::Money {
-                                                minor_amount: m.amount.get_amount_as_i64(),
+                                                minor_amount: m.amount().get_amount_as_i64(),
                                                 currency: currency.into(),
                                             })
                                     }),
-                                    available_balance: acct.available_balance.and_then(|m| {
-                                        grpc_api_types::payments::Currency::foreign_try_from(m.currency)
+                                    available_balance: acct.available_balance_money.and_then(|m| {
+                                        grpc_api_types::payments::Currency::foreign_try_from(m.currency())
                                             .ok()
                                             .map(|currency| grpc_api_types::payments::Money {
-                                                minor_amount: m.amount.get_amount_as_i64(),
+                                                minor_amount: m.amount().get_amount_as_i64(),
                                                 currency: currency.into(),
                                             })
                                     }),
@@ -21886,6 +23583,7 @@ impl ForeignFrom<payment_method_data::PaymentMethodDetails>
                                         }
                                     }),
                                     bank_name: acct.bank_name,
+                                    account_holder_names: acct.account_holder_names,
                                 })
                                 .collect(),
                         },
@@ -22200,6 +23898,74 @@ pub fn generate_get_payment_method_response(
     }
 }
 
+pub fn generate_get_payment_method_account_details_response(
+    router_data_v2: RouterDataV2<
+        GetPaymentMethodAccountDetails,
+        PaymentFlowData,
+        GetPaymentMethodAccountDetailsData,
+        GetPaymentMethodAccountDetailsResponseData,
+    >,
+) -> Result<PaymentMethodServiceGetAccountDetailsResponse, error_stack::Report<ConnectorError>> {
+    let response = router_data_v2.response;
+    let raw_connector_response = router_data_v2
+        .resource_common_data
+        .get_raw_connector_response();
+    let typed_connector_response = router_data_v2
+        .resource_common_data
+        .get_typed_connector_response()
+        .map(Secret::new);
+    let raw_connector_request = router_data_v2
+        .resource_common_data
+        .get_raw_connector_request();
+    let typed_connector_request = router_data_v2
+        .resource_common_data
+        .get_typed_connector_request()
+        .map(Secret::new);
+
+    match response {
+        Ok(response) => Ok(PaymentMethodServiceGetAccountDetailsResponse {
+            merchant_payment_method_id: response.merchant_payment_method_id,
+            connector_payment_method_id: response.connector_payment_method_id,
+            payment_method_details: response
+                .payment_method_details
+                .map(grpc_api_types::payments::PaymentMethodDetails::foreign_from),
+            error: None,
+            status_code: response.status_code as u32,
+            response_headers: router_data_v2
+                .resource_common_data
+                .get_connector_response_headers_as_map(),
+            raw_connector_response,
+            typed_connector_response,
+            raw_connector_request,
+            typed_connector_request,
+        }),
+        Err(error) => Ok(PaymentMethodServiceGetAccountDetailsResponse {
+            merchant_payment_method_id: None,
+            connector_payment_method_id: error.connector_transaction_id.clone(),
+            payment_method_details: None,
+            error: Some(grpc_api_types::payments::ErrorInfo {
+                unified_details: None,
+                connector_details: Some(grpc_api_types::payments::ConnectorErrorDetails {
+                    code: Some(error.code.clone()),
+                    message: Some(error.message.clone()),
+                    reason: error.reason.clone(),
+                    connector_transaction_id: error.connector_transaction_id.clone(),
+                    status: None,
+                }),
+                issuer_details: None,
+            }),
+            status_code: error.status_code as u32,
+            response_headers: router_data_v2
+                .resource_common_data
+                .get_connector_response_headers_as_map(),
+            raw_connector_response,
+            typed_connector_response,
+            raw_connector_request,
+            typed_connector_request,
+        }),
+    }
+}
+
 impl ForeignFrom<connector_types::WebhookIntegrityCheck>
     for grpc_api_types::payments::IntegrityCheck
 {
@@ -22281,6 +24047,43 @@ impl From<connector_types::WebhookResourceReference> for grpc_api_types::payment
                     merchant_payout_id,
                 })),
             },
+        }
+    }
+}
+
+impl From<grpc_payment_types::IntegritySpecifications> for IntegritySpecifications {
+    fn from(value: grpc_payment_types::IntegritySpecifications) -> Self {
+        Self {
+            allow_amount_mismatch: value.allow_amount_mismatch,
+        }
+    }
+}
+
+#[cfg(test)]
+mod sender_details_conversion_tests {
+    use super::*;
+
+    /// Hyperswitch sends `sender_details` built from billing on every authorize, including
+    /// non-AFT payments. A nameless sender must parse; AFT connectors enforce the names.
+    #[test]
+    fn individual_sender_without_names_parses() {
+        let value = grpc_api_types::payments::SenderDetails {
+            sender_type: Some(SenderType::Individual(
+                grpc_api_types::payments::IndividualSenderDetails {
+                    first_name: Some(Secret::new("John".to_string())),
+                    last_name: Some(Secret::new("  ".to_string())),
+                    ..Default::default()
+                },
+            )),
+        };
+        let parsed = connector_types::SenderDetails::foreign_try_from(value)
+            .expect("missing names must not fail parsing");
+        match parsed {
+            connector_types::SenderDetails::Individual(individual) => {
+                assert!(individual.first_name.is_some());
+                assert!(individual.last_name.is_none(), "blank is treated as absent");
+            }
+            connector_types::SenderDetails::Corporate(_) => panic!("expected individual"),
         }
     }
 }

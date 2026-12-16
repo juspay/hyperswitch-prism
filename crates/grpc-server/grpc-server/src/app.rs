@@ -2,6 +2,7 @@ use axum::{extract::Request, http};
 use common_utils::consts;
 use external_services::shared_metrics as metrics;
 use grpc_api_types::{
+    dependency_health::dependency_health_service_server::DependencyHealthServiceServer,
     frm::fraud_and_risk_management_service_server,
     health_check::health_server,
     payments::{
@@ -25,8 +26,8 @@ use tower_http::{request_id::MakeRequestUuid, trace as tower_trace};
 use ucs_env::{configs, error::ConfigurationError, logger};
 
 use crate::{
-    config_overrides::RequestExtensionsLayer, http::config_middleware::HttpRequestExtensionsLayer,
-    utils,
+    config_overrides::RequestExtensionsLayer, dependency_health::DependencyHealth,
+    http::config_middleware::HttpRequestExtensionsLayer, utils,
 };
 
 type SanityLayer<S> = crate::sanity_layer::SanityLayer<S>;
@@ -36,6 +37,7 @@ type CompositePaymentsService = composite_service::payments::Payments<
     crate::server::payments::Customer,
     crate::server::refunds::Refunds,
     crate::server::payments::PaymentMethodAuthentication,
+    crate::server::payments::PaymentMethod,
 >;
 type CompositeEventService = composite_service::events::CompositeEvents<
     crate::server::events::EventServiceImpl,
@@ -177,6 +179,7 @@ impl Service {
 
         let payment_method_authentication_service =
             crate::server::payments::PaymentMethodAuthentication;
+        let payment_method_service = crate::server::payments::PaymentMethod;
 
         let composite_payments_service = composite_service::payments::Payments::new(
             payments_service.clone(),
@@ -184,6 +187,7 @@ impl Service {
             customer_service.clone(),
             refunds_service.clone(),
             payment_method_authentication_service.clone(),
+            payment_method_service.clone(),
         );
 
         let event_service = crate::server::events::EventServiceImpl;
@@ -192,7 +196,6 @@ impl Service {
             merchant_authentication_service.clone(),
         );
 
-        let payment_method_service = crate::server::payments::PaymentMethod;
         let composite_payment_method_service =
             composite_service::payment_methods::PaymentMethods::new(
                 payment_method_service.clone(),
@@ -278,7 +281,11 @@ impl Service {
             self.customer_service,
             self.payment_method_authentication_service,
         );
-        let router = crate::http::create_router(app_state).layer(logging_layer);
+        let router = crate::http::create_router(app_state)
+            .layer(axum::middleware::from_fn(
+                crate::http::config_middleware::track_composite_outgoing_latency,
+            ))
+            .layer(logging_layer);
         // HTTP ingress record/replay boundary. NB: `Router::layer` wraps outside-in (the
         // LAST layer added is OUTERMOST), so listing deja here — after the trace layer,
         // before request-id — places it outer→inner as: config-override → propagate →
@@ -305,6 +312,11 @@ impl Service {
             .layer(request_id_layer)
             .layer(propagate_request_id_layer)
             .layer(config_override_layer);
+
+        // Use startup configuration for dependency probes outside the payment middleware.
+        let router = router.merge(crate::http::router::dependency_health_router(
+            DependencyHealth::from_config(&base_config),
+        ));
 
         let listener = tokio::net::TcpListener::bind(socket).await?;
 
@@ -366,7 +378,8 @@ impl Service {
             )))
             .layer(logging_layer)
             .layer(request_id_layer)
-            .layer(propagate_request_id_layer);
+            .layer(propagate_request_id_layer)
+            .layer(crate::config_overrides::CompositeLatencyLayer);
         // gRPC ingress record/replay boundary. Spliced inside SetRequestId (the request
         // always carries x-request-id) and outside config-override (a rejected request
         // still yields one event). Inert until a boot hook is installed; feature-off this
@@ -387,6 +400,9 @@ impl Service {
             .layer(metrics_layer)
             .add_service(reflection_service)
             .add_service(health_server::HealthServer::new(self.health_check_service))
+            .add_service(DependencyHealthServiceServer::new(
+                DependencyHealth::from_config(&base_config),
+            ))
             .add_service(payment_service_server::PaymentServiceServer::new(
                 self.payments_service.clone(),
             ))

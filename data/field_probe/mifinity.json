@@ -334,8 +334,8 @@
         "error": "This feature is not implemented: Selected payment method through Mifinity"
       },
       "OpenBanking": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: Selected payment method through Mifinity"
+        "status": "error",
+        "error": "Stuck on field: customer_date_of_birth — Missing required field: customer_date_of_birth"
       },
       "OpenBankingPis": {
         "status": "not_implemented",
@@ -685,6 +685,32 @@
       "default": {
         "status": "not_implemented",
         "error": "This feature is not implemented: setup_mandate flow for mifinity"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by mifinity connector"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by mifinity connector"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by mifinity connector"
+      },
+      "Card": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by mifinity connector"
+      },
+      "GooglePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by mifinity connector"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by mifinity connector"
       }
     },
     "verify_redirect": {

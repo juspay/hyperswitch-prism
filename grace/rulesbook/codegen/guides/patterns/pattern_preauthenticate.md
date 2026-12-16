@@ -658,12 +658,7 @@ pub type RedsysAuthenticateRequest   = super::transformers::RedsysTransaction;
 
 ## Testing Notes
 
-### Unit tests
-
-Unit tests in the `connectors/<name>/tests.rs` files should cover at least:
-- A `TryFrom` from `PaymentsPreAuthenticateData<T>` to the connector's PreAuthenticate request, asserting the card, browser info and return URLs round-trip.
-- A `TryFrom` from the connector's PreAuthenticate response (success variant) to `PaymentsResponseData::PreAuthenticateResponse`, asserting `redirection_data.is_some()` and the `AttemptStatus::AuthenticationPending` stamp.
-- The error-response path, asserting `ErrorResponse` from `domain_types::router_data` is emitted (never the retired `ConnectorError`).
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration test scenarios
 

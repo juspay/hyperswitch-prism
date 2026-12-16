@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::types::ResponseRouterData;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use common_enums::{AttemptStatus, Currency, PostCaptureVoidStatus, RefundStatus};
-use common_utils::{pii::Email, request::Method, MinorUnit};
+use common_utils::{pii::Email, request::Method, types::Money, MinorUnit};
 use domain_types::errors::{
     ConnectorError, IntegrationError, IntegrationErrorContext, ResponseTransformationErrorContext,
 };
@@ -14,19 +14,23 @@ use domain_types::{
     },
     connector_types::{
         ClientAuthenticationTokenData, ClientAuthenticationTokenRequestData,
-        ConnectorSpecificClientAuthenticationResponse, CustomerInfo,
+        ConnectorSpecificClientAuthenticationResponse, CurrencyConversionData,
+        CurrencyConversionType, CustomerInfo,
         DatatransClientAuthenticationResponse as DatatransClientAuthenticationResponseDomain,
-        MandateReference, MandateReferenceId, PaymentFlowData, PaymentMethodTokenResponse,
-        PaymentMethodTokenizationData, PaymentVoidData, PaymentsAuthorizeData,
-        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData,
-        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
-        ResponseId, SetupMandateRequestData,
+        EventType, MandateReference, MandateReferenceId, PaymentFlowData,
+        PaymentMethodTokenResponse, PaymentMethodTokenizationData, PaymentVoidData,
+        PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
+        PaymentsResponseData, PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData,
+        RefundsResponseData, RepeatPaymentData, ResponseId, SetupMandateRequestData,
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
-    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, WalletData},
+    payment_method_data::{
+        ApplePayWalletData, GooglePayWalletData, PaymentMethodData, PaymentMethodDataTypes,
+        RawCardNumber, WalletData,
+    },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
-    router_request_types::AuthenticationData,
+    router_request_types::{AuthenticationData, BrowserInformation},
     router_response_types::RedirectForm,
     types::{AdditionalCardInfo, AdditionalPaymentData},
 };
@@ -77,6 +81,109 @@ fn datatrans_context(additional_context: &str) -> IntegrationErrorContext {
     IntegrationErrorContext {
         additional_context: Some(additional_context.to_string()),
         ..Default::default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DatatransGooglePayRoute {
+    Tokenize,
+    DirectWallet,
+}
+
+impl DatatransGooglePayRoute {
+    fn from_assurance(cardholder_authenticated: bool, account_verified: bool) -> Self {
+        if cardholder_authenticated && account_verified {
+            Self::DirectWallet
+        } else {
+            Self::Tokenize
+        }
+    }
+
+    pub fn datatrans_google_pay_route_for_wallet(wallet: &GooglePayWalletData) -> Self {
+        let assurance = wallet.info.assurance_details.as_ref();
+        Self::from_assurance(
+            assurance.is_some_and(|details| details.card_holder_authenticated),
+            assurance.is_some_and(|details| details.account_verified),
+        )
+    }
+
+    pub fn ensure_datatrans_direct_google_pay_is_allowed(
+        wallet: &GooglePayWalletData,
+    ) -> Result<(), error_stack::Report<IntegrationError>> {
+        if Self::datatrans_google_pay_route_for_wallet(wallet) == Self::DirectWallet {
+            Ok(())
+        } else {
+            Err(error_stack::report!(IntegrationError::NotSupported {
+                message: "Datatrans Google Pay requires alias tokenization before charging / registering"
+                    .to_string(),
+                connector: "datatrans",
+                context: datatrans_context(
+                    "This raw Google Pay token has incomplete assurance details. Tokenize it through POST /v1/aliases/tokenize before retrying; do not fall back to a direct PAY request",
+                ),
+            }))
+        }
+    }
+}
+
+/// Parses the encrypted Google Pay gateway token (`tokenization_data.token`) into
+/// the Datatrans `PAY` object, preserving `signedMessage`, `signedKey`, the
+/// intermediate signing key and its signatures verbatim.
+pub fn parse_datatrans_google_pay(
+    wallet: &GooglePayWalletData,
+) -> Result<DatatransGooglePayRequest, error_stack::Report<IntegrationError>> {
+    let token = wallet
+        .tokenization_data
+        .get_encrypted_google_pay_token()
+        .change_context(IntegrationError::MissingRequiredField {
+            field_name: "google_pay.tokenization_data.token",
+            context: datatrans_context(
+                "Datatrans Google Pay requires the encrypted Google Pay tokenization_data.token",
+            ),
+        })?;
+    serde_json::from_str::<DatatransGooglePayRequest>(&token).change_context(
+        IntegrationError::InvalidWalletToken {
+            wallet_name: "Google Pay".to_string(),
+            context: datatrans_context(
+                "Datatrans Google Pay requires tokenization_data.token to be a JSON string containing signature, protocolVersion, signedMessage, and intermediateSigningKey",
+            ),
+        },
+    )
+}
+
+/// Parses the Apple Pay network-token envelope into the Datatrans `APL` object.
+pub fn parse_datatrans_apple_pay(
+    wallet: &ApplePayWalletData,
+) -> Result<DatatransApplePayRequest, error_stack::Report<IntegrationError>> {
+    let token = wallet.get_applepay_decoded_payment_data()?;
+    serde_json::from_str::<DatatransApplePayRequest>(&token.expose()).change_context(
+        IntegrationError::InvalidWalletToken {
+            wallet_name: "Apple Pay".to_string(),
+            context: datatrans_context(
+                "Datatrans Apple Pay requires tokenization_data.token to be a JSON string containing data, header, signature, and version",
+            ),
+        },
+    )
+}
+
+/// Whether a SetupMandate request must use the wallet-validation HTTP shape
+/// (`POST /v1/transactions/validate` with `APL` / `PAY`) instead of the card /
+/// alias registration shape (`POST /v1/transactions`).
+///
+/// Apple Pay always goes through wallet validation. Google Pay qualifies only
+/// when the payload carries complete consumer-authentication evidence (both
+/// `card_holder_authenticated` and `account_verified` are true): anything else
+/// (FPAN, missing or partial assurance, unclassified tokens) must go through the
+/// alias path and is rejected by the direct-route guard instead of being
+/// validated as a raw `PAY` request.
+pub fn uses_wallet_validate<T: PaymentMethodDataTypes>(data: &PaymentMethodData<T>) -> bool {
+    match data {
+        PaymentMethodData::Wallet(WalletData::ApplePay(_)) => true,
+        PaymentMethodData::Wallet(WalletData::GooglePay(wallet)) => wallet
+            .info
+            .assurance_details
+            .as_ref()
+            .is_some_and(|details| details.card_holder_authenticated && details.account_verified),
+        _ => false,
     }
 }
 
@@ -215,59 +322,10 @@ pub struct DatatransAliasCard {
     pub expiry_month: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expiry_year: Option<Secret<String>>,
-    /// Explicit Card-on-File parameters (`card.cardOnFile`). Sent on the first,
-    /// customer-initiated charge of a Google Pay alias so the issuer sees an initial
-    /// stored-credential transaction, and replayed by the MIT that later charges it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub card_on_file: Option<DatatransCardOnFile>,
     /// The `3D` object driving a native 3DS challenge on the alias. Omitted for non-3DS
     /// charges and for MITs, which charge an already-authenticated alias.
     #[serde(skip_serializing_if = "Option::is_none", rename = "3D")]
     pub three_ds: Option<ThreeDSecureData>,
-}
-
-/// Datatrans `card.cardOnFile` — explicit Card-on-File (COF) parameters.
-///
-/// Datatrans normally derives COF state from its own alias lifecycle (`option.createAlias`).
-/// A Google Pay alias minted out of band by `POST /v1/aliases/tokenize` has no such
-/// lifecycle, so without this object nothing marks its first charge as the initial
-/// stored-credential transaction and Visa/Mastercard decline it (`DoNotHonor`).
-/// The COF feature must be enabled for the merchant by Datatrans.
-#[derive(Debug, Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct DatatransCardOnFile {
-    /// `true` performs a COF enrollment; the resulting id is echoed back on the
-    /// authorize response as `card.cardOnFile.id`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub enroll: Option<bool>,
-    /// An already-enrolled COF id, replayed on subsequent MIT authorizations.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<Secret<String>>,
-}
-
-impl DatatransCardOnFile {
-    /// Enroll a freshly tokenized wallet alias on its first charge. Raw-card charges use
-    /// `option.createAlias` instead; subsequent MITs reuse the enrolled COF id.
-    fn enrollment() -> Self {
-        Self {
-            enroll: Some(true),
-            id: None,
-        }
-    }
-
-    /// Reuse the COF id saved from the initial charge, if one was returned. Older mandates
-    /// and raw-card aliases have no explicit COF id and let Datatrans resolve it by alias.
-    fn from_mandate_reference(mandate_reference: &MandateReferenceId) -> Option<Self> {
-        let MandateReferenceId::ConnectorMandateId(connector_mandate_id) = mandate_reference else {
-            return None;
-        };
-        Some(Self {
-            enroll: None,
-            id: Some(Secret::new(
-                connector_mandate_id.get_connector_mandate_request_reference_id()?,
-            )),
-        })
-    }
 }
 
 /// Datatrans top-level `customer` object.
@@ -354,15 +412,59 @@ pub enum ThreeDSecureData {
 }
 
 #[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct ThreedsInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
     pub cardholder: CardHolder,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser_information: Option<DatatransBrowserInformation>,
 }
 
+/// Required EMV 3DS cardholder details accepted by Datatrans native 3DS.
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct CardHolder {
     pub cardholder_name: Secret<String>,
     pub email: Email,
+    pub bill_addr_country: Option<String>,
+}
+
+/// Browser risk signals accepted under `card.3D.browserInformation`.
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DatatransBrowserInformation {
+    #[serde(rename = "browserIP")]
+    pub browser_ip: Option<Secret<String, common_utils::pii::IpAddress>>,
+    pub browser_screen_height: Option<u32>,
+    pub browser_screen_width: Option<u32>,
+    pub browser_language: Option<String>,
+    #[serde(rename = "browserTZ")]
+    pub browser_tz: Option<i32>,
+}
+
+impl From<&BrowserInformation> for DatatransBrowserInformation {
+    fn from(browser: &BrowserInformation) -> Self {
+        Self {
+            browser_ip: browser
+                .ip_address
+                .map(|ip_address| Secret::new(ip_address.to_string())),
+            browser_screen_height: browser.screen_height,
+            browser_screen_width: browser.screen_width,
+            browser_language: browser.language.clone(),
+            browser_tz: browser.time_zone,
+        }
+    }
+}
+
+/// Data available on both Authorize and SetupMandate requests, but not on
+/// `PaymentFlowData`, needed to build the native 3DS object.
+struct NativeThreeDSInput<'a> {
+    cardholder_name: Option<Secret<String>>,
+    email: Option<Email>,
+    browser_info: Option<&'a BrowserInformation>,
 }
 
 /// External (passthrough) 3DS authentication data forwarded to Datatrans.
@@ -394,13 +496,11 @@ pub struct RedirectUrls {
 #[serde(rename_all = "camelCase")]
 pub struct DatatransPaymentsRequest<
     T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
+    Mcp = DatatransMcp,
 > {
-    pub currency: Currency,
+    #[serde(flatten)]
+    pub money: DatatransMoney<Mcp>,
     pub refno: String,
-    /// Charge amount in minor units. Omitted (`None`) for zero-auth SetupMandate/CIT
-    /// alias creation, where no amount is captured; always present for Authorize.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub amount: Option<MinorUnit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card: Option<DatatransCard<T>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -419,6 +519,161 @@ pub struct DatatransPaymentsRequest<
     pub pay: Option<DatatransGooglePayRequest>,
     #[serde(rename = "APL", skip_serializing_if = "Option::is_none")]
     pub apl: Option<DatatransApplePayRequest>,
+}
+
+/// Keeps Datatrans's top-level settlement leg and customer-facing MCP leg together.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatatransMoney<Mcp> {
+    pub currency: Currency,
+    /// Omitted for zero-auth alias creation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amount: Option<MinorUnit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<Mcp>,
+}
+
+/// Datatrans multi-currency processing (MCP) object.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatatransMcp {
+    pub currency: Currency,
+    pub amount: MinorUnit,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversion_rate: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transaction_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retrieval_reference_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason_indicator: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatatransMcpAmount {
+    pub currency: Currency,
+    pub amount: MinorUnit,
+}
+
+/// Builds the flow-specific MCP payload after the common money mapping selects a quote.
+pub trait DatatransMcpPayload: Sized {
+    fn from_quote(
+        quote: &domain_types::connector_types::CurrencyConversionQuote,
+        hyperswitch_customer_money: &Money,
+    ) -> Result<Self, error_stack::Report<IntegrationError>>;
+}
+
+impl DatatransMcpPayload for DatatransMcpAmount {
+    fn from_quote(
+        _quote: &domain_types::connector_types::CurrencyConversionQuote,
+        hyperswitch_customer_money: &Money,
+    ) -> Result<Self, error_stack::Report<IntegrationError>> {
+        Ok(Self {
+            currency: hyperswitch_customer_money.currency(),
+            amount: hyperswitch_customer_money.amount(),
+        })
+    }
+}
+
+/// Resolves both legs from one quote: merchant settlement fields at the top level,
+/// customer-facing fields in `mcp`. Without MCP, keeps the original payment fields.
+impl<Mcp: DatatransMcpPayload> DatatransMoney<Mcp> {
+    fn new(
+        hyperswitch_customer_money: &Money,
+        mcp_request: Option<&CurrencyConversionData>,
+    ) -> Result<Self, error_stack::Report<IntegrationError>> {
+        match mcp_request
+            .and_then(|data| data.quote.as_ref())
+            .filter(|quote| quote.currency_conversion_type == Some(CurrencyConversionType::Mcp))
+        {
+            None => Ok(Self {
+                amount: Some(hyperswitch_customer_money.amount()),
+                currency: hyperswitch_customer_money.currency(),
+                mcp: None,
+            }),
+            Some(quote) => {
+                let settlement = quote.merchant_order_money.as_ref().ok_or_else(|| {
+                    error_stack::report!(IntegrationError::MissingRequiredField {
+                        field_name: "currency_conversion_data.quote.merchant_order_amount",
+                        context: datatrans_context(
+                            "Datatrans MCP requires the merchant settlement currency and amount for the transaction",
+                        ),
+                    })
+                })?;
+                Ok(Self {
+                    amount: Some(settlement.amount()),
+                    currency: settlement.currency(),
+                    mcp: Some(Mcp::from_quote(quote, hyperswitch_customer_money)?),
+                })
+            }
+        }
+    }
+}
+
+/// Builds the full `mcp` object for an Authorize request.
+///
+/// The `mcp` object carries the customer-facing leg — the original payment
+/// `amount`/`currency` that the shopper saw at checkout and is charged. The quote only
+/// supplies the conversion echo fields (`conversionRate`, `transactionDate`,
+/// `retrievalReferenceNumber`) and the merchant's MCP configuration (`provider`,
+/// `userId`, `reasonIndicator`); the merchant settlement leg goes on the request's
+/// top-level `amount`/`currency` (see [`DatatransMoney::new`]).
+impl DatatransMcpPayload for DatatransMcp {
+    fn from_quote(
+        quote: &domain_types::connector_types::CurrencyConversionQuote,
+        hyperswitch_customer_money: &Money,
+    ) -> Result<Self, error_stack::Report<IntegrationError>> {
+        let conversion_rate = quote
+            .exchange_rate
+            .as_ref()
+            .map(|exchange_rate| {
+                exchange_rate
+                    .parse::<f64>()
+                    .change_context(IntegrationError::InvalidDataFormat {
+                        field_name: "currency_conversion_data.quote.exchange_rate",
+                        context: datatrans_context(
+                            "Datatrans MCP requires the conversion rate as a decimal number",
+                        ),
+                    })
+            })
+            .transpose()?;
+
+        let transaction_date = quote
+            .quoted_at
+            .map(|quoted_at| {
+                time::OffsetDateTime::from_unix_timestamp(quoted_at)
+                    .change_context(IntegrationError::InvalidDataFormat {
+                        field_name: "currency_conversion_data.quote.quoted_at",
+                        context: datatrans_context(
+                            "Datatrans MCP requires a valid Unix timestamp for the quote time",
+                        ),
+                    })?
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .change_context(IntegrationError::InvalidDataFormat {
+                        field_name: "currency_conversion_data.quote.quoted_at",
+                        context: datatrans_context(
+                            "Datatrans MCP requires the quote time as an RFC 3339 timestamp",
+                        ),
+                    })
+            })
+            .transpose()?;
+
+        Ok(Self {
+            currency: hyperswitch_customer_money.currency(),
+            amount: hyperswitch_customer_money.amount(),
+            conversion_rate,
+            transaction_date,
+            retrieval_reference_number: quote.exchange_rate_id.clone(),
+            provider: quote.provider.clone(),
+            user_id: quote.user_id.clone(),
+            reason_indicator: quote.conversion_reason_code.clone(),
+        })
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -454,16 +709,56 @@ pub struct DatatransApplePayHeader {
     transaction_id: Secret<String>,
 }
 
-/// SetupMandate (zero-auth CIT alias creation) reuses the Authorize request and
-/// response shapes verbatim. These aliases give the connector-service Bridge macro
-/// distinct templating type names per flow (the Bridge is keyed on request/response
-/// type identity) without duplicating the underlying structs.
-pub type DatatransSetupMandateRequest<T> = DatatransPaymentsRequest<T>;
+/// SetupMandate (zero-auth CIT) request:
+/// - `CardRegistration`: raw-card / alias registration reuses the Authorize
+///   request shape (`POST /v1/transactions`, no amount, native 3DS + createAlias
+///   semantics).
+/// - `WalletValidation`: a raw Apple Pay / eligible Google Pay DPAN wallet is
+///   validated via `POST /v1/transactions/validate`, which carries only
+///   `currency`, `refno` and exactly one of `APL` / `PAY`.
+///
+/// The untagged serialization keeps either variant as a single flat JSON object,
+/// so the connector-service Bridge macro can stay keyed on this type name.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum DatatransSetupMandateRequest<T>
+where
+    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
+{
+    CardRegistration(Box<DatatransPaymentsRequest<T>>),
+    WalletValidation(DatatransWalletValidateRequest),
+}
+
+/// `POST /v1/transactions/validate` request for a raw wallet. No amount,
+/// `autoSettle`, `option`, `card`, MCP or redirect fields are sent.
+#[derive(Debug, Serialize)]
+pub struct DatatransWalletValidateRequest {
+    pub currency: Currency,
+    pub refno: String,
+    #[serde(flatten)]
+    pub wallet: DatatransWalletValidateData,
+}
+
+/// Exactly one of `APL` (encrypted Apple Pay envelope) and `PAY` (encrypted
+/// Google Pay envelope), flattened into the validate request object.
+#[derive(Debug, Serialize)]
+pub enum DatatransWalletValidateData {
+    #[serde(rename = "APL")]
+    ApplePay(DatatransApplePayRequest),
+    #[serde(rename = "PAY")]
+    GooglePay(DatatransGooglePayRequest),
+}
+
+/// SetupMandate reuses the Authorize response shape; this alias keeps a distinct
+/// templating type name per flow without duplicating the struct.
 pub type DatatransSetupMandateResponse = DatatransPaymentsResponse;
 
 /// MIT / RepeatPayment reuses the Authorize request and response shapes: the stored alias
 /// is charged via the same `/v1/transactions/authorize` endpoint. These aliases give the
 /// Bridge macro distinct per-flow templating type names without duplicating the structs.
+/// Repeat payments use the full MCP object, exactly like Authorize: Datatrans validates
+/// `mcp.userId` on every `/v1/transactions/authorize` call, so the slim amount/currency-only
+/// shape used by capture and refund is rejected here.
 pub type DatatransRepeatPaymentRequest<T> = DatatransPaymentsRequest<T>;
 pub type DatatransRepeatPaymentResponse = DatatransPaymentsResponse;
 
@@ -524,6 +819,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     three_ds: build_three_ds_data(
                         router_data.request.authentication_data.as_ref(),
                         &router_data.resource_common_data,
+                        NativeThreeDSInput {
+                            cardholder_name: card_data.card_holder_name.clone(),
+                            email: router_data.request.email.clone(),
+                            browser_info: router_data.request.browser_info.as_ref(),
+                        },
                         false,
                     )?,
                 });
@@ -548,12 +848,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     // A tokenize-sourced alias carries no expiry of its own.
                     expiry_month: None,
                     expiry_year: None,
-                    // Enroll the Google Pay alias as a Card on File on every charge, mandate
-                    // or not, so the issuer sees a stored-credential transaction.
-                    card_on_file: Some(DatatransCardOnFile::enrollment()),
                     three_ds: build_three_ds_data(
                         router_data.request.authentication_data.as_ref(),
                         &router_data.resource_common_data,
+                        NativeThreeDSInput {
+                            cardholder_name: router_data
+                                .resource_common_data
+                                .get_optional_billing_full_name(),
+                            email: router_data.request.email.clone(),
+                            browser_info: router_data.request.browser_info.as_ref(),
+                        },
                         false,
                     )?,
                 });
@@ -568,35 +872,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 (Some(card), redirect, None, None)
             }
             PaymentMethodData::Wallet(wallet_data) => match wallet_data {
-                WalletData::GooglePay(google_pay_data) => {
-                    let token = google_pay_data
-                        .tokenization_data
-                        .get_encrypted_google_pay_token()
-                        .change_context(IntegrationError::MissingRequiredField {
-                            field_name: "google_pay.tokenization_data.token",
-                            context: datatrans_context(
-                                "Datatrans Google Pay Authorize requires the encrypted Google Pay tokenization_data.token",
-                            ),
-                        })?;
-                    let pay = serde_json::from_str::<DatatransGooglePayRequest>(&token)
-                        .change_context(IntegrationError::InvalidWalletToken {
-                            wallet_name: "Google Pay".to_string(),
-                            context: datatrans_context(
-                                "Datatrans Google Pay Authorize requires tokenization_data.token to be a JSON string containing signature, protocolVersion, signedMessage, and intermediateSigningKey",
-                            ),
-                        })?;
-                    (None, None, Some(pay), None)
+                // Raw encrypted Google Pay wallet submitted directly under `PAY`.
+                // A raw wallet only reaches this builder when no upstream entry
+                // point aliased it; the guard enforces the direct-route eligibility
+                // instead of silently direct-charging an unclassified token.
+                WalletData::GooglePay(wallet) => {
+                    DatatransGooglePayRoute::ensure_datatrans_direct_google_pay_is_allowed(wallet)?;
+                    (None, None, Some(parse_datatrans_google_pay(wallet)?), None)
                 }
-                WalletData::ApplePay(wallet_data) => {
-                    let token = wallet_data.get_applepay_decoded_payment_data()?;
-                    let apl = serde_json::from_str::<DatatransApplePayRequest>(&token.expose())
-                        .change_context(IntegrationError::InvalidWalletToken {
-                            wallet_name: "Apple Pay".to_string(),
-                            context: datatrans_context(
-                                "Datatrans Apple Pay Authorize requires tokenization_data.token to be a JSON string containing data, header, signature, and version",
-                            ),
-                        })?;
-                    (None, None, None, Some(apl))
+                WalletData::ApplePay(wallet) => {
+                    (None, None, None, Some(parse_datatrans_apple_pay(wallet)?))
                 }
                 WalletData::AliPayQr(_)
                 | WalletData::AliPayRedirect(_)
@@ -630,6 +915,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::RevolutPay(_)
                 | WalletData::MbWay(_)
                 | WalletData::Satispay(_)
+                | WalletData::SatispayIntent(_)
+                | WalletData::SatispayQr(_)
                 | WalletData::Wero(_)
                 | WalletData::LazyPayRedirect(_)
                 | WalletData::PhonePeRedirect(_)
@@ -641,6 +928,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::Skrill(_)
                 | WalletData::Neteller(_)
                 | WalletData::PaymayaRedirect(_)
+                | WalletData::AliPayPlusRedirect {}
+                | WalletData::BoostRedirect {}
                 | WalletData::PayhereRedirect {} => Err(IntegrationError::NotImplemented(
                     domain_types::utils::get_unimplemented_payment_method_error_message(
                         "Datatrans",
@@ -661,13 +950,17 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // to None and let the connector default it — now correctly maps to true.)
         let auto_settle = Some(router_data.request.is_auto_capture());
 
+        let money = DatatransMoney::new(
+            &router_data.request.money,
+            router_data.request.currency_conversion_data.as_ref(),
+        )?;
+
         Ok(Self {
-            currency: router_data.request.currency,
+            money,
             refno: router_data
                 .resource_common_data
                 .connector_request_reference_id
                 .clone(),
-            amount: Some(router_data.request.amount.amount),
             card,
             auto_settle,
             redirect,
@@ -717,17 +1010,6 @@ fn should_create_alias<T: PaymentMethodDataTypes>(
     is_mandate_payment && matches!(payment_method_data, PaymentMethodData::Card(_))
 }
 
-fn repeat_payment_card_on_file(
-    payment_method_type: Option<common_enums::PaymentMethodType>,
-    mandate_reference: &MandateReferenceId,
-) -> Option<DatatransCardOnFile> {
-    if payment_method_type == Some(common_enums::PaymentMethodType::ApplePay) {
-        None
-    } else {
-        DatatransCardOnFile::from_mandate_reference(mandate_reference)
-    }
-}
-
 /// Builds the optional `3D` object for a card request (Authorize / SetupMandate).
 /// - external/passthrough 3DS (merchant supplied `authentication_data`) -> `Authentication`
 /// - Datatrans-native 3DS (`auth_type == ThreeDs` with no external data, or a flow that
@@ -737,6 +1019,7 @@ fn repeat_payment_card_on_file(
 fn build_three_ds_data(
     authentication_data: Option<&AuthenticationData>,
     resource_common_data: &PaymentFlowData,
+    native_input: NativeThreeDSInput<'_>,
     native_challenge: bool,
 ) -> Result<Option<ThreeDSecureData>, error_stack::Report<IntegrationError>> {
     if let Some(auth_data) = authentication_data {
@@ -760,11 +1043,43 @@ fn build_three_ds_data(
             authentication_response: THREE_DS_AUTHENTICATION_RESPONSE_Y.to_string(),
         })))
     } else if native_challenge || resource_common_data.is_three_ds() {
+        let cardholder_name = native_input
+            .cardholder_name
+            .or_else(|| resource_common_data.get_optional_billing_full_name())
+            .ok_or_else(|| {
+                error_stack::report!(IntegrationError::MissingRequiredField {
+                    field_name: "card.card_holder_name or payment_method_data.billing.address.first_name",
+                    context: datatrans_context(
+                        "Datatrans native 3DS requires the cardholder name; provide it on the card or billing address",
+                    ),
+                })
+            })?;
+        let email = native_input
+            .email
+            .or_else(|| resource_common_data.get_optional_billing_email())
+            .ok_or_else(|| {
+                error_stack::report!(IntegrationError::MissingRequiredField {
+                    field_name: "email or payment_method_data.billing.email",
+                    context: datatrans_context(
+                        "Datatrans native 3DS requires the cardholder email",
+                    ),
+                })
+            })?;
+
         Ok(Some(ThreeDSecureData::Cardholder(ThreedsInfo {
+            device_id: native_input
+                .browser_info
+                .and_then(|browser| browser.device_model.clone()),
             cardholder: CardHolder {
-                cardholder_name: resource_common_data.get_billing_full_name()?,
-                email: resource_common_data.get_billing_email()?,
+                cardholder_name,
+                email,
+                bill_addr_country: resource_common_data.get_optional_billing_country().map(
+                    |country| format!("{:03}", common_enums::CountryAlpha2::to_numeric(country)),
+                ),
             },
+            browser_information: native_input
+                .browser_info
+                .map(DatatransBrowserInformation::from),
         })))
     } else {
         Ok(None)
@@ -782,21 +1097,9 @@ pub struct DatatransCardResponse {
     /// Masked in logs; the domain `connector_mandate_id` boundary requires the plain value.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alias: Option<Secret<String>>,
-    /// COF id minted when the request carried `card.cardOnFile.enroll = true`. Retained in
-    /// the mandate reference metadata so a later MIT can replay it as `card.cardOnFile.id`.
+    /// Card-on-File details returned by Datatrans.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card_on_file: Option<DatatransCardOnFileResponse>,
-}
-
-impl DatatransCardResponse {
-    /// The COF id minted by authorization, distinct from the alias returned by tokenization.
-    /// A later MIT sends this id as `card.cardOnFile.id`.
-    fn card_on_file_id(&self) -> Option<String> {
-        self.card_on_file
-            .as_ref()
-            .and_then(|card_on_file| card_on_file.id.as_ref())
-            .map(|id| id.peek().clone())
-    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -902,10 +1205,7 @@ fn connector_mandate_reference<T: PaymentMethodDataTypes>(
             Box::new(MandateReference {
                 connector_mandate_id: Some(alias),
                 payment_method_id: None,
-                // Tokenization supplies the alias above. Authorization supplies this separate
-                // COF id (if any), which the later MIT sends as `card.cardOnFile.id`.
-                connector_mandate_request_reference_id: response_card
-                    .and_then(DatatransCardResponse::card_on_file_id),
+                connector_mandate_request_reference_id: None,
                 mandate_metadata: None,
             })
         })
@@ -1007,41 +1307,31 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
 // ===== SETUP MANDATE (ZERO-AUTH CIT) FLOW =====
 
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        super::DatatransRouterData<
-            RouterDataV2<
-                SetupMandate,
-                PaymentFlowData,
-                SetupMandateRequestData<T>,
-                PaymentsResponseData,
-            >,
-            T,
+/// Raw-card / tokenized-alias SetupMandate registration: preserves the existing
+/// `/v1/transactions` request shape (no amount, cardholder 3DS object, redirect
+/// URLs and `option.createAlias` for raw cards).
+fn build_card_registration<
+    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
+>(
+    item: &super::DatatransRouterData<
+        RouterDataV2<
+            SetupMandate,
+            PaymentFlowData,
+            SetupMandateRequestData<T>,
+            PaymentsResponseData,
         >,
-    > for DatatransPaymentsRequest<T>
-{
-    type Error = error_stack::Report<IntegrationError>;
+        T,
+    >,
+) -> Result<DatatransPaymentsRequest<T>, error_stack::Report<IntegrationError>> {
+    let router_data = &item.router_data;
 
-    fn try_from(
-        item: super::DatatransRouterData<
-            RouterDataV2<
-                SetupMandate,
-                PaymentFlowData,
-                SetupMandateRequestData<T>,
-                PaymentsResponseData,
-            >,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let router_data = &item.router_data;
-
-        // Zero-auth alias registration always runs Datatrans-native 3DS (`native_challenge:
-        // true`): send the cardholder details so Datatrans can drive the ACS challenge.
-        // Shared by the raw-card (`PLAIN`) and the Google Pay alias (`ALIAS`) registration,
-        // since SetupMandate never carries passthrough external authentication artifacts.
-        // The call sits inside the match arms so an unsupported payment method still
-        // reports `NotImplemented` rather than a missing-billing-field error.
-        let card = match &router_data.request.payment_method_data {
+    // Zero-auth alias registration always runs Datatrans-native 3DS (`native_challenge:
+    // true`): send the cardholder details so Datatrans can drive the ACS challenge.
+    // Shared by the raw-card (`PLAIN`) and the Google Pay alias (`ALIAS`) registration,
+    // since SetupMandate never carries passthrough external authentication artifacts.
+    // The call sits inside the match arms so an unsupported payment method still
+    // reports `NotImplemented` rather than a missing-billing-field error.
+    let card = match &router_data.request.payment_method_data {
             // The raw-card registration enrolls via `option.createAlias`; Datatrans owns
             // the COF state for that path (see `should_create_alias`).
             PaymentMethodData::Card(card_data) => DatatransCard::Plain(DatatransPlainCard {
@@ -1050,7 +1340,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 expiry_year: card_data.get_card_expiry_year_2_digit()?,
                 cvv: card_data.card_cvc.clone(),
                 // zero auth always runs native 3DS, so Datatrans can drive the ACS challenge with the cardholder details
-                three_ds: build_three_ds_data(None, &router_data.resource_common_data, true)?,
+                three_ds: build_three_ds_data(
+                    None,
+                    &router_data.resource_common_data,
+                    NativeThreeDSInput {
+                        cardholder_name: card_data.card_holder_name.clone(),
+                        email: router_data.request.email.clone(),
+                        browser_info: router_data.request.browser_info.as_ref(),
+                    },
+                    true,
+                )?,
             }),
             // Google Pay zero-auth registration: the PaymentMethodToken flow already
             // tokenized the Google Pay payload into a Datatrans alias
@@ -1064,9 +1363,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     // A tokenize-sourced alias carries no expiry of its own.
                     expiry_month: None,
                     expiry_year: None,
-                    // Enroll the Google Pay alias as a Card on File on this first use.
-                    card_on_file: Some(DatatransCardOnFile::enrollment()),
-                    three_ds: build_three_ds_data(None, &router_data.resource_common_data, true)?,
+                    three_ds: build_three_ds_data(
+                        None,
+                        &router_data.resource_common_data,
+                        NativeThreeDSInput {
+                            cardholder_name: router_data
+                                .resource_common_data
+                                .get_optional_billing_full_name(),
+                            email: router_data.request.email.clone(),
+                            browser_info: router_data.request.browser_info.as_ref(),
+                        },
+                        true,
+                    )?,
                 })
             }
             PaymentMethodData::CardRedirect(_)
@@ -1087,6 +1395,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | PaymentMethodData::CardWithNoCvc(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
                 Err(IntegrationError::NotImplemented(
                     UNSUPPORTED_PAYMENT_METHOD_ERROR.to_string(),
@@ -1097,41 +1406,105 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
         };
 
-        Ok(Self {
+    Ok(DatatransPaymentsRequest {
+        money: DatatransMoney {
             currency: router_data.request.currency,
-            refno: router_data
-                .resource_common_data
-                .connector_request_reference_id
-                .clone(),
-            // Zero-auth: no amount is charged; the field is omitted from the request.
             amount: None,
-            card: Some(card),
-            customer: DatatransCustomer::new(
-                resolve_customer_id(
-                    router_data.request.customer_id.as_ref(),
-                    router_data.request.customer.as_ref(),
-                ),
-                router_data.request.email.clone(),
-                &router_data.resource_common_data,
+            mcp: None,
+        },
+        refno: router_data
+            .resource_common_data
+            .connector_request_reference_id
+            .clone(),
+        card: Some(card),
+        customer: DatatransCustomer::new(
+            resolve_customer_id(
+                router_data.request.customer_id.as_ref(),
+                router_data.request.customer.as_ref(),
             ),
-            // Zero-auth alias creation cannot be manually captured.
-            auto_settle: Some(true),
-            redirect: Some(RedirectUrls {
-                success_url: router_data.request.router_return_url.clone(),
-                cancel_url: router_data.request.router_return_url.clone(),
-                error_url: router_data.request.router_return_url.clone(),
+            router_data.request.email.clone(),
+            &router_data.resource_common_data,
+        ),
+        // Zero-auth alias creation cannot be manually captured.
+        auto_settle: Some(true),
+        redirect: Some(RedirectUrls {
+            success_url: router_data.request.router_return_url.clone(),
+            cancel_url: router_data.request.router_return_url.clone(),
+            error_url: router_data.request.router_return_url.clone(),
+        }),
+        // Ask Datatrans to persist a reusable alias for later MIT/RepeatPayment.
+        // SetupMandate is by construction the zero-auth mandate-registration
+        // CIT, so the mandate intent holds trivially true here; the Google Pay
+        // alias registration still opts out (its alias already exists).
+        option: should_create_alias(&router_data.request.payment_method_data, true).then_some(
+            DatatransPaymentOptions {
+                create_alias: Some(true),
+            },
+        ),
+        pay: None,
+        apl: None,
+    })
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        super::DatatransRouterData<
+            RouterDataV2<
+                SetupMandate,
+                PaymentFlowData,
+                SetupMandateRequestData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for DatatransSetupMandateRequest<T>
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        item: super::DatatransRouterData<
+            RouterDataV2<
+                SetupMandate,
+                PaymentFlowData,
+                SetupMandateRequestData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        // Wallet-specific SetupMandate: validate the raw wallet to obtain a reusable
+        // Datatrans alias (`card.alias` on the response) instead of registering an
+        // alias through the redirect-capable `/v1/transactions` endpoint. Card and
+        // already-tokenized (alias) instruments keep the old registration shape.
+        let router_data = &item.router_data;
+        let wallet = match &router_data.request.payment_method_data {
+            PaymentMethodData::Wallet(WalletData::ApplePay(wallet)) => Some(
+                DatatransWalletValidateData::ApplePay(parse_datatrans_apple_pay(wallet)?),
+            ),
+            // Only an assurance-complete raw Google Pay wallet qualifies for direct
+            // validation (`uses_wallet_validate`); anything else must have been
+            // tokenized upstream and is rejected by the direct-route guard.
+            PaymentMethodData::Wallet(WalletData::GooglePay(wallet))
+                if uses_wallet_validate(&router_data.request.payment_method_data) =>
+            {
+                DatatransGooglePayRoute::ensure_datatrans_direct_google_pay_is_allowed(wallet)?;
+                Some(DatatransWalletValidateData::GooglePay(
+                    parse_datatrans_google_pay(wallet)?,
+                ))
+            }
+            _ => None,
+        };
+
+        Ok(match wallet {
+            None => Self::CardRegistration(Box::new(build_card_registration(&item)?)),
+            Some(wallet) => Self::WalletValidation(DatatransWalletValidateRequest {
+                currency: router_data.request.currency,
+                refno: router_data
+                    .resource_common_data
+                    .connector_request_reference_id
+                    .clone(),
+                wallet,
             }),
-            // Ask Datatrans to persist a reusable alias for later MIT/RepeatPayment.
-            // SetupMandate is by construction the zero-auth mandate-registration
-            // CIT, so the mandate intent holds trivially true here; the Google Pay
-            // alias registration still opts out (its alias already exists).
-            option: should_create_alias(&router_data.request.payment_method_data, true).then_some(
-                DatatransPaymentOptions {
-                    create_alias: Some(true),
-                },
-            ),
-            pay: None,
-            apl: None,
         })
     }
 }
@@ -1151,8 +1524,15 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         item: ResponseRouterData<DatatransPaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
         // Zero-auth alias creation cannot be manually captured, so status is derived
-        // with auto-capture semantics (`Charged` on a completed transaction).
+        // with auto-capture semantics (`Charged` on a completed transaction). A
+        // successful wallet validation is therefore also `Charged`.
         let status = get_authorize_status(&item.response, true);
+
+        let payment_method = &item.router_data.request.payment_method_data;
+        // Raw wallet (`APL` / `PAY`) validation: the response is a completed
+        // zero-auth check that must return the reusable Datatrans alias directly
+        // (there is no tokenize-sourced alias to fall back to).
+        let wallet_validate = uses_wallet_validate(payment_method);
 
         let payments_response_data = match &item.response {
             DatatransPaymentsResponse::TransactionResponse(response) => {
@@ -1163,10 +1543,27 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 // token itself is the mandate reference. SetupMandate is the
                 // mandate-registration CIT by construction, hence `is_mandate_payment`
                 // is passed as `true`.
-                let mandate_reference = connector_mandate_reference(
-                    response.card.as_ref(),
-                    &item.router_data.request.payment_method_data,
-                );
+                // A wallet validation, however, must never succeed without a reusable
+                // reference: its mandate would otherwise be unusable for later MITs.
+                if wallet_validate
+                    && response
+                        .card
+                        .as_ref()
+                        .and_then(|card| card.alias.as_ref())
+                        .is_none_or(|alias| alias.peek().trim().is_empty())
+                {
+                    return Err(error_stack::report!(ConnectorError::UnexpectedResponseError {
+                        context: ResponseTransformationErrorContext {
+                            http_status_code: Some(item.http_code),
+                            additional_context: Some(
+                                "Datatrans wallet validation requires a reusable alias in card.alias"
+                                    .to_string(),
+                            ),
+                        },
+                    }));
+                }
+                let mandate_reference =
+                    connector_mandate_reference(response.card.as_ref(), payment_method);
                 PaymentsResponseData::TransactionResponse {
                     resource_id: ResponseId::ConnectorTransactionId(
                         response.transaction_id.clone(),
@@ -1184,6 +1581,20 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 }
             }
             DatatransPaymentsResponse::ThreeDSResponse(response) => {
+                // A raw-wallet validation (`/v1/transactions/validate`) is a completed
+                // zero-auth check; an enrolled 3DS challenge response there is
+                // unexpected and must not be treated as a successful mandate setup.
+                if wallet_validate {
+                    return Err(error_stack::report!(ConnectorError::UnexpectedResponseError {
+                        context: ResponseTransformationErrorContext {
+                            http_status_code: Some(item.http_code),
+                            additional_context: Some(
+                                "Datatrans wallet validation must not return a native 3DS challenge response"
+                                    .to_string(),
+                            ),
+                        },
+                    }));
+                }
                 // A raw-card registration has no alias yet — a zero-auth `createAlias`
                 // only materializes once the transaction completes after the challenge,
                 // so the alias is recovered later via PSync (`card.alias`). A Google Pay
@@ -1285,7 +1696,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             >,
             T,
         >,
-    > for DatatransPaymentsRequest<T>
+    > for DatatransRepeatPaymentRequest<T>
 {
     type Error = error_stack::Report<IntegrationError>;
 
@@ -1369,23 +1780,21 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             alias: Secret::new(alias),
             expiry_month,
             expiry_year,
-            // Apple Pay repeat payments charge the stored alias without a COF id.
-            // Other aliases replay the COF id enrolled by the CIT, when available.
-            card_on_file: repeat_payment_card_on_file(
-                router_data.request.payment_method_type,
-                &router_data.request.mandate_reference,
-            ),
             // MIT charges an already-3DS-authenticated alias; no cardholder challenge / redirect.
             three_ds: None,
         });
 
+        let money = DatatransMoney::new(
+            &router_data.request.money,
+            router_data.request.currency_conversion_data.as_ref(),
+        )?;
+
         Ok(Self {
-            currency: router_data.request.currency,
+            money,
             refno: router_data
                 .resource_common_data
                 .connector_request_reference_id
                 .clone(),
-            amount: Some(router_data.request.amount.amount),
             card: Some(card),
             customer: DatatransCustomer::new(
                 resolve_customer_id(None, router_data.request.customer.as_ref()),
@@ -1561,7 +1970,7 @@ pub enum DatatransTransactionType {
 ///
 /// Each per-type `status` match is exhaustive (no wildcard) so a new `DatatransPaymentStatus`
 /// variant fails to compile rather than silently defaulting.
-fn sync_attempt_status(
+pub fn sync_attempt_status(
     transaction_type: &DatatransTransactionType,
     status: DatatransPaymentStatus,
 ) -> AttemptStatus {
@@ -1735,24 +2144,10 @@ impl TryFrom<ResponseRouterData<DatatransSyncResponse, Self>>
             // `.peek()` exposes the value only at the domain `connector_mandate_id` boundary.
             // Only surfaced on a non-failure sync (a failed transaction has no usable alias).
             //
-            // The alias and the COF id are never observable on the same call for a 3DS
-            // wallet-alias payment: `card.alias` is echoed on a `card_check` sync but NOT on a
-            // settled `payment`, while `card.cardOnFile.id` — the COF id the MIT has to replay
-            // — is returned on both, and the 3DS-enrolled Authorize response carries no `card`
-            // object at all. So merge the two sources, response first (it is the fresher value)
-            // and the sync request second: the caller hands back the mandate reference already
-            // registered on this payment, which for a tokenize-sourced alias (Google Pay) is
-            // the alias itself, surfaced by Authorize from the payment method token.
+            // Preserve the tokenize-sourced alias registered by Authorize when sync does
+            // not echo it. Prefer the response alias when one is returned.
             let request_mandate = item.router_data.request.mandate_reference.as_ref();
 
-            let card_on_file_id = response
-                .card
-                .as_ref()
-                .and_then(DatatransCardResponse::card_on_file_id)
-                .or_else(|| {
-                    request_mandate
-                        .and_then(|mandate| mandate.connector_mandate_request_reference_id.clone())
-                });
             let connector_mandate_id = response
                 .card
                 .as_ref()
@@ -1769,7 +2164,7 @@ impl TryFrom<ResponseRouterData<DatatransSyncResponse, Self>>
             let mandate_reference = connector_mandate_id.map(|alias| MandateReference {
                 connector_mandate_id: Some(alias),
                 payment_method_id: None,
-                connector_mandate_request_reference_id: card_on_file_id,
+                connector_mandate_request_reference_id: None,
                 mandate_metadata: None,
             });
 
@@ -1805,8 +2200,8 @@ impl TryFrom<ResponseRouterData<DatatransSyncResponse, Self>>
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DatatransCaptureRequest {
-    pub amount: MinorUnit,
-    pub currency: Currency,
+    #[serde(flatten)]
+    pub money: DatatransMoney<DatatransMcpAmount>,
     pub refno: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refno2: Option<String>,
@@ -1829,12 +2224,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
-        // Get the amount to capture from minor_amount_to_capture
-        let amount = router_data.request.amount_to_capture.amount;
+        let money = DatatransMoney::new(
+            &router_data.request.capture_money,
+            router_data.request.currency_conversion_data.as_ref(),
+        )?;
 
         Ok(Self {
-            amount,
-            currency: router_data.request.currency,
+            money,
             refno: router_data
                 .resource_common_data
                 .connector_request_reference_id
@@ -1904,8 +2300,8 @@ impl TryFrom<ResponseRouterData<DatatransCaptureResponse, Self>>
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DatatransRefundRequest {
-    pub amount: MinorUnit,
-    pub currency: Currency,
+    #[serde(flatten)]
+    pub money: DatatransMoney<DatatransMcpAmount>,
     pub refno: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refno2: Option<String>,
@@ -1928,12 +2324,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
-        // Get the refund amount from RefundsData
-        let amount = router_data.request.refund_amount.amount;
+        let money = DatatransMoney::new(
+            &router_data.request.refund_money,
+            router_data.request.currency_conversion_data.as_ref(),
+        )?;
 
         Ok(Self {
-            amount,
-            currency: router_data.request.currency,
+            money,
             // Send the refund's own id as the Datatrans `refno` (mirrors HS Direct, which uses
             // `refund_id`), so the credit is reconciled against the refund rather than the payment.
             refno: router_data.request.refund_id.clone(),
@@ -2009,7 +2406,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 /// synced on the refund endpoint is not a refund and maps to `Failure`. The full
 /// `DatatransPaymentStatus` enum is used so credit transactions in challenge/authorized/canceled
 /// states map correctly instead of failing to deserialize.
-fn sync_refund_status(
+pub fn sync_refund_status(
     transaction_type: &DatatransTransactionType,
     status: DatatransPaymentStatus,
 ) -> RefundStatus {
@@ -2222,7 +2619,6 @@ impl TryFrom<ResponseRouterData<DatatransVoidPCResponse, Self>>
         let payments_response_data = PaymentsResponseData::PostCaptureVoidResponse {
             post_capture_void_status: PostCaptureVoidStatus::Succeeded,
             connector_reference_id: Some(item.router_data.request.connector_transaction_id.clone()),
-            description: None,
             status_code: item.http_code,
         };
 
@@ -2274,7 +2670,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let router_data = &item.router_data;
 
         Ok(Self {
-            amount: router_data.request.amount.amount,
+            amount: router_data.request.money.amount(),
             currency: router_data.request.currency,
             return_url: router_data
                 .resource_common_data
@@ -2497,5 +2893,68 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<DatatransTokenizeResp
                 },
             })),
         }
+    }
+}
+
+pub fn get_datatrans_event_type(
+    transaction_type: DatatransTransactionType,
+    status: DatatransPaymentStatus,
+) -> EventType {
+    match (transaction_type, status) {
+        (
+            DatatransTransactionType::Payment | DatatransTransactionType::CardCheck,
+            DatatransPaymentStatus::Initialized | DatatransPaymentStatus::Authenticated,
+        ) => EventType::PaymentIntentProcessing,
+
+        (
+            DatatransTransactionType::Payment | DatatransTransactionType::CardCheck,
+            DatatransPaymentStatus::ChallengeOngoing | DatatransPaymentStatus::ChallengeRequired,
+        ) => EventType::PaymentActionRequired,
+
+        (DatatransTransactionType::Payment, DatatransPaymentStatus::Authorized) => {
+            EventType::PaymentIntentAuthorizationSuccess
+        }
+
+        (
+            DatatransTransactionType::Payment | DatatransTransactionType::CardCheck,
+            DatatransPaymentStatus::Settled | DatatransPaymentStatus::Transmitted,
+        ) => EventType::PaymentIntentCaptureSuccess,
+
+        (DatatransTransactionType::Payment, DatatransPaymentStatus::Failed) => {
+            EventType::PaymentIntentAuthorizationFailure
+        }
+
+        (
+            DatatransTransactionType::Payment | DatatransTransactionType::CardCheck,
+            DatatransPaymentStatus::Canceled,
+        ) => EventType::PaymentIntentCancelled,
+
+        (DatatransTransactionType::CardCheck, DatatransPaymentStatus::Authorized) => {
+            EventType::PaymentIntentCaptureSuccess
+        }
+
+        (DatatransTransactionType::CardCheck, DatatransPaymentStatus::Failed) => {
+            EventType::PaymentIntentFailure
+        }
+
+        // Credit (Refund)
+        (
+            DatatransTransactionType::Credit,
+            DatatransPaymentStatus::Initialized
+            | DatatransPaymentStatus::Authenticated
+            | DatatransPaymentStatus::Authorized
+            | DatatransPaymentStatus::ChallengeOngoing
+            | DatatransPaymentStatus::ChallengeRequired,
+        ) => EventType::RefundProcessing,
+
+        (
+            DatatransTransactionType::Credit,
+            DatatransPaymentStatus::Settled | DatatransPaymentStatus::Transmitted,
+        ) => EventType::RefundSuccess,
+
+        (
+            DatatransTransactionType::Credit,
+            DatatransPaymentStatus::Failed | DatatransPaymentStatus::Canceled,
+        ) => EventType::RefundFailure,
     }
 }

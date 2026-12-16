@@ -1,12 +1,10 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::LazyLock,
-};
+use std::{collections::HashSet, sync::LazyLock};
 
 use base64::Engine;
 use common_enums::{CurrencyUnit, PaymentMethodType};
 use common_utils::{
     consts, fp_utils::when, metadata::MaskedMetadata, AmountConvertor, CustomResult, MinorUnit,
+    Money,
 };
 use error_stack::{report, Result, ResultExt};
 use hyperswitch_masking::{PeekInterface, Secret};
@@ -324,10 +322,9 @@ where
 
 pub fn convert_amount<T>(
     amount_convertor: &dyn AmountConvertor<Output = T>,
-    amount: MinorUnit,
-    currency: common_enums::Currency,
+    money: &Money,
 ) -> core::result::Result<T, error_stack::Report<errors::IntegrationError>> {
-    amount_convertor.convert(amount, currency).change_context(
+    amount_convertor.convert(money).change_context(
         errors::IntegrationError::AmountConversionFailed {
             context: Default::default(),
         },
@@ -336,25 +333,24 @@ pub fn convert_amount<T>(
 
 pub fn convert_amount_for_webhook<T>(
     amount_convertor: &dyn AmountConvertor<Output = T>,
-    amount: MinorUnit,
-    currency: common_enums::Currency,
+    money: &Money,
 ) -> core::result::Result<T, error_stack::Report<errors::WebhookError>> {
-    amount_convertor.convert(amount, currency).map_err(|_| {
+    amount_convertor.convert(money).map_err(|_| {
         error_stack::report!(errors::WebhookError::WebhookAmountConversionFailed {
             reason: format!(
                 "Failed to convert amount from minor units: amount={}, currency={}",
-                amount.get_amount_as_i64(),
-                currency
+                money.amount().get_amount_as_i64(),
+                money.currency()
             ),
         })
     })
 }
 
-pub fn convert_back_amount_to_minor_units_for_webhook<T>(
+pub fn convert_back_amount_to_money_for_webhook<T>(
     amount_convertor: &dyn AmountConvertor<Output = T>,
     amount: T,
     currency: common_enums::Currency,
-) -> core::result::Result<MinorUnit, error_stack::Report<errors::WebhookError>> {
+) -> core::result::Result<Money, error_stack::Report<errors::WebhookError>> {
     amount_convertor
         .convert_back(amount, currency)
         .map_err(|_| {
@@ -367,11 +363,11 @@ pub fn convert_back_amount_to_minor_units_for_webhook<T>(
         })
 }
 
-pub fn convert_back_amount_to_minor_units<T>(
+pub fn convert_back_amount_to_money<T>(
     amount_convertor: &dyn AmountConvertor<Output = T>,
     amount: T,
     currency: common_enums::Currency,
-) -> core::result::Result<MinorUnit, error_stack::Report<common_utils::errors::ParsingError>> {
+) -> core::result::Result<Money, error_stack::Report<common_utils::errors::ParsingError>> {
     amount_convertor.convert_back(amount, currency)
 }
 
@@ -422,29 +418,45 @@ pub fn get_card_issuer(
     )))
 }
 
-static CARD_REGEX: LazyLock<HashMap<CardIssuer, core::result::Result<Regex, regex::Error>>> =
+static CARD_REGEX: LazyLock<Vec<(CardIssuer, core::result::Result<Regex, regex::Error>)>> =
     LazyLock::new(|| {
-        let mut map = HashMap::new();
-        // Reference: https://gist.github.com/michaelkeevildown/9096cd3aac9029c4e6e05588448a8841
-        // [#379]: Determine card issuer from card BIN number
-        map.insert(CardIssuer::Master, Regex::new(r"^5[1-5][0-9]{14}$"));
-        map.insert(CardIssuer::AmericanExpress, Regex::new(r"^3[47][0-9]{13}$"));
-        map.insert(CardIssuer::Visa, Regex::new(r"^4[0-9]{12}(?:[0-9]{3})?$"));
-        map.insert(CardIssuer::Discover, Regex::new(r"^65[4-9][0-9]{13}|64[4-9][0-9]{13}|6011[0-9]{12}|(622(?:12[6-9]|1[3-9][0-9]|[2-8][0-9][0-9]|9[01][0-9]|92[0-5])[0-9]{10})$"));
-        map.insert(
-            CardIssuer::Maestro,
-            Regex::new(r"^(5018|5020|5038|5893|6304|6759|6761|6762|6763)[0-9]{8,15}$"),
-        );
-        map.insert(
-            CardIssuer::DinersClub,
-            Regex::new(r"^3(?:0[0-5]|[68][0-9])[0-9]{11}$"),
-        );
-        map.insert(
-            CardIssuer::JCB,
-            Regex::new(r"^(3(?:088|096|112|158|337|5(?:2[89]|[3-8][0-9]))\d{12})$"),
-        );
-        map.insert(CardIssuer::CarteBlanche, Regex::new(r"^389[0-9]{11}$"));
-        map
+        vec![
+            (
+                CardIssuer::Master,
+                Regex::new(
+                    r"\A(?:5[1-5][0-9]{2}|222[1-9]|22[3-9][0-9]|2[3-6][0-9]{2}|27[01][0-9]|2720)[0-9]{12}\z",
+                ),
+            ),
+            (
+                CardIssuer::AmericanExpress,
+                Regex::new(r"\A3[47][0-9]{13}\z"),
+            ),
+            (
+                CardIssuer::Visa,
+                Regex::new(r"\A4[0-9]{12}(?:[0-9]{3}){0,2}\z"),
+            ),
+            (
+                CardIssuer::Discover,
+                Regex::new(r"\A(?:65[0-9]{14,17}|64[4-9][0-9]{13,16}|6011[0-9]{12,15})\z"),
+            ),
+            (
+                CardIssuer::Maestro,
+                Regex::new(r"\A(?:5018|5020|5038|5893|6304|6759|676[1-3])[0-9]{8,15}\z"),
+            ),
+            (CardIssuer::CarteBlanche, Regex::new(r"\A389[0-9]{11}\z")),
+            (
+                CardIssuer::DinersClub,
+                Regex::new(r"\A(?:30[0-5][0-9]{11,16}|3095[0-9]{10,15}|3[689][0-9]{12,17})\z"),
+            ),
+            (
+                CardIssuer::JCB,
+                Regex::new(r"\A3(?:088|096|112|158|337|5(?:2[89]|[3-8][0-9]))[0-9]{12,15}\z"),
+            ),
+            (
+                CardIssuer::UnionPay,
+                Regex::new(r"\A(?:62|81)[0-9]{14,17}\z"),
+            ),
+        ]
     });
 
 /// Helper function for extracting merchant ID from metadata.
@@ -554,7 +566,7 @@ pub fn convert_canada_state_to_code(state: &str) -> String {
         "british columbia" => "BC".to_string(),
         "manitoba" => "MB".to_string(),
         "new brunswick" => "NB".to_string(),
-        "newfoundland and labrador" | "newfoundland" => "NL".to_string(),
+        "newfoundland and labrador" | "newfoundland" | "labrador" => "NL".to_string(),
         "northwest territories" => "NT".to_string(),
         "nova scotia" => "NS".to_string(),
         "nunavut" => "NU".to_string(),

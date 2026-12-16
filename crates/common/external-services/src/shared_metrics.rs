@@ -130,6 +130,16 @@ where
         let clone = self.inner.clone();
         let mut inner = std::mem::replace(&mut self.inner, clone);
 
+        // Dependency probes measure downstream availability. Exclude them from request traffic and latency.
+        if req.uri().path() == "/ucs.health.v1.DependencyHealthService/Check" {
+            return Box::pin(async move {
+                inner
+                    .call(req)
+                    .await
+                    .map_err(|error| tonic::Status::internal(format!("{error:?}")))
+            });
+        }
+
         let start_time = Instant::now();
 
         // Extract method name from gRPC path

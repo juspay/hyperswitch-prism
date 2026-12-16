@@ -20,6 +20,7 @@ pub type Error = error_stack::Report<errors::IntegrationError>;
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct BrowserInformation {
+    pub challenge_window_size: Option<String>,
     pub color_depth: Option<u8>,
     pub java_enabled: Option<bool>,
     pub java_script_enabled: Option<bool>,
@@ -88,6 +89,12 @@ impl BrowserInformation {
             .clone()
             .ok_or_else(utils::missing_field_err("browser_info.referer"))
     }
+    /// `"<width>x<height>"` when both screen dimensions are present.
+    pub fn get_optional_screen_resolution(&self) -> Option<String> {
+        self.screen_width
+            .zip(self.screen_height)
+            .map(|(width, height)| format!("{width}x{height}"))
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -124,15 +131,19 @@ pub struct NetworkParams {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CartesBancairesParams {
     /// The algorithm used to generate the CAVV value.
-    pub cavv_algorithm: common_enums::CavvAlgorithm,
+    pub cavv_algorithm: Option<common_enums::CavvAlgorithm>,
     /// Exemption indicator specific to Cartes Bancaires network (e.g., "low_value", "trusted_merchant")
     pub cb_exemption: String,
     /// Cartes Bancaires risk score assigned during 3DS authentication.
-    pub cb_score: i32,
+    pub cb_score: Option<i32>,
+    /// Reason for the transaction status, if available.
+    pub transaction_status_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AuthenticationData {
+    /// Forwarded from the previous connector response by the calling server.
+    pub authentication_stage: Option<common_enums::AuthenticationStage>,
     pub trans_status: Option<common_enums::TransactionStatus>,
     pub eci: Option<String>,
     pub cavv: Option<Secret<String>>,
@@ -151,17 +162,37 @@ pub struct AuthenticationData {
     pub challenge_code_reason: Option<String>,
     pub message_extension: Option<Secret<serde_json::Value>>,
     pub authentication_type: Option<common_enums::DecoupledAuthenticationType>,
+    /// JWS-signed content from the ACS, validated by the 3DS SDK on an app-channel challenge.
+    pub acs_signed_content: Option<Secret<String>>,
+    /// ACS identifier assigned by the scheme.
+    pub acs_reference_number: Option<String>,
+    /// Directory Server identifier for the card range. Static per scheme, not a
+    /// per-transaction value.
+    pub directory_server_id: Option<String>,
+    /// Card scheme resolved for this authentication (EMVCo schemeId).
+    pub scheme_id: Option<String>,
 }
 
 impl AuthenticationData {
-    /// Single-digit CAVV algorithm code (`"0".."4"`, `"A"`) from the Cartes Bancaires
-    /// network params, as expected by connectors like Travelhub. Returns `None` when
-    /// no CAVV algorithm is present.
+    /// Whether external authentication values were supplied; this does not establish success.
+    pub fn has_external_authentication(&self) -> bool {
+        self.cavv.is_some() || self.eci.is_some() || self.ds_trans_id.is_some()
+    }
+
+    /// The Cartes Bancaires CAVV algorithm code, if supplied.
     pub fn get_cavv_algorithm(&self) -> Option<&'static str> {
         self.network_params
             .as_ref()
             .and_then(|params| params.cartes_bancaires.as_ref())
-            .map(|cb| match cb.cavv_algorithm {
+            .and_then(CartesBancairesParams::cavv_algorithm_code)
+    }
+}
+
+impl CartesBancairesParams {
+    pub fn cavv_algorithm_code(&self) -> Option<&'static str> {
+        self.cavv_algorithm
+            .as_ref()
+            .map(|algorithm| match algorithm {
                 common_enums::CavvAlgorithm::Zero => "0",
                 common_enums::CavvAlgorithm::One => "1",
                 common_enums::CavvAlgorithm::Two => "2",
@@ -176,6 +207,7 @@ impl TryFrom<payments::AuthenticationData> for AuthenticationData {
     type Error = error_stack::Report<errors::IntegrationError>;
     fn try_from(value: payments::AuthenticationData) -> Result<Self, Self::Error> {
         let payments::AuthenticationData {
+            authentication_stage,
             eci,
             cavv,
             threeds_server_transaction_id,
@@ -193,7 +225,25 @@ impl TryFrom<payments::AuthenticationData> for AuthenticationData {
             challenge_code_reason,
             message_extension,
             authentication_type,
+            acs_signed_content,
+            acs_reference_number,
+            directory_server_id,
+            scheme_id,
         } = value;
+        let authentication_stage = authentication_stage
+            .map(|stage| {
+                payments::AuthenticationStage::try_from(stage)
+                    .change_context(errors::IntegrationError::InvalidDataFormat {
+                        field_name: "authentication_data.authentication_stage",
+                        context: errors::IntegrationErrorContext {
+                            additional_context: Some("Unknown authentication stage.".to_string()),
+                            ..Default::default()
+                        },
+                    })
+                    .map(Option::<common_enums::AuthenticationStage>::foreign_from)
+            })
+            .transpose()?
+            .flatten();
         let created_at = created_at
             .and_then(|ts| time::OffsetDateTime::from_unix_timestamp(ts).ok())
             .map(|odt| time::PrimitiveDateTime::new(odt.date(), odt.time()));
@@ -245,6 +295,7 @@ impl TryFrom<payments::AuthenticationData> for AuthenticationData {
 
         Ok(Self {
             ucaf_collection_indicator,
+            authentication_stage,
             trans_status,
             eci,
             cavv: cavv.map(Secret::new),
@@ -266,6 +317,10 @@ impl TryFrom<payments::AuthenticationData> for AuthenticationData {
             challenge_code_reason,
             message_extension,
             authentication_type,
+            acs_signed_content,
+            acs_reference_number,
+            directory_server_id,
+            scheme_id,
         })
     }
 }
@@ -287,7 +342,6 @@ impl TryFrom<payments::CartesBancairesParams> for CartesBancairesParams {
     fn try_from(value: payments::CartesBancairesParams) -> Result<Self, Self::Error> {
         let cavv_algorithm = payments::CavvAlgorithm::try_from(value.cavv_algorithm)
             .ok()
-            .map(common_enums::CavvAlgorithm::foreign_from)
             .ok_or_else(|| errors::IntegrationError::InvalidDataFormat {
                 field_name: "cavv_algorithm",
                 context: errors::IntegrationErrorContext {
@@ -299,9 +353,11 @@ impl TryFrom<payments::CartesBancairesParams> for CartesBancairesParams {
                 },
             })?;
         Ok(Self {
-            cavv_algorithm,
+            cavv_algorithm: (cavv_algorithm != payments::CavvAlgorithm::Unspecified)
+                .then(|| common_enums::CavvAlgorithm::foreign_from(cavv_algorithm)),
             cb_exemption: value.cb_exemption,
             cb_score: value.cb_score,
+            transaction_status_reason: value.transaction_status_reason,
         })
     }
 }
@@ -310,6 +366,10 @@ impl ForeignFrom<AuthenticationData> for payments::AuthenticationData {
     fn foreign_from(value: AuthenticationData) -> Self {
         use hyperswitch_masking::ExposeInterface;
         Self {
+            authentication_stage: value
+                .authentication_stage
+                .map(payments::AuthenticationStage::foreign_from)
+                .map(i32::from),
             ucaf_collection_indicator: value.ucaf_collection_indicator,
             eci: value.eci,
             cavv: value.cavv.map(|cavv| cavv.expose()),
@@ -341,6 +401,10 @@ impl ForeignFrom<AuthenticationData> for payments::AuthenticationData {
             authentication_type: value.authentication_type.map(|authentication_type| {
                 payments::DecoupledAuthenticationType::foreign_from(authentication_type).into()
             }),
+            acs_signed_content: value.acs_signed_content,
+            acs_reference_number: value.acs_reference_number,
+            directory_server_id: value.directory_server_id,
+            scheme_id: value.scheme_id,
         }
     }
 }
@@ -358,9 +422,14 @@ impl ForeignFrom<NetworkParams> for payments::NetworkParams {
 impl ForeignFrom<CartesBancairesParams> for payments::CartesBancairesParams {
     fn foreign_from(value: CartesBancairesParams) -> Self {
         Self {
-            cavv_algorithm: payments::CavvAlgorithm::foreign_from(value.cavv_algorithm).into(),
+            cavv_algorithm: value
+                .cavv_algorithm
+                .map(payments::CavvAlgorithm::foreign_from)
+                .unwrap_or(payments::CavvAlgorithm::Unspecified)
+                .into(),
             cb_exemption: value.cb_exemption,
             cb_score: value.cb_score,
+            transaction_status_reason: value.transaction_status_reason,
         }
     }
 }
@@ -525,7 +594,8 @@ pub struct MandateRevokeIntegrityObject {
 pub struct VerifyWebhookSourceRequestData {
     pub webhook_headers: std::collections::HashMap<String, String>,
     pub webhook_body: Vec<u8>,
-    pub merchant_secret: ConnectorWebhookSecrets,
+    /// Optional because public-key verification connectors do not require a shared secret.
+    pub merchant_secret: Option<ConnectorWebhookSecrets>,
     pub webhook_uri: Option<String>,
 }
 

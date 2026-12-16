@@ -60,8 +60,8 @@ pub(crate) fn validate_xml_structure(xml_str: &str) -> Result<(), String> {
     use quick_xml::{events::Event, Reader};
 
     let mut reader = Reader::from_str(xml_str);
-    reader.trim_text(true);
-    reader.check_end_names(true); // Verify open/close tags match
+    reader.config_mut().trim_text(true);
+    reader.config_mut().check_end_names = true; // Verify open/close tags match
 
     let mut buf = Vec::new();
     loop {
@@ -2078,23 +2078,21 @@ macro_rules! create_amount_converter_wrapper {
 
             impl [<$connector_name AmountConvertor>] {
                 pub fn convert(
-                    amount: common_utils::types::MinorUnit,
-                    currency: common_enums::Currency,
+                    money: &common_utils::types::Money,
                 ) -> Result<
                     common_utils::types::$amount_type,
                     error_stack::Report<domain_types::errors::IntegrationError>,
                 > {
                     domain_types::utils::convert_amount(
                         &common_utils::types::[<$amount_type ForConnector>],
-                        amount,
-                        currency,
+                        money,
                     ).change_context(domain_types::errors::IntegrationError::InvalidDataFormat {
                         field_name: "amount",
                         context: Default::default()
                   })
                 }
 
-                /// Convert connector amount back to MinorUnit.
+                /// Convert connector amount back to domain Money.
                 ///
                 /// Returns generic ParsingError - caller should change_context appropriately:
                 /// ```ignore
@@ -2105,10 +2103,10 @@ macro_rules! create_amount_converter_wrapper {
                     amount: common_utils::types::$amount_type,
                     currency: common_enums::Currency,
                 ) -> Result<
-                    common_utils::types::MinorUnit,
+                    common_utils::types::Money,
                     error_stack::Report<common_utils::errors::ParsingError>,
                 > {
-                    domain_types::utils::convert_back_amount_to_minor_units(
+                    domain_types::utils::convert_back_amount_to_money(
                         &common_utils::types::[<$amount_type ForConnector>],
                         amount,
                         currency,
@@ -2128,16 +2126,14 @@ macro_rules! create_amount_converter_wrapper {
 
                 fn convert(
                     &self,
-                    amount: common_utils::types::MinorUnit,
-                    currency: common_enums::Currency,
+                    money: &common_utils::types::Money,
                 ) -> Result<
                     Self::Output,
                     error_stack::Report<common_utils::errors::ParsingError>,
                 > {
                     <common_utils::types::[<$amount_type ForConnector>] as common_utils::types::AmountConvertor>::convert(
                         &common_utils::types::[<$amount_type ForConnector>],
-                        amount,
-                        currency,
+                        money,
                     )
                 }
 
@@ -2146,7 +2142,7 @@ macro_rules! create_amount_converter_wrapper {
                     amount: Self::Output,
                     currency: common_enums::Currency,
                 ) -> Result<
-                    common_utils::types::MinorUnit,
+                    common_utils::types::Money,
                     error_stack::Report<common_utils::errors::ParsingError>,
                 > {
                     <common_utils::types::[<$amount_type ForConnector>] as common_utils::types::AmountConvertor>::convert_back(
@@ -2693,7 +2689,17 @@ macro_rules! expand_flow_status_impl {
         );
     };
     (connector: $c:ident, flow: PSync, status: $st:ident, generic_type: $g:tt, [$($b:tt)*]) => {
-        impl<$g: $($b)*> ::interfaces::connector_types::PaymentSyncV2 for $c<$g> {}
+        impl<$g: $($b)*> ::interfaces::connector_types::PaymentSyncV2 for $c<$g> {
+            fn validate_psync_reference_id(
+                &self,
+                _data: &::domain_types::connector_types::PaymentsSyncData,
+                _payment_flow_data: &::domain_types::connector_types::PaymentFlowData,
+            ) -> ::common_utils::errors::CustomResult<(), ::domain_types::errors::IntegrationError> {
+                // This macro only generates unsupported or unimplemented flow stubs.
+                // Let the flow stub report its support status without checking references.
+                Ok(())
+            }
+        }
         $crate::connectors::macros::flow_status_emit!(
             connector: $c, status: $st, generic_type: $g, [$($b)*],
             flow: ::domain_types::connector_flow::PSync,
@@ -2890,6 +2896,17 @@ macro_rules! expand_flow_status_impl {
             flow_common_data: ::domain_types::connector_types::PaymentFlowData,
             request: ::domain_types::connector_types::GetPaymentMethodData,
             response: ::domain_types::connector_types::GetPaymentMethodResponseData,
+        );
+    };
+    (connector: $c:ident, flow: GetPaymentMethodAccountDetails, status: $st:ident, generic_type: $g:tt, [$($b:tt)*]) => {
+        impl<$g: $($b)*> ::interfaces::connector_types::GetPaymentMethodAccountDetailsV2 for $c<$g> {}
+        $crate::connectors::macros::flow_status_emit!(
+            connector: $c, status: $st, generic_type: $g, [$($b)*],
+            flow: ::domain_types::connector_flow::GetPaymentMethodAccountDetails,
+            flow_name: "get_payment_method_account_details",
+            flow_common_data: ::domain_types::connector_types::PaymentFlowData,
+            request: ::domain_types::connector_types::GetPaymentMethodAccountDetailsData,
+            response: ::domain_types::connector_types::GetPaymentMethodAccountDetailsResponseData,
         );
     };
     (connector: $c:ident, flow: PreAuthenticate, status: $st:ident, generic_type: $g:tt, [$($b:tt)*]) => {

@@ -219,12 +219,12 @@ What do you need to do?
 ├── Add to existing connector?
 │   │
 │   ├── Add a flow (Authorize, Capture, Refund, etc.)?
-│   │   └── Use .gracerules_flow
-│       Command: add {flow} flow to {Connector} using grace/rulesbook/codegen/.gracerules_flow
+│   │   └── Use .gracerules_add_flow
+│       Command: add {flow} flow to {Connector} using grace/rulesbook/codegen/.gracerules_add_flow
 │   │
 │   └── Add a payment method (Apple Pay, Cards, etc.)?
-│       └── Use .gracerules_payment_method
-│           Command: add {payment_method} to {Connector} using grace/rulesbook/codegen/.gracerules_payment_method
+│       └── Use .gracerules_add_payment_method
+│           Command: add {payment_method} to {Connector} using grace/rulesbook/codegen/.gracerules_add_payment_method
 │
 └── Fix or improve existing connector?
     └── Use appropriate workflow or manual editing
@@ -235,10 +235,10 @@ What do you need to do?
 | Scenario | Workflow | Prerequisites | Output |
 |----------|----------|---------------|--------|
 | New connector | `.gracerules` | Tech spec | Complete connector (6 flows) |
-| Add Refund flow | `.gracerules_flow` | Authorize, Capture | Refund flow only |
-| Add Apple Pay | `.gracerules_payment_method` | Authorize flow | PM support in Authorize (+Refund) |
-| Add Webhook | `.gracerules_flow` | PSync | IncomingWebhook flow |
-| Add Mandate | `.gracerules_flow` | Authorize | SetupMandate + RepeatPayment |
+| Add Refund flow | `.gracerules_add_flow` | Authorize, Capture | Refund flow only |
+| Add Apple Pay | `.gracerules_add_payment_method` | Authorize flow | PM support in Authorize (+Refund) |
+| Add Webhook | `.gracerules_add_flow` | PSync | IncomingWebhook flow |
+| Add Mandate | `.gracerules_add_flow` | Authorize | SetupMandate + RepeatPayment |
 
 ## 🛠️ Implementation States
 
@@ -411,8 +411,8 @@ External Response → Connector Transform → RouterDataV2 → gRPC Response
 ```
 grace/rulesbook/codegen/
 ├── .gracerules                          # New connector integration
-├── .gracerules_flow                     # Add specific flows
-├── .gracerules_payment_method           # Add payment methods
+├── .gracerules_add_flow                 # Add specific flows
+├── .gracerules_add_payment_method       # Add payment methods
 ├── README.md                            # This file
 ├── guides/
 │   ├── workflow_selection.md            # How to choose workflow

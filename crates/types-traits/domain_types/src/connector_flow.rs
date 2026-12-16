@@ -107,6 +107,12 @@ pub struct PayoutEligibility;
 pub struct SurchargeCalculate;
 
 #[derive(Debug, Clone)]
+pub struct SurchargeRefundInit;
+
+#[derive(Debug, Clone)]
+pub struct SurchargeRefundComplete;
+
+#[derive(Debug, Clone)]
 pub struct SurchargePaymentSucceeded;
 
 #[derive(Debug, Clone)]
@@ -120,6 +126,9 @@ pub struct CreatePaymentMethod;
 
 #[derive(Debug, Clone)]
 pub struct GetPaymentMethod;
+
+#[derive(Debug, Clone)]
+pub struct GetPaymentMethodAccountDetails;
 
 /// Refresh a stored payment method and return what the provider says changed.
 #[derive(Debug, Clone)]
@@ -183,11 +192,14 @@ pub enum FlowName {
     PayoutEnrollDisburseAccount,
     PayoutEligibility,
     SurchargeCalculate,
+    SurchargeRefundInit,
+    SurchargeRefundComplete,
     SurchargePaymentSucceeded,
     SurchargeRefundSucceeded,
     Recharge,
     CreatePaymentMethod,
     GetPaymentMethod,
+    GetPaymentMethodAccountDetails,
     RefreshPaymentMethod,
     PreRiskCheck,
     PostRiskCheck,

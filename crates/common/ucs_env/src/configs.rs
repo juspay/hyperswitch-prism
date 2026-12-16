@@ -5,15 +5,10 @@ use std::sync::Arc;
 
 use common_utils::{
     connector_request_kafka::{ConnectorRequestKafkaConfig, ConnectorRequestKafkaConfigPatch},
-    connector_response_masking::{
-        CompiledMaskingKeys, ConnectorResponseMaskingConfig, ConnectorResponseMaskingConfigPatch,
-    },
+    connector_response_masking::{CompiledMaskingKeys, ConnectorResponseMaskingConfig},
     consts,
-    events::{
-        CompiledLogFieldsConfig, EventConfig, EventConfigPatch, RuntimeMetadata,
-        RuntimeMetadataPatch,
-    },
-    metadata::{HeaderMaskingConfig, HeaderMaskingConfigPatch},
+    events::{CompiledLogFieldsConfig, EventConfig, RuntimeMetadata, RuntimeMetadataPatch},
+    metadata::HeaderMaskingConfig,
     superposition_config::{SuperpositionClientConfig, SuperpositionSource},
     SuperpositionConfig,
 };
@@ -22,7 +17,7 @@ use domain_types::{
         AuthenticatorConnectorEnum, ConnectorEnum, FrmConnectorEnum, PayoutConnectorEnum,
         SurchargeConnectorEnum,
     },
-    types::{Connectors, ConnectorsPatch, ProxyConfig, ProxyConfigPatch},
+    types::{Connectors, ProxyConfig},
 };
 
 use crate::{
@@ -35,22 +30,37 @@ pub struct Config {
     pub common: Common,
     pub server: Server,
     pub metrics: MetricsServer,
+    /// Logging configuration, including request-level log field overrides.
     pub log: Log,
+    #[patch(ignore)]
     pub proxy: ProxyConfig,
-    pub connectors: Connectors,
+    /// Dependency health settings are loaded at startup.
     #[serde(default)]
+    #[patch(ignore)]
+    pub health: HealthConfig,
+    #[patch(ignore)]
+    pub connectors: Connectors,
+    /// Requests must not change audit payloads or publication settings.
+    #[serde(default)]
+    #[patch(ignore)]
     pub events: EventConfig,
     #[serde(default)]
     pub lineage: LineageConfig,
+    /// Only operators may decide which metadata headers are safe to log unmasked.
     #[serde(default)]
+    #[patch(ignore)]
     pub unmasked_headers: HeaderMaskingConfig,
+    /// Requests must not expand the set of connector response fields visible in logs.
     #[serde(default)]
+    #[patch(ignore)]
     pub connector_response_masking: ConnectorResponseMaskingConfig,
     #[serde(default)]
+    #[patch(ignore)]
     pub test: TestConfig,
     #[serde(default)]
     pub api_tags: ApiTagConfig,
     #[serde(default)]
+    #[patch(ignore)]
     pub webhook_source_verification_call: WebhookSourceVerificationCall,
     #[serde(default)]
     pub connector_request_kafka: ConnectorRequestKafkaConfig,
@@ -75,7 +85,7 @@ pub struct Config {
     pub superposition_config: Option<Arc<SuperpositionConfig>>,
     /// Pre-compiled log fields for golden log lines.
     /// Compiled at startup from `[log.fields.incoming]` and `[log.fields.outgoing]`.
-    /// Recompiled per-request when `x-config-override` patches `log.fields`.
+    /// Rebuilt from logging configuration after startup loading and request overrides.
     #[serde(skip)]
     #[patch(ignore)]
     pub log_fields: Arc<CompiledLogFieldsConfig>,
@@ -91,6 +101,21 @@ pub struct Config {
     #[serde(default)]
     #[patch(ignore)]
     pub deja: crate::deja_config::DejaConfig,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct HealthConfig {
+    /// HTTPS destination for the proxy egress probe.
+    pub proxy_probe_url: String,
+}
+
+impl Default for HealthConfig {
+    fn default() -> Self {
+        Self {
+            proxy_probe_url: "https://api.stripe.com/healthcheck".to_owned(),
+        }
+    }
 }
 
 #[derive(Clone, Deserialize, Debug, Default, Serialize, PartialEq, config_patch_derive::Patch)]
@@ -216,11 +241,15 @@ pub struct Common {
     /// responses returned to the client.
     ///
     /// Enabling this can significantly increase gRPC response size.
+    /// Only operators may enable returning potentially sensitive connector data.
     #[serde(default = "default_return_connector_data")]
+    #[patch(ignore)]
     pub return_raw_connector_data: bool,
     /// Controls whether typed connector request/response payloads are included
     /// in responses returned to the client.
+    /// Only operators may enable returning potentially sensitive connector data.
     #[serde(default = "default_return_connector_data")]
+    #[patch(ignore)]
     pub return_typed_connector_data: bool,
 }
 
@@ -421,6 +450,7 @@ impl Config {
             .try_parsing(true)
             .separator("__")
             .list_separator(",")
+            .with_list_parse_key("proxy.bypass_hosts")
             .with_list_parse_key("proxy.bypass_urls")
             .with_list_parse_key("redis.cluster_urls")
             .with_list_parse_key("database.tenants")

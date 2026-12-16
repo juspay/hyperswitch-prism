@@ -38,6 +38,7 @@ metrics_port = { value = 8080, schema = { type = "integer" } }
 
 # Proxy configuration
 proxy_idle_pool_connection_timeout = { value = 90, schema = { type = "integer" } }
+proxy_bypass_hosts = { value = ["localhost", "local"], schema = { type = "array" } }
 proxy_bypass_urls = { value = ["localhost", "local"], schema = { type = "array" } }
 
 # Events configuration
@@ -101,7 +102,7 @@ rpc_method = { position = 3, schema = { type = "string" } }
 rpc_service = { position = 4, schema = { type = "string" } }
 
 # Connector dimension - determines which payment processor URLs to use
-connector = { position = 2, schema = { type = "string", enum = ["glomopay", "stripe", "adyen", "paypal", "razorpay", "checkout", "braintree", "worldpay", "cybersource", "payme", "bluesnap", "fiserv", "trustpay", "volt", "hipay", "xendit", "phonepe", "cashfree", "payu", "paytm", "dlocal", "rapyd", "aci", "nuvei", "forte", "authorizedotnet", "elavon", "bamboraapac", "billwerk", "paysafe", "worldpayvantiv", "worldpayxml", "tsys", "tsys_transit", "bankofamerica", "powertranz", "revolut", "airwallex", "bambora", "shift4", "multisafepay", "iatapay", "jpmorgan", "nmi", "nexixpay", "authipay", "stax", "trustpayments", "fiservemea", "datatrans", "silverflow", "celero", "globalpay", "razorpayv2", "fiuu", "payload", "cashtocode", "novalnet", "nexinets", "noon", "mifinity", "calida", "cryptopay", "helcim", "placetopay", "barclaycard", "gigadat", "loonio", "mollie", "moneris", "etisalat", "merchante", "absa_sanlam", "truelayer", "trustly", "twoc_twop_paco", "zift", "revolv3", "fiservcommercehub", "finix", "wellsfargo", "imerchantsolutions", "qwikcilver", "flywire", "boost", "plaid", "grabpay", "maya", "tamara", "ilixium", "jpmorgan_orbital", "travelhub", "d24", "globalpayments_heartland", "payhere", "elavon_pg", "globalpayments_realex", "kount"] } }
+connector = { position = 2, schema = { type = "string", enum = ["glomopay", "stripe", "adyen", "paypal", "razorpay", "checkout", "braintree", "worldpay", "cybersource", "payme", "bluesnap", "fiserv", "trustpay", "volt", "hipay", "xendit", "phonepe", "cashfree", "payu", "paytm", "dlocal", "rapyd", "aci", "nuvei", "forte", "authorizedotnet", "elavon", "bamboraapac", "billwerk", "paysafe", "worldpayvantiv", "worldpayxml", "tsys", "tsys_transit", "bankofamerica", "powertranz", "revolut", "airwallex", "bambora", "shift4", "multisafepay", "iatapay", "jpmorgan", "nmi", "nexixpay", "authipay", "stax", "trustpayments", "fiservemea", "datatrans", "silverflow", "celero", "globalpay", "razorpay_v2", "fiuu", "payload", "cashtocode", "novalnet", "nexinets", "noon", "mifinity", "calida", "cryptopay", "helcim", "placetopay", "barclaycard", "gigadat", "loonio", "mollie", "moneris", "etisalat", "merchante", "absa_sanlam", "truelayer", "trustly", "twoc_twop_paco", "zift", "revolv3", "fiservcommercehub", "finix", "wellsfargo", "imerchantsolutions", "qwikcilver", "flywire", "boost", "plaid", "grabpay", "maya", "tamara", "ilixium", "jpmorgan_orbital", "travelhub", "eron", "globalpayments_heartland", "payhere", "elavon_pg", "globalpayments_realex", "reddot", "kount", "revpay", "ecommpay", "ppro", "betterpayment", "payhound", "clearsale_br", "fire", "kgp", "ipay"] } }
 # ============================================================================
 # Development Environment Overrides
 # ============================================================================
@@ -127,6 +128,7 @@ events_static_values_category = "OUTGOING_API"
 events_static_values_message_req_type = "EXTERNAL"
 events_static_values_message_log_type = "API_CALL"
 api_tags_tags_psync = "GW_TXN_SYNC"
+proxy_bypass_hosts = []
 proxy_bypass_urls = []
 
 [[overrides]]
@@ -147,6 +149,11 @@ connector_base_url = "https://api.glomopay.com/api/v1/"
 _context_ = { connector = "stripe" }
 connector_base_url = "https://api.stripe.com/"
 
+# PPRO
+[[overrides]]
+_context_ = { connector = "ppro" }
+connector_base_url = "https://api.sandbox.eu.ppro.com"
+
 # Adyen
 [[overrides]]
 _context_ = { connector = "adyen" }
@@ -164,13 +171,13 @@ _context_ = { connector = "razorpay" }
 connector_base_url = "https://api.razorpay.com/"
 
 [[overrides]]
-_context_ = { connector = "razorpayv2" }
+_context_ = { connector = "razorpay_v2" }
 connector_base_url = "https://api.razorpay.com/"
 
 # Checkout.com
 [[overrides]]
 _context_ = { connector = "checkout" }
-connector_base_url = "https://api.sandbox.checkout.com/"
+connector_base_url = "https://{{optional_client_id}}api.sandbox.checkout.com"
 
 # Braintree
 [[overrides]]
@@ -305,11 +312,13 @@ connector_base_url = "https://apitest.authorize.net/xml/v1/request.api"
 [[overrides]]
 _context_ = { connector = "elavon" }
 connector_base_url = "https://api.demo.convergepay.com/VirtualMerchantDemo/"
+connector_secondary_base_url = "https://uat.gw.fraud.eu.elavonaws.com"
 
 # Elavon Development
 [[overrides]]
 _context_ = { connector = "elavon", environment = "development" }
 connector_base_url = "https://api.demo.convergepay.com/VirtualMerchantDemo/"
+connector_secondary_base_url = "https://uat.gw.fraud.eu.elavonaws.com"
 
 # Bambora APAC
 [[overrides]]
@@ -500,6 +509,11 @@ connector_base_url = "https://dev.eorder.reloadhero.com/"
 _context_ = { connector = "cryptopay" }
 connector_base_url = "https://business-sandbox.cryptopay.me"
 
+# Payhound
+[[overrides]]
+_context_ = { connector = "payhound" }
+connector_base_url = "https://sandbox-api.payhound.com"
+
 # Helcim
 [[overrides]]
 _context_ = { connector = "helcim" }
@@ -661,6 +675,11 @@ connector_dispute_base_url = "https://{{merchant_endpoint_prefix}}-ca-live.adyen
 _context_ = { connector = "paypal", environment = "production" }
 connector_base_url = "https://api-m.paypal.com/"
 
+# PPRO Production
+[[overrides]]
+_context_ = { connector = "ppro", environment = "production" }
+connector_base_url = "https://api.eu.ppro.com"
+
 # Tamara Production
 [[overrides]]
 _context_ = { connector = "tamara", environment = "production" }
@@ -768,6 +787,7 @@ connector_base_url = "https://api.authorize.net/xml/v1/request.api"
 [[overrides]]
 _context_ = { connector = "elavon", environment = "production" }
 connector_base_url = "https://api.convergepay.com/VirtualMerchant/"
+connector_secondary_base_url = "https://gw.fraud.elavon.com"
 
 # Bambora APAC Production
 [[overrides]]
@@ -896,7 +916,12 @@ connector_base_url = "https://app.eorder.reloadhero.com/"
 # Cryptopay Production
 [[overrides]]
 _context_ = { connector = "cryptopay", environment = "production" }
-connector_base_url = "https://business.cryptopay.me/"
+connector_base_url = "https://business.cryptopay.me"
+
+# Payhound Production
+[[overrides]]
+_context_ = { connector = "payhound", environment = "production" }
+connector_base_url = "https://api.payhound.com"
 
 # PlaceToPay Production
 [[overrides]]
@@ -993,15 +1018,15 @@ connector_base_url = "https://api-platform.flywire.com"
 _context_ = { connector = "flywire", environment = "development" }
 connector_base_url = "https://api-platform-sandbox.flywire.com"
 
+# Travelhub Sandbox/Development default
+[[overrides]]
+_context_ = { connector = "travelhub" }
+connector_base_url = "https://preprod.travel.worldline-solutions.com/travelhub"
+
 # Travelhub Production
 [[overrides]]
 _context_ = { connector = "travelhub", environment = "production" }
 connector_base_url = "https://prod.travel.worldline-solutions.com/travelhub"
-
-# Travelhub Development
-[[overrides]]
-_context_ = { connector = "travelhub", environment = "development" }
-connector_base_url = "https://preprod.travel.worldline-solutions.com/travelhub"
 
 # Boost Connect (BCPG) Production
 [[overrides]]
@@ -1032,6 +1057,20 @@ connector_base_url = "https://partner-api.grab.com/grabpay/partner/v2"
 [[overrides]]
 _context_ = { connector = "maya", environment = "production" }
 connector_base_url = "https://pg.maya.ph"
+
+# RedDot Payment (UAT)
+#   connector_base_url           → Redirect/Payment family (authorize + payment enquiry)
+#   connector_secondary_base_url → Merchant API family (refund + merchant enquiry)
+[[overrides]]
+_context_ = { connector = "reddot" }
+connector_base_url = "https://secure-dev.reddotpayment.com"
+connector_secondary_base_url = "https://test.reddotpayment.com"
+
+# RedDot Payment (Production)
+[[overrides]]
+_context_ = { connector = "reddot", environment = "production" }
+connector_base_url = "https://secure.reddotpayment.com"
+connector_secondary_base_url = "https://connect.reddotpayment.com"
 
 # Moneris
 [[overrides]]
@@ -1073,15 +1112,15 @@ connector_base_url = "https://cert.merchante-solutions.com/mes-api/tridentApi"
 _context_ = { connector = "merchante", environment = "production" }
 connector_base_url = "https://cert.merchante-solutions.com/mes-api/tridentApi"
 
-# D24
+# Eron
 [[overrides]]
-_context_ = { connector = "d24" }
-connector_base_url = "https://api-stg.directa24.com"
+_context_ = { connector = "eron" }
+connector_base_url = "https://api-stg.eroninternational.com"
 
-# D24 Production
+# Eron Production
 [[overrides]]
-_context_ = { connector = "d24", environment = "production" }
-connector_base_url = "https://api.directa24.com"
+_context_ = { connector = "eron", environment = "production" }
+connector_base_url = "https://api.eroninternational.com"
 # Elavon Payment Gateway (EPG) — sandbox host.
 [[overrides]]
 _context_ = { connector = "elavon_pg" }
@@ -1109,3 +1148,86 @@ _context_ = { connector = "kount", environment = "production" }
 connector_base_url = "https://api.kount.com"
 connector_secondary_base_url = "https://login.equifax.com"
 
+# ClearSale Brazil (FRM) — sandbox/development default. base_url is the root
+# host that both /v1/authenticate (login) and /v1/orders (risk) hang off, so
+# one override covers every ClearSale flow.
+[[overrides]]
+_context_ = { connector = "clearsale_br" }
+connector_base_url = "https://homologacao.clearsale.com.br/api"
+
+# ClearSale Production
+[[overrides]]
+_context_ = { connector = "clearsale_br", environment = "production" }
+connector_base_url = "https://api.clearsale.com.br"
+
+# Revpay
+[[overrides]]
+_context_ = { connector = "revpay" }
+connector_base_url = "https://stg-mpg.revpay-sandbox.com.my"
+
+# Revpay Production
+[[overrides]]
+_context_ = { connector = "revpay", environment = "production" }
+connector_base_url = "https://mpg.revpay.com.my"
+
+# Betterpayment
+[[overrides]]
+_context_ = { connector = "betterpayment" }
+connector_base_url = "https://testapi.betterpayment.de"
+
+# Betterpayment Production
+[[overrides]]
+_context_ = { connector = "betterpayment", environment = "production" }
+connector_base_url = "https://api.betterpayment.de"
+# Ecommpay
+[[overrides]]
+_context_ = { connector = "ecommpay" }
+connector_base_url = "https://api.ecommpay.com/"
+
+# Ecommpay Production
+[[overrides]]
+_context_ = { connector = "ecommpay", environment = "production" }
+connector_base_url = "https://api.ecommpay.com/"
+
+# Fire (connector_base_url = API host, connector_secondary_base_url = Bank Pay
+# hosted payment page host)
+[[overrides]]
+_context_ = { connector = "fire" }
+connector_base_url = "https://api-preprod.fire.com"
+connector_secondary_base_url = "https://preprod.securebankpay.com"
+
+# Fire Production
+[[overrides]]
+_context_ = { connector = "fire", environment = "production" }
+connector_base_url = "https://api.fire.com"
+connector_secondary_base_url = "https://securebankpay.com"
+
+# Kgp
+[[overrides]]
+_context_ = { connector = "kgp" }
+connector_base_url = "https://api.omise.co/"
+connector_secondary_base_url = "https://vault.omise.co/"
+
+# Kgp Production
+[[overrides]]
+_context_ = { connector = "kgp", environment = "production" }
+connector_base_url = "https://api.omise.co/"
+connector_secondary_base_url = "https://vault.omise.co/"
+
+# Ipay
+[[overrides]]
+_context_ = { connector = "ipay" }
+connector_base_url = "https://ecclients-sandbox.btrl.ro"
+
+# Ipay Production
+[[overrides]]
+_context_ = { connector = "ipay", environment = "production" }
+connector_base_url = "https://ecclients.btrl.ro"
+
+[[overrides]]
+_context_ = { connector = "eron", environment = "development" }
+connector_base_url = "https://api-stg.eroninternational.com"
+
+[[overrides]]
+_context_ = { connector = "eron", environment = "sandbox" }
+connector_base_url = "https://api-stg.eroninternational.com"

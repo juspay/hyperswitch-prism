@@ -59,7 +59,6 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Paytm => Box::new(connectors::Paytm::new()),
             ConnectorEnum::Cashtocode => Box::new(connectors::Cashtocode::new()),
             ConnectorEnum::Novalnet => Box::new(connectors::Novalnet::new()),
-            ConnectorEnum::Netcetera => Box::new(connectors::Netcetera::new()),
             ConnectorEnum::Nexinets => Box::new(connectors::Nexinets::new()),
             ConnectorEnum::Noon => Box::new(connectors::Noon::new()),
             ConnectorEnum::Volt => Box::new(connectors::Volt::new()),
@@ -155,7 +154,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Saferpay => Box::new(connectors::Saferpay::<T>::new()),
             ConnectorEnum::Travelhub => Box::new(connectors::Travelhub::<T>::new()),
             ConnectorEnum::Paynearme => Box::new(connectors::Paynearme::<T>::new()),
-            ConnectorEnum::D24 => Box::new(connectors::D24::<T>::new()),
+            ConnectorEnum::Eron => Box::new(connectors::Eron::<T>::new()),
             ConnectorEnum::Paydotcom => Box::new(connectors::Paydotcom::<T>::new()),
             ConnectorEnum::ElavonPg => Box::new(connectors::ElavonPg::<T>::new()),
             ConnectorEnum::GlobalpaymentsRealex => {
@@ -163,6 +162,14 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             }
             ConnectorEnum::Payhere => Box::new(connectors::Payhere::<T>::new()),
             ConnectorEnum::Merchante => Box::new(connectors::Merchante::<T>::new()),
+            ConnectorEnum::Revpay => Box::new(connectors::Revpay::<T>::new()),
+            ConnectorEnum::Betterpayment => Box::new(connectors::Betterpayment::<T>::new()),
+            ConnectorEnum::Reddot => Box::new(connectors::Reddot::<T>::new()),
+            ConnectorEnum::Ecommpay => Box::new(connectors::Ecommpay::<T>::new()),
+            ConnectorEnum::Payhound => Box::new(connectors::Payhound::<T>::new()),
+            ConnectorEnum::Fire => Box::new(connectors::Fire::<T>::new()),
+            ConnectorEnum::Kgp => Box::new(connectors::Kgp::<T>::new()),
+            ConnectorEnum::Ipay => Box::new(connectors::Ipay::<T>::new()),
         }
     }
 }
@@ -212,6 +219,9 @@ impl FrmConnectorData {
             FrmConnectorEnum::Nsure => Box::new(frm_connectors::Nsure::<
                 domain_types::payment_method_data::DefaultPCIHolder,
             >::new()),
+            FrmConnectorEnum::ClearsaleBr => Box::new(frm_connectors::ClearSaleBr::<
+                domain_types::payment_method_data::DefaultPCIHolder,
+            >::new()),
         }
     }
 }
@@ -247,7 +257,11 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
 
     fn convert_connector(connector_name: PayoutConnectorEnum) -> BoxedPayoutConnector<T> {
         match connector_name {
+            PayoutConnectorEnum::Eron => Box::new(payout_connectors::EronPayouts::<T>::new()),
             PayoutConnectorEnum::Nuvei => Box::new(payout_connectors::NuveiPayouts::<T>::new()),
+            PayoutConnectorEnum::Checkout => {
+                Box::new(payout_connectors::CheckoutPayouts::<T>::new())
+            }
             PayoutConnectorEnum::Loonio => Box::new(payout_connectors::LoonioPayouts::new()),
             PayoutConnectorEnum::Paypal => Box::new(payout_connectors::PaypalPayouts::new()),
             PayoutConnectorEnum::Itaubank => Box::new(payout_connectors::ItaubankPayouts::new()),
@@ -271,6 +285,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             PayoutConnectorEnum::GotymeSanlam => {
                 Box::new(payout_connectors::GotymeSanlamPayouts::<T>::new())
             }
+            PayoutConnectorEnum::Paysafe => Box::new(payout_connectors::PaysafePayouts::<T>::new()),
         }
     }
 }
@@ -331,12 +346,16 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
 }
 
 #[derive(Clone)]
-pub struct AuthenticatorConnectorData {
-    pub connector: BoxedAuthenticatorConnector,
+pub struct AuthenticatorConnectorData<
+    T: PaymentMethodDataTypes + 'static = domain_types::payment_method_data::DefaultPCIHolder,
+> {
+    pub connector: BoxedAuthenticatorConnector<T>,
     pub connector_name: AuthenticatorConnectorEnum,
 }
 
-impl AuthenticatorConnectorData {
+impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde::Serialize>
+    AuthenticatorConnectorData<T>
+{
     pub fn get_connector_by_name(connector_name: &AuthenticatorConnectorEnum) -> Self {
         let connector = Self::convert_connector(*connector_name);
         Self {
@@ -347,16 +366,21 @@ impl AuthenticatorConnectorData {
 
     fn convert_connector(
         connector_name: AuthenticatorConnectorEnum,
-    ) -> BoxedAuthenticatorConnector {
+    ) -> BoxedAuthenticatorConnector<T> {
         match connector_name {
-            AuthenticatorConnectorEnum::Plaid => Box::new(authenticator_connectors::Plaid::<
-                domain_types::payment_method_data::DefaultPCIHolder,
-            >::new()),
+            AuthenticatorConnectorEnum::Plaid => {
+                Box::new(authenticator_connectors::Plaid::<T>::new())
+            }
+            AuthenticatorConnectorEnum::Netcetera => {
+                Box::new(authenticator_connectors::Netcetera::<T>::new())
+            }
         }
     }
 }
 
-impl ConnectorDataProvider for AuthenticatorConnectorData {
+impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde::Serialize>
+    ConnectorDataProvider for AuthenticatorConnectorData<T>
+{
     type ConnectorEnumType = AuthenticatorConnectorEnum;
 
     fn from_connector_variant(
