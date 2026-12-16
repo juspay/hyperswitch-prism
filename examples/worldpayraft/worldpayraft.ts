@@ -17,6 +17,8 @@ const _defaultConfig: types.IConnectorConfig = {
         worldpayraft: {
             license: { value: 'YOUR_LICENSE' },
             merchantId: { value: 'YOUR_MERCHANT_ID' },
+            stpBankId: { value: 'YOUR_STP_BANK_ID' },
+            stpTerminalId: { value: 'YOUR_STP_TERMINAL_ID' },
             baseUrl: 'YOUR_BASE_URL',
         }
     },
