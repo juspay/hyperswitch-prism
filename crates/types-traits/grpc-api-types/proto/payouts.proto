@@ -224,6 +224,24 @@ message PixBankTransferPayout {
   optional SecretString account_holder_name = 8;
 }
 
+// Chilean electronic bank transfer; distinct from Brazilian TED and PIX.
+message TesBankTransferPayout {
+  // Beneficiary account number supplied by the merchant/orchestrator; 6–16 digits,
+  // preserving leading zeros for Chilean bank accounts.
+  SecretString bank_account_number = 1;
+  // Beneficiary bank's 3-digit Chilean SBIF code (e.g. "001"), supplied by the
+  // merchant/orchestrator from the provider's supported bank list.
+  optional string bank_code = 2;
+  // Beneficiary account type supplied by the merchant/orchestrator (e.g. checking
+  // or savings); the connector maps this enum to the provider's account-type code.
+  optional BankType bank_account_type = 3;
+  // Beneficiary's account holder name, supplied by the merchant/orchestrator
+  // as registered with the beneficiary bank.
+  optional SecretString account_holder_name = 4;
+  // Chilean beneficiary ID / RUN / RUT, supplied by the merchant/orchestrator.
+  optional SecretString tax_id = 5;
+}
+
 message PixKeyBankTransferPayout {
   // The PIX key (e.g., CPF, CNPJ, Email, Phone, or Random Key)
   SecretString pix_key = 1;
@@ -417,6 +435,8 @@ message PayoutMethod {
 
     // GIFT CARDS
     GiftCardPayoutData gift_card = 22;
+    // BANK TRANSFER METHODS
+    TesBankTransferPayout tes = 23;
   }
 }
 
@@ -432,6 +452,7 @@ message SourceBankData {
     PayshapProxyBankTransferPayout payshap_proxy = 8;
     TrustlyBankTransferPayout trustly = 9;
     TedBankTransferPayout ted = 10;
+    TesBankTransferPayout tes = 11;
  }
 }
 // ============================================================================
