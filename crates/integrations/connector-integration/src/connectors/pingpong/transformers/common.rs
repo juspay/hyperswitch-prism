@@ -216,9 +216,9 @@ pub struct PingpongRequestEnvelope {
     pub client_id: Secret<String>,
     /// `"SHA256"`.
     #[serde(rename = "signType")]
-    pub sign_type: String,
+    pub sign_type: &'static str,
     /// `"1.0"`.
-    pub version: String,
+    pub version: &'static str,
     /// Compact JSON string of the business payload.
     #[serde(rename = "bizContent")]
     pub biz_content: Secret<String>,
@@ -268,8 +268,8 @@ impl PingpongRequestEnvelope {
         Ok(Self {
             acc_id: auth.acc_id.clone(),
             client_id: auth.client_id.clone(),
-            sign_type: SIGN_TYPE_SHA256.to_string(),
-            version: ENVELOPE_VERSION.to_string(),
+            sign_type: SIGN_TYPE_SHA256,
+            version: ENVELOPE_VERSION,
             biz_content: biz_content.into(),
             sign: sign.into(),
         })
