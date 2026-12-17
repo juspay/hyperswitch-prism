@@ -4716,8 +4716,12 @@ impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for PaymentMethodData
                 payment_method_data::WalletData::Neteller(_) => Self::Neteller,
                 payment_method_data::WalletData::PaypayRedirect(_) => Self::PaypayRedirect,
                 payment_method_data::WalletData::NaverpayRedirect(_) => Self::NaverpayRedirect,
-                payment_method_data::WalletData::TruemoneyWalletRedirect(_) => Self::TruemoneyWalletRedirect,
-                payment_method_data::WalletData::RabbitLinePayRedirect(_) => Self::RabbitLinePayRedirect,
+                payment_method_data::WalletData::TruemoneyWalletRedirect(_) => {
+                    Self::TruemoneyWalletRedirect
+                }
+                payment_method_data::WalletData::RabbitLinePayRedirect(_) => {
+                    Self::RabbitLinePayRedirect
+                }
                 payment_method_data::WalletData::TruemoneyWalletQr(_) => Self::TruemoneyWalletQr,
                 payment_method_data::WalletData::RabbitLinePayQr(_) => Self::RabbitLinePayQr,
             },

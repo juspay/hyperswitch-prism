@@ -602,7 +602,7 @@ fn get_decrypted_wallet_card(
         | WalletData::AliPayQr(_)
         | WalletData::AliPayRedirect(_)
         | WalletData::AliPayHkRedirect(_)
-            | WalletData::AliPayHkQr(_)
+        | WalletData::AliPayHkQr(_)
         | WalletData::BluecodeRedirect {}
         | WalletData::AmazonPayRedirect(_)
         | WalletData::MomoRedirect(_)

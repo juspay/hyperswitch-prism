@@ -122,7 +122,9 @@ fn wallet_data_label(wallet_data: &WalletData) -> &'static str {
         WalletData::Neteller(_) => "neteller",
         WalletData::PaypayRedirect(_) => "paypay",
         WalletData::NaverpayRedirect(_) => "naverpay",
-        WalletData::TruemoneyWalletRedirect(_) | WalletData::TruemoneyWalletQr(_) => "truemoney_wallet",
+        WalletData::TruemoneyWalletRedirect(_) | WalletData::TruemoneyWalletQr(_) => {
+            "truemoney_wallet"
+        }
         WalletData::RabbitLinePayRedirect(_) | WalletData::RabbitLinePayQr(_) => "rabbit_line_pay",
         WalletData::PaymayaRedirect(_) => "paymaya_redirect",
         WalletData::PayhereRedirect {} => "payhere_redirect",

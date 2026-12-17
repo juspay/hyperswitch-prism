@@ -469,7 +469,7 @@ fn wallet_source<T: PaymentMethodDataTypes>(
         WalletData::AliPayQr(_)
         | WalletData::AliPayRedirect(_)
         | WalletData::AliPayHkRedirect(_)
-            | WalletData::AliPayHkQr(_)
+        | WalletData::AliPayHkQr(_)
         | WalletData::AliPayPlusRedirect {}
         | WalletData::BluecodeRedirect {}
         | WalletData::BoostRedirect {}
