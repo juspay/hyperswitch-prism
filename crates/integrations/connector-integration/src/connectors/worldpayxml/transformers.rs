@@ -1836,6 +1836,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             item.http_code,
         )?;
 
+        let connector_response = get_worldpayxml_connector_response(
+            payment,
+            order_status.token.as_ref(),
+            router_data.resource_common_data.payment_method_type,
+        );
+
         // A refused authorization is the most common decline path, so surface the ISO 8583 return
         // code the same way the SetupMandate and RepeatPayment transformers do instead of handing
         // the merchant a bare Failure with no code or reason.
@@ -1844,6 +1850,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             return Ok(Self {
                 resource_common_data: PaymentFlowData {
                     status,
+                    connector_response,
                     ..router_data.resource_common_data.clone()
                 },
                 response: Err(ErrorResponse {
@@ -1893,11 +1900,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
-                connector_response: get_worldpayxml_connector_response(
-                    payment,
-                    order_status.token.as_ref(),
-                    router_data.resource_common_data.payment_method_type,
-                ),
+                connector_response,
                 ..router_data.resource_common_data.clone()
             },
             response: Ok(payments_response_data),
