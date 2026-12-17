@@ -131,19 +131,19 @@ Simple payment that authorizes and captures in one call. Use for immediate charg
 | `PENDING` | Payment processing — await webhook for final status before fulfilling |
 | `FAILED` | Payment declined — surface error to customer, do not retry without new details |
 
-**Examples:** [Python](../../examples/eron/eron.py#L91) · [JavaScript](../../examples/eron/eron.js) · [Kotlin](../../examples/eron/eron.kt#L73) · [Rust](../../examples/eron/eron.rs#L114)
+**Examples:** [Python](../../examples/eron/eron.py#L102) · [JavaScript](../../examples/eron/eron.js) · [Kotlin](../../examples/eron/eron.kt#L75) · [Rust](../../examples/eron/eron.rs#L141)
 
 ### Refund
 
 Return funds to the customer for a completed payment.
 
-**Examples:** [Python](../../examples/eron/eron.py#L110) · [JavaScript](../../examples/eron/eron.js) · [Kotlin](../../examples/eron/eron.kt#L117) · [Rust](../../examples/eron/eron.rs#L130)
+**Examples:** [Python](../../examples/eron/eron.py#L121) · [JavaScript](../../examples/eron/eron.js) · [Kotlin](../../examples/eron/eron.kt#L119) · [Rust](../../examples/eron/eron.rs#L157)
 
 ### Get Payment Status
 
 Retrieve current payment status from the connector.
 
-**Examples:** [Python](../../examples/eron/eron.py#L135) · [JavaScript](../../examples/eron/eron.js) · [Kotlin](../../examples/eron/eron.kt#L167) · [Rust](../../examples/eron/eron.rs#L153)
+**Examples:** [Python](../../examples/eron/eron.py#L146) · [JavaScript](../../examples/eron/eron.js) · [Kotlin](../../examples/eron/eron.kt#L169) · [Rust](../../examples/eron/eron.rs#L180)
 
 ## API Reference
 
@@ -151,6 +151,8 @@ Retrieve current payment status from the connector.
 |--------------------|----------|----------------------|
 | [PaymentService.Authorize](#paymentserviceauthorize) | Payments | `PaymentServiceAuthorizeRequest` |
 | [PaymentService.Get](#paymentserviceget) | Payments | `PaymentServiceGetRequest` |
+| [EventService.HandleEvent](#eventservicehandleevent) | Events | `EventServiceHandleRequest` |
+| [EventService.ParseEvent](#eventserviceparseevent) | Events | `EventServiceParseRequest` |
 | [PaymentService.Refund](#paymentservicerefund) | Payments | `PaymentServiceRefundRequest` |
 | [RefundService.Get](#refundserviceget) | Refunds | `RefundServiceGetRequest` |
 
@@ -282,7 +284,7 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/eron/eron.py) · [TypeScript](../../examples/eron/eron.ts#L163) · [Kotlin](../../examples/eron/eron.kt#L213) · [Rust](../../examples/eron/eron.rs)
+**Examples:** [Python](../../examples/eron/eron.py) · [TypeScript](../../examples/eron/eron.ts#L188) · [Kotlin](../../examples/eron/eron.kt#L215) · [Rust](../../examples/eron/eron.rs)
 
 #### PaymentService.Refund
 
@@ -293,7 +295,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/eron/eron.py) · [TypeScript](../../examples/eron/eron.ts#L172) · [Kotlin](../../examples/eron/eron.kt#L221) · [Rust](../../examples/eron/eron.rs)
+**Examples:** [Python](../../examples/eron/eron.py) · [TypeScript](../../examples/eron/eron.ts#L215) · [Kotlin](../../examples/eron/eron.kt#L254) · [Rust](../../examples/eron/eron.rs)
 
 ### Refunds
 
@@ -306,4 +308,4 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/eron/eron.py) · [TypeScript](../../examples/eron/eron.ts#L181) · [Kotlin](../../examples/eron/eron.kt#L231) · [Rust](../../examples/eron/eron.rs)
+**Examples:** [Python](../../examples/eron/eron.py) · [TypeScript](../../examples/eron/eron.ts#L224) · [Kotlin](../../examples/eron/eron.kt#L264) · [Rust](../../examples/eron/eron.rs)

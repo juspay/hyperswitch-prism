@@ -1049,6 +1049,7 @@ enum PaymentMethodType {
   TAMARA_BNPL = 143;
   BOOST_WALLET = 144; // BOOST is already the connector enum value.
   ALI_PAY_PLUS_WALLET = 145; // Alipay+ cross-border wallet payment method.
+  TES = 146; // Chilean electronic bank transfer payout.
 }
 
 // Product type enumeration
@@ -6195,6 +6196,8 @@ message MerchanteConfig {
 message WorldpayraftConfig {
   SecretString license = 1;
   SecretString merchant_id = 2;
+  SecretString stp_bank_id = 3;
+  SecretString stp_terminal_id = 4;
   optional string base_url = 50;
 }
 
