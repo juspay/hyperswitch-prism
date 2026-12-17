@@ -2,9 +2,10 @@ use common_utils::errors::CustomResult;
 use domain_types::{
     errors::{IntegrationError, IntegrationErrorContext},
     router_data::ConnectorSpecificConfig,
-    types::Connectors,
+    types::{Connectors, ConnectorsPatch},
 };
 use error_stack::Report;
+use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
 use ucs_env::configs::{self, ConfigPatch};
@@ -47,13 +48,15 @@ pub fn connectors_with_connector_config_overrides(
     connector_config: &ConnectorSpecificConfig,
     base_config: &configs::Config,
 ) -> CustomResult<Connectors, IntegrationError> {
-    match connector_config.connector_config_override_patch() {
-        Some(config_override) => {
-            merge_config_with_override(config_override.to_string(), base_config.clone())
-                .map(|config| config.connectors.clone())
-        }
-        None => Ok(base_config.connectors.clone()),
-    }
+    connectors_with_connector_config_overrides_on_connectors(
+        connector_config,
+        base_config.connectors.clone(),
+    )
+}
+
+#[derive(Deserialize)]
+struct ConnectorConfigOverride {
+    connectors: ConnectorsPatch,
 }
 
 /// Apply connector-specific config overrides on top of an existing Connectors struct.
@@ -65,26 +68,22 @@ pub fn connectors_with_connector_config_overrides_on_connectors(
 ) -> CustomResult<Connectors, IntegrationError> {
     match connector_config.connector_config_override_patch() {
         Some(config_override) => {
-            let override_patch: ConfigPatch = serde_json::from_value(config_override.clone())
+            let override_patch: ConnectorConfigOverride = serde_json::from_value(config_override)
                 .map_err(|e| {
-                    Report::new(IntegrationError::InvalidDataFormat {
-                        field_name: "config_override",
-                        context: IntegrationErrorContext {
-                            additional_context: Some(format!(
-                                "Cannot convert override config to JSON: {e}"
-                            )),
-                            ..Default::default()
-                        },
-                    })
-                })?;
+                Report::new(IntegrationError::InvalidDataFormat {
+                    field_name: "config_override",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(format!(
+                            "Cannot convert override config to JSON: {e}"
+                        )),
+                        ..Default::default()
+                    },
+                })
+            })?;
 
-            if let Some(connectors_patch) = override_patch.connectors {
-                let mut merged_connectors = base_connectors;
-                merged_connectors.apply(connectors_patch);
-                Ok(merged_connectors)
-            } else {
-                Ok(base_connectors)
-            }
+            let mut merged_connectors = base_connectors;
+            merged_connectors.apply(override_patch.connectors);
+            Ok(merged_connectors)
         }
         None => Ok(base_connectors),
     }

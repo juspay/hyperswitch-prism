@@ -1120,6 +1120,8 @@ pub enum ConnectorSpecificConfig {
         license: Secret<String>,
         merchant_id: Secret<String>,
         base_url: Option<String>,
+        stp_bank_id: Option<Secret<String>>,
+        stp_terminal_id: Option<Secret<String>>,
     },
     JpmorganOrbital {
         username: Secret<String>,
@@ -1159,7 +1161,7 @@ pub enum ConnectorSpecificConfig {
         key1: Secret<String>,
         base_url: Option<String>,
     },
-    D24 {
+    Eron {
         api_key: Secret<String>,
         key1: Secret<String>,
         api_secret: Secret<String>,
@@ -1688,7 +1690,7 @@ impl ConnectorSpecificConfig {
                 password,
                 merchant_id
             },
-            D24 {
+            Eron {
                 api_key,
                 key1,
                 api_secret
@@ -2268,7 +2270,7 @@ impl ConnectorSpecificConfig {
                     password,
                     merchant_id
                 },
-                D24 {
+                Eron {
                     api_key,
                     key1,
                     api_secret
@@ -3058,6 +3060,8 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 license: worldpayraft.license.ok_or_else(err)?,
                 merchant_id: worldpayraft.merchant_id.ok_or_else(err)?,
                 base_url: worldpayraft.base_url,
+                stp_bank_id: worldpayraft.stp_bank_id,
+                stp_terminal_id: worldpayraft.stp_terminal_id,
             }),
             AuthType::JpmorganOrbital(jpmorgan_orbital) => Ok(Self::JpmorganOrbital {
                 username: jpmorgan_orbital.username.ok_or_else(err)?,
@@ -3098,11 +3102,11 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 key1: paynearme.key1.ok_or_else(err)?,
                 base_url: paynearme.base_url,
             }),
-            AuthType::D24(d24) => Ok(Self::D24 {
-                api_key: d24.api_key.ok_or_else(err)?,
-                key1: d24.key1.ok_or_else(err)?,
-                api_secret: d24.api_secret.ok_or_else(err)?,
-                base_url: d24.base_url,
+            AuthType::Eron(eron) => Ok(Self::Eron {
+                api_key: eron.api_key.ok_or_else(err)?,
+                key1: eron.key1.ok_or_else(err)?,
+                api_secret: eron.api_secret.ok_or_else(err)?,
+                base_url: eron.base_url,
             }),
             AuthType::ElavonPg(elavon_pg) => Ok(Self::ElavonPg {
                 api_key: elavon_pg.api_key.ok_or_else(err)?,
@@ -4611,6 +4615,8 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         license: api_key.clone(),
                         merchant_id: key1.clone(),
                         base_url: None,
+                        stp_bank_id: None,
+                        stp_terminal_id: None,
                     }),
                     _ => Err(err().into()),
                 },
@@ -4647,12 +4653,12 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
-                ConnectorEnum::D24 => match auth {
+                ConnectorEnum::Eron => match auth {
                     ConnectorAuthType::SignatureKey {
                         api_key,
                         key1,
                         api_secret,
-                    } => Ok(Self::D24 {
+                    } => Ok(Self::Eron {
                         api_key: api_key.clone(),
                         key1: key1.clone(),
                         api_secret: api_secret.clone(),
@@ -4981,6 +4987,19 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         processing_channel_id: key1.clone(),
                         connector_client_id: None,
                         connector_currency_account_id: None,
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                PayoutConnectorEnum::Eron => match auth {
+                    ConnectorAuthType::SignatureKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                    } => Ok(Self::Eron {
+                        api_key: api_key.clone(),
+                        key1: key1.clone(),
+                        api_secret: api_secret.clone(),
                         base_url: None,
                     }),
                     _ => Err(err().into()),

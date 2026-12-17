@@ -40,6 +40,10 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     submitSelector: "#buttonSubmit",
   },
   exclude: {
+    "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
+      reason:
+        "No sandbox card has been validated for frictionless 3DS on this connector.",
+    },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-declined-card": { reason: "No validated sandbox refusal trigger and processor error code are configured." },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-billing-descriptor": { reason: "No validated billing descriptor mapping is configured for this sandbox." },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-payment-account-reference": { reason: "No validated sandbox card with a Payment Account Reference is configured." },
