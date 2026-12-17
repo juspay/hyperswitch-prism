@@ -5943,6 +5943,45 @@ message GlobalpaymentsRealexConfig {
   optional string base_url = 50;
 }
 
+// TSYS Vital (Global Payments Gen2, EIS 1080) connector configuration.
+message TsysVitalConfig {
+  // 12-digit merchant number.
+  SecretString merchant_number = 1;
+
+  // 24-character GenKey returned by Gen2 terminal authentication.
+  optional SecretString gen_key = 2;
+
+  // Terminal hierarchy. Together with the merchant number these identify the
+  // terminal to the host - TSYS binds one GenKey per BIN/agent/chain/MID/store/term
+  // tuple - so they are credential material.
+  // 6-digit acquirer BIN.
+  optional SecretString bin = 3;
+  // 4-digit store number.
+  optional SecretString store_number = 4;
+  // 4-digit terminal number.
+  optional SecretString terminal_number = 5;
+  // 6-character developer ID, assigned at certification.
+  optional SecretString developer_id = 6;
+  // 4-character version / application ID.
+  optional SecretString application_id = 7;
+  // 4-digit merchant category code.
+  optional string merchant_category_code = 8;
+  // Card acceptor data
+  optional string merchant_name = 9;
+  optional string merchant_city = 10;
+  optional string merchant_state = 11;
+  // Merchant postal code.
+  optional string merchant_zip = 12;
+  // Merchant's country code.
+  optional CountryAlpha2 merchant_country_code = 17;
+  // Merchant industry
+  optional string industry_label = 15;
+  // Requested authorization characteristics indicator.
+  optional string requested_aci = 16;
+
+  optional string base_url = 50;
+}
+
 message TsysTransitConfig {
   SecretString device_id = 1;
   SecretString transaction_key = 2;
@@ -6690,6 +6729,7 @@ message ConnectorSpecificConfig {
     HyperswitchConfig hyperswitch = 132;
     // TSYS_TRANSIT = 127
     TsysTransitConfig tsys_transit = 133;
+    TsysVitalConfig tsys_vital = 174;
     // KOUNT = 128
     KountConfig kount = 134;
     // AFFIRM = 135

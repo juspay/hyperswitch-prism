@@ -769,6 +769,24 @@ pub enum ConnectorSpecificConfig {
         developer_id: Secret<String>,
         base_url: Option<String>,
     },
+    TsysVital {
+        merchant_number: Secret<String>,
+        gen_key: Option<Secret<String>>,
+        bin: Option<Secret<String>>,
+        store_number: Option<Secret<String>>,
+        terminal_number: Option<Secret<String>>,
+        developer_id: Option<Secret<String>>,
+        application_id: Option<Secret<String>>,
+        merchant_category_code: Option<String>,
+        merchant_name: Option<String>,
+        merchant_city: Option<String>,
+        merchant_state: Option<String>,
+        merchant_zip: Option<String>,
+        merchant_country_code: Option<common_enums::CountryAlpha2>,
+        industry_label: Option<String>,
+        requested_aci: Option<String>,
+        base_url: Option<String>,
+    },
     TsysTransit {
         device_id: Secret<String>,
         transaction_key: Secret<String>,
@@ -1256,6 +1274,7 @@ fn connector_patch_key(variant: &str) -> String {
         "AbsaSanlam" => "absa_sanlam",
         "GotymeSanlam" => "gotyme_sanlam",
         "TsysTransit" => "tsys_transit",
+        "TsysVital" => "tsys_vital",
         "PinelabsOnline" => "pinelabs_online",
         "TwocTwopPaco" => "twoc_twop_paco",
         "GlobalpaymentsHeartland" => "globalpayments_heartland",
@@ -1514,6 +1533,7 @@ impl ConnectorSpecificConfig {
                 transaction_key,
                 developer_id
             },
+            TsysVital { merchant_number },
             Wellsfargo {
                 api_key,
                 merchant_account,
@@ -2092,6 +2112,7 @@ impl ConnectorSpecificConfig {
                     transaction_key,
                     developer_id
                 },
+                TsysVital { merchant_number },
                 Wellsfargo {
                     api_key,
                     merchant_account,
@@ -3191,6 +3212,46 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                     base_url: globalpayments_realex.base_url,
                 })
             }
+            AuthType::TsysVital(tsys_vital) => Ok(Self::TsysVital {
+                merchant_number: tsys_vital.merchant_number.ok_or_else(err)?,
+                gen_key: tsys_vital.gen_key,
+                bin: tsys_vital.bin,
+                store_number: tsys_vital.store_number,
+                terminal_number: tsys_vital.terminal_number,
+                developer_id: tsys_vital.developer_id,
+                application_id: tsys_vital.application_id,
+                merchant_category_code: tsys_vital.merchant_category_code,
+                merchant_name: tsys_vital.merchant_name,
+                merchant_city: tsys_vital.merchant_city,
+                merchant_state: tsys_vital.merchant_state,
+                merchant_zip: tsys_vital.merchant_zip,
+                merchant_country_code: tsys_vital
+                    .merchant_country_code
+                    .map(|country| {
+                        let invalid_country = || errors::IntegrationError::InvalidConnectorConfig {
+                            config: "merchant_country_code",
+                            context: errors::IntegrationErrorContext {
+                                suggested_action: Some(
+                                    "Set merchant_country_code to the merchant's location country, \
+                                     e.g. US or CA."
+                                        .to_string(),
+                                ),
+                                ..Default::default()
+                            },
+                        };
+                        let country = grpc_api_types::payments::CountryAlpha2::try_from(country)
+                            .map_err(|_| invalid_country())?;
+                        if country == grpc_api_types::payments::CountryAlpha2::Unspecified {
+                            return Err(invalid_country().into());
+                        }
+                        common_enums::CountryAlpha2::foreign_try_from(country)
+                            .change_context(invalid_country())
+                    })
+                    .transpose()?,
+                industry_label: tsys_vital.industry_label,
+                requested_aci: tsys_vital.requested_aci,
+                base_url: tsys_vital.base_url,
+            }),
             AuthType::TsysTransit(tsys_transit) => Ok(Self::TsysTransit {
                 device_id: tsys_transit.device_id.ok_or_else(err)?,
                 transaction_key: tsys_transit.transaction_key.ok_or_else(err)?,
@@ -4785,6 +4846,30 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         merchant_street_address: None,
                         customer_service_phone_number: None,
                         merchant_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                // Sierra carries no API key; the merchant number is the only
+                // credential, and every other field arrives from the merchant
+                // connector account metadata via the typed config header.
+                ConnectorEnum::TsysVital => match auth {
+                    ConnectorAuthType::HeaderKey { api_key } => Ok(Self::TsysVital {
+                        merchant_number: api_key.clone(),
+                        gen_key: None,
+                        bin: None,
+                        store_number: None,
+                        terminal_number: None,
+                        developer_id: None,
+                        application_id: None,
+                        merchant_category_code: None,
+                        merchant_name: None,
+                        merchant_city: None,
+                        merchant_state: None,
+                        merchant_zip: None,
+                        merchant_country_code: None,
+                        industry_label: None,
+                        requested_aci: None,
+                        base_url: None,
                     }),
                     _ => Err(err().into()),
                 },

@@ -1,0 +1,7 @@
+{
+  "connector": "tsys_vital",
+  "supported_suites": [
+    "PaymentService/Authorize",
+    "PaymentService/Void"
+  ]
+}
