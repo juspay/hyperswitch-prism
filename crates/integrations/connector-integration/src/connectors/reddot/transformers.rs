@@ -446,7 +446,17 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             && request.capture_method != Some(common_enums::CaptureMethod::Manual)
         {
             return Err(IntegrationError::CaptureMethodNotSupported {
-                context: errors::IntegrationErrorContext::default(),
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(
+                        "RedDot supports automatic capture or a single manual capture for non-zero payments"
+                            .to_string(),
+                    ),
+                    suggested_action: Some(
+                        "Use automatic capture for a sale or manual capture for a preauthorization"
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                },
             }
             .into());
         }
@@ -1170,13 +1180,15 @@ fn reconcile_merchant_payment(
     let bad_response = |message: &str| {
         ConnectorError::response_handling_failed_with_context(http_code, Some(message.to_string()))
     };
-    let ResponseId::ConnectorTransactionId(expected_id) = &data.request.connector_transaction_id
-    else {
-        return Err(bad_response("Reddot enquiry requires the original transaction ID").into());
-    };
-    if response.transaction_id.as_ref() != Some(expected_id) {
-        return Err(bad_response("Reddot enquiry returned a different transaction ID").into());
-    }
+    let expected_id = match &data.request.connector_transaction_id {
+        ResponseId::ConnectorTransactionId(id) if response.transaction_id.as_ref() == Some(id) => {
+            Ok(id)
+        }
+        ResponseId::ConnectorTransactionId(_) => {
+            Err(bad_response("Reddot enquiry returned a different transaction ID"))
+        }
+        _ => Err(bad_response("Reddot enquiry requires the original transaction ID")),
+    }?;
 
     let authorized = response
         .authorized_amount
