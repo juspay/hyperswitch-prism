@@ -104,7 +104,7 @@ mod authorize {
         Ok(())
     }
 
-    use super::super::authorize::*;
+    use super::super::*;
     use super::super::common::*;
     use super::{amount, get_field, Currency, TestResult};
     use common_utils::request::Method;
@@ -540,7 +540,7 @@ mod authorize {
 }
 
 mod capture {
-    use super::super::capture::*;
+    use super::super::*;
     use super::super::common::*;
     use super::{amount, Currency, TestResult};
 
@@ -833,7 +833,7 @@ mod common {
 }
 
 mod psync {
-    use super::super::authorize::map_payment_envelope;
+    use super::super::map_payment_envelope;
     use super::super::common::*;
     use super::super::psync::*;
     use super::TestResult;
@@ -1441,7 +1441,7 @@ fn typed_amount_and_currency_preserve_gateway_decimal_strings() -> TestResult {
 
 #[test]
 fn rejected_query_preserves_existing_payment_status() -> TestResult {
-    use super::authorize::map_payment_envelope;
+    use super::map_payment_envelope;
     use super::common::{response_code, PingpongResponseEnvelope};
     use common_enums::AttemptStatus;
     let envelope: PingpongResponseEnvelope = serde_json::from_value(serde_json::json!({
@@ -1571,8 +1571,9 @@ mod api_signatures {
 }
 
 mod response_contract {
+    use super::super::{resolve_attempt_status, map_payment_envelope, CustomerAction, PingpongUnifiedPayBizResponse};
     use super::super::{
-        authorize::*, capture::PingpongCaptureBizResponse, common::*,
+        common::*, PingpongCaptureBizResponse,
         refund::PingpongRefundBizResponse, rsync::map_refund_envelope,
         void::PingpongVoidBizResponse, webhooks::*,
     };

@@ -22,10 +22,10 @@ use domain_types::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    authorize::map_payment_envelope,
     common::{
         serialize_biz_content, PingpongAuthType, PingpongRequestEnvelope, PingpongResponseEnvelope,
     },
+    map_payment_envelope,
 };
 use crate::{connectors::pingpong::PingpongRouterData, types::ResponseRouterData};
 
@@ -39,7 +39,7 @@ pub type PingpongPaymentQueryRequest = PingpongRequestEnvelope;
 /// Wire response body for `POST /v4/payment/query`.
 ///
 /// Outer envelope; `bizContent` inside it is parsed as
-/// [`super::authorize::PingpongUnifiedPayBizResponse`] (the query response is a
+/// [`super::PingpongUnifiedPayBizResponse`] (the query response is a
 /// superset of that shape).
 pub type PingpongPaymentQueryResponse = PingpongResponseEnvelope;
 
