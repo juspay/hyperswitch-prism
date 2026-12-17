@@ -107,8 +107,8 @@ mod authorize {
         Ok(())
     }
 
-    use super::super::*;
     use super::super::common::*;
+    use super::super::*;
     use super::{amount, get_field, Currency, TestResult};
     use common_utils::request::Method;
     use domain_types::payment_method_data::{DefaultPCIHolder, RawCardNumber};
@@ -553,8 +553,8 @@ mod authorize {
 }
 
 mod capture {
-    use super::super::*;
     use super::super::common::*;
+    use super::super::*;
     use super::{amount, Currency, TestResult};
 
     /// The capture body carries the original order reference and the
@@ -847,8 +847,8 @@ mod common {
 }
 
 mod psync {
-    use super::super::map_payment_envelope;
     use super::super::common::*;
+    use super::super::map_payment_envelope;
     use super::super::psync::*;
     use super::TestResult;
     use crate::connectors::pingpong::transformers::FlexibleBizContent;
@@ -1455,8 +1455,8 @@ fn typed_amount_and_currency_preserve_gateway_decimal_strings() -> TestResult {
 
 #[test]
 fn rejected_query_preserves_existing_payment_status() -> TestResult {
-    use super::map_payment_envelope;
     use super::common::{response_code, PingpongResponseEnvelope};
+    use super::map_payment_envelope;
     use common_enums::AttemptStatus;
     let envelope: PingpongResponseEnvelope = serde_json::from_value(serde_json::json!({
         "code": response_code::INTERNAL_ERROR, "description": "Temporary query error"
@@ -1584,11 +1584,12 @@ mod api_signatures {
 }
 
 mod response_contract {
-    use super::super::{resolve_attempt_status, map_payment_envelope, CustomerAction, PingpongUnifiedPayBizResponse};
     use super::super::{
-        common::*, PingpongCaptureBizResponse,
-        refund::PingpongRefundBizResponse, rsync::map_refund_envelope,
-        void::PingpongVoidBizResponse, webhooks::*,
+        common::*, refund::PingpongRefundBizResponse, rsync::map_refund_envelope,
+        void::PingpongVoidBizResponse, webhooks::*, PingpongCaptureBizResponse,
+    };
+    use super::super::{
+        map_payment_envelope, resolve_attempt_status, CustomerAction, PingpongUnifiedPayBizResponse,
     };
     use super::{set_field, TestResult};
     use common_enums::AttemptStatus;
