@@ -97,9 +97,8 @@ fn sync_lookup<'a>(
         return Ok(SyncLookup::Payment(id));
     }
 
-    // A payment-level reference can match an earlier attempt after a retry.
     let reference = &flow.connector_request_reference_id;
-    if reference.trim().is_empty() || reference != &flow.attempt_id {
+    if reference.trim().is_empty() {
         return Err(IntegrationError::MissingConnectorTransactionID {
             context: Default::default(),
         }
