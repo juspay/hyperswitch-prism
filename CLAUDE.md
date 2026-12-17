@@ -3,6 +3,8 @@
 Rust connector-service monorepo. This file is a **router**: it points at the one canonical
 entry point per job and records the repo facts agents get wrong. It does not restate procedures.
 
+@AGENTS.md
+
 ## Routing table — one entry point per job
 
 | Job | Canonical entry point |
