@@ -752,8 +752,8 @@
     },
     "recurring_charge": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: repeat_payment flow for travelhub"
+        "status": "not_supported",
+        "error": "Only card mandates are supported is not supported by travelhub"
       }
     },
     "recurring_revoke": {
