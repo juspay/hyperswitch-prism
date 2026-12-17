@@ -402,11 +402,94 @@ pub struct TravelhubActionRedirect {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TravelhubBrowserData {
+    pub java_enabled: bool,
+    pub java_script_enabled: bool,
+    pub color_depth: u8,
+    pub screen_height: String,
+    pub screen_width: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TravelhubCustomerDevice {
+    pub accept_header: String,
+    pub user_agent: String,
+    pub locale: String,
+    pub ip_address: Secret<String, common_utils::pii::IpAddress>,
+    pub timezone_offset_utc_minutes: i32,
+    pub browser_data: TravelhubBrowserData,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TravelhubCustomer {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub customer_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<TravelhubCustomerDevice>,
+}
+
+fn travelhub_customer_id(
+    customer_id: Option<&common_utils::id_type::CustomerId>,
+) -> Option<String> {
+    customer_id
+        .map(|id| id.get_string_repr().trim())
+        .filter(|id| !id.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn require_travelhub_customer_id(
+    customer_id: Option<&common_utils::id_type::CustomerId>,
+) -> Result<String, error_stack::Report<IntegrationError>> {
+    travelhub_customer_id(customer_id).ok_or_else(|| {
+        error_stack::report!(IntegrationError::MissingRequiredField {
+            field_name: "customer_id",
+            context: IntegrationErrorContext {
+                suggested_action: Some("Provide customer.id in the payment request".to_string()),
+                additional_context: Some(
+                    "TravelHub maps customer.customerId to Worldline's order.customer.merchantCustomerId, which is required for tokenization/UCOF"
+                        .to_string(),
+                ),
+                ..Default::default()
+            },
+        })
+    })
+}
+
+impl TryFrom<domain_types::router_request_types::BrowserInformation> for TravelhubCustomerDevice {
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        info: domain_types::router_request_types::BrowserInformation,
+    ) -> Result<Self, Self::Error> {
+        Ok(Self {
+            accept_header: info.get_accept_header()?,
+            user_agent: info.get_user_agent()?,
+            locale: info.get_language()?,
+            ip_address: info.get_ip_address()?,
+            timezone_offset_utc_minutes: info.get_time_zone()?,
+            browser_data: TravelhubBrowserData {
+                java_enabled: info.get_java_enabled()?,
+                java_script_enabled: info.get_java_script_enabled()?,
+                color_depth: info.get_color_depth()?,
+                screen_height: info.get_screen_height()?.to_string(),
+                screen_width: info.get_screen_width()?.to_string(),
+            },
+        })
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TravelhubPaymentsRequest<T: PaymentMethodDataTypes> {
     pub merchant_id: String,
     pub order_id: String,
     pub amount: MinorUnit,
     pub currency: Currency,
+    pub sales_channel: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country_code: Option<common_enums::CountryAlpha2>,
     pub capture: bool,
     pub payment: TravelhubPayment<T>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -417,6 +500,8 @@ pub struct TravelhubPaymentsRequest<T: PaymentMethodDataTypes> {
     pub unscheduled_card_on_file_sequence_indicator: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action_redirect: Option<Vec<TravelhubActionRedirect>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub customer: Option<TravelhubCustomer>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub travel: Option<TravelhubTravel>,
 }
@@ -577,6 +662,7 @@ impl<T: PaymentMethodDataTypes>
         let is_auto_capture = item.request.money.amount() != MinorUnit::zero()
             && !crate::utils::is_manual_capture(item.request.capture_method);
         let billing_address = build_travelhub_billing_address(item);
+        let country_code = billing_address.as_ref().and_then(|address| address.country);
 
         let payment = match payment_method_data {
             PaymentMethodData::Card(card_data) => {
@@ -663,11 +749,27 @@ impl<T: PaymentMethodDataTypes>
             }
         };
 
-        let action_redirect = if payment
+        let customer_id = if tokenize {
+            Some(require_travelhub_customer_id(
+                item.request.customer_id.as_ref(),
+            )?)
+        } else {
+            travelhub_customer_id(item.request.customer_id.as_ref())
+        };
+        let managed_authentication = payment
             .payment_card
             .as_ref()
-            .is_some_and(|card| card.authentication == Some(true))
-        {
+            .is_some_and(|card| card.authentication == Some(true));
+        let device = managed_authentication
+            .then(|| item.request.get_browser_info())
+            .transpose()?
+            .map(TravelhubCustomerDevice::try_from)
+            .transpose()?;
+        let customer = (customer_id.is_some() || device.is_some()).then_some(TravelhubCustomer {
+            customer_id,
+            device,
+        });
+        let action_redirect = if managed_authentication {
             let return_url = item
                 .request
                 .router_return_url
@@ -703,12 +805,15 @@ impl<T: PaymentMethodDataTypes>
             )?,
             amount: item.request.money.amount(),
             currency: item.request.currency,
+            sales_channel: "WEB",
+            country_code,
             capture: is_auto_capture,
             tokenize: tokenize.then_some(true),
             unscheduled_card_on_file_requestor: tokenize.then_some("cardholderInitiated"),
             unscheduled_card_on_file_sequence_indicator: tokenize.then_some("first"),
             travel: build_travel_data(item.request.domain_data.as_ref()),
             action_redirect,
+            customer,
             payment,
         })
     }
@@ -1753,9 +1858,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 fn validate_mit_category(
     category: Option<&common_enums::MitCategory>,
 ) -> Result<(), error_stack::Report<IntegrationError>> {
+    // Euler uses `Recurring` for this integration's unscheduled MIT requests.
     if matches!(
         category,
         None | Some(common_enums::MitCategory::Unscheduled)
+            | Some(common_enums::MitCategory::Recurring)
     ) {
         Ok(())
     } else {
@@ -1793,9 +1900,11 @@ pub struct TravelhubRepeatPaymentRequest {
     pub amount: MinorUnit,
     pub currency: Currency,
     pub capture: bool,
+    pub sales_channel: &'static str,
     pub country_code: common_enums::CountryAlpha2,
     pub token: Secret<String>,
     pub scheme_transaction_id: String,
+    pub customer: TravelhubCustomer,
     pub unscheduled_card_on_file_requestor: &'static str,
     pub unscheduled_card_on_file_sequence_indicator: &'static str,
 }
@@ -1851,6 +1960,8 @@ impl<T: PaymentMethodDataTypes>
                 field_name: "network_transaction_id",
                 context: Default::default(),
             })?;
+        let customer_id =
+            require_travelhub_customer_id(item.resource_common_data.customer_id.as_ref())?;
         let auth = TravelhubAuthType::try_from(&item.connector_config)?;
         Ok(Self {
             merchant_id: auth.get_merchant_id(),
@@ -1861,9 +1972,14 @@ impl<T: PaymentMethodDataTypes>
             currency: item.request.currency,
             capture: item.request.money.amount() != MinorUnit::zero()
                 && !crate::utils::is_manual_capture(item.request.capture_method),
+            sales_channel: "WEB",
             country_code: item.resource_common_data.get_billing_country()?,
             token: Secret::new(token),
             scheme_transaction_id,
+            customer: TravelhubCustomer {
+                customer_id: Some(customer_id),
+                device: None,
+            },
             unscheduled_card_on_file_requestor: "merchantInitiated",
             unscheduled_card_on_file_sequence_indicator: "subsequent",
         })
