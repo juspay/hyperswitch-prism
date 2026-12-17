@@ -111,6 +111,7 @@ pub enum WorldpayraftAuthorizationType {
 pub struct WorldpayraftAuthType {
     pub license: Secret<String>,
     pub merchant_id: Secret<String>,
+    pub stp_data: WorldpayraftStpData,
 }
 
 impl TryFrom<&ConnectorSpecificConfig> for WorldpayraftAuthType {
@@ -121,11 +122,21 @@ impl TryFrom<&ConnectorSpecificConfig> for WorldpayraftAuthType {
             ConnectorSpecificConfig::Worldpayraft {
                 license,
                 merchant_id,
+                stp_bank_id,
+                stp_terminal_id,
                 ..
-            } => Ok(Self {
-                license: license.to_owned(),
-                merchant_id: merchant_id.to_owned(),
-            }),
+            } => {
+                let stp_bank_id = stp_bank_id.as_ref().ok_or_else(missing_field_err("stp_bank_id"))?;
+                let stp_terminal_id = stp_terminal_id.as_ref().ok_or_else(missing_field_err("stp_terminal_id"))?;
+                Ok(Self {
+                    license: license.to_owned(),
+                    merchant_id: merchant_id.to_owned(),
+                    stp_data: WorldpayraftStpData {
+                        stp_bank_id: stp_bank_id.clone(),
+                        stp_terminal_id: stp_terminal_id.clone(),
+                    },
+                })
+            },
             _ => Err(error_stack::report!(
                 errors::IntegrationError::FailedToObtainAuthType {
                     context: errors::IntegrationErrorContext {
@@ -138,6 +149,14 @@ impl TryFrom<&ConnectorSpecificConfig> for WorldpayraftAuthType {
             )),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WorldpayraftStpData {
+    #[serde(rename = "STPBankId")]
+    pub stp_bank_id: Secret<String>,
+    #[serde(rename = "STPTerminalId")]
+    pub stp_terminal_id: Secret<String>,
 }
 
 // =============================================================================
@@ -1099,6 +1118,8 @@ pub struct WorldpayraftCardAuthInner<T: PaymentMethodDataTypes> {
     #[serde(rename = "APITransactionID")]
     pub api_transaction_id: String,
     pub local_date_time: String,
+    #[serde(rename = "STPData")]
+    pub stp_data: WorldpayraftStpData,
 }
 
 #[derive(Debug, Serialize)]
@@ -1524,6 +1545,8 @@ pub struct WorldpayraftRefundInner {
     #[serde(rename = "APITransactionID")]
     pub api_transaction_id: String,
     pub local_date_time: String,
+    #[serde(rename = "STPData")]
+    pub stp_data: WorldpayraftStpData,
 }
 
 /// Outer wrapper for refund requests.

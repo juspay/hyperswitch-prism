@@ -250,7 +250,10 @@ macros::macro_connector_implementation!(
             let trace_id = if let Some(reference) = req.request.connector_payout_id.clone() {
                 reference
             } else {
-                let reference = req.resource_common_data.connector_request_reference_id.clone();
+                let reference = crate::utils::get_payout_reference_id(
+                    req.request.merchant_payout_id.as_deref(),
+                    &req.resource_common_data.connector_request_reference_id,
+                ).to_owned();
                 if reference.is_empty() {
                     return Err(IntegrationError::MissingRequiredField {
                         field_name: "connector_payout_id",

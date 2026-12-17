@@ -23,7 +23,6 @@ use domain_types::{
     router_response_types::RedirectForm,
     utils,
 };
-use error_stack::ResultExt;
 use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
@@ -51,10 +50,14 @@ pub use rsync::*;
 ///   `BANK_TRANSFER` **and** that need no `reported_info` —
 ///   `PaymentMethodData::BankTransfer(LocalBankTransfer { .. })`. Tech spec
 ///   §"Per-country bank payment-method codes": only `BANK_TRANSFER`-typed
-///   methods are candidates for `LocalBankTransfer`; `BANK_DEPOSIT` methods and
-///   the bank methods that require `reported_info` (BR `BB`, `B`) are excluded
+///   methods are candidates for `LocalBankTransfer`; other `BANK_DEPOSIT` methods
+///   and the bank methods that require `reported_info` (BR `BB`, `B`) are excluded
 ///   because no UCS field carries the customer's bank account (UNDECIDED #3,
-///   option a). Chile has no `BANK_TRANSFER`-typed method at all.
+///   option a).
+/// * Chile's "All Banks" bank transfer (`TR`) —
+///   `PaymentMethodData::BankTransfer(LocalBankTransfer { .. })` with a Chilean
+///   billing address. Eron types it `BANK_DEPOSIT`, but it is a redirect that
+///   needs no `reported_info`: the customer picks their bank on Eron's page.
 ///
 /// The wire code is declared once per variant with `#[strum(serialize = ..)]`:
 /// [`EronPaymentMethod::code`] and `Serialize` both read it, so WebPay still
@@ -65,6 +68,9 @@ pub enum EronPaymentMethod {
     /// Chile, card redirect.
     #[strum(serialize = "WP")]
     Webpay,
+    /// All Banks, Chile, BANK_DEPOSIT (redirect).
+    #[strum(serialize = "TR")]
+    ChileBankTransfer,
     /// SPEI, Mexico, Bank Transfer.
     #[strum(serialize = "SE")]
     Spei,
@@ -108,6 +114,7 @@ impl EronPaymentMethod {
     fn name(self) -> &'static str {
         match self {
             Self::Webpay => "WebPay",
+            Self::ChileBankTransfer => "Chile bank transfer",
             Self::Spei => "SPEI",
             Self::Codi => "CoDi",
             Self::Banamex => "Banamex",
@@ -124,7 +131,7 @@ impl EronPaymentMethod {
     /// The single country each emitted method is offered in.
     fn country(self) -> CountryAlpha2 {
         match self {
-            Self::Webpay => CountryAlpha2::CL,
+            Self::Webpay | Self::ChileBankTransfer => CountryAlpha2::CL,
             Self::Spei
             | Self::Codi
             | Self::Banamex
@@ -139,7 +146,7 @@ impl EronPaymentMethod {
     /// its local currency or USD (CL: CLP/USD, MX: MXN/USD, BR: BRL/USD).
     fn local_currency(self) -> Currency {
         match self {
-            Self::Webpay => Currency::CLP,
+            Self::Webpay | Self::ChileBankTransfer => Currency::CLP,
             Self::Spei
             | Self::Codi
             | Self::Banamex
@@ -156,12 +163,13 @@ impl EronPaymentMethod {
         matches!(self, Self::Itau)
     }
 
-    /// WebPay is a mandatory redirect, so its three return URLs are required.
+    /// WebPay and Chile's `TR` are mandatory redirects, so their three return
+    /// URLs are required.
     /// Bank transfers can be completed from the instructions alone (Embedded
     /// Checkout), so the URLs are sent only when present (UNDECIDED #6, option b).
     fn requires_return_url(self) -> bool {
         match self {
-            Self::Webpay => true,
+            Self::Webpay | Self::ChileBankTransfer => true,
             Self::Spei
             | Self::Codi
             | Self::Banamex
@@ -180,9 +188,8 @@ impl EronPaymentMethod {
     ///
     /// `LocalBankTransfer.bank_code`, when present, is read as the Eron
     /// method code and validated against the closed per-country allow-list.
-    /// When absent, the country's default is used: SPEI (`SE`) for Mexico and
-    /// Pix (`IX`) for Brazil — the methods of the spec's own bank-transfer
-    /// request/response examples. Anything else fails locally rather than as an
+    /// When absent, the country's default is used: All Banks (`TR`) for Chile,
+    /// SPEI (`SE`) for Mexico and Pix (`IX`) for Brazil. Anything else fails locally rather than as an
     /// opaque `401 PAYMENT_METHOD_NOT_FOUND` from Eron.
     fn from_local_bank_transfer(
         bank_code: Option<&str>,
@@ -192,6 +199,7 @@ impl EronPaymentMethod {
 
         let Some(code) = requested else {
             return match country {
+                CountryAlpha2::CL => Ok(Self::ChileBankTransfer),
                 CountryAlpha2::MX => Ok(Self::Spei),
                 CountryAlpha2::BR => Ok(Self::Pix),
                 // `NotSupported` renders as "{message} is not supported by {connector}",
@@ -200,7 +208,7 @@ impl EronPaymentMethod {
                 _ => Err(error_stack::report!(IntegrationError::NotSupported {
                     message: format!(
                         "LocalBankTransfer in billing country {country} (Eron bank \
-                         transfer is offered in MX and BR only)"
+                         transfer is offered in CL, MX and BR only)"
                     ),
                     connector: "eron",
                     context: IntegrationErrorContext::default(),
@@ -209,6 +217,7 @@ impl EronPaymentMethod {
         };
 
         match (country, code.to_ascii_uppercase().as_str()) {
+            (CountryAlpha2::CL, "TR") => Ok(Self::ChileBankTransfer),
             (CountryAlpha2::MX, "SE") => Ok(Self::Spei),
             (CountryAlpha2::MX, "COD") => Ok(Self::Codi),
             (CountryAlpha2::MX, "BM") => Ok(Self::Banamex),
@@ -222,14 +231,14 @@ impl EronPaymentMethod {
             _ => Err(error_stack::report!(IntegrationError::NotSupported {
                 message: format!(
                     "LocalBankTransfer bank_code {code:?} in billing country {country} \
-                     (accepted codes: MX SE, COD, BM, STS, AF, BQL; BR IX, I, NU, ME)"
+                     (accepted codes: CL TR; MX SE, COD, BM, STS, AF, BQL; BR IX, I, NU, ME)"
                 ),
                 connector: "eron",
                 context: IntegrationErrorContext {
                     suggested_action: Some(
                         "Send one of the accepted Eron bank-transfer codes for the \
-                         billing country, or omit bank_code to use SPEI (MX) or Pix (BR). \
-                         BANK_DEPOSIT methods and methods that require reported_info (such \
+                         billing country, or omit bank_code to use TR (CL), SPEI (MX) or Pix (BR). \
+                         Other BANK_DEPOSIT methods and methods that require reported_info (such \
                          as BB or B) cannot be requested through LocalBankTransfer."
                             .to_string(),
                     ),
@@ -749,7 +758,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         // --- Guard 2: billing country ----------------------------------------
         // Every emitted method is offered in exactly one country: WebPay in
-        // Chile, the bank-transfer codes in Mexico or Brazil.
+        // Chile, the bank-transfer codes in Chile, Mexico or Brazil.
         let billing = router_data.resource_common_data.get_billing_address()?;
         let country = *billing.get_country()?;
         let method_country = payment_method.country();
@@ -830,9 +839,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // return, and HS would never receive the redirect-sync that starts
         // PSync. Failing locally is the only honest outcome.
         //
-        // Bank transfer: sent when present. The customer can pay from the
-        // `payment_info` instructions alone (Embedded Checkout), so a missing
-        // return URL is not a reason to refuse the deposit.
+        // Bank transfer: sent when present. The customer pays from the
+        // instructions on Eron's page, so a missing return URL is not a reason
+        // to refuse the deposit.
         let return_url = if payment_method.requires_return_url() {
             Some(request.get_router_return_url()?)
         } else {
@@ -931,7 +940,6 @@ pub struct EronPaymentsResponse {
 ///   and name) and `reference` is typed string but emitted as an integer, so
 ///   both are kept as raw JSON. They are `Secret`: the payer's CPF and name and
 ///   the CLABE must not reach the logs or the masked typed connector response.
-///   Serializing them into `connector_metadata` still writes the plain JSON.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EronPaymentInfo {
     #[serde(rename = "type")]
@@ -957,17 +965,6 @@ pub enum EronPaymentInfoType {
     BankTransfer,
     #[serde(other)]
     Unknown,
-}
-
-/// Serialized into `connector_metadata` (gRPC `connector_feature_data`) when a
-/// ONE_SHOT deposit carries `payment_info`, so the caller can render the
-/// bank-transfer instructions itself — Eron's recommended "Embedded
-/// Checkout" — instead of, or as well as, redirecting to `redirect_url`.
-#[derive(Debug, Serialize)]
-pub struct EronDepositInstructionsMetadata<'a> {
-    pub checkout_type: Option<EronCheckoutType>,
-    pub iframe: Option<bool>,
-    pub payment_info: &'a EronPaymentInfo,
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
@@ -996,26 +993,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             None => (AttemptStatus::Pending, None),
         };
 
-        // ONE_SHOT bank-transfer deposits carry the instructions (CLABE,
-        // beneficiary, Pix QR code, exact amount, expiry) in `payment_info`.
-        // They are surfaced as connector metadata; responses without
-        // `payment_info` (HOSTED, WebPay) keep `connector_metadata: None`.
-        let connector_metadata = response
-            .payment_info
-            .as_ref()
-            .map(|payment_info| {
-                serde_json::to_value(EronDepositInstructionsMetadata {
-                    checkout_type: response.checkout_type,
-                    iframe: response.iframe,
-                    payment_info,
-                })
-                .change_context(crate::utils::response_handling_fail(
-                    item.http_code,
-                    "eron: failed to serialize the deposit payment_info into connector_metadata",
-                ))
-            })
-            .transpose()?;
-
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
@@ -1025,7 +1002,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 resource_id: ResponseId::ConnectorTransactionId(deposit_id),
                 redirection_data: redirection_data.map(Box::new),
                 mandate_reference: None,
-                connector_metadata,
+                // `payment_info` (CLABE, Pix QR code, expiry) is not in a shape the
+                // caller's next-action readers accept, and the customer already gets
+                // those instructions on Eron's `redirect_url` page.
+                connector_metadata: None,
                 network_txn_id: None,
                 network_txn_link_id: None,
                 connector_response_reference_id: response.merchant_invoice_id.clone(),

@@ -29,6 +29,7 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde_json::Value;
 use std::{collections::HashMap, str::FromStr};
 pub use xml_utils::preprocess_xml_response_bytes;
+pub mod validation;
 
 type Error = Report<IntegrationError>;
 use common_enums::enums;
@@ -1003,4 +1004,13 @@ static CURRENCY_BY_ISO_4217_NUMERIC: std::sync::LazyLock<
 /// The currency for an ISO 4217 numeric code such as `946`; `None` when the code is unknown.
 pub fn currency_from_iso_4217_numeric(code: &str) -> Option<common_enums::Currency> {
     CURRENCY_BY_ISO_4217_NUMERIC.get(code).copied()
+}
+
+/// Prefer the merchant payout ID for connectors whose provider reference identifies
+/// the payout. Use the request reference only when the payout ID is absent.
+pub fn get_payout_reference_id<'a>(
+    merchant_payout_id: Option<&'a str>,
+    connector_request_reference_id: &'a str,
+) -> &'a str {
+    merchant_payout_id.unwrap_or(connector_request_reference_id)
 }
