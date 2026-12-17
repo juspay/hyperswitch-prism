@@ -5,10 +5,14 @@ use domain_types::{
         PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsResponseData, ResponseId,
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
-    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes},
+    payment_method_data::{
+        ApplePayPaymentData, GpayTokenizationData, PaymentMethodData, PaymentMethodDataTypes,
+        WalletData,
+    },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
 };
+use base64::Engine;
 use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
@@ -219,6 +223,8 @@ pub struct TsysVitalAuthorizeRequest {
     pub merchant_state: String,
     // group 3 addenda
     pub verification_code: Option<Secret<String>>,
+    /// G3v017. The wallet's online payment cryptogram, absent on a plain card.
+    pub online_payment_cryptogram: Option<Secret<String>>,
     pub moto_ecommerce_indicator: String,
     pub developer_id: Secret<String>,
     pub application_id: Secret<String>,
@@ -308,6 +314,16 @@ impl TsysVitalAuthorizeRequest {
         open_group(&mut body, b"014");
         body.extend_from_slice(self.moto_ecommerce_indicator.as_bytes());
 
+        // G3v017 usage 2: the wallet cryptogram in the CAVV field. Table 5.29
+        // makes the CAVV mandatory at 40 characters and the preceding XID
+        // optional ("0, 40"), and the two are adjacent with no separator — so a
+        // single cryptogram goes in the CAVV slot and the XID is omitted, giving
+        // 40 characters after the version number.
+        if let Some(cryptogram) = &self.online_payment_cryptogram {
+            open_group(&mut body, b"017");
+            body.extend_from_slice(pad(cryptogram.peek(), 40).as_bytes());
+        }
+
         // G3v020: developer ID + version ID, then an empty Gateway ID field
         open_group(&mut body, b"020");
         body.extend_from_slice(pad(self.developer_id.peek(), 6).as_bytes());
@@ -340,6 +356,239 @@ fn numeric_country_code(
     country
         .map(|country| format!("{:03}", common_enums::CountryAlpha2::to_numeric(country)))
         .ok_or_else(|| missing("merchant_country_code"))
+}
+
+const MOTO_NOT_AUTHENTICATED: &str = "7";
+
+/// The card data a Sierra authorization needs, however it arrived — a plain card
+/// or a decrypted wallet token.
+///
+/// A wallet pays with a DPAN: a device-specific surrogate for the funding PAN
+/// that goes in the Customer Data Field exactly where a PAN would (EIS 1080
+/// p88 — "the Token will be contained in the Customer Data Field just as a PAN
+/// would be"). What differs is the authentication: the wallet supplies a
+/// cryptogram the issuer validates, carried in G3v017.
+struct TsysVitalCardSource {
+    pan: Secret<String>,
+    /// MMYY, as the Customer Data Field wants it.
+    expiry_mmyy: Secret<String>,
+    /// CVV2, G3v007. Never present on a wallet — the cryptogram replaces it.
+    verification_code: Option<Secret<String>>,
+    /// G3v017. The wallet's online payment cryptogram.
+    online_payment_cryptogram: Option<Secret<String>>,
+    /// G3v014, derived from the wallet's ECI and card network.
+    moto_ecommerce_indicator: String,
+}
+
+/// EIS 1080 §6.158 Table 6.57, bytes of G3v014.
+///
+/// The wallet hands us an ECI the token requestor generated, and the spec
+/// requires it be submitted unchanged in meaning — but the networks number it
+/// differently, so it needs translating rather than copying:
+///
+/// ```text
+/// Visa        05 authenticated   06 attempted   07 not authenticated
+/// Mastercard  02 authenticated   01 attempted   00 not authenticated
+///              ↓                  ↓              ↓
+/// G3v014       5                  6              7
+/// ```
+///
+/// §6.158 warns that "if this field contains a value other than 5, 6, or 7, the
+/// transaction will not qualify for CAVV processing for electronic commerce", so
+/// anything unrecognised falls to `7` — valid, CAVV-eligible, and declaring no
+/// authentication, which is the safe thing to claim when we cannot tell.
+/// The cryptogram is what the ECI is a claim *about*, so the two are decided
+/// together: a wallet that supplied no cryptogram is a PAN_ONLY token however it
+/// labelled itself, and must not claim authentication it cannot evidence.
+fn moto_indicator_from_eci(eci: Option<&str>, network: &str, has_cryptogram: bool) -> String {
+    if !has_cryptogram {
+        return MOTO_NOT_AUTHENTICATED.to_string();
+    }
+    let Some(eci) = eci.map(str::trim).filter(|e| !e.is_empty()) else {
+        return MOTO_NOT_AUTHENTICATED.to_string();
+    };
+    let mastercard = network.eq_ignore_ascii_case("mastercard")
+        || network.eq_ignore_ascii_case("master")
+        || network.eq_ignore_ascii_case("mc");
+
+    let indicator = if mastercard {
+        match eci.trim_start_matches('0') {
+            "2" => "5",
+            "1" => "6",
+            // "00" trims to empty
+            "" => "7",
+            _ => MOTO_NOT_AUTHENTICATED,
+        }
+    } else {
+        // Visa, Amex, Discover all use the 05/06/07 series.
+        match eci.trim_start_matches('0') {
+            "5" => "5",
+            "6" => "6",
+            "7" => "7",
+            _ => MOTO_NOT_AUTHENTICATED,
+        }
+    };
+    indicator.to_string()
+}
+
+/// Sierra wants MMYY. Wallets give the month and year separately, and the year
+/// may be two or four digits depending on the wallet and network.
+fn wallet_expiry_mmyy(month: &str, year: &str) -> Secret<String> {
+    let mm = format!("{:0>2}", month.trim());
+    let yy: String = year
+        .trim()
+        .chars()
+        .rev()
+        .take(2)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    Secret::new(format!("{mm}{yy}"))
+}
+
+fn wallet_not_decrypted(wallet: &'static str) -> error_stack::Report<IntegrationError> {
+    error_stack::report!(IntegrationError::NotImplemented(
+        format!("TSYS Vital needs decrypted {wallet} payment data"),
+        IntegrationErrorContext {
+            suggested_action: Some(
+                "Decrypt the wallet token before the payment reaches the connector".to_string(),
+            ),
+            doc_url: None,
+            additional_context: Some(
+                "Sierra carries the DPAN in the Customer Data Field; it cannot forward an \
+                 encrypted wallet payload"
+                    .to_string(),
+            ),
+        },
+    ))
+}
+
+impl TsysVitalCardSource {
+    fn from_payment_method<
+        T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
+    >(
+        payment_method: &PaymentMethodData<T>,
+    ) -> Result<Self, error_stack::Report<IntegrationError>> {
+        match payment_method {
+            PaymentMethodData::Card(card) => Ok(Self {
+                pan: Secret::new(card.card_number.peek().to_string()),
+                expiry_mmyy: card
+                    .get_card_expiry_month_year_2_digit_with_delimiter(String::new())?,
+                verification_code: Some(card.card_cvc.clone()),
+                online_payment_cryptogram: None,
+                // A keyed card carries no authentication of its own.
+                moto_ecommerce_indicator: MOTO_NOT_AUTHENTICATED.to_string(),
+            }),
+
+            PaymentMethodData::Wallet(WalletData::ApplePay(apple_pay)) => {
+                match &apple_pay.payment_data {
+                    ApplePayPaymentData::Decrypted(data) => Ok(Self {
+                        pan: Secret::new(
+                            data.application_primary_account_number.peek().to_string(),
+                        ),
+                        expiry_mmyy: wallet_expiry_mmyy(
+                            data.application_expiration_month.peek(),
+                            data.application_expiration_year.peek(),
+                        ),
+                        // The cryptogram authenticates the transaction; there is
+                        // no CVV2 behind a device token.
+                        verification_code: None,
+                        online_payment_cryptogram: Some(
+                            data.payment_data.online_payment_cryptogram.clone(),
+                        )
+                        .filter(|c| !c.peek().trim().is_empty())
+                        .map(|c| cryptogram_as_hex(&c))
+                        .transpose()?,
+                        moto_ecommerce_indicator: moto_indicator_from_eci(
+                            data.payment_data.eci_indicator.as_deref(),
+                            &apple_pay.payment_method.network,
+                            !data
+                                .payment_data
+                                .online_payment_cryptogram
+                                .peek()
+                                .trim()
+                                .is_empty(),
+                        ),
+                    }),
+                    ApplePayPaymentData::Encrypted(_) => Err(wallet_not_decrypted("Apple Pay")),
+                }
+            }
+
+            PaymentMethodData::Wallet(WalletData::GooglePay(google_pay)) => {
+                match &google_pay.tokenization_data {
+                    // A PAN_ONLY token resolves to a funding PAN with no
+                    // cryptogram; the absent cryptogram and absent ECI then fall
+                    // through to indicator 7, which is the correct claim.
+                    GpayTokenizationData::Decrypted(data) => Ok(Self {
+                        pan: Secret::new(
+                            data.application_primary_account_number.peek().to_string(),
+                        ),
+                        expiry_mmyy: wallet_expiry_mmyy(
+                            data.card_exp_month.peek(),
+                            data.card_exp_year.peek(),
+                        ),
+                        verification_code: None,
+                        online_payment_cryptogram: data
+                            .cryptogram
+                            .clone()
+                            .filter(|c| !c.peek().trim().is_empty())
+                            .map(|c| cryptogram_as_hex(&c))
+                            .transpose()?,
+                        moto_ecommerce_indicator: moto_indicator_from_eci(
+                            data.eci_indicator.as_deref(),
+                            &google_pay.info.card_network,
+                            data.cryptogram
+                                .as_ref()
+                                .is_some_and(|c| !c.peek().trim().is_empty()),
+                        ),
+                    }),
+                    GpayTokenizationData::Encrypted(_) => Err(wallet_not_decrypted("Google Pay")),
+                }
+            }
+
+            _ => Err(error_stack::report!(IntegrationError::NotImplemented(
+                "TSYS Vital supports cards, Apple Pay and Google Pay".to_string(),
+                IntegrationErrorContext::default(),
+            ))),
+        }
+    }
+}
+
+/// G3v017 carries the cryptogram as 40 hexadecimal characters.
+///
+/// Both wallets deliver it base64-encoded over 20 raw bytes, and 20 bytes is
+/// exactly 40 hex characters — the field is sized for it. The host rejects the
+/// base64 form outright: we probed it and got `19 RE ENTER`, where the same
+/// cryptogram hex-encoded returned `00`. A cryptogram that is already 40 hex
+/// characters is passed through, since some callers decode it themselves.
+fn cryptogram_as_hex(
+    cryptogram: &Secret<String>,
+) -> Result<Secret<String>, error_stack::Report<IntegrationError>> {
+    let raw = cryptogram.peek().trim();
+
+    if raw.len() == 40 && raw.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Ok(Secret::new(raw.to_ascii_uppercase()));
+    }
+
+    base64::engine::general_purpose::STANDARD
+        .decode(raw)
+        .map(|bytes| Secret::new(hex::encode_upper(bytes)))
+        .change_context(IntegrationError::InvalidDataFormat {
+            field_name: "online_payment_cryptogram",
+            context: IntegrationErrorContext {
+                suggested_action: Some(
+                    "Supply the wallet cryptogram as base64, or as 40 hexadecimal characters"
+                        .to_string(),
+                ),
+                doc_url: None,
+                additional_context: Some(
+                    "EIS 1080 G3v017 carries the cryptogram as 40 hex characters; the host \
+                     rejects any other encoding with 19"
+                        .to_string(),
+                ),
+            },
+        })
 }
 
 fn industry_code_from_label(label: Option<&str>) -> &'static str {
@@ -455,15 +704,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             )));
         }
 
-        let card = match &router_data.request.payment_method_data {
-            PaymentMethodData::Card(card) => card,
-            _ => {
-                return Err(error_stack::report!(IntegrationError::NotImplemented(
-                    "TSYS Vital supports card payments only".to_string(),
-                    IntegrationErrorContext::default(),
-                )))
-            }
-        };
+        let source =
+            TsysVitalCardSource::from_payment_method(&router_data.request.payment_method_data)?;
 
         let amount = item
             .connector
@@ -524,16 +766,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             cardholder_id_code: "N".to_string(),
             // @ = terminal has no card-reading capability.
             account_data_source: "@".to_string(),
-            card_number: Secret::new(card.card_number.peek().to_string()),
-            expiry_mmyy: card.get_card_expiry_month_year_2_digit_with_delimiter(String::new())?,
+            card_number: source.pan,
+            expiry_mmyy: source.expiry_mmyy,
             address_verification_data: avs,
             transaction_amount: amount.to_string(),
             merchant_name: auth.merchant_name,
             merchant_city: auth.merchant_city,
             merchant_state: auth.merchant_state,
-            verification_code: Some(card.card_cvc.clone()),
-            // 7 = non-authenticated security transaction, i.e. plain e-commerce.
-            moto_ecommerce_indicator: "7".to_string(),
+            verification_code: source.verification_code,
+            online_payment_cryptogram: source.online_payment_cryptogram,
+            // G3v014, §6.158: 5 fully authenticated, 6 attempted, 7 not
+            // authenticated. A wallet cryptogram makes this 5.
+            moto_ecommerce_indicator: source.moto_ecommerce_indicator,
             developer_id: auth.developer_id,
             application_id: auth.application_id,
             gen_key: auth.gen_key,
@@ -1044,35 +1288,30 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             router_data.request.connector_feature_data.as_ref(),
         )?;
 
-        // A Sierra reversal repeats the account number and expiry; there is no
-        // token or handle that stands in for them.
-        let card = match router_data.request.payment_method_data.as_ref() {
-            Some(PaymentMethodData::Card(card)) => card,
-            Some(_) => {
-                return Err(error_stack::report!(IntegrationError::NotImplemented(
-                    "TSYS Vital supports card payments only".to_string(),
-                    IntegrationErrorContext::default(),
-                )))
-            }
-            None => {
-                return Err(error_stack::report!(
-                    IntegrationError::MissingRequiredField {
-                        field_name: "payment_method_data",
-                        context: IntegrationErrorContext {
-                            suggested_action: Some(
-                                "Send the original payment method on the void request".to_string(),
-                            ),
-                            doc_url: None,
-                            additional_context: Some(
-                                "EIS 1080 Table 8.10 requires the account number and expiry in \
-                                 the Customer Data Field of a reversal"
-                                    .to_string(),
-                            ),
-                        },
-                    }
-                ))
-            }
-        };
+        // A Sierra reversal repeats the account number and expiry — for a wallet
+        // that is the DPAN, the same value the sale carried. There is no token or
+        // handle that stands in for them.
+        let source = router_data
+            .request
+            .payment_method_data
+            .as_ref()
+            .ok_or_else(|| {
+                error_stack::report!(IntegrationError::MissingRequiredField {
+                    field_name: "payment_method_data",
+                    context: IntegrationErrorContext {
+                        suggested_action: Some(
+                            "Send the original payment method on the void request".to_string(),
+                        ),
+                        doc_url: None,
+                        additional_context: Some(
+                            "EIS 1080 Table 8.10 requires the account number and expiry in the \
+                             Customer Data Field of a reversal"
+                                .to_string(),
+                        ),
+                    },
+                })
+            })
+            .and_then(TsysVitalCardSource::from_payment_method)?;
 
         // §6.231: the amount field of a reversal carries the TOTAL authorized,
         // not the amount being released.
@@ -1132,8 +1371,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             merchant_category_code: auth.merchant_category_code,
             returned_aci: original.returned_aci.clone().unwrap_or_default(),
             transaction_sequence_number,
-            card_number: Secret::new(card.card_number.peek().to_string()),
-            expiry_mmyy: card.get_card_expiry_month_year_2_digit_with_delimiter(String::new())?,
+            card_number: source.pan,
+            expiry_mmyy: source.expiry_mmyy,
             total_authorized_amount: total_authorized_amount.to_string(),
             settlement_amount: None,
             merchant_name: auth.merchant_name,
