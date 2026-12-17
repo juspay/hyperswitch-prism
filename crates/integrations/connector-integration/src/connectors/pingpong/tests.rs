@@ -80,7 +80,10 @@ mod authorize {
         use domain_types::errors::IntegrationError;
 
         assert_eq!(wallet_capture_delay_hours(None)?, 0);
-        assert_eq!(wallet_capture_delay_hours(Some(CaptureMethod::Automatic))?, 0);
+        assert_eq!(
+            wallet_capture_delay_hours(Some(CaptureMethod::Automatic))?,
+            0
+        );
         for method in [
             CaptureMethod::Manual,
             CaptureMethod::ManualMultiple,
@@ -88,7 +91,10 @@ mod authorize {
             CaptureMethod::SequentialAutomatic,
         ] {
             let Err(error) = wallet_capture_delay_hours(Some(method)) else {
-                return Err(format!("{method:?} must be rejected: capture-mode change is not supported").into());
+                return Err(format!(
+                    "{method:?} must be rejected: capture-mode change is not supported"
+                )
+                .into());
             };
             assert!(matches!(
                 error.current_context(),
@@ -109,9 +115,11 @@ mod authorize {
     #[test]
     fn typed_pii_fields_mask_but_serialize_to_the_original_wire_values() -> TestResult {
         let card = PingpongCardInfo::<DefaultPCIHolder> {
-            number: RawCardNumber("4111111111111111".parse().map_err(|_| {
-                Box::<dyn Error>::from("test card number must be a valid PAN")
-            })?),
+            number: RawCardNumber(
+                "4111111111111111"
+                    .parse()
+                    .map_err(|_| Box::<dyn Error>::from("test card number must be a valid PAN"))?,
+            ),
             holder_first_name: "PrivateFirst".to_string().into(),
             holder_last_name: "PrivateLast".to_string().into(),
             expire_month: "09".to_string().into(),
@@ -133,15 +141,23 @@ mod authorize {
             let hidden = get_field(&masked, key)?;
             assert_ne!(hidden, original, "{key} must be masked");
         }
-        assert_eq!(get_field(&wire, "number")?, &serde_json::json!("4111111111111111"));
-        assert_eq!(get_field(&masked, "paymentBrand")?, &serde_json::json!("visa"));
+        assert_eq!(
+            get_field(&wire, "number")?,
+            &serde_json::json!("4111111111111111")
+        );
+        assert_eq!(
+            get_field(&masked, "paymentBrand")?,
+            &serde_json::json!("visa")
+        );
 
         let customer = PingpongCustomer {
             first_name: Some("PrivateFirst".to_string().into()),
             last_name: Some("PrivateLast".to_string().into()),
-            email: Some("private@example.com".parse().map_err(|_| {
-                Box::<dyn Error>::from("test email must be a valid address")
-            })?),
+            email: Some(
+                "private@example.com"
+                    .parse()
+                    .map_err(|_| Box::<dyn Error>::from("test email must be a valid address"))?,
+            ),
             phone: Some("9876543210".to_string().into()),
             phone_country_code: Some("91".to_string().into()),
         };
@@ -153,8 +169,14 @@ mod authorize {
             country: Some("IN".to_string().into()),
         };
         for (wire, masked) in [
-            (serde_json::to_value(&customer)?, hyperswitch_masking::masked_serialize(&customer)?),
-            (serde_json::to_value(&address)?, hyperswitch_masking::masked_serialize(&address)?),
+            (
+                serde_json::to_value(&customer)?,
+                hyperswitch_masking::masked_serialize(&customer)?,
+            ),
+            (
+                serde_json::to_value(&address)?,
+                hyperswitch_masking::masked_serialize(&address)?,
+            ),
         ] {
             let fields = wire.as_object().ok_or("expected a JSON object")?;
             for (key, value) in fields {
@@ -203,10 +225,7 @@ mod authorize {
         assert!(redirect.is_none());
         assert!(meta.is_none());
         assert_eq!(
-            resolve_attempt_status(
-                PingpongPaymentStatus::Failed,
-                CustomerAction::None,
-            ),
+            resolve_attempt_status(PingpongPaymentStatus::Failed, CustomerAction::None,),
             common_enums::AttemptStatus::Failure
         );
         Ok(())
@@ -251,10 +270,7 @@ mod authorize {
             other => return Err(format!("expected RedirectForm::Form, got {other:?}").into()),
         }
         assert_eq!(
-            resolve_attempt_status(
-                PingpongPaymentStatus::Processing,
-                CustomerAction::Redirect,
-            ),
+            resolve_attempt_status(PingpongPaymentStatus::Processing, CustomerAction::Redirect,),
             common_enums::AttemptStatus::AuthenticationPending
         );
         Ok(())
@@ -510,12 +526,12 @@ mod authorize {
         assert_eq!(kind, CustomerAction::Qr);
         assert!(redirect.is_none());
         let meta = meta.ok_or("qr metadata must be populated")?;
-        assert_eq!(get_field(&meta, "qr_code_data")?, &serde_json::json!("qr-payload"));
         assert_eq!(
-            resolve_attempt_status(
-                PingpongPaymentStatus::Processing,
-                CustomerAction::Qr,
-            ),
+            get_field(&meta, "qr_code_data")?,
+            &serde_json::json!("qr-payload")
+        );
+        assert_eq!(
+            resolve_attempt_status(PingpongPaymentStatus::Processing, CustomerAction::Qr,),
             common_enums::AttemptStatus::AuthenticationPending
         );
         Ok(())
@@ -802,8 +818,7 @@ mod common {
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         assert_eq!(parsed.amount, "1.00");
 
-        let env: Envelope =
-            serde_json::from_str(r#"{"bizContent":"{\"amount\":\"1.00\"}"}"#)?;
+        let env: Envelope = serde_json::from_str(r#"{"bizContent":"{\"amount\":\"1.00\"}"}"#)?;
         let parsed: Biz = env
             .biz_content
             .parse_as()
@@ -820,7 +835,9 @@ mod common {
         assert!(is_accepted_api_code(Some("001000")));
         assert!(is_accepted_api_code(Some("002000")));
         assert!(!is_accepted_api_code(Some(response_code::INTERNAL_ERROR)));
-        assert!(!is_accepted_api_code(Some(response_code::NO_PAYMENT_CHANNEL)));
+        assert!(!is_accepted_api_code(Some(
+            response_code::NO_PAYMENT_CHANNEL
+        )));
         assert!(!is_accepted_api_code(None));
         Ok(())
     }
@@ -1442,12 +1459,13 @@ fn rejected_query_preserves_existing_payment_status() -> TestResult {
         "code": response_code::INTERNAL_ERROR, "description": "Temporary query error"
     }))?;
     for previous in [AttemptStatus::Charged, AttemptStatus::Authorized] {
-        let (status, response) =
-            map_payment_envelope(&envelope, 200, previous, None)
-                .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
+        let (status, response) = map_payment_envelope(&envelope, 200, previous, None)
+            .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         assert_eq!(status, previous);
         let Err(error) = response else {
-            return Err(format!("a rejected query must not report success for {previous:?}").into());
+            return Err(
+                format!("a rejected query must not report success for {previous:?}").into(),
+            );
         };
         assert!(
             error.attempt_status.is_none(),
@@ -1520,9 +1538,7 @@ mod api_signatures {
                 .as_object_mut()
                 .ok_or("expected a JSON object")?
                 .remove(field);
-            assert!(
-                verify_api_response(&serde_json::to_vec(&value)?, &config(), 200).is_err()
-            );
+            assert!(verify_api_response(&serde_json::to_vec(&value)?, &config(), 200).is_err());
         }
         Ok(())
     }
@@ -1579,10 +1595,7 @@ mod response_contract {
         let expected = AttemptStatus::Failure;
         for previous in [AttemptStatus::Pending, AttemptStatus::AuthenticationPending] {
             assert_eq!(
-                resolve_attempt_status(
-                    PingpongPaymentStatus::Cancel,
-                    CustomerAction::None,
-                ),
+                resolve_attempt_status(PingpongPaymentStatus::Cancel, CustomerAction::None,),
                 expected,
                 "Cancel with previous state {previous:?}"
             );
@@ -1594,10 +1607,7 @@ mod response_contract {
             AttemptStatus::Voided,
         ] {
             assert_eq!(
-                resolve_attempt_status(
-                    PingpongPaymentStatus::Cancel,
-                    CustomerAction::None,
-                ),
+                resolve_attempt_status(PingpongPaymentStatus::Cancel, CustomerAction::None,),
                 expected,
                 "Cancel with previous state {previous:?}"
             );
@@ -1605,10 +1615,7 @@ mod response_contract {
         let expected = AttemptStatus::Failure;
         for previous in [AttemptStatus::Pending, AttemptStatus::Authorized] {
             assert_eq!(
-                resolve_attempt_status(
-                    PingpongPaymentStatus::Closed,
-                    CustomerAction::None,
-                ),
+                resolve_attempt_status(PingpongPaymentStatus::Closed, CustomerAction::None,),
                 expected,
                 "Closed with previous state {previous:?}"
             );
@@ -1618,8 +1625,9 @@ mod response_contract {
 
     #[test]
     fn closed_payment_webhook_is_terminal() -> TestResult {
-        let n: PingpongPaymentNotification =
-            serde_json::from_value(serde_json::json!({"notifyType":"RECHARGE", "status":"CLOSED"}))?;
+        let n: PingpongPaymentNotification = serde_json::from_value(
+            serde_json::json!({"notifyType":"RECHARGE", "status":"CLOSED"}),
+        )?;
         assert_eq!(n.attempt_status(), AttemptStatus::Failure);
         assert_eq!(
             event_type(&PingpongNotificationKind::Payment(n)),
