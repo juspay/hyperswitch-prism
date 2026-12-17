@@ -307,6 +307,55 @@ impl PaysafePaymentMethodDetails {
     }
 }
 
+/// Validated AsiaPay Secure Hash function for the domain connector config.
+/// Protobuf-specific missing and unknown values are handled during config conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+pub enum AsiapaySecureHashAlgorithm {
+    Sha1,
+    Sha256,
+}
+
+impl ForeignTryFrom<i32> for AsiapaySecureHashAlgorithm {
+    type Error = errors::IntegrationError;
+
+    fn foreign_try_from(value: i32) -> Result<Self, error_stack::Report<Self::Error>> {
+        use grpc_api_types::payments::AsiapaySecureHashAlgorithm as ProtoAlgorithm;
+
+        match ProtoAlgorithm::try_from(value) {
+            Ok(ProtoAlgorithm::Sha1) => Ok(Self::Sha1),
+            Ok(ProtoAlgorithm::Sha256) => Ok(Self::Sha256),
+            Ok(ProtoAlgorithm::Unspecified) => {
+                Err(errors::IntegrationError::MissingRequiredField {
+                    field_name: "secure_hash_algorithm",
+                    context: errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "asiapay: secure_hash_algorithm must match the merchant panel setting; \
+                             missing or UNSPECIFIED values are not inferred"
+                                .to_string(),
+                        ),
+                        suggested_action: Some(
+                            "Set secure_hash_algorithm explicitly to SHA1 or SHA256.".to_string(),
+                        ),
+                        doc_url: None,
+                    },
+                }
+                .into())
+            }
+            Err(_) => Err(errors::IntegrationError::InvalidDataFormat {
+                field_name: "secure_hash_algorithm",
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(format!(
+                        "asiapay: unsupported secure hash algorithm value `{value}` \
+                         (expected SHA1 or SHA256)"
+                    )),
+                    ..Default::default()
+                },
+            }
+            .into()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, serde::Deserialize)]
 pub enum ConnectorSpecificConfig {
     /// No credentials required.
@@ -1230,7 +1279,7 @@ pub enum ConnectorSpecificConfig {
         login_id: Secret<String>,
         password: Secret<String>,
         secure_hash_secret: Secret<String>,
-        secure_hash_algorithm: Option<i32>,
+        secure_hash_algorithm: Option<AsiapaySecureHashAlgorithm>,
         base_url: Option<String>,
     },
     Fire {
@@ -3193,7 +3242,10 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 login_id: asiapay.login_id.ok_or_else(err)?,
                 password: asiapay.password.ok_or_else(err)?,
                 secure_hash_secret: asiapay.secure_hash_secret.ok_or_else(err)?,
-                secure_hash_algorithm: asiapay.secure_hash_algorithm,
+                secure_hash_algorithm: match asiapay.secure_hash_algorithm {
+                    None | Some(0) => None,
+                    Some(value) => Some(AsiapaySecureHashAlgorithm::foreign_try_from(value)?),
+                },
                 base_url: asiapay.base_url,
             }),
             AuthType::Fire(fire) => Ok(Self::Fire {

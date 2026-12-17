@@ -21,7 +21,7 @@ use domain_types::{
     },
     payment_address::AddressDetails,
     payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, RawCardNumber},
-    router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
+    router_data::{AsiapaySecureHashAlgorithm, ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_request_types::{
         AuthoriseIntegrityObject, PaymentSynIntegrityObject, RefundIntegrityObject,
@@ -31,7 +31,6 @@ use domain_types::{
     utils::CardIssuer,
 };
 use error_stack::ResultExt;
-use grpc_api_types::payments::AsiapaySecureHashAlgorithm;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
@@ -72,33 +71,7 @@ fn missing_secure_hash_algorithm() -> IntegrationError {
     }
 }
 
-fn secure_hash_algorithm_from_config(
-    value: Option<i32>,
-) -> Result<AsiapaySecureHashAlgorithm, error_stack::Report<IntegrationError>> {
-    match value {
-        None => Err(missing_secure_hash_algorithm().into()),
-        Some(value) => match AsiapaySecureHashAlgorithm::try_from(value) {
-            Ok(AsiapaySecureHashAlgorithm::Sha1) => Ok(AsiapaySecureHashAlgorithm::Sha1),
-            Ok(AsiapaySecureHashAlgorithm::Sha256) => Ok(AsiapaySecureHashAlgorithm::Sha256),
-            Ok(AsiapaySecureHashAlgorithm::Unspecified) => {
-                Err(missing_secure_hash_algorithm().into())
-            }
-            Err(_) => Err(IntegrationError::InvalidDataFormat {
-                field_name: "secure_hash_algorithm",
-                context: IntegrationErrorContext {
-                    additional_context: Some(format!(
-                        "asiapay: unsupported secure hash algorithm value `{value}` \
-                         (expected SHA1 or SHA256)"
-                    )),
-                    ..Default::default()
-                },
-            }
-            .into()),
-        },
-    }
-}
-
-/// Lowercase hex digest of the signing string, using the validated proto enum.
+/// Lowercase hex digest of the signing string, using the validated domain enum.
 fn secure_hash_digest(
     secure_hash_algorithm: AsiapaySecureHashAlgorithm,
     input: &str,
@@ -109,7 +82,6 @@ fn secure_hash_digest(
         AsiapaySecureHashAlgorithm::Sha256 => {
             Ok(hex::encode(sha2::Sha256::digest(input.as_bytes())))
         }
-        AsiapaySecureHashAlgorithm::Unspecified => Err(missing_secure_hash_algorithm().into()),
     }
 }
 
@@ -132,7 +104,10 @@ impl TryFrom<&ConnectorSpecificConfig> for AsiapayAuthType {
                 login_id: login_id.to_owned(),
                 password: password.to_owned(),
                 secure_hash_secret: secure_hash_secret.to_owned(),
-                secure_hash_algorithm: secure_hash_algorithm_from_config(*secure_hash_algorithm)?,
+                secure_hash_algorithm: secure_hash_algorithm
+                    .as_ref()
+                    .copied()
+                    .ok_or_else(missing_secure_hash_algorithm)?,
             }),
             _ => Err(error_stack::report!(
                 IntegrationError::FailedToObtainAuthType {
@@ -1080,13 +1055,13 @@ fn render_native_post_form(action: &str, fields: &[(String, String)]) -> String 
 
 /// All locally produced state in one value makes it difficult to update the
 /// response while forgetting AuthenticationPending or request integrity.
-struct NativeAuthorizeResponse {
+pub(super) struct NativeAuthorizeResponse {
     status: AttemptStatus,
     integrity_object: AuthoriseIntegrityObject,
-    response: PaymentsResponseData,
+    pub(super) response: PaymentsResponseData,
 }
 
-fn build_native_authorize_response(
+pub(super) fn build_native_authorize_response(
     order_ref: String,
     html_data: String,
     amount: MinorUnit,
@@ -1098,10 +1073,11 @@ fn build_native_authorize_response(
         status: AttemptStatus::AuthenticationPending,
         integrity_object: AuthoriseIntegrityObject { amount, currency },
         response: PaymentsResponseData::TransactionResponse {
-            // PayRef does not exist until the browser completes payment. The
-            // orderRef stand-in keeps the id chain alive; PSync still queries
-            // connector_request_reference_id and later supplies PayRef.
-            resource_id: ResponseId::ConnectorTransactionId(order_ref.clone()),
+            // PayRef does not exist until the browser completes payment. Do
+            // not masquerade the merchant orderRef as a connector ID. PSync
+            // falls back to connector_request_reference_id and supplies PayRef
+            // once the gateway provides it.
+            resource_id: ResponseId::NoResponseId,
             redirection_data: Some(Box::new(RedirectForm::Html { html_data })),
             connector_response_reference_id: Some(order_ref),
             connector_metadata: None,
@@ -1169,16 +1145,17 @@ pub enum AsiapaySuccessCode {
 }
 
 impl AsiapaySuccessCode {
-    /// Deserialize a wire `successcode` string exactly as serde would
-    /// (`#[serde(other)]` bundles unrecognised values into `Other`), for the
-    /// surfaces that carry the code inside a raw string container, notably
-    /// the webhook body (kept raw because the exact bytes are re-signed for
-    /// `secureHash` verification). Infallible: `#[serde(other)]` makes any
-    /// string parse.
+    /// Parse a wire `successcode` string for surfaces that carry the code
+    /// inside a raw string container, notably the webhook body (kept raw
+    /// because the exact bytes are re-signed for `secureHash` verification).
+    /// Unrecognised values map to `Other`, matching `#[serde(other)]`.
     pub fn from_wire(code: &str) -> Self {
-        serde_json::from_value(serde_json::Value::String(code.to_string()))
-            // `#[serde(other)]` makes this infallible for any string input.
-            .unwrap_or(Self::Other)
+        match code {
+            "0" => Self::Succeeded,
+            "1" => Self::Failed,
+            "2" => Self::Pending,
+            _ => Self::Other,
+        }
     }
 }
 
@@ -1260,9 +1237,8 @@ pub fn failed_with_codes_message(prc: Option<&str>, src: Option<&str>) -> String
 }
 
 /// Merchant API Query request posted to `{base}/eng/merchant/api/orderApi.jsp`.
-/// Keyed by `orderRef` — the merchant reference sent on the original Authorize
-/// (`merchantTransactionId`), carried into PSync on
-/// `PaymentFlowData.connector_request_reference_id`.
+/// Keyed by gateway-assigned `payRef` when available, otherwise by the merchant
+/// `orderRef` sent on the original Authorize. Exactly one lookup key is sent.
 #[derive(Debug, Serialize)]
 pub struct AsiapayPSyncRequest {
     #[serde(rename = "merchantId")]
@@ -1273,8 +1249,10 @@ pub struct AsiapayPSyncRequest {
     pub password: Secret<String>,
     #[serde(rename = "actionType")]
     pub action_type: AsiapayActionType,
-    #[serde(rename = "orderRef")]
-    pub order_ref: String,
+    #[serde(rename = "payRef", skip_serializing_if = "Option::is_none")]
+    pub pay_ref: Option<String>,
+    #[serde(rename = "orderRef", skip_serializing_if = "Option::is_none")]
+    pub order_ref: Option<String>,
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -1296,28 +1274,35 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let router_data = &item.router_data;
         let auth = AsiapayAuthType::try_from(&router_data.connector_config)?;
 
-        // orderRef SOURCE RULE: the Query is keyed ONLY by the resource-carried
-        // merchant reference. Never re-derive or synthesize a lookup key and
-        // never fall back to a re-computed id — an empty carrier is a hard
-        // MissingRequiredField, not a silent `orderRef=`.
-        let order_ref = router_data
-            .resource_common_data
-            .connector_request_reference_id
-            .clone();
-        if order_ref.trim().is_empty() {
+        // Prefer the gateway's PayRef to identify one payment. Before gateway
+        // completion no such ID exists, so use the original merchant orderRef
+        // instead. Never synthesize an ID or send both lookup keys.
+        let pay_ref = router_data
+            .request
+            .get_connector_transaction_id()
+            .ok()
+            .filter(|id| !id.trim().is_empty());
+        let order_ref = {
+            let reference = &router_data
+                .resource_common_data
+                .connector_request_reference_id;
+            (!reference.trim().is_empty()).then(|| reference.clone())
+        };
+        if pay_ref.is_none() && order_ref.is_none() {
             return Err(error_stack::report!(
                 IntegrationError::MissingRequiredField {
                     field_name: "connector_request_reference_id",
                     context: IntegrationErrorContext {
                         additional_context: Some(
-                            "asiapay PSync (Query) requires the orderRef sent on the original \
-                             payment, sourced from connector_request_reference_id, which is \
-                             empty for this sync request."
+                            "asiapay PSync (Query) requires either a non-empty \
+                             connector_transaction_id (payRef) or the original \
+                             connector_request_reference_id (orderRef); both are empty \
+                             for this sync request."
                                 .to_string(),
                         ),
                         suggested_action: Some(
-                            "Issue the payment with a non-empty connector_request_reference_id \
-                             so PSync can query it by orderRef."
+                            "Provide the gateway payRef when available, or preserve the \
+                             original connector_request_reference_id for an orderRef query."
                                 .to_string(),
                         ),
                         doc_url: None,
@@ -1331,7 +1316,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             login_id: auth.login_id,
             password: auth.password,
             action_type: AsiapayActionType::Query,
-            order_ref,
+            order_ref: pay_ref.is_none().then_some(order_ref).flatten(),
+            pay_ref,
         })
     }
 }
@@ -2117,7 +2103,7 @@ pub struct AsiapayRSyncRecord {
     #[serde(rename = "mpsMode")]
     pub mps_mode: Option<String>,
     /// Major-unit amount string (e.g. "80.00").
-    pub amt: Option<String>,
+    pub amt: Option<StringMajorUnit>,
     /// Numeric ISO-4217 currency code (e.g. "344").
     pub cur: Option<String>,
     pub prc: Option<String>,

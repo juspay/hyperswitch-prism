@@ -722,7 +722,8 @@ fn redirect_details_from_query_params(
     });
 
     domain_types::connector_types::RedirectDetailsResponse {
-        resource_id: ref_id.clone().map(ResponseId::ConnectorTransactionId),
+        // `Ref` is the merchant orderRef, not a gateway-assigned PayRef.
+        resource_id: None,
         status: None,
         response_money: None,
         connector_response_reference_id: ref_id,

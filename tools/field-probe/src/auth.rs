@@ -5,9 +5,9 @@ use common_utils::metadata::{HeaderMaskingConfig, MaskedMetadata};
 use domain_types::{
     connector_types::ConnectorEnum,
     router_data::{
-        ConnectorSpecificConfig, PaysafeAchAccountId, PaysafeApplePayAccountId,
-        PaysafeCardAccountId, PaysafeInteracAccountId, PaysafePaymentMethodDetails,
-        PaysafeRedirectAccountId,
+        AsiapaySecureHashAlgorithm, ConnectorSpecificConfig, PaysafeAchAccountId,
+        PaysafeApplePayAccountId, PaysafeCardAccountId, PaysafeInteracAccountId,
+        PaysafePaymentMethodDetails, PaysafeRedirectAccountId,
     },
 };
 use hyperswitch_masking::Secret;
@@ -946,9 +946,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             login_id: k(),
             password: k(),
             secure_hash_secret: k(),
-            secure_hash_algorithm: Some(
-                grpc_api_types::payments::AsiapaySecureHashAlgorithm::Sha1.into(),
-            ),
+            secure_hash_algorithm: Some(AsiapaySecureHashAlgorithm::Sha1),
             base_url: None,
         },
         ConnectorEnum::Fire => ConnectorSpecificConfig::Fire {

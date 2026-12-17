@@ -15,23 +15,23 @@ use domain_types::{
         ResponseId,
     },
     payment_method_data::DefaultPCIHolder,
-    router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
+    router_data::{AsiapaySecureHashAlgorithm, ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
+    utils::ForeignTryFrom,
 };
-use grpc_api_types::payments::AsiapaySecureHashAlgorithm;
 use hyperswitch_masking::Secret;
 use interfaces::webhooks::IncomingWebhook;
 use serde_json::json;
 
 use super::{
     transformers::{
-        compute_asiapay_webhook_secure_hash, map_asiapay_payment_webhook_status,
-        map_asiapay_webhook_event_type, sign_payment_request, AsiapayLanguage,
-        AsiapayLinePayAuthorizeRequest, AsiapayLinePayMethod, AsiapayOrderStatus,
-        AsiapayPSyncResponse, AsiapayPayType, AsiapayRSyncRecord, AsiapayRSyncResponse,
-        AsiapayRefundResponse, AsiapayWebhookBody,
+        build_native_authorize_response, compute_asiapay_webhook_secure_hash,
+        map_asiapay_payment_webhook_status, map_asiapay_webhook_event_type, sign_payment_request,
+        AsiapayAuthType, AsiapayLanguage, AsiapayLinePayAuthorizeRequest, AsiapayLinePayMethod,
+        AsiapayOrderStatus, AsiapayPSyncRequest, AsiapayPSyncResponse, AsiapayPayType,
+        AsiapayRSyncRecord, AsiapayRSyncResponse, AsiapayRefundResponse, AsiapayWebhookBody,
     },
-    Asiapay,
+    Asiapay, AsiapayRouterData,
 };
 use crate::types::ResponseRouterData;
 
@@ -61,7 +61,7 @@ fn connector_config(algorithm: AsiapaySecureHashAlgorithm) -> ConnectorSpecificC
         login_id: Secret::new("test-login".to_string()),
         password: Secret::new("test-password".to_string()),
         secure_hash_secret: Secret::new("test-hash-secret".to_string()),
-        secure_hash_algorithm: Some(algorithm.into()),
+        secure_hash_algorithm: Some(algorithm),
         base_url: None,
     }
 }
@@ -238,8 +238,9 @@ fn refund_result(status: AsiapayOrderStatus, result_code: Option<&str>) -> Refun
         order_status: Some(status),
         order_ref: Some("test-order".to_string()),
         pay_ref: Some("test-pay-ref".to_string()),
-        // StringMajorUnit's constructor is private; fixtures must use serde.
-        amt: Some(serde_json::from_value(json!("2.50")).expect("valid major-unit amount")),
+        amt: Some(
+            serde_json::from_value(json!("2.50")).expect("test refund amount must construct"),
+        ),
         cur: Some("840".to_string()),
         err_msg: None,
     };
@@ -275,17 +276,39 @@ fn payment_signing_matches_known_sha1_and_sha256_vectors() {
         .expect("supported secure hash algorithm must sign");
         assert_eq!(hash, expected);
     }
+}
 
-    assert!(sign_payment_request(
-        "test-merchant",
-        "test-order",
-        "840",
-        "10.00",
-        "N",
-        "test-hash-secret",
-        AsiapaySecureHashAlgorithm::Unspecified,
-    )
-    .is_err());
+#[test]
+fn secure_hash_algorithm_config_is_validated_without_proto_integers() {
+    for (value, expected) in [
+        (1, AsiapaySecureHashAlgorithm::Sha1),
+        (2, AsiapaySecureHashAlgorithm::Sha256),
+    ] {
+        assert_eq!(
+            AsiapaySecureHashAlgorithm::foreign_try_from(value)
+                .expect("secure_hash_algorithm must support valid proto values"),
+            expected
+        );
+    }
+
+    for value in [0, 99] {
+        let error = AsiapaySecureHashAlgorithm::foreign_try_from(value)
+            .expect_err("UNSPECIFIED and unknown proto values must be rejected");
+        assert!(format!("{error:?}").contains("secure_hash_algorithm"));
+    }
+
+    let mut config = connector_config(AsiapaySecureHashAlgorithm::Sha256);
+    match &mut config {
+        ConnectorSpecificConfig::Asiapay {
+            secure_hash_algorithm,
+            ..
+        } => *secure_hash_algorithm = None,
+        _ => panic!("AsiaPay test fixture must use AsiaPay config"),
+    }
+    assert!(
+        AsiapayAuthType::try_from(&config).is_err(),
+        "missing or legacy UNSPECIFIED algorithms retain their per-flow auth error"
+    );
 }
 
 #[test]
@@ -297,8 +320,8 @@ fn line_pay_method_serializes_to_linepay() {
 
 #[test]
 fn line_pay_request_serializes_cptb_fields() {
-    let amount: StringMajorUnit =
-        serde_json::from_value(json!("10.00")).expect("valid major-unit amount");
+    let amount =
+        serde_json::from_value(json!("10.00")).expect("test LINE Pay amount must construct");
     let request = AsiapayLinePayAuthorizeRequest {
         merchant_id: Secret::new("test-merchant".to_string()),
         order_ref: "test-line-order".to_string(),
@@ -346,6 +369,85 @@ fn line_pay_request_serializes_cptb_fields() {
 }
 
 #[test]
+fn native_authorize_does_not_claim_order_ref_is_a_connector_id() {
+    let native = build_native_authorize_response(
+        "test-order".to_string(),
+        "<!doctype html><p>test</p>".to_string(),
+        MinorUnit::new(1000),
+        Currency::USD,
+    );
+
+    match native.response {
+        PaymentsResponseData::TransactionResponse {
+            resource_id,
+            connector_response_reference_id,
+            ..
+        } => {
+            assert!(matches!(resource_id, ResponseId::NoResponseId));
+            assert_eq!(
+                connector_response_reference_id.as_deref(),
+                Some("test-order")
+            );
+        }
+        _ => panic!("native Authorize must return TransactionResponse"),
+    }
+}
+
+#[test]
+fn psync_request_prefers_pay_ref_and_falls_back_to_order_ref() {
+    for (resource_id, expected_pay_ref, expected_order_ref) in [
+        (
+            ResponseId::ConnectorTransactionId("test-pay-ref".to_string()),
+            Some("test-pay-ref"),
+            None,
+        ),
+        (ResponseId::NoResponseId, None, Some("test-order")),
+        (
+            ResponseId::ConnectorTransactionId("  ".to_string()),
+            None,
+            Some("test-order"),
+        ),
+        (
+            ResponseId::EncodedData("not-a-control-reference".to_string()),
+            None,
+            Some("test-order"),
+        ),
+    ] {
+        let mut router_data = psync_router_data();
+        router_data.request.connector_transaction_id = resource_id;
+        let request = AsiapayPSyncRequest::try_from(AsiapayRouterData {
+            connector: Asiapay::<DefaultPCIHolder>::new().clone(),
+            router_data,
+        })
+        .expect("a valid PSync lookup key must build a request");
+
+        assert_eq!(request.pay_ref.as_deref(), expected_pay_ref);
+        assert_eq!(request.order_ref.as_deref(), expected_order_ref);
+        let form = serde_urlencoded::to_string(&request).expect("PSync request must serialize");
+        assert_eq!(form.contains("payRef="), expected_pay_ref.is_some());
+        assert_eq!(form.contains("orderRef="), expected_order_ref.is_some());
+    }
+}
+
+#[test]
+fn psync_request_rejects_an_empty_lookup_identity() {
+    let mut router_data = psync_router_data();
+    router_data.request.connector_transaction_id = ResponseId::NoResponseId;
+    router_data
+        .resource_common_data
+        .connector_request_reference_id = "  ".to_string();
+
+    assert!(
+        AsiapayPSyncRequest::try_from(AsiapayRouterData {
+            connector: Asiapay::<DefaultPCIHolder>::new().clone(),
+            router_data,
+        })
+        .is_err(),
+        "PSync must not send a query without payRef or orderRef"
+    );
+}
+
+#[test]
 fn psync_response_unpacks_record_envelope() {
     let response: AsiapayPSyncResponse =
         quick_xml::de::from_str(QUERY_XML).expect("query XML must parse");
@@ -387,6 +489,7 @@ fn psync_response_unpacks_record_envelope() {
     match result.response.as_ref().expect("Accepted query succeeds") {
         PaymentsResponseData::TransactionResponse {
             resource_id,
+            connector_response_reference_id,
             network_txn_id,
             ..
         } => {
@@ -394,6 +497,10 @@ fn psync_response_unpacks_record_envelope() {
                 resource_id,
                 ResponseId::ConnectorTransactionId(id) if id == "test-pay-ref"
             ));
+            assert_eq!(
+                connector_response_reference_id.as_deref(),
+                Some("test-order")
+            );
             assert!(network_txn_id.is_none());
         }
         _ => panic!("PSync must return TransactionResponse"),
@@ -438,6 +545,15 @@ fn rsync_response_unpacks_record_envelope() {
     ));
     assert_eq!(record.order_ref.as_deref(), Some("test-order"));
     assert_eq!(record.pay_ref.as_deref(), Some("test-pay-ref"));
+    assert_eq!(
+        record
+            .amt
+            .as_ref()
+            .map(StringMajorUnit::get_amount_as_string)
+            .as_deref(),
+        Some("10.00")
+    );
+    assert_eq!(record.cur.as_deref(), Some("840"));
 
     let result = rsync_result(AsiapayOrderStatus::Accepted, "Query Successfully");
     assert_eq!(result.resource_common_data.status, RefundStatus::Pending);
@@ -749,6 +865,32 @@ fn webhook_verification_normalizes_hash_case_and_rejects_mismatch() {
 }
 
 #[test]
+fn payment_webhook_keeps_pay_ref_and_order_ref_separate() {
+    let hash = compute_asiapay_webhook_secure_hash(
+        &webhook_body(),
+        "test-hash-secret",
+        AsiapaySecureHashAlgorithm::Sha256,
+    )
+    .expect("complete webhook body must be signable");
+    let response = Asiapay::<DefaultPCIHolder>::new()
+        .process_payment_webhook(webhook_request(&hash), None, None, None)
+        .expect("valid webhook body must produce payment details");
+
+    assert!(matches!(
+        response.resource_id,
+        Some(ResponseId::ConnectorTransactionId(ref id)) if id == "test-pay-ref"
+    ));
+    assert_eq!(
+        response.connector_response_reference_id.as_deref(),
+        Some("test-order")
+    );
+    assert_eq!(
+        response.connector_request_reference_id.as_deref(),
+        Some("test-order")
+    );
+}
+
+#[test]
 fn merchant_api_rejects_html_without_rejecting_urlencoded_data() {
     let html = bytes::Bytes::from_static(b"  \n<html><body>synthetic error</body></html>");
     assert!(super::preprocess_merchant_api_response(html, 200).is_err());
@@ -776,10 +918,10 @@ fn redirect_decodes_and_propagates_order_ref_for_psync() {
         ("Ref=order%20with%20%25%26", "order with %&"),
     ] {
         let response = super::redirect_details_from_query_params(Some(query));
-        assert!(matches!(
-            response.resource_id,
-            Some(ResponseId::ConnectorTransactionId(ref id)) if id == expected
-        ));
+        assert!(
+            response.resource_id.is_none(),
+            "an unsigned Ref callback is a merchant orderRef, not a gateway PayRef"
+        );
         assert_eq!(
             response.connector_response_reference_id.as_deref(),
             Some(expected)
