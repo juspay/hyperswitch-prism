@@ -1277,28 +1277,43 @@ fn reconcile_merchant_payment(
         .connector_feature_data
         .as_ref()
         .or(data.resource_common_data.connector_feature_data.as_ref())
-        .map(|value| value.peek().clone())
-        .filter(serde_json::Value::is_object)
-        .unwrap_or_else(|| serde_json::json!({}));
+        .and_then(|value| value.peek().as_object())
+        .cloned()
+        .unwrap_or_default();
     if let Some(order_id) = response.order_id.as_ref() {
-        if metadata[RDP_ORDER_ID_BLOB_KEY]
-            .as_str()
+        if metadata
+            .get(RDP_ORDER_ID_BLOB_KEY)
+            .and_then(serde_json::Value::as_str)
             .is_some_and(|expected| expected != order_id)
         {
             return Err(bad_response("Reddot enquiry returned a different order ID").into());
         }
-        metadata[RDP_ORDER_ID_BLOB_KEY] = serde_json::json!(order_id);
+        metadata.insert(
+            RDP_ORDER_ID_BLOB_KEY.to_string(),
+            serde_json::json!(order_id),
+        );
     }
     if let Some(record) = capture {
-        metadata["reddot_capture_transaction_id"] =
-            serde_json::json!(record.capture_transaction_id);
+        metadata.insert(
+            "reddot_capture_transaction_id".to_string(),
+            serde_json::json!(record.capture_transaction_id),
+        );
     }
     if status == AttemptStatus::Authorized
-        && (metadata["reddot_payment_type"].as_str() == Some(RDP_PAYMENT_TYPE_AUTH)
+        && (metadata
+            .get("reddot_payment_type")
+            .and_then(serde_json::Value::as_str)
+            == Some(RDP_PAYMENT_TYPE_AUTH)
             || data.request.capture_method == Some(common_enums::CaptureMethod::Manual))
     {
-        metadata["reddot_payment_type"] = serde_json::json!(RDP_PAYMENT_TYPE_AUTH);
-        metadata["reddot_authorization_money"] = serde_json::json!(authorized);
+        metadata.insert(
+            "reddot_payment_type".to_string(),
+            serde_json::json!(RDP_PAYMENT_TYPE_AUTH),
+        );
+        metadata.insert(
+            "reddot_authorization_money".to_string(),
+            serde_json::json!(authorized),
+        );
     }
     data.resource_common_data.raw_connector_response =
         serde_json::to_string(&response).ok().map(Secret::new);
@@ -1315,7 +1330,7 @@ fn reconcile_merchant_payment(
     data.resource_common_data.captured_money = captured_money;
     data.response = Ok(reddot_transaction_response(
         expected_id.clone(),
-        Some(metadata),
+        Some(serde_json::Value::Object(metadata)),
         response.merchant_reference,
         http_code,
     ));
