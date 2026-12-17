@@ -7583,9 +7583,11 @@ impl
             raw_connector_status: None,
             merchant_id: merchant_id_from_header,
             payment_id: "IRRELEVANT_PAYMENT_ID".to_string(),
-            attempt_id: metadata
-                .get_raw(common_utils::consts::X_RESOURCE_ID)
-                .unwrap_or_default(),
+            // An absent attempt ID must not match a nonblank sync reference.
+            attempt_id: match metadata.get_raw(common_utils::consts::X_RESOURCE_ID) {
+                Some(id) if !id.trim().is_empty() => id,
+                _ => String::new(),
+            },
             status: common_enums::AttemptStatus::Unknown,
             payment_method: PaymentMethod::Card, //TODO
             payment_method_type: None,

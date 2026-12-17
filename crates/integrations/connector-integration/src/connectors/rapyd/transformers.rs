@@ -43,6 +43,8 @@ use crate::utils;
 
 use super::RapydRouterData;
 
+const RAPYD_SUCCESS: &str = "SUCCESS";
+
 /// Rapyd digital-wallet `payment_type` values.
 const WALLET_TYPE_GOOGLE_PAY: &str = "google_pay";
 const WALLET_TYPE_APPLE_PAY: &str = "apple_pay";
@@ -480,37 +482,32 @@ impl TryFrom<ResponseRouterData<RapydPSyncResponse, Self>>
             ResponseId::NoResponseId
         );
         let response = match item.response {
-            RapydPSyncResponse::Single(response) if by_reference && response.data.is_some() => {
-                return Ok(unresolved_sync(item.router_data, item.http_code));
+            RapydPSyncResponse::Single(response) if !by_reference || response.data.is_none() => {
+                *response
             }
-            RapydPSyncResponse::Single(response) => *response,
-            RapydPSyncResponse::List { status, .. }
-                if status.status.as_deref() != Some("SUCCESS") || !status.error_code.is_empty() =>
-            {
+            RapydPSyncResponse::List { status, .. } if !status.is_success() => {
                 RapydPaymentsResponse { status, data: None }
             }
-            RapydPSyncResponse::List { status, data } => {
+            RapydPSyncResponse::List { status, data } if by_reference && data.len() == 1 => {
                 let reference = &item
                     .router_data
                     .resource_common_data
                     .connector_request_reference_id;
-                let Ok([payment]) = <[_; 1]>::try_from(data) else {
+                let Some(payment) = data.into_iter().next().filter(|payment| {
+                    !payment.id.trim().is_empty()
+                        && payment
+                            .merchant_reference_id
+                            .as_deref()
+                            .is_some_and(|id| id.eq_ignore_ascii_case(reference))
+                }) else {
                     return Ok(unresolved_sync(item.router_data, item.http_code));
                 };
-                if !by_reference
-                    || payment.id.trim().is_empty()
-                    || !payment
-                        .merchant_reference_id
-                        .as_deref()
-                        .is_some_and(|id| id.eq_ignore_ascii_case(reference))
-                {
-                    return Ok(unresolved_sync(item.router_data, item.http_code));
-                }
                 RapydPaymentsResponse {
                     status,
                     data: Some(payment),
                 }
             }
+            _ => return Ok(unresolved_sync(item.router_data, item.http_code)),
         };
         let is_zero_setup = item.router_data.request.money.amount() == MinorUnit::zero()
             && item.router_data.request.is_mandate_payment()
@@ -1973,6 +1970,10 @@ pub struct Status {
 }
 
 impl Status {
+    fn is_success(&self) -> bool {
+        self.status.as_deref() == Some(RAPYD_SUCCESS) && self.error_code.is_empty()
+    }
+
     /// Build the error response for a rejected request. Rapyd reports the
     /// machine code in `error_code`, the outcome in `status` and the
     /// human-readable text in `message`, matching the connector-level handler.
@@ -2904,9 +2905,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     fn try_from(
         item: ResponseRouterData<RapydSetupMandateResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        if item.response.status.status.as_deref() != Some("SUCCESS")
-            || !item.response.status.error_code.is_empty()
-        {
+        if !item.response.status.is_success() {
             return Ok(Self {
                 response: Err(item.response.status.to_error_response(item.http_code)),
                 ..item.router_data
