@@ -290,7 +290,9 @@ pub(crate) fn event_type(kind: &PingpongNotificationKind) -> EventType {
         PingpongNotificationKind::Payment(n) => match n.status {
             PingpongPaymentStatus::Success => EventType::PaymentIntentSuccess,
             PingpongPaymentStatus::AuthSuccess => EventType::PaymentIntentAuthorizationSuccess,
-            PingpongPaymentStatus::Failed | PingpongPaymentStatus::Closed => { EventType::PaymentIntentFailure }
+            PingpongPaymentStatus::Failed | PingpongPaymentStatus::Closed => {
+                EventType::PaymentIntentFailure
+            }
             // CANCEL is a risk-review rejection — terminal failure.
             PingpongPaymentStatus::Cancel => EventType::PaymentIntentCancelled,
             PingpongPaymentStatus::Init
