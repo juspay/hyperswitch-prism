@@ -126,7 +126,7 @@
         },
         "sample": {
           "url": "https://secure-dev.reddotpayment.com/service/payment-api",
-          "method": "Get",
+          "method": "Post",
           "headers": {
             "content-type": "application/json",
             "via": "HyperSwitch"
@@ -671,7 +671,7 @@
         },
         "sample": {
           "url": "https://secure-dev.reddotpayment.com/service/payment-api",
-          "method": "Get",
+          "method": "Post",
           "headers": {
             "content-type": "application/json",
             "via": "HyperSwitch"
