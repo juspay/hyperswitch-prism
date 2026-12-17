@@ -1318,6 +1318,18 @@ impl PaymentFlowData {
             })
     }
 
+    /// The dialling code on the payment-method billing phone.
+    pub fn get_optional_billing_phone_country_code(&self) -> Option<String> {
+        self.address
+            .get_payment_method_billing()
+            .and_then(|billing_address| {
+                billing_address
+                    .clone()
+                    .phone
+                    .and_then(|phone_data| phone_data.country_code)
+            })
+    }
+
     pub fn get_optional_billing_email(&self) -> Option<Email> {
         self.address
             .get_payment_method_billing()
@@ -1900,6 +1912,18 @@ impl<T: PaymentMethodDataTypes> PaymentsAuthorizeData<T> {
     /// Customer name if present, masked.
     pub fn get_optional_customer_name(&self) -> Option<Secret<String>> {
         self.customer_name.clone().map(Secret::new)
+    }
+    /// Customer phone number, without the country code.
+    pub fn get_optional_customer_phone_number(&self) -> Option<Secret<String>> {
+        self.customer
+            .as_ref()
+            .and_then(|customer| customer.customer_phone_number.clone())
+    }
+    /// Customer phone dialling code.
+    pub fn get_optional_customer_phone_country_code(&self) -> Option<String> {
+        self.customer
+            .as_ref()
+            .and_then(|customer| customer.customer_phone_country_code.clone())
     }
     pub fn get_optional_customer_document_details(&self) -> Option<CustomerDocumentDetails> {
         self.customer_document_details.clone()

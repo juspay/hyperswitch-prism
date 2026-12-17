@@ -398,6 +398,28 @@ pub enum PingpongOperationStatus {
     Unknown,
 }
 
+/// `captureDelayHours` — PingPong's auto-vs-manual capture knob.
+///
+/// The wire type is an integer that only admits these two values (tech spec:
+/// `0` = auto capture, `-1` = manual authorization). Local wallets are forced
+/// to [`Self::AutoCapture`] regardless of the requested capture method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PingpongCaptureDelayHours {
+    /// Capture immediately on authorization (`0`). Forced for local wallets.
+    AutoCapture,
+    /// Authorize only; capture is a separate call (`-1`).
+    ManualAuthorization,
+}
+
+impl Serialize for PingpongCaptureDelayHours {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::AutoCapture => serializer.serialize_i32(0),
+            Self::ManualAuthorization => serializer.serialize_i32(-1),
+        }
+    }
+}
+
 /// `paymentMethod.type` values for the payment methods this connector supports.
 /// Not all are consumed until the corresponding flow module lands.
 #[allow(dead_code)]

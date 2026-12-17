@@ -79,8 +79,14 @@ mod authorize {
         use common_enums::CaptureMethod;
         use domain_types::errors::IntegrationError;
 
-        assert_eq!(wallet_capture_delay_hours(None)?, 0);
-        assert_eq!(wallet_capture_delay_hours(Some(CaptureMethod::Automatic))?, 0);
+        assert_eq!(
+            wallet_capture_delay_hours(None)?,
+            PingpongCaptureDelayHours::AutoCapture
+        );
+        assert_eq!(
+            wallet_capture_delay_hours(Some(CaptureMethod::Automatic))?,
+            PingpongCaptureDelayHours::AutoCapture
+        );
         for method in [
             CaptureMethod::Manual,
             CaptureMethod::ManualMultiple,

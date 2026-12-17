@@ -31,7 +31,8 @@ use serde::{Deserialize, Serialize};
 
 use super::common::{
     order_terminal, payment_method_type, serialize_biz_content, FlexibleBizContent,
-    PingpongAuthType, PingpongPaymentStatus, PingpongRequestEnvelope, PingpongResponseEnvelope,
+    PingpongAuthType, PingpongCaptureDelayHours, PingpongPaymentStatus, PingpongRequestEnvelope,
+    PingpongResponseEnvelope,
 };
 use crate::{
     connectors::pingpong::{PingpongAmountConvertor, PingpongRouterData},
@@ -213,7 +214,7 @@ pub struct PingpongUnifiedPayBiz<T: PaymentMethodDataTypes + std::fmt::Debug> {
     pub merchant_user_id: Secret<String>,
     /// `0` auto capture, `-1` manual authorization. Fixed `0` for local wallets.
     #[serde(rename = "captureDelayHours")]
-    pub capture_delay_hours: i32,
+    pub capture_delay_hours: PingpongCaptureDelayHours,
     #[serde(rename = "paymentMethod")]
     pub payment_method: PingpongPaymentMethod<T>,
     pub goods: Vec<PingpongGoods>,
@@ -349,8 +350,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
             wallet_capture_delay_hours(request.capture_method)?
         } else {
             match request.capture_method {
-                Some(CaptureMethod::Manual) => -1,
-                None | Some(CaptureMethod::Automatic | CaptureMethod::SequentialAutomatic) => 0,
+                Some(CaptureMethod::Manual) => PingpongCaptureDelayHours::ManualAuthorization,
+                None | Some(CaptureMethod::Automatic | CaptureMethod::SequentialAutomatic) => {
+                    PingpongCaptureDelayHours::AutoCapture
+                }
                 Some(capture_method) => {
                     return Err(IntegrationError::CaptureMethodNotSupported {
                         context: IntegrationErrorContext {
@@ -395,7 +398,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
             .map(build_address);
         let shipping_address = flow_data.address.get_shipping().map(build_address);
 
-        let customer = build_customer(request);
+        let customer = build_customer(request, flow_data);
         let browser_info = request
             .browser_info
             .as_ref()
@@ -462,9 +465,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
 
 pub(super) fn wallet_capture_delay_hours(
     capture_method: Option<CaptureMethod>,
-) -> Result<i32, error_stack::Report<IntegrationError>> {
+) -> Result<PingpongCaptureDelayHours, error_stack::Report<IntegrationError>> {
     match capture_method {
-        None | Some(CaptureMethod::Automatic) => Ok(0),
+        None | Some(CaptureMethod::Automatic) => Ok(PingpongCaptureDelayHours::AutoCapture),
         Some(capture_method) => Err(IntegrationError::CaptureMethodNotSupported {
             context: IntegrationErrorContext {
                 additional_context: Some(format!(
@@ -606,11 +609,23 @@ fn build_address(address: &domain_types::payment_address::Address) -> PingpongAd
 
 fn build_customer<T: PaymentMethodDataTypes>(
     request: &PaymentsAuthorizeData<T>,
+    flow_data: &PaymentFlowData,
 ) -> Option<PingpongCustomer> {
     let email = request.get_optional_email();
     let (first_name, last_name) = split_full_name(request.get_optional_customer_name());
 
-    if first_name.is_none() && last_name.is_none() && email.is_none() {
+    // `customer.phone` is "special payment methods only" on the wire, so it is
+    // never required here — but a phone the caller *did* supply must not be
+    // dropped. Prefer the customer-level phone; fall back to the billing one.
+    let phone = request
+        .get_optional_customer_phone_number()
+        .or_else(|| flow_data.get_optional_billing_phone_number());
+    let phone_country_code = request
+        .get_optional_customer_phone_country_code()
+        .or_else(|| flow_data.get_optional_billing_phone_country_code())
+        .map(Secret::new);
+
+    if first_name.is_none() && last_name.is_none() && email.is_none() && phone.is_none() {
         return None;
     }
 
@@ -618,8 +633,8 @@ fn build_customer<T: PaymentMethodDataTypes>(
         first_name,
         last_name,
         email,
-        phone: None,
-        phone_country_code: None,
+        phone,
+        phone_country_code,
     })
 }
 
@@ -784,15 +799,6 @@ pub(crate) fn resolve_attempt_status(
     use common_enums::AttemptStatus as A;
     use PingpongPaymentStatus as S;
 
-    // Terminal failures are terminal regardless of any accompanying action.
-    match status {
-        S::Failed => return A::Failure,
-        S::Cancel => return A::Voided,
-        S::Closed => return A::Failure,
-        S::Unknown => return A::Pending,
-        S::Init | S::Processing | S::AuthSuccess | S::Success => {}
-    }
-
     match (status, action) {
         (S::Success, _) => A::Charged,
         (S::AuthSuccess, CustomerAction::None) => A::Authorized,
@@ -805,14 +811,10 @@ pub(crate) fn resolve_attempt_status(
         (S::Processing, CustomerAction::Redirect) => A::AuthenticationPending,
         (S::Processing, CustomerAction::Qr) => A::AuthenticationPending,
         (S::Processing, CustomerAction::None) => A::Pending,
-        // Exhaustive: Failed/Cancel/Closed/Unknown returned above.
-        (S::Failed | S::Cancel | S::Closed | S::Unknown, _) => {
-            // Terminal statuses are returned earlier as `Err`, so this arm is
-            // unreachable by construction. Mapped to `Pending` rather than
-            // `unreachable!` (workspace forbids it) so a future refactor that
-            // changes the earlier filter degrades safely instead of panicking.
-            A::Pending
-        }
+        (S::Failed, _) => A::Failure,
+        (S::Cancel, _) => A::Voided,
+        (S::Closed, _) => A::Failure,
+        (S::Unknown, _) => A::Pending,
     }
 }
 
