@@ -541,7 +541,7 @@
             "content-type": "application/x-www-form-urlencoded",
             "via": "HyperSwitch"
           },
-          "body": "merchantId=probe_key&loginId=probe_key&password=probe_key&actionType=Query&orderRef=probe_merchant_txn_001"
+          "body": "merchantId=probe_key&loginId=probe_key&password=probe_key&actionType=Query&payRef=probe_connector_txn_001"
         }
       }
     },
