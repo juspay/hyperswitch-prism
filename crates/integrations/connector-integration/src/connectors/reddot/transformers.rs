@@ -1184,10 +1184,12 @@ fn reconcile_merchant_payment(
         ResponseId::ConnectorTransactionId(id) if response.transaction_id.as_ref() == Some(id) => {
             Ok(id)
         }
-        ResponseId::ConnectorTransactionId(_) => {
-            Err(bad_response("Reddot enquiry returned a different transaction ID"))
-        }
-        _ => Err(bad_response("Reddot enquiry requires the original transaction ID")),
+        ResponseId::ConnectorTransactionId(_) => Err(bad_response(
+            "Reddot enquiry returned a different transaction ID",
+        )),
+        _ => Err(bad_response(
+            "Reddot enquiry requires the original transaction ID",
+        )),
     }?;
 
     let authorized = response
