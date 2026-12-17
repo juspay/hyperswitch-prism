@@ -60,19 +60,19 @@ pub struct PingpongRefundBiz {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PingpongRefundBizResponse {
     #[serde(rename = "transactionId")]
-    pub transaction_id: Option<String>,
+    pub transaction_id: String,
     #[serde(rename = "merchantTransactionId")]
-    pub merchant_transaction_id: Option<String>,
+    pub merchant_transaction_id: String,
     #[serde(rename = "merchantRefundId")]
-    pub merchant_refund_id: Option<String>,
+    pub merchant_refund_id: String,
     /// PingPong's own refund number — distinct from `merchantRefundId`. Persist
     /// it: refund sync and reconciliation key on it.
     #[serde(rename = "refundId")]
-    pub refund_id: Option<String>,
-    pub currency: Option<Currency>,
-    pub amount: Option<StringMajorUnit>,
+    pub refund_id: String,
+    pub currency: Currency,
+    pub amount: StringMajorUnit,
     #[serde(rename = "refundTime")]
-    pub refund_time: Option<String>,
+    pub refund_time: String,
     #[serde(rename = "refundEndingTime")]
     pub refund_ending_time: Option<String>,
     pub status: PingpongOperationStatus,
@@ -249,16 +249,7 @@ impl TryFrom<ResponseRouterData<PingpongRefundResponse, Self>>
             http_code,
         } = item;
 
-        let (status, response) = super::rsync::map_refund_envelope(
-            &envelope,
-            http_code,
-            // On the refund call the merchant-side id is already known; prefer
-            // PingPong's own `refundId` as the connector refund id and fall back
-            // to the merchant reference only if the vendor omitted it.
-            &router_data
-                .resource_common_data
-                .connector_request_reference_id,
-        )?;
+        let (status, response) = super::rsync::map_refund_envelope(&envelope, http_code)?;
 
         Ok(Self {
             response,

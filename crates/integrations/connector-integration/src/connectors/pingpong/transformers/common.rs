@@ -98,9 +98,13 @@ pub(crate) mod response_code {
     /// Transaction processing — request accepted, inner status non-terminal.
     /// Not documented in the API reference; observed in sandbox.
     pub(crate) const PROCESSING: &str = "002000";
-    /// Generic internal gateway error.
+    /// Generic internal gateway error. Not matched explicitly — `is_accepted_api_code`
+    /// treats every non-accepted code as a failure — but the value is documented here so
+    /// it stays searchable and in sync with the vendor reference.
+    #[allow(dead_code)]
     pub(crate) const INTERNAL_ERROR: &str = "500000";
-    /// No available payment channel.
+    /// No available payment channel. See `INTERNAL_ERROR` for why it is not matched.
+    #[allow(dead_code)]
     pub(crate) const NO_PAYMENT_CHANNEL: &str = "500008";
 }
 

@@ -715,17 +715,20 @@ pub struct PingpongThreeDUnionParams {
 pub struct PingpongUnifiedPayBizResponse {
     /// PingPong transaction number.
     #[serde(rename = "transactionId")]
-    pub transaction_id: Option<String>,
+    pub transaction_id: String,
     #[serde(rename = "merchantTransactionId")]
-    pub merchant_transaction_id: Option<String>,
+    pub merchant_transaction_id: String,
     #[serde(rename = "requestId")]
-    pub request_id: Option<String>,
-    pub amount: Option<StringMajorUnit>,
-    pub currency: Option<Currency>,
+    pub request_id: String,
+    pub amount: StringMajorUnit,
+    pub currency: Currency,
+    #[serde(rename = "transactionTime")]
+    pub transaction_time: String,
     pub status: PingpongPaymentStatus,
     #[serde(rename = "captureDelayHours")]
     pub capture_delay_hours: Option<i32>,
-    /// Required by the vendor; may still be absent on hard failures.
+    /// Present only when a wallet or 3DS payment needs a customer action.
+    /// Successful card payments and completed queries can omit it.
     pub action: Option<PingpongAction>,
     /// `"true"` / `"false"` — 3DS challenge needed.
     #[serde(rename = "threeDContinue")]
@@ -785,7 +788,7 @@ pub(crate) fn resolve_attempt_status(
     match status {
         S::Failed => return A::Failure,
         S::Cancel => return A::Voided,
-        S::Closed => return A::Voided,
+        S::Closed => return A::Failure,
         S::Unknown => return A::Pending,
         S::Init | S::Processing | S::AuthSuccess | S::Success => {}
     }
@@ -833,9 +836,15 @@ pub(super) fn requested_wallet_action<T: PaymentMethodDataTypes>(
         PaymentMethodData::Wallet(WalletData::WeChatPayRedirect(_)) => {
             Some(CustomerAction::Redirect)
         }
-        PaymentMethodData::Wallet(WalletData::AliPayHkRedirect(_)) => Some(CustomerAction::Redirect),
-        PaymentMethodData::Wallet(WalletData::TruemoneyWalletRedirect(_)) => Some(CustomerAction::Redirect),
-        PaymentMethodData::Wallet(WalletData::RabbitLinePayRedirect(_)) => Some(CustomerAction::Redirect),
+        PaymentMethodData::Wallet(WalletData::AliPayHkRedirect(_)) => {
+            Some(CustomerAction::Redirect)
+        }
+        PaymentMethodData::Wallet(WalletData::TruemoneyWalletRedirect(_)) => {
+            Some(CustomerAction::Redirect)
+        }
+        PaymentMethodData::Wallet(WalletData::RabbitLinePayRedirect(_)) => {
+            Some(CustomerAction::Redirect)
+        }
         _ => None,
     }
 }
@@ -892,7 +901,9 @@ pub(crate) fn build_next_action(
         if preferred_action.is_some()
             && matches!(
                 status,
-                PingpongPaymentStatus::Init | PingpongPaymentStatus::Processing | PingpongPaymentStatus::AuthSuccess
+                PingpongPaymentStatus::Init
+                    | PingpongPaymentStatus::Processing
+                    | PingpongPaymentStatus::AuthSuccess
             )
         {
             return Err(ConnectorError::ResponseDeserializationFailed {
@@ -1046,16 +1057,7 @@ pub(crate) fn map_payment_envelope(
         build_next_action(&biz, biz.status, preferred_action)?;
     let status = resolve_attempt_status(biz.status, action_kind);
 
-    let transaction_id = biz.transaction_id.clone().ok_or_else(|| {
-        ConnectorError::ResponseDeserializationFailed {
-            context: ResponseTransformationErrorContext {
-                http_status_code: Some(http_code),
-                additional_context: Some(
-                    "PingPong payment response is missing transactionId".to_string(),
-                ),
-            },
-        }
-    })?;
+    let transaction_id = biz.transaction_id.clone();
 
     let response = if domain_types::utils::is_payment_failure(status) {
         Err(ErrorResponse {
@@ -1097,7 +1099,7 @@ pub(crate) fn map_payment_envelope(
             mandate_reference: None,
             network_txn_id: None,
             network_txn_link_id: None,
-            connector_response_reference_id: biz.request_id.clone(),
+            connector_response_reference_id: Some(biz.request_id.clone()),
             incremental_authorization_allowed: None,
             splits: None,
             status_code: http_code,

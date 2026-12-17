@@ -71,15 +71,15 @@ pub struct PingpongCaptureBiz {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PingpongCaptureBizResponse {
     #[serde(rename = "merchantCaptureId")]
-    pub merchant_capture_id: Option<String>,
+    pub merchant_capture_id: String,
     #[serde(rename = "merchantTransactionId")]
-    pub merchant_transaction_id: Option<String>,
+    pub merchant_transaction_id: String,
     #[serde(rename = "transactionId")]
-    pub transaction_id: Option<String>,
-    pub amount: Option<StringMajorUnit>,
-    pub currency: Option<Currency>,
+    pub transaction_id: String,
+    pub amount: StringMajorUnit,
+    pub currency: Currency,
     #[serde(rename = "captureTime")]
-    pub capture_time: Option<String>,
+    pub capture_time: String,
     #[serde(rename = "captureEndingTime")]
     pub capture_ending_time: Option<String>,
     pub status: PingpongOperationStatus,
@@ -298,20 +298,18 @@ impl TryFrom<ResponseRouterData<PingpongCaptureResponse, Self>>
                 reason: biz.result_msg.clone(),
                 status_code: http_code,
                 attempt_status: Some(domain_types::router_data::FlowStatus::Payment(status)),
-                connector_transaction_id: biz.transaction_id.clone(),
+                connector_transaction_id: Some(biz.transaction_id.clone()),
                 ..Default::default()
             })
         } else {
             Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(
-                    biz.transaction_id.clone().unwrap_or_default(),
-                ),
+                resource_id: ResponseId::ConnectorTransactionId(biz.transaction_id.clone()),
                 redirection_data: None,
                 connector_metadata: None,
                 mandate_reference: None,
                 network_txn_id: None,
                 network_txn_link_id: None,
-                connector_response_reference_id: biz.merchant_capture_id.clone(),
+                connector_response_reference_id: Some(biz.merchant_capture_id.clone()),
                 incremental_authorization_allowed: None,
                 splits: None,
                 status_code: http_code,

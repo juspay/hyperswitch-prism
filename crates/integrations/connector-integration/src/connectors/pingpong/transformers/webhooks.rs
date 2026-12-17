@@ -140,16 +140,18 @@ pub(crate) struct ClassifiedNotification {
 }
 
 impl PingpongPaymentNotification {
-    /// `CANCEL` is a risk-review rejection — never a success.
+    /// Without a previous payment state, CANCEL cannot prove a void: it can
+    /// also be a risk rejection. A successful VOID notification proves a void.
     pub(crate) fn attempt_status(&self) -> AttemptStatus {
         use PingpongPaymentStatus as S;
         match self.status {
             S::Success => AttemptStatus::Charged,
             S::AuthSuccess => AttemptStatus::Authorized,
-            S::Failed | S::Cancel => AttemptStatus::Failure,
+            S::Cancel => AttemptStatus::Voided,
+            S::Failed | S::Closed => AttemptStatus::Failure,
             // A vendor-added status must not settle the payment either way;
             // PSync is the source of truth.
-            S::Init | S::Processing | S::Closed | S::Unknown => AttemptStatus::Pending,
+            S::Init | S::Processing | S::Unknown => AttemptStatus::Pending,
         }
     }
 }
@@ -288,12 +290,11 @@ pub(crate) fn event_type(kind: &PingpongNotificationKind) -> EventType {
         PingpongNotificationKind::Payment(n) => match n.status {
             PingpongPaymentStatus::Success => EventType::PaymentIntentSuccess,
             PingpongPaymentStatus::AuthSuccess => EventType::PaymentIntentAuthorizationSuccess,
-            PingpongPaymentStatus::Failed => EventType::PaymentIntentFailure,
+            PingpongPaymentStatus::Failed | PingpongPaymentStatus::Closed => { EventType::PaymentIntentFailure }
             // CANCEL is a risk-review rejection — terminal failure.
             PingpongPaymentStatus::Cancel => EventType::PaymentIntentCancelled,
             PingpongPaymentStatus::Init
             | PingpongPaymentStatus::Processing
-            | PingpongPaymentStatus::Closed
             | PingpongPaymentStatus::Unknown => EventType::PaymentIntentProcessing,
         },
         PingpongNotificationKind::Capture(n) => match n.status {

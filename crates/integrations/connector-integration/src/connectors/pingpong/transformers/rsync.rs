@@ -50,13 +50,11 @@ pub type PingpongRefundQueryBizResponse = super::refund::PingpongRefundBizRespon
 
 /// Map a PingPong refund-shaped envelope onto UCS.
 ///
-/// Shared by Refund and RSync. `fallback_refund_id` is used as the connector
-/// refund id only when the vendor omitted `refundId` (it is the merchant-side
-/// reference on the refund call, and the stored connector refund id on RSync).
+/// Shared by Refund and RSync. Accepted responses must include PingPong refundId;
+/// a merchantRefundId must never be substituted for the gateway refund ID.
 pub(super) fn map_refund_envelope(
     envelope: &PingpongResponseEnvelope,
     http_code: u16,
-    fallback_refund_id: &str,
 ) -> Result<
     (RefundStatus, Result<RefundsResponseData, ErrorResponse>),
     error_stack::Report<ConnectorError>,
@@ -112,11 +110,7 @@ pub(super) fn map_refund_envelope(
         S::Processing | S::Unknown => RefundStatus::Pending,
     };
 
-    let connector_refund_id = biz
-        .refund_id
-        .clone()
-        .filter(|id| !id.trim().is_empty())
-        .unwrap_or_else(|| fallback_refund_id.to_string());
+    let connector_refund_id = biz.refund_id.clone();
 
     let response = if status == RefundStatus::Failure {
         Err(ErrorResponse {
@@ -132,7 +126,7 @@ pub(super) fn map_refund_envelope(
             reason: biz.result_msg.clone(),
             status_code: http_code,
             attempt_status: None,
-            connector_transaction_id: biz.transaction_id.clone(),
+            connector_transaction_id: Some(biz.transaction_id.clone()),
             ..Default::default()
         })
     } else {
@@ -249,10 +243,7 @@ impl TryFrom<ResponseRouterData<PingpongRefundQueryResponse, Self>>
             http_code,
         } = item;
 
-        // Fall back to the stored connector refund id (PingPong's `refundId`)
-        // when the query response omits it.
-        let fallback = router_data.request.connector_refund_id.clone();
-        let (status, response) = map_refund_envelope(&envelope, http_code, &fallback)?;
+        let (status, response) = map_refund_envelope(&envelope, http_code)?;
 
         Ok(Self {
             response,
