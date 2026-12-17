@@ -58,7 +58,6 @@ pub struct Request {
     pub certificate_key: Option<Secret<String>>,
     pub body: Option<RequestContent>,
     pub typed_connector_request_value: Option<serde_json::Value>,
-    pub send_json_body_on_get: bool,
     pub ca_certificate: Option<Secret<String>>,
     /// Steps the Hyperswitch vault proxy runs on the body after substituting vault data, such as
     /// encrypting a field and signing the request. Only the injector can send such a request.
@@ -386,7 +385,6 @@ impl Request {
             certificate_key: None,
             body: None,
             typed_connector_request_value: None,
-            send_json_body_on_get: false,
             ca_certificate: None,
             transformation: None,
         }
@@ -438,7 +436,6 @@ pub struct RequestBuilder {
     pub certificate_key: Option<Secret<String>>,
     pub body: Option<RequestContent>,
     pub typed_connector_request_value: Option<serde_json::Value>,
-    pub send_json_body_on_get: bool,
     pub ca_certificate: Option<Secret<String>>,
     pub transformation: Option<ProxyTransformation>,
 }
@@ -453,7 +450,6 @@ impl RequestBuilder {
             certificate_key: None,
             body: None,
             typed_connector_request_value: None,
-            send_json_body_on_get: false,
             ca_certificate: None,
             transformation: None,
         }
@@ -486,12 +482,6 @@ impl RequestBuilder {
 
     pub fn set_optional_body<T: Into<RequestContent>>(mut self, body: Option<T>) -> Self {
         body.map(|body| self.body.replace(body.into()));
-        self
-    }
-
-    /// Opt in when the upstream API requires a JSON body on GET.
-    pub fn send_json_body_on_get(mut self, enabled: bool) -> Self {
-        self.send_json_body_on_get = enabled;
         self
     }
 
@@ -534,7 +524,6 @@ impl RequestBuilder {
             certificate_key: self.certificate_key,
             body: self.body,
             typed_connector_request_value: self.typed_connector_request_value,
-            send_json_body_on_get: self.send_json_body_on_get,
             ca_certificate: self.ca_certificate,
             transformation: self.transformation,
         }

@@ -488,30 +488,6 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
-        fn build_request_v2(
-            &self,
-            req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
-        ) -> CustomResult<Option<common_utils::request::Request>, IntegrationError> {
-            use common_utils::request::{Method, RequestBuilder};
-
-            let direct = reddot::is_direct(&req.resource_common_data);
-            let mut builder = RequestBuilder::new()
-                .method(if direct {
-                    Method::Get
-                } else {
-                    Method::Post
-                })
-                .url(&self.get_url(req)?)
-                .attach_default_headers()
-                .headers(self.get_headers(req)?)
-                .send_json_body_on_get(direct);
-            if let Some(body) = self.get_request_body(req)? {
-                builder = builder
-                    .set_optional_body(Some(body.content))
-                    .set_typed_connector_request(body.typed_request.map(|value| value.inner().clone()));
-            }
-            Ok(Some(builder.build()))
-        }
         fn get_headers(
             &self,
             _req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
