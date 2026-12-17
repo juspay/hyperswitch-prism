@@ -3991,8 +3991,8 @@ where
                 };
 
             MandateReference {
-                connector_mandate_id,
-                payment_method_id,
+                connector_mandate_id: connector_mandate_id.map(Into::into),
+                payment_method_id: payment_method_id.map(Into::into),
                 connector_mandate_request_reference_id: None,
                 mandate_metadata,
             }
@@ -4323,8 +4323,8 @@ impl<F, PM: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     get_payment_method_id(item.response.latest_charge.clone(), payment_method_id);
 
                 MandateReference {
-                    connector_mandate_id: Some(payment_method_id.clone()),
-                    payment_method_id: Some(payment_method_id),
+                    connector_mandate_id: Some(payment_method_id.clone().into()),
+                    payment_method_id: Some(payment_method_id.into()),
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,
                 }
@@ -4494,8 +4494,8 @@ where
                     _ => None,
                 };
             MandateReference {
-                connector_mandate_id,
-                payment_method_id,
+                connector_mandate_id: connector_mandate_id.map(Into::into),
+                payment_method_id: payment_method_id.map(Into::into),
                 connector_mandate_request_reference_id: None,
                 mandate_metadata,
             }

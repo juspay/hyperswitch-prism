@@ -237,7 +237,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         let mandate_reference = connector_mandate_id.map(|mandate_id| {
             Box::new(MandateReference {
-                connector_mandate_id: Some(mandate_id),
+                connector_mandate_id: Some(mandate_id.into()),
                 payment_method_id: None,
                 connector_mandate_request_reference_id: None,
                 mandate_metadata: None,

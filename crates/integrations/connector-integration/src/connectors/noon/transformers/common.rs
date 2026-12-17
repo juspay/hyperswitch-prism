@@ -777,7 +777,7 @@ pub(crate) fn map_noon_payments_response(
             });
             let mandate_reference = subscription.map(|subscription_data| {
                 Box::new(MandateReference {
-                    connector_mandate_id: Some(subscription_data.identifier.expose()),
+                    connector_mandate_id: Some(subscription_data.identifier),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,

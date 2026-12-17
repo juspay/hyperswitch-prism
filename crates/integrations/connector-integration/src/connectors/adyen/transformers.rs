@@ -5210,7 +5210,7 @@ pub fn get_adyen_response(
         .as_ref()
         .and_then(|data| data.recurring_detail_reference.to_owned())
         .map(|mandate_id| MandateReference {
-            connector_mandate_id: Some(mandate_id.expose()),
+            connector_mandate_id: Some(mandate_id),
             payment_method_id: None,
             connector_mandate_request_reference_id: None,
             mandate_metadata: None,
@@ -5659,8 +5659,8 @@ pub fn get_webhook_response(
             .recurring_detail_reference
             .as_ref()
             .map(|mandate_id| MandateReference {
-                connector_mandate_id: Some(mandate_id.clone().expose()),
-                payment_method_id: response.recurring_shopper_reference.clone(),
+                connector_mandate_id: Some(mandate_id.clone()),
+                payment_method_id: response.recurring_shopper_reference.clone().map(Into::into),
                 connector_mandate_request_reference_id: None,
                 mandate_metadata: None,
             });
@@ -6079,7 +6079,7 @@ pub(crate) fn get_adyen_mandate_reference_from_webhook(
         .as_ref()
         .map(|mandate_id| {
             Box::new(MandateReference {
-                connector_mandate_id: Some(mandate_id.peek().to_string()),
+                connector_mandate_id: Some(mandate_id.peek().to_string().into()),
                 payment_method_id: None,
                 connector_mandate_request_reference_id: None,
                 mandate_metadata: None,

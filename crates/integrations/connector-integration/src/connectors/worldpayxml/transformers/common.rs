@@ -963,13 +963,20 @@ pub struct WorldpayxmlMandateSource<'a> {
 impl From<WorldpayxmlMandateSource<'_>> for MandateReference {
     fn from(WorldpayxmlMandateSource { token, payment }: WorldpayxmlMandateSource<'_>) -> Self {
         Self {
-            connector_mandate_id: Some(token.token_details.payment_token_id.peek().to_string()),
+            connector_mandate_id: Some(
+                token
+                    .token_details
+                    .payment_token_id
+                    .peek()
+                    .to_string()
+                    .into(),
+            ),
             payment_method_id: None,
             mandate_metadata: None,
             connector_mandate_request_reference_id: payment
                 .scheme_response
                 .as_ref()
-                .map(|scheme_response| scheme_response.transaction_identifier.clone()),
+                .map(|scheme_response| scheme_response.transaction_identifier.clone().into()),
         }
     }
 }

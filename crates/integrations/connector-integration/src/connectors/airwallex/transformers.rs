@@ -1041,8 +1041,8 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<AirwallexPaymentsResp
             .payment_consent_id
             .clone()
             .map(|id| MandateReference {
-                connector_mandate_id: Some(id.expose()),
-                payment_method_id: airwallex_payment_method_id.clone(),
+                connector_mandate_id: Some(id),
+                payment_method_id: airwallex_payment_method_id.clone().map(Into::into),
                 connector_mandate_request_reference_id: None,
                 // Round-trip the Airwallex payment-method token via mandate_metadata as
                 // {"id": ...}: hyperswitch overwrites payment_method_id with its own id, so the
@@ -1677,10 +1677,10 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<AirwallexSetupMandate
             .payment_consent_id
             .clone()
             .map(|id| MandateReference {
-                connector_mandate_id: Some(id.expose()),
+                connector_mandate_id: Some(id),
                 // Surface the Airwallex payment_method.id so the MIT transformer can
                 // reference it as `payment_method.id`.
-                payment_method_id: airwallex_payment_method_id.clone(),
+                payment_method_id: airwallex_payment_method_id.clone().map(Into::into),
                 connector_mandate_request_reference_id: None,
                 // Round-trip the token via mandate_metadata as {"id": ...}; hyperswitch
                 // overwrites payment_method_id with its own id, so the MIT transformer reads

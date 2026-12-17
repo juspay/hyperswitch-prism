@@ -590,7 +590,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<StandardResponse, Sel
                         redirection_data: None,
                         mandate_reference: response.customer_vault_id.as_ref().map(|vault_id| {
                             Box::new(MandateReference {
-                                connector_mandate_id: Some(vault_id.clone().expose()),
+                                connector_mandate_id: Some(vault_id.clone()),
                                 payment_method_id: None,
                                 connector_mandate_request_reference_id: None,
                                 mandate_metadata: None,
@@ -1189,7 +1189,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
                 let mandate_reference = connector_mandate_id.clone().map(|id| {
                     Box::new(MandateReference {
-                        connector_mandate_id: Some(id),
+                        connector_mandate_id: Some(id.into()),
                         payment_method_id: None,
                         connector_mandate_request_reference_id: None,
                         mandate_metadata: None,
@@ -1415,7 +1415,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     redirection_data: None,
                     mandate_reference: response.customer_vault_id.as_ref().map(|vault_id| {
                         Box::new(MandateReference {
-                            connector_mandate_id: Some(vault_id.clone().expose()),
+                            connector_mandate_id: Some(vault_id.clone()),
                             payment_method_id: None,
                             connector_mandate_request_reference_id: None,
                             mandate_metadata: None,

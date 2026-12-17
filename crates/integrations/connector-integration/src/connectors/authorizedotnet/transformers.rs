@@ -3100,10 +3100,14 @@ impl<
                         .profile
                         .as_ref()
                         .map(|profile| MandateReference {
-                            connector_mandate_id: Some(format!(
-                                "{}-{}",
-                                profile.customer_profile_id, profile.customer_payment_profile_id
-                            )),
+                            connector_mandate_id: Some(
+                                format!(
+                                    "{}-{}",
+                                    profile.customer_profile_id,
+                                    profile.customer_payment_profile_id
+                                )
+                                .into(),
+                            ),
                             payment_method_id: None,
                             connector_mandate_request_reference_id: None,
                             mandate_metadata: None,
@@ -3785,7 +3789,8 @@ pub fn convert_to_payments_response_data_or_error(
                                     payment_profile_id.map(|payment_profile_id| {
                                         format!("{customer_profile_id}-{payment_profile_id}")
                                     })
-                                }),
+                                })
+                                .map(Into::into),
                             payment_method_id: None,
                             connector_mandate_request_reference_id: None,
                             mandate_metadata: None,
@@ -4212,7 +4217,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 redirection_data: None,
                 connector_metadata: None,
                 mandate_reference: Some(Box::new(MandateReference {
-                    connector_mandate_id,
+                    connector_mandate_id: connector_mandate_id.map(Into::into),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,

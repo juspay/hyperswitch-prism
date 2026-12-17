@@ -108,7 +108,12 @@ impl TryFrom<ResponseRouterData<responses::WorldpayxmlTransactionResponse, Self>
                             mandate_reference: order_status.token.as_ref().map(|token| {
                                 Box::new(MandateReference {
                                     connector_mandate_id: Some(
-                                        token.token_details.payment_token_id.peek().to_string(),
+                                        token
+                                            .token_details
+                                            .payment_token_id
+                                            .peek()
+                                            .to_string()
+                                            .into(),
                                     ),
                                     payment_method_id: None,
                                     mandate_metadata: None,

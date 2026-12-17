@@ -29,7 +29,7 @@ use domain_types::{
     utils,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -193,7 +193,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
             .payment_instrument
             .payment_instrument_id
             .map(|id| MandateReference {
-                connector_mandate_id: Some(id.expose()),
+                connector_mandate_id: Some(id),
                 payment_method_id: None,
                 connector_mandate_request_reference_id: None,
                 mandate_metadata: None,
@@ -757,7 +757,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .payment_instrument
                 .payment_instrument_id
                 .map(|id| MandateReference {
-                    connector_mandate_id: Some(id.expose()),
+                    connector_mandate_id: Some(id),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,
@@ -971,7 +971,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .payment_instrument
                 .payment_instrument_id
                 .map(|id| MandateReference {
-                    connector_mandate_id: Some(id.expose()),
+                    connector_mandate_id: Some(id),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,
