@@ -21,7 +21,7 @@ use domain_types::{
     types::Connectors,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::Maskable;
+use hyperswitch_masking::{Maskable, PeekInterface};
 use interfaces::{
     api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2, connector_types,
     decode::BodyDecoding, verification::ConnectorSourceVerificationSecrets,
@@ -552,9 +552,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         &self,
         request: RequestDetails,
         connector_webhook_secret: Option<ConnectorWebhookSecrets>,
-        _connector_account_details: Option<ConnectorSpecificConfig>,
+        connector_account_details: Option<ConnectorSpecificConfig>,
     ) -> Result<bool, error_stack::Report<errors::WebhookError>> {
-        pingpong::webhooks::verify_webhook_source(&request, connector_webhook_secret)
+        let webhook_secret = connector_webhook_secret.or_else(|| match connector_account_details {
+            Some(ConnectorSpecificConfig::Pingpong { secret_salt, .. }) => {
+                Some(ConnectorWebhookSecrets {
+                    secret: secret_salt.peek().as_bytes().to_vec(),
+                    additional_secret: None,
+                })
+            }
+            _ => None,
+        });
+        pingpong::webhooks::verify_webhook_source(&request, webhook_secret)
     }
 
     // Stateless (ParseEvent phase): decode + classify, no secrets.
@@ -670,6 +679,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             _ => None,
         };
 
+        let merchant_transaction_id = match &classified.kind {
+            pingpong::webhooks::PingpongNotificationKind::Payment(n) => n.merchant_transaction_id.clone(),
+            pingpong::webhooks::PingpongNotificationKind::Capture(n) => n.merchant_transaction_id.clone(),
+            pingpong::webhooks::PingpongNotificationKind::Void(n) => n.merchant_transaction_id.clone(),
+            pingpong::webhooks::PingpongNotificationKind::Refund(_) => None,
+        };
+
         Ok(WebhookDetailsResponse {
             raw_connector_status: raw_status.map(|code| RawConnectorStatus {
                 code: Some(code),
@@ -679,8 +695,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             amount,
             resource_id,
             status,
-            connector_response_reference_id: None,
-            connector_request_reference_id: None,
+            connector_response_reference_id: merchant_transaction_id.clone(),
+            connector_request_reference_id: merchant_transaction_id,
             mandate_reference: None,
             error_code: None,
             error_message: None,

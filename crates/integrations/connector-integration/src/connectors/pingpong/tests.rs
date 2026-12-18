@@ -642,6 +642,9 @@ mod capture {
                     "merchantCaptureId": "CAP1",
                     "merchantTransactionId": "ORD1",
                     "transactionId": "TX1",
+                    "amount": "10.00",
+                    "currency": "USD",
+                    "captureTime": "1715047466000",
                     "status": "PROCESSING",
                 })
                 .into(),
@@ -1849,7 +1852,7 @@ mod response_contract {
     }
 
     #[test]
-    fn rejected_envelopes_need_no_business_fields_and_explain_preserved_state() -> TestResult {
+    fn rejected_envelopes_preserve_status_and_gateway_error() -> TestResult {
         let envelope: PingpongResponseEnvelope = serde_json::from_value(
             serde_json::json!({"accId":"A1", "clientId":"C1", "sign":"fixture", "signType":"SHA256", "code":"101001", "description":"Error on merchant config"}),
         )?;
@@ -1861,25 +1864,22 @@ mod response_contract {
             return Err("expected an error response for a rejected envelope".into());
         };
         ensure_eq!(error.code, "101001");
-        let reason = error
-            .reason
-            .ok_or("expected the preserved-state explanation to be carried as the reason")?;
-        ensure!(
-            reason.contains("previous payment status is preserved"),
-            "reason was: {reason}"
-        );
-        let (_, response) =
-            map_refund_envelope(&envelope, 200, common_enums::RefundStatus::Pending)
+        ensure_eq!(error.reason.as_deref(), Some("Error on merchant config"));
+        ensure!(error.attempt_status.is_none());
+        let (status, response) =
+            map_refund_envelope(&envelope, 200, common_enums::RefundStatus::Success)
                 .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
+        ensure_eq!(status, common_enums::RefundStatus::Success);
         let Err(error) = response else {
             return Err("expected an error response for a rejected refund envelope".into());
         };
-        let reason = error
-            .reason
-            .ok_or("expected the refund rejection to explain that no outcome is available")?;
-        ensure!(
-            reason.contains("no refund outcome is available"),
-            "reason was: {reason}"
+        ensure_eq!(error.code, "101001");
+        ensure_eq!(error.reason.as_deref(), Some("Error on merchant config"));
+        ensure_eq!(
+            error.attempt_status,
+            Some(domain_types::router_data::FlowStatus::Refund(
+                common_enums::RefundStatus::Success
+            ))
         );
         Ok(())
     }
