@@ -174,7 +174,7 @@ const _SECRET_STRING_FIELDS: Record<string, readonly string[]> = {
   RecipientBareAccountNumber: ["accountNumber"],
   RecipientBankAccountTruncatedPan: ["cardIsin", "last4"],
   RecipientAccount: ["cardNumber", "walletId", "email", "phoneNumber", "socialNetworkId"],
-  RecipientDetails: ["phoneNumber", "taxId"],
+  RecipientDetails: ["phoneNumber", "taxId", "email", "dateOfBirth"],
   SenderAddress: ["line1", "line2", "line3", "city", "state", "zipCode"],
   IndividualSenderDetails: ["firstName", "lastName", "dateOfBirth", "email", "phoneNumber"],
   CorporateSenderDetails: ["companyName", "email", "phoneNumber"],

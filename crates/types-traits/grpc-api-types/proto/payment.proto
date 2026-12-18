@@ -2592,6 +2592,10 @@ message RecipientDetails {
   optional SecretString tax_id = 3;
   // The recipient's address.
   optional Address address = 4;
+  // The recipient's email address.
+  optional SecretString email = 5;
+  // The recipient's date of birth. ISO 8601: yyyy-MM-dd
+  optional SecretString date_of_birth = 6;
 }
 
 // Address of the party providing the funds in an AFT. Location only, no names.
@@ -3003,6 +3007,10 @@ message PaymentServiceGetRequest {
 
   // Connector details from authorization, used to scope a payment lookup.
   optional AdditionalConnectorDetails additional_connector_details = 22;
+
+  // Whether the payment is an Account Funding Transaction (AFT). Callers should send the
+  // same value they used when the payment was created.
+  optional bool is_account_funding_transaction = 23;
 }
 
 // Settlement phase reported by the connector on PaymentServiceGetResponse.
@@ -7366,6 +7374,18 @@ message AdditionalConnectorDetails {
   optional string funding_transaction_type = 9;
   // Fail MIT instead of requesting additional customer authentication.
   optional bool error_on_requires_action = 10;
+  // Category of the digital asset being bought in an account-funded transaction
+  // (Stripe uses this for crypto instant buys).
+  optional DigitalAssetCategory digital_asset_category = 11;
+}
+
+// Category of the digital asset being bought in an account-funded transaction.
+enum DigitalAssetCategory {
+  DIGITAL_ASSET_CATEGORY_UNSPECIFIED = 0;       // Treated as not provided
+  DIGITAL_ASSET_CATEGORY_STABLECOIN = 1;        // e.g. USDC
+  DIGITAL_ASSET_CATEGORY_BLOCKCHAIN_NATIVE = 2; // e.g. BTC, ETH
+  DIGITAL_ASSET_CATEGORY_NFT = 3;
+  DIGITAL_ASSET_CATEGORY_OTHER_NON_FIAT = 4;
 }
 
 message WorldpayxmlAdditionalInformation {

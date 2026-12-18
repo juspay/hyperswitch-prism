@@ -161,6 +161,7 @@ fn create_payment_sync_request(transaction_id: &str, amount: i64) -> PaymentServ
     PaymentServiceGetRequest {
         additional_connector_details: None,
         enable_partial_authorization: None,
+        is_account_funding_transaction: None,
         integrity_specifications: None,
         is_overcapture_enabled: None,
         connector_transaction_id: transaction_id.to_string(),
@@ -535,6 +536,7 @@ async fn test_authorize_capture_refund_rsync() {
         let rsync_request = PaymentServiceGetRequest {
             additional_connector_details: None,
             enable_partial_authorization: None,
+            is_account_funding_transaction: None,
             integrity_specifications: None,
             is_overcapture_enabled: None,
             connector_transaction_id: refund_id,
