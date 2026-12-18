@@ -1224,6 +1224,14 @@ connector_base_url = "https://ecclients-sandbox.btrl.ro"
 _context_ = { connector = "ipay", environment = "production" }
 connector_base_url = "https://ecclients.btrl.ro"
 
+[[overrides]]
+_context_ = { connector = "eron", environment = "development" }
+connector_base_url = "https://api-stg.eroninternational.com"
+
+[[overrides]]
+_context_ = { connector = "eron", environment = "sandbox" }
+connector_base_url = "https://api-stg.eroninternational.com"
+
 # Rapidconnect
 [[overrides]]
 _context_ = { connector = "rapidconnect" }

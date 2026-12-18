@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod test;
 pub mod transformers;
+mod webhooks;
 
 use std::fmt::Debug;
 
@@ -486,13 +487,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // in expand_flow_status_impl!. They must be impl'd manually.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ValidationTrait for Eron<T>
-{
-}
-
-// Webhooks are out of scope for this integration — see the comment on
-// `notification_url` in transformers.rs.
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    interfaces::webhooks::IncomingWebhook for Eron<T>
 {
 }
 

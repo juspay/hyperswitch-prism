@@ -26,6 +26,8 @@ config = sdk_config_pb2.ConnectorConfig(
         worldpayraft=payment_pb2.WorldpayraftConfig(
             license=payment_methods_pb2.SecretString(value="YOUR_LICENSE"),
             merchant_id=payment_methods_pb2.SecretString(value="YOUR_MERCHANT_ID"),
+            stp_bank_id=payment_methods_pb2.SecretString(value="YOUR_STP_BANK_ID"),
+            stp_terminal_id=payment_methods_pb2.SecretString(value="YOUR_STP_TERMINAL_ID"),
             base_url="YOUR_BASE_URL",
         ),
     ),
@@ -51,6 +53,8 @@ const config = ConnectorConfig.create({
         worldpayraft: {
             license: { value: 'YOUR_LICENSE' },
             merchantId: { value: 'YOUR_MERCHANT_ID' },
+            stpBankId: { value: 'YOUR_STP_BANK_ID' },
+            stpTerminalId: { value: 'YOUR_STP_TERMINAL_ID' },
             baseUrl: 'YOUR_BASE_URL',
         }
     },
@@ -72,6 +76,8 @@ val config = ConnectorConfig.newBuilder()
             .setWorldpayraft(WorldpayraftConfig.newBuilder()
                 .setLicense(SecretString.newBuilder().setValue("YOUR_LICENSE").build())
                 .setMerchantId(SecretString.newBuilder().setValue("YOUR_MERCHANT_ID").build())
+                .setStpBankId(SecretString.newBuilder().setValue("YOUR_STP_BANK_ID").build())
+                .setStpTerminalId(SecretString.newBuilder().setValue("YOUR_STP_TERMINAL_ID").build())
                 .setBaseUrl("YOUR_BASE_URL")
                 .build())
             .build()
@@ -95,6 +101,8 @@ let config = ConnectorConfig {
             config: Some(connector_specific_config::Config::Worldpayraft(WorldpayraftConfig {
                 license: Some(hyperswitch_masking::Secret::new("YOUR_LICENSE".to_string())),  // Authentication credential
                 merchant_id: Some(hyperswitch_masking::Secret::new("YOUR_MERCHANT_ID".to_string())),  // Authentication credential
+                stp_bank_id: Some(hyperswitch_masking::Secret::new("YOUR_STP_BANK_ID".to_string())),  // Authentication credential
+                stp_terminal_id: Some(hyperswitch_masking::Secret::new("YOUR_STP_TERMINAL_ID".to_string())),  // Authentication credential
                 base_url: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls
                 ..Default::default()
             })),
@@ -127,7 +135,7 @@ Simple payment that authorizes and captures in one call. Use for immediate charg
 | `PENDING` | Payment processing — await webhook for final status before fulfilling |
 | `FAILED` | Payment declined — surface error to customer, do not retry without new details |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py#L254) · [JavaScript](../../examples/worldpayraft/worldpayraft.js) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L155) · [Rust](../../examples/worldpayraft/worldpayraft.rs#L317)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py#L256) · [JavaScript](../../examples/worldpayraft/worldpayraft.js) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L157) · [Rust](../../examples/worldpayraft/worldpayraft.rs#L319)
 
 ### Card Payment (Authorize + Capture)
 
@@ -141,25 +149,25 @@ Two-step card payment. First authorize, then capture. Use when you need to verif
 | `PENDING` | Awaiting async confirmation — wait for webhook before capturing |
 | `FAILED` | Payment declined — surface error to customer, do not retry without new details |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py#L273) · [JavaScript](../../examples/worldpayraft/worldpayraft.js) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L171) · [Rust](../../examples/worldpayraft/worldpayraft.rs#L333)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py#L275) · [JavaScript](../../examples/worldpayraft/worldpayraft.js) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L173) · [Rust](../../examples/worldpayraft/worldpayraft.rs#L335)
 
 ### Refund
 
 Return funds to the customer for a completed payment.
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py#L298) · [JavaScript](../../examples/worldpayraft/worldpayraft.js) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L193) · [Rust](../../examples/worldpayraft/worldpayraft.rs#L356)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py#L300) · [JavaScript](../../examples/worldpayraft/worldpayraft.js) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L195) · [Rust](../../examples/worldpayraft/worldpayraft.rs#L358)
 
 ### Void Payment
 
 Cancel an authorized but not-yet-captured payment.
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py#L323) · [JavaScript](../../examples/worldpayraft/worldpayraft.js) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L215) · [Rust](../../examples/worldpayraft/worldpayraft.rs#L379)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py#L325) · [JavaScript](../../examples/worldpayraft/worldpayraft.js) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L217) · [Rust](../../examples/worldpayraft/worldpayraft.rs#L381)
 
 ### Get Payment Status
 
 Retrieve current payment status from the connector.
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py#L345) · [JavaScript](../../examples/worldpayraft/worldpayraft.js) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L234) · [Rust](../../examples/worldpayraft/worldpayraft.rs#L398)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py#L347) · [JavaScript](../../examples/worldpayraft/worldpayraft.js) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L236) · [Rust](../../examples/worldpayraft/worldpayraft.rs#L400)
 
 ## API Reference
 
@@ -310,7 +318,7 @@ Authorize a payment amount on a payment method. This reserves funds without capt
 }
 ```
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L381) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L252) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L383) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L254) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
 
 #### PaymentService.Capture
 
@@ -321,7 +329,7 @@ Finalize an authorized payment by transferring funds. Captures the authorized am
 | **Request** | `PaymentServiceCaptureRequest` |
 | **Response** | `PaymentServiceCaptureResponse` |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L390) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L264) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L392) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L266) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
 
 #### PaymentService.Get
 
@@ -332,7 +340,7 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L399) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L274) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L401) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L276) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
 
 #### PaymentService.IncrementalAuthorization
 
@@ -343,7 +351,7 @@ Increase the authorized amount for an existing payment. Enables you to capture a
 | **Request** | `PaymentServiceIncrementalAuthorizationRequest` |
 | **Response** | `PaymentServiceIncrementalAuthorizationResponse` |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L408) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L282) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L410) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L284) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
 
 #### PaymentService.ProxyAuthorize
 
@@ -354,7 +362,7 @@ Authorize using vault-aliased card data. Proxy substitutes before connector.
 | **Request** | `PaymentServiceProxyAuthorizeRequest` |
 | **Response** | `PaymentServiceAuthorizeResponse` |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L417) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L311) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L419) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L313) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
 
 #### PaymentService.ProxySetupRecurring
 
@@ -365,7 +373,7 @@ Setup recurring mandate using vault-aliased card data.
 | **Request** | `PaymentServiceProxySetupRecurringRequest` |
 | **Response** | `PaymentServiceSetupRecurringResponse` |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L426) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L340) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L428) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L342) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
 
 #### PaymentService.Refund
 
@@ -376,7 +384,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L444) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L401) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L446) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L403) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
 
 #### PaymentService.Reverse
 
@@ -387,7 +395,7 @@ Reverse a captured payment in full. Initiates a complete refund when you need to
 | **Request** | `PaymentServiceReverseRequest` |
 | **Response** | `PaymentServiceReverseResponse` |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L453) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L411) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L455) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L413) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
 
 #### PaymentService.SetupRecurring
 
@@ -398,7 +406,7 @@ Configure a payment method for recurring billing. Sets up the mandate and paymen
 | **Request** | `PaymentServiceSetupRecurringRequest` |
 | **Response** | `PaymentServiceSetupRecurringResponse` |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L462) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L419) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L464) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L421) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
 
 #### PaymentService.Void
 
@@ -409,7 +417,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L458) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L460) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
 
 ### Mandates
 
@@ -422,4 +430,4 @@ Charge using an existing stored recurring payment instruction. Processes repeat 
 | **Request** | `RecurringPaymentServiceChargeRequest` |
 | **Response** | `RecurringPaymentServiceChargeResponse` |
 
-**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L435) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L372) · [Rust](../../examples/worldpayraft/worldpayraft.rs)
+**Examples:** [Python](../../examples/worldpayraft/worldpayraft.py) · [TypeScript](../../examples/worldpayraft/worldpayraft.ts#L437) · [Kotlin](../../examples/worldpayraft/worldpayraft.kt#L374) · [Rust](../../examples/worldpayraft/worldpayraft.rs)

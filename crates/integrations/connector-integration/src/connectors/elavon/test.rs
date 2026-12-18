@@ -382,3 +382,152 @@ fn google_pay_request_carries_external_three_ds_results_only_when_given() {
 
     assert!(!xml(&request(None)).contains("ssl_eci_ind"));
 }
+
+#[test]
+fn export_webhook_maps_results_and_ignores_gateway_errors() {
+    use domain_types::connector_types::EventType;
+    let export = |body: &str| -> ElavonExportWebhook {
+        serde_urlencoded::from_str(body).expect("form body")
+    };
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=SALE&ssl_result=0").event_type(),
+        EventType::PaymentIntentSuccess
+    );
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=ccauthonly&ssl_result=1").event_type(),
+        EventType::PaymentIntentAuthorizationFailure
+    );
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=RETURN&ssl_result=0").event_type(),
+        EventType::RefundSuccess
+    );
+    // A gateway error names the transaction but decides nothing about it.
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=COMPLETE&errorCode=5040").event_type(),
+        EventType::IncomingWebhookEventUnspecified
+    );
+    assert_eq!(
+        export("errorCode=4025&errorMessage=x").event_type(),
+        EventType::IncomingWebhookEventUnspecified
+    );
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=VOID&ssl_result=0").event_type(),
+        EventType::IncomingWebhookEventUnspecified
+    );
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=CCCOMPLETE&ssl_result=0").event_type(),
+        EventType::PaymentIntentCaptureSuccess
+    );
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=ccdelete&ssl_result=0").event_type(),
+        EventType::PaymentIntentCancelled
+    );
+    // A blank id cannot be matched, so the export must not claim an event.
+    assert_eq!(
+        export("ssl_txn_id=&ssl_transaction_type=SALE&ssl_result=0").event_type(),
+        EventType::IncomingWebhookEventUnspecified
+    );
+    // FORCE is a standalone sale with its own id, not the capture of an earlier auth.
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=CCFORCE&ssl_result=0").event_type(),
+        EventType::IncomingWebhookEventUnspecified
+    );
+    // An unknown or empty type is still a valid export, not a parse failure.
+    assert_eq!(
+        export("ssl_txn_id=t&ssl_transaction_type=&ssl_result=0").event_type(),
+        EventType::IncomingWebhookEventUnspecified
+    );
+}
+
+fn export_request(
+    body: &str,
+    authorization: Option<&str>,
+) -> domain_types::connector_types::RequestDetails {
+    domain_types::connector_types::RequestDetails {
+        method: domain_types::connector_types::HttpMethod::Post,
+        uri: None,
+        headers: authorization
+            .map(|value| ("authorization".to_string(), value.to_string()))
+            .into_iter()
+            .collect(),
+        body: body.as_bytes().to_vec(),
+        query_params: None,
+    }
+}
+
+#[test]
+fn export_webhook_source_is_verified_by_basic_auth() {
+    use base64::Engine;
+    use domain_types::{
+        connector_types::ConnectorWebhookSecrets, payment_method_data::DefaultPCIHolder,
+    };
+    use interfaces::webhooks::IncomingWebhook;
+
+    use crate::connectors::Elavon;
+
+    let connector = Elavon::<DefaultPCIHolder>::new();
+    let secret = |value: &str| {
+        Some(ConnectorWebhookSecrets {
+            secret: value.as_bytes().to_vec(),
+            additional_secret: None,
+        })
+    };
+    let basic = |value: &str| {
+        format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode(value)
+        )
+    };
+    let verify = |authorization: Option<&str>, secrets| {
+        connector
+            .verify_webhook_source(
+                export_request(
+                    "ssl_txn_id=t&ssl_transaction_type=SALE&ssl_result=0",
+                    authorization,
+                ),
+                secrets,
+                None,
+            )
+            .expect("verification result")
+    };
+    let good = basic("user:pass");
+    assert!(verify(Some(&good), secret("user:pass")));
+    assert!(!verify(Some(&basic("user:wrong")), secret("user:pass")));
+    assert!(!verify(None, secret("user:pass")));
+    assert!(!verify(Some(&good), secret("")));
+    assert!(!verify(Some(&good), None));
+}
+
+#[test]
+fn export_webhook_reference_is_a_refund_only_for_returns() {
+    use domain_types::{
+        connector_types::WebhookResourceReference, payment_method_data::DefaultPCIHolder,
+    };
+    use interfaces::webhooks::IncomingWebhook;
+
+    use crate::connectors::Elavon;
+
+    let connector = Elavon::<DefaultPCIHolder>::new();
+    let reference = |body: &str| {
+        connector
+            .get_webhook_event_reference(export_request(body, None))
+            .expect("reference")
+    };
+    assert!(matches!(
+        reference("ssl_txn_id=r1&ssl_transaction_type=RETURN&ssl_result=0"),
+        Some(WebhookResourceReference::Refund(ref refund))
+            if refund.connector_refund_id.as_deref() == Some("r1")
+    ));
+    for transaction_type in ["SALE", "AUTHONLY", "COMPLETE", "DELETE"] {
+        assert!(
+            matches!(
+                reference(&format!("ssl_txn_id=p1&ssl_transaction_type={transaction_type}&ssl_result=0")),
+                Some(WebhookResourceReference::Payment(ref payment))
+                    if payment.connector_transaction_id.as_deref() == Some("p1")
+            ),
+            "{transaction_type}"
+        );
+    }
+    assert!(reference("ssl_txn_id=v1&ssl_transaction_type=VOID&ssl_result=0").is_none());
+    assert!(reference("ssl_txn_id=&ssl_transaction_type=SALE&ssl_result=0").is_none());
+}

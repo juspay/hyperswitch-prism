@@ -202,10 +202,11 @@ impl<T: PaymentMethodDataTypes> TryFrom<&MifinityPayoutRouterData<T>> for Mifini
                 currency: req.request.destination_currency,
             },
             description: resolve_description(req),
-            trace_id: req
-                .resource_common_data
-                .connector_request_reference_id
-                .clone(),
+            trace_id: crate::utils::get_payout_reference_id(
+                req.request.merchant_payout_id.as_deref(),
+                &req.resource_common_data.connector_request_reference_id,
+            )
+            .to_owned(),
         })
     }
 }
@@ -351,10 +352,11 @@ impl<T: PaymentMethodDataTypes> TryFrom<&MifinityPayoutRouterData<T>> for Mifini
 
         Ok(Self {
             source_account,
-            trace_id: req
-                .resource_common_data
-                .connector_request_reference_id
-                .clone(),
+            trace_id: crate::utils::get_payout_reference_id(
+                req.request.merchant_payout_id.as_deref(),
+                &req.resource_common_data.connector_request_reference_id,
+            )
+            .to_owned(),
             description: description.clone(),
             money: MifinityMoney {
                 amount,
