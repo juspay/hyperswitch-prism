@@ -258,7 +258,7 @@ fn refund_omitting_its_optional_id_retains_the_sent_enquiry_key() {
 
 use super::transformers::{
     ReddotAuthType, ReddotAuthorizeRequest, ReddotAuthorizeResponse, ReddotPSyncRequest,
-    ReddotRefundRequest, ReddotRefundSyncResponse,
+    ReddotRefundRequest, ReddotRefundSyncResponse, ReddotTimestamp,
 };
 use super::{Reddot, ReddotAmountConvertor, ReddotRouterData};
 use common_enums::{CaptureMethod, Currency, RefundStatus};
@@ -434,6 +434,40 @@ fn authorize_rejections_fail_before_authentication() {
         ));
         assert_eq!(error.code, code);
     }
+}
+
+#[test]
+fn authorize_response_timestamps_accept_both_shapes_and_round_trip() {
+    for (created, expired) in [
+        (json!("2026-12-03 18:58:08"), json!(1733222288_i64)),
+        (json!(1733222288_i64), json!("2026-12-03 18:58:08")),
+    ] {
+        let response: ReddotAuthorizeResponse = serde_json::from_value(json!({
+            "response_code": "0",
+            "transaction_id": "payment-1",
+            "created_timestamp": created,
+            "expired_timestamp": expired,
+        }))
+        .unwrap();
+        assert_eq!(
+            matches!(response.created_timestamp, Some(ReddotTimestamp::Str(_))),
+            created.is_string()
+        );
+        assert_eq!(
+            matches!(response.expired_timestamp, Some(ReddotTimestamp::Epoch(_))),
+            expired.is_number()
+        );
+        // raw_connector_response recreates the full body — shapes must survive.
+        let round_trip = serde_json::to_value(&response).unwrap();
+        assert_eq!(round_trip.get("created_timestamp"), Some(&created));
+        assert_eq!(round_trip.get("expired_timestamp"), Some(&expired));
+    }
+    // Anything outside the two known shapes is rejected instead of smuggled through.
+    assert!(serde_json::from_value::<ReddotAuthorizeResponse>(json!({
+        "response_code": "0",
+        "created_timestamp": true
+    }))
+    .is_err());
 }
 
 #[test]
@@ -720,9 +754,30 @@ fn webhook_statuses_follow_rdp_mapping_and_are_never_treated_as_verified() {
         (
             json!("0"),
             Some("A"),
-            Some("1.10"),
+            Some(".00"),
+            AttemptStatus::Charged,
+            EventType::PaymentIntentSuccess,
+        ),
+        (
+            json!("0"),
+            Some("A"),
+            Some("0.0000"),
+            AttemptStatus::Charged,
+            EventType::PaymentIntentSuccess,
+        ),
+        (
+            json!("0"),
+            Some("A"),
+            Some("abc"),
             AttemptStatus::Pending,
             EventType::PaymentIntentProcessing,
+        ),
+        (
+            json!("0"),
+            Some("A"),
+            Some("1.10"),
+            AttemptStatus::Authorized,
+            EventType::PaymentIntentAuthorizationSuccess,
         ),
         (
             json!("0"),
@@ -826,7 +881,10 @@ fn merchant_enquiry_charges_only_zero_authorizations() {
 
 #[test]
 fn merchant_enquiry_reports_single_partial_capture_for_parent_and_child() {
-    for request_amount in ["330.00", "30.00"] {
+    for (status, request_amount) in ["captured", "refunded", "refund pending"]
+        .into_iter()
+        .flat_map(|status| ["330.00", "30.00"].map(|amount| (status, amount)))
+    {
         let mut data = payment_sync_data();
         data.request.money = ReddotAmountConvertor::convert_back(
             serde_json::from_value(json!(request_amount)).unwrap(),
@@ -839,7 +897,7 @@ fn merchant_enquiry_reports_single_partial_capture_for_parent_and_child() {
             "transaction_id": "payment-1",
             "authorized_amount": "330.00",
             "authorized_currency": "SGD",
-            "transaction_status": "captured",
+            "transaction_status": status,
             "capture": [{
                 "capture_status": "captured",
                 "capture_transaction_id": "capture-1",

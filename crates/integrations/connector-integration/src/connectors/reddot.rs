@@ -266,6 +266,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         Ok(match body.payment_status() {
             AttemptStatus::Charged => EventType::PaymentIntentSuccess,
+            AttemptStatus::Authorized => EventType::PaymentIntentAuthorizationSuccess,
             AttemptStatus::Pending => EventType::PaymentIntentProcessing,
             _ => EventType::PaymentIntentFailure,
         })
@@ -492,7 +493,7 @@ macros::macro_connector_implementation!(
             &self,
             _req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            Ok(vec![("Content-Type".to_string(), "application/json".to_string().into())])
+            Ok(vec![])
         }
         fn get_url(
             &self,
