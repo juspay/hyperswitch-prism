@@ -801,12 +801,22 @@ fn build_goods(
 // RESPONSE
 // =============================================================================
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PingpongActionType {
+    PaymentRedirectUrl,
+    QrCode,
+    QrUrl,
+    #[serde(other)]
+    Unknown,
+}
+
 /// `action` object on the payment response.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PingpongAction {
     /// `QR_CODE` | `QR_URL` | `PAYMENT_REDIRECT_URL`.
     #[serde(rename = "type")]
-    pub type_: Option<String>,
+    pub type_: Option<PingpongActionType>,
     #[serde(rename = "qrCode")]
     pub qr_code: Option<Secret<String>>,
     #[serde(rename = "qrUrl")]
@@ -1026,12 +1036,12 @@ pub(crate) fn build_next_action(
     // WeChat can return both fields while labelling the action as a redirect.
     // Honor the requested UCS experience rather than silently switching flows.
     let action_type = match preferred_action {
-        Some(CustomerAction::Qr) => Some("QR_CODE"),
-        Some(CustomerAction::Redirect) => Some("PAYMENT_REDIRECT_URL"),
-        _ => action.type_.as_deref(),
+        Some(CustomerAction::Qr) => Some(PingpongActionType::QrCode),
+        Some(CustomerAction::Redirect) => Some(PingpongActionType::PaymentRedirectUrl),
+        _ => action.type_,
     };
     match action_type {
-        Some("PAYMENT_REDIRECT_URL") => {
+        Some(PingpongActionType::PaymentRedirectUrl) => {
             let url = action
                 .payment_redirect_url
                 .as_ref()
@@ -1062,7 +1072,7 @@ pub(crate) fn build_next_action(
                 None,
             ))
         }
-        Some("QR_CODE") | Some("QR_URL") => {
+        Some(PingpongActionType::QrCode) | Some(PingpongActionType::QrUrl) => {
             let payload = action
                 .qr_code
                 .as_ref()
@@ -1114,7 +1124,7 @@ pub(crate) fn build_next_action(
             ))
         }
         // No usable action, or a type we do not recognise. Do not invent one.
-        _ => Ok((CustomerAction::None, None, None)),
+        Some(PingpongActionType::Unknown) | None => Ok((CustomerAction::None, None, None)),
     }
 }
 

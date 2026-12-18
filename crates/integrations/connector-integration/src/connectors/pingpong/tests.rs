@@ -209,7 +209,7 @@ mod authorize {
             status: PingpongPaymentStatus::Failed,
             capture_delay_hours: Some(0),
             action: Some(PingpongAction {
-                type_: Some("QR_CODE".into()),
+                type_: Some(PingpongActionType::QrCode),
                 qr_code: Some("qr-payload".to_string().into()),
                 qr_url: None,
                 payment_redirect_url: None,
@@ -246,7 +246,7 @@ mod authorize {
             status: PingpongPaymentStatus::Processing,
             capture_delay_hours: Some(0),
             action: Some(PingpongAction {
-                type_: Some("PAYMENT_REDIRECT_URL".into()),
+                type_: Some(PingpongActionType::PaymentRedirectUrl),
                 qr_code: None,
                 qr_url: None,
                 payment_redirect_url: Some("https://wallet.example/pay/abc".to_string().into()),
@@ -522,7 +522,7 @@ mod authorize {
             status: PingpongPaymentStatus::Processing,
             capture_delay_hours: Some(0),
             action: Some(PingpongAction {
-                type_: Some("QR_CODE".into()),
+                type_: Some(PingpongActionType::QrCode),
                 qr_code: Some("qr-payload".to_string().into()),
                 qr_url: None,
                 payment_redirect_url: None,
@@ -1040,12 +1040,10 @@ mod psync {
             map_payment_envelope(&envelope, 200, common_enums::AttemptStatus::Pending, None)
                 .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         match response {
-            Ok(
-                domain_types::connector_types::PaymentsResponseData::TransactionResponse {
-                    connector_response_reference_id,
-                    ..
-                },
-            ) => assert_eq!(connector_response_reference_id.as_deref(), Some("ORD1")),
+            Ok(domain_types::connector_types::PaymentsResponseData::TransactionResponse {
+                connector_response_reference_id,
+                ..
+            }) => assert_eq!(connector_response_reference_id.as_deref(), Some("ORD1")),
             _ => return Err("expected a successful payment response".into()),
         }
         Ok(())

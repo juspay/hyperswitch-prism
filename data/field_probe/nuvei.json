@@ -253,7 +253,7 @@
       },
       "DuitNow": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: This payment method is not implemented for Nuvei Authorize. This UCS Nuvei integration does not build a /payment.do request for This payment method yet"
       },
       "EVoucher": {
         "status": "not_implemented",
