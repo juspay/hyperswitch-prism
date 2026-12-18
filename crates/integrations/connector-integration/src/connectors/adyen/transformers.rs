@@ -1863,7 +1863,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
 
             WalletData::AliPayRedirect(_) => Ok(Self::AliPay),
-            WalletData::AliPayHkRedirect(_) | WalletData::AliPayHkQr(_) => Ok(Self::AliPayHk),
+            WalletData::AliPayHkRedirect(_) => Ok(Self::AliPayHk),
             WalletData::DanaRedirect { .. } => Ok(Self::Dana),
             WalletData::GcashRedirect(_) => Ok(Self::Gcash(Box::new(GcashData {}))),
             WalletData::GoPayRedirect(_) => Ok(Self::GoPay(Box::new(GoPayData {}))),
@@ -1915,6 +1915,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | WalletData::PaypayRedirect(_)
             | WalletData::NaverpayRedirect(_)
             | WalletData::TruemoneyWalletRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::TruemoneyWalletQr(_)
             | WalletData::RabbitLinePayRedirect(_)
             | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(

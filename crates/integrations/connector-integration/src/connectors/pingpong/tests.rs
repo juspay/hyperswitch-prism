@@ -365,12 +365,11 @@ mod authorize {
                 build_next_action(&response, response.status, preferred)?;
             assert_eq!(kind, expected);
             if expected == CustomerAction::Qr {
-                assert!(redirect.is_none());
-                let metadata = metadata.ok_or("qr metadata must be populated")?;
-                assert_eq!(
-                    get_field(&metadata, "qr_code_data")?,
-                    &serde_json::json!("test-only-wallet-qr")
-                );
+                let Some(RedirectForm::Qr { payload, .. }) = redirect.as_deref() else {
+                    return Err("expected QR next action".into());
+                };
+                assert_eq!(payload.as_deref(), Some("test-only-wallet-qr"));
+                assert!(metadata.is_none());
             } else {
                 let Some(RedirectForm::Form {
                     endpoint,
@@ -432,12 +431,11 @@ mod authorize {
                 build_next_action(&response, response.status, preferred)?;
             assert_eq!(kind, expected);
             if expected == CustomerAction::Qr {
-                assert!(redirect.is_none());
-                let metadata = metadata.ok_or("qr metadata must be populated")?;
-                assert_eq!(
-                    get_field(&metadata, "qr_code_data")?,
-                    &serde_json::json!("alipayhk://qr/test-only")
-                );
+                let Some(RedirectForm::Qr { payload, .. }) = redirect.as_deref() else {
+                    return Err("expected QR next action".into());
+                };
+                assert_eq!(payload.as_deref(), Some("alipayhk://qr/test-only"));
+                assert!(metadata.is_none());
             } else {
                 let Some(RedirectForm::Form { endpoint, .. }) = redirect.as_deref() else {
                     return Err("expected redirect form".into());
@@ -469,12 +467,11 @@ mod authorize {
         let (kind, redirect, metadata) =
             build_next_action(&response, response.status, Some(CustomerAction::Qr))?;
         assert_eq!(kind, CustomerAction::Qr);
-        assert!(redirect.is_none());
-        let metadata = metadata.ok_or("qr metadata must be populated")?;
-        assert_eq!(
-            get_field(&metadata, "qr_code_data")?,
-            &serde_json::json!("weixin://wxpay/test-only")
-        );
+        let Some(RedirectForm::Qr { payload, .. }) = redirect.as_deref() else {
+            return Err("expected QR next action".into());
+        };
+        assert_eq!(payload.as_deref(), Some("weixin://wxpay/test-only"));
+        assert!(metadata.is_none());
 
         let (kind, redirect, metadata) =
             build_next_action(&response, response.status, Some(CustomerAction::Redirect))?;
@@ -514,7 +511,7 @@ mod authorize {
     }
 
     #[test]
-    fn qr_maps_to_connector_metadata() -> TestResult {
+    fn qr_maps_to_typed_next_action() -> TestResult {
         let response = PingpongUnifiedPayBizResponse {
             transaction_id: "TX1".into(),
             merchant_transaction_id: "ORD1".into(),
@@ -541,12 +538,11 @@ mod authorize {
         let (kind, redirect, meta) =
             build_next_action(&response, PingpongPaymentStatus::Processing, None)?;
         assert_eq!(kind, CustomerAction::Qr);
-        assert!(redirect.is_none());
-        let meta = meta.ok_or("qr metadata must be populated")?;
-        assert_eq!(
-            get_field(&meta, "qr_code_data")?,
-            &serde_json::json!("qr-payload")
-        );
+        let Some(RedirectForm::Qr { payload, .. }) = redirect.as_deref() else {
+            return Err("expected QR next action".into());
+        };
+        assert_eq!(payload.as_deref(), Some("qr-payload"));
+        assert!(meta.is_none());
         assert_eq!(
             resolve_attempt_status(PingpongPaymentStatus::Processing, CustomerAction::Qr,),
             common_enums::AttemptStatus::AuthenticationPending
@@ -615,7 +611,7 @@ mod capture {
             .biz_content
             .as_ref()
             .ok_or("envelope must carry a bizContent")?;
-        let biz = parse_capture_biz(biz_content)?;
+        let biz = parse_capture_biz(biz_content, 200)?;
         assert_eq!(biz.status, PingpongOperationStatus::Processing);
         Ok(())
     }
@@ -832,7 +828,7 @@ mod common {
         let object: FlexibleBizContent =
             serde_json::from_value(serde_json::json!({"amount": "1.00"}))?;
         let parsed: Biz = object
-            .parse_as()
+            .parse_as(200)
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         assert_eq!(parsed.amount, "1.00");
 
@@ -840,7 +836,7 @@ mod common {
         let string: FlexibleBizContent =
             serde_json::from_value(serde_json::json!(r#"{"amount":"1.00"}"#))?;
         let parsed: Biz = string
-            .parse_as()
+            .parse_as(200)
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         assert_eq!(parsed.amount, "1.00");
 
@@ -853,14 +849,14 @@ mod common {
         let env: Envelope = serde_json::from_str(r#"{"bizContent":{"amount":"1.00"}}"#)?;
         let parsed: Biz = env
             .biz_content
-            .parse_as()
+            .parse_as(200)
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         assert_eq!(parsed.amount, "1.00");
 
         let env: Envelope = serde_json::from_str(r#"{"bizContent":"{\"amount\":\"1.00\"}"}"#)?;
         let parsed: Biz = env
             .biz_content
-            .parse_as()
+            .parse_as(200)
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         assert_eq!(parsed.amount, "1.00");
         Ok(())
@@ -1045,7 +1041,7 @@ mod psync {
                 .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         match response {
             Ok(
-                domain_types::router_response_types::PaymentsResponseData::TransactionResponse {
+                domain_types::connector_types::PaymentsResponseData::TransactionResponse {
                     connector_response_reference_id,
                     ..
                 },
@@ -1666,18 +1662,25 @@ mod api_signatures {
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         assert_eq!(response.code, response_code::INTERNAL_ERROR);
         assert!(response.attempt_status.is_none());
-        let invalid = ERROR.replace("ok", "tampered");
-        assert!(connector
-            .build_error_response(
-                Response {
-                    headers: None,
-                    response: invalid.into_bytes().into(),
-                    status_code: 500,
-                },
-                None,
-                &config()
-            )
-            .is_err());
+        for invalid in [
+            ERROR.replace("ok", "tampered"),
+            "<html>Bad gateway</html>".into(),
+        ] {
+            let fallback = connector
+                .build_error_response(
+                    Response {
+                        headers: None,
+                        response: invalid.into_bytes().into(),
+                        status_code: 502,
+                    },
+                    None,
+                    &config(),
+                )
+                .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
+            assert_eq!(fallback.status_code, 502);
+            assert_eq!(fallback.code, common_utils::consts::NO_ERROR_CODE);
+            assert!(fallback.attempt_status.is_none());
+        }
         Ok(())
     }
 }

@@ -20,12 +20,9 @@ use domain_types::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{
-    common::{
-        serialize_biz_content, FlexibleBizContent, PingpongAuthType, PingpongOperationStatus,
-        PingpongRequestEnvelope, PingpongResponseEnvelope,
-    },
-    refund::resolve_original_merchant_transaction_id,
+use super::common::{
+    serialize_biz_content, FlexibleBizContent, PingpongAuthType, PingpongOperationStatus,
+    PingpongRequestEnvelope, PingpongResponseEnvelope,
 };
 use crate::{connectors::pingpong::PingpongRouterData, types::ResponseRouterData};
 
@@ -79,7 +76,7 @@ pub(super) fn map_refund_envelope(
     }
 
     let biz = match envelope.biz_content.as_ref() {
-        Some(flexible) => parse_refund_biz(flexible)?,
+        Some(flexible) => parse_refund_biz(flexible, http_code)?,
         None => {
             return Err(ConnectorError::ResponseDeserializationFailed {
                 context: ResponseTransformationErrorContext {
@@ -137,8 +134,9 @@ pub(super) fn map_refund_envelope(
 
 fn parse_refund_biz(
     biz: &FlexibleBizContent,
+    http_code: u16,
 ) -> Result<PingpongRefundQueryBizResponse, error_stack::Report<ConnectorError>> {
-    biz.parse_as::<PingpongRefundQueryBizResponse>()
+    biz.parse_as::<PingpongRefundQueryBizResponse>(http_code)
 }
 
 impl TryFrom<&RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>>
@@ -151,8 +149,10 @@ impl TryFrom<&RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsRespons
     ) -> Result<Self, Self::Error> {
         let request = &item.request;
 
-        let merchant_transaction_id =
-            resolve_original_merchant_transaction_id(request.connector_order_id.as_deref())?;
+        let merchant_transaction_id = super::common::resolve_original_merchant_transaction_id(
+            request.connector_order_id.as_deref(),
+            "connector_order_id",
+        )?;
 
         // On RSync the framework supplies `merchant_refund_id` as the request
         // reference. `connector_refund_id` is PingPong's own `refundId` and is

@@ -98,46 +98,18 @@ pub struct PingpongVoidBizResponse {
 fn resolve_notification_url(
     item: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
 ) -> Option<String> {
-    let feature_data = item.request.connector_feature_data.as_ref()?;
-    let value = feature_data
-        .peek()
-        .get("notificationUrl")
-        .or_else(|| feature_data.peek().get("notification_url"))?;
-    value
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-}
+    #[derive(Deserialize)]
+    struct VoidFeatureData {
+        #[serde(rename = "notificationUrl", alias = "notification_url")]
+        notification_url: Option<Secret<String>>,
+    }
 
-/// Resolve the original `merchantTransactionId`.
-///
-/// PingPong's void requires the original merchant order reference. On a void
-/// the framework derives `connector_request_reference_id` from
-/// `merchant_void_id` (this void's idempotency key), so the original order
-/// reference comes from `merchant_order_id` instead.
-fn resolve_merchant_transaction_id(
-    item: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-) -> Result<String, error_stack::Report<IntegrationError>> {
-    item.request
-        .merchant_order_id
-        .as_ref()
-        .map(|id| id.trim().to_string())
-        .filter(|id| !id.is_empty())
-        .ok_or_else(|| {
-            error_stack::report!(IntegrationError::MissingRequiredField {
-                field_name: "merchant_order_id",
-                context: IntegrationErrorContext {
-                    additional_context: Some(
-                        "PingPong void requires the original merchantTransactionId (the order \
-                        reference sent on Authorize) as merchant_order_id"
-                        .to_string(),
-                    ),
-                    suggested_action: Some("Provide the named field. Preserve original payment references and reuse operation IDs on exact retries.".to_string()),
-                    doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
-                },
-            })
-        })
+    let feature_data = item.request.connector_feature_data.as_ref()?;
+    VoidFeatureData::deserialize(feature_data.peek())
+        .ok()?
+        .notification_url
+        .map(|url| url.peek().trim().to_string())
+        .filter(|url| !url.is_empty())
 }
 
 impl TryFrom<&RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>>
@@ -151,7 +123,10 @@ impl TryFrom<&RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsRespo
         let request = &item.request;
         let flow_data = &item.resource_common_data;
 
-        let merchant_transaction_id = resolve_merchant_transaction_id(item)?;
+        let merchant_transaction_id = super::common::resolve_original_merchant_transaction_id(
+            item.request.merchant_order_id.as_deref(),
+            "merchant_order_id",
+        )?;
 
         let merchant_void_id = flow_data.connector_request_reference_id.trim().to_string();
         if merchant_void_id.is_empty() {
@@ -285,7 +260,7 @@ impl TryFrom<ResponseRouterData<PingpongVoidResponse, Self>>
         }
 
         let biz = match envelope.biz_content.as_ref() {
-            Some(flexible) => parse_void_biz(flexible)?,
+            Some(flexible) => parse_void_biz(flexible, http_code)?,
             None => {
                 return Err(ConnectorError::ResponseDeserializationFailed {
                     context: ResponseTransformationErrorContext {
@@ -355,6 +330,7 @@ impl TryFrom<ResponseRouterData<PingpongVoidResponse, Self>>
 
 fn parse_void_biz(
     biz: &FlexibleBizContent,
+    http_code: u16,
 ) -> Result<PingpongVoidBizResponse, error_stack::Report<ConnectorError>> {
-    biz.parse_as::<PingpongVoidBizResponse>()
+    biz.parse_as::<PingpongVoidBizResponse>(http_code)
 }

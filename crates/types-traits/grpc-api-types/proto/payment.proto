@@ -1051,10 +1051,10 @@ enum PaymentMethodType {
   BOOST_WALLET = 144; // BOOST is already the connector enum value.
   ALI_PAY_PLUS_WALLET = 145; // Alipay+ cross-border wallet payment method.
   TES = 146; // Chilean electronic bank transfer payout.
-  PAYPAY_WALLET = 147;
-  NAVERPAY_WALLET = 148;
-  TRUEMONEY_WALLET = 149;
-  RABBIT_LINE_PAY_WALLET = 150;
+  PAYPAY_WALLET = 147; // PayPay
+  NAVERPAY_WALLET = 148; // Naver Pay
+  TRUEMONEY_WALLET = 149; // TrueMoney Wallet
+  RABBIT_LINE_PAY_WALLET = 150; // Rabbit LINE Pay
 }
 
 // Product type enumeration

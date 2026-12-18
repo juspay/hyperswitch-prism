@@ -79,6 +79,18 @@ pub struct PingpongErrorResponse {
     pub biz_content: Option<Secret<serde_json::Value>>,
 }
 
+#[derive(Deserialize)]
+struct PingpongErrorDetails {
+    #[serde(rename = "resultCode")]
+    result_code: Option<String>,
+    code: Option<String>,
+    #[serde(rename = "resultMsg")]
+    result_msg: Option<String>,
+    description: Option<String>,
+    message: Option<String>,
+    msg: Option<String>,
+}
+
 impl PingpongErrorResponse {
     /// Resolve code/message using the outer `code`/`description` first, then
     /// any in-band detail inside `bizContent`. Missing values become the
@@ -110,27 +122,27 @@ impl PingpongErrorResponse {
     /// `resultCode`/`code` and `resultMsg`/`description`/`message` out of it
     /// when present.
     fn biz_content_detail(&self) -> (Option<String>, Option<String>) {
-        let value = match self.biz_content.as_ref().map(PeekInterface::peek) {
-            Some(serde_json::Value::String(s)) => serde_json::from_str::<serde_json::Value>(s)
-                .ok()
-                .unwrap_or(serde_json::Value::Null),
-            Some(other) => other.clone(),
+        let details = match self.biz_content.as_ref().map(PeekInterface::peek) {
+            Some(serde_json::Value::String(raw)) => {
+                serde_json::from_str::<PingpongErrorDetails>(raw)
+            }
+            Some(value) => PingpongErrorDetails::deserialize(value),
             None => return (None, None),
         };
-
-        let obj = match value.as_object() {
-            Some(obj) => obj,
-            None => return (None, None),
-        };
-
-        let code = ["resultCode", "code"]
-            .iter()
-            .find_map(|k| obj.get(*k).and_then(|v| v.as_str()).map(str::to_string));
-        let message = ["resultMsg", "description", "message", "msg"]
-            .iter()
-            .find_map(|k| obj.get(*k).and_then(|v| v.as_str()).map(str::to_string));
-
-        (code, message)
+        match details {
+            Ok(details) => (
+                details.result_code.or(details.code),
+                details
+                    .result_msg
+                    .or(details.description)
+                    .or(details.message)
+                    .or(details.msg),
+            ),
+            Err(_) => {
+                tracing::warn!("PingPong error bizContent did not match the expected shape");
+                (None, None)
+            }
+        }
     }
 }
 
@@ -925,22 +937,19 @@ pub(super) fn requested_wallet_action<T: PaymentMethodDataTypes>(
     payment_method: &PaymentMethodData<T>,
 ) -> Option<CustomerAction> {
     match payment_method {
-        PaymentMethodData::Wallet(WalletData::WeChatPayQr(_)) => Some(CustomerAction::Qr),
-        PaymentMethodData::Wallet(WalletData::AliPayHkQr(_)) => Some(CustomerAction::Qr),
-        PaymentMethodData::Wallet(WalletData::TruemoneyWalletQr(_)) => Some(CustomerAction::Qr),
-        PaymentMethodData::Wallet(WalletData::RabbitLinePayQr(_)) => Some(CustomerAction::Qr),
-        PaymentMethodData::Wallet(WalletData::WeChatPayRedirect(_)) => {
-            Some(CustomerAction::Redirect)
-        }
-        PaymentMethodData::Wallet(WalletData::AliPayHkRedirect(_)) => {
-            Some(CustomerAction::Redirect)
-        }
-        PaymentMethodData::Wallet(WalletData::TruemoneyWalletRedirect(_)) => {
-            Some(CustomerAction::Redirect)
-        }
-        PaymentMethodData::Wallet(WalletData::RabbitLinePayRedirect(_)) => {
-            Some(CustomerAction::Redirect)
-        }
+        PaymentMethodData::Wallet(
+            WalletData::WeChatPayQr(_)
+            | WalletData::AliPayQr(_)
+            | WalletData::AliPayHkQr(_)
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePayQr(_),
+        ) => Some(CustomerAction::Qr),
+        PaymentMethodData::Wallet(
+            WalletData::WeChatPayRedirect(_)
+            | WalletData::AliPayHkRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
+            | WalletData::RabbitLinePayRedirect(_),
+        ) => Some(CustomerAction::Redirect),
         _ => None,
     }
 }
@@ -1057,35 +1066,52 @@ pub(crate) fn build_next_action(
             let payload = action
                 .qr_code
                 .as_ref()
-                .or(action.qr_url.as_ref())
-                .map(|s| s.peek().trim())
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    ConnectorError::ResponseDeserializationFailed {
-                        context: ResponseTransformationErrorContext {
-                            http_status_code: None,
-                            additional_context: Some(
-                                "PingPong QR experience requires a non-empty qrCode (or qrUrl for a gateway-selected QR_URL action)"
-                                    .to_string(),
-                            ),
-                        },
-                    }
-                })?;
-            // Surfaced through `connector_metadata` so the frontend can render
-            // the QR. `QrCodeInformation` is serialised as the untagged variant
-            // the shared QR utilities understand.
-            let qr = if action_type == Some("QR_URL") {
-                serde_json::json!({
-                    "qr_code_url": payload,
-                    "display_to_timestamp": null,
-                })
-            } else {
-                serde_json::json!({
-                    "qr_code_data": payload,
-                    "display_to_timestamp": null,
-                })
+                .map(|value| value.peek().trim())
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            let image_source = action
+                .qr_url
+                .as_ref()
+                .map(|value| value.peek().trim())
+                .filter(|value| !value.is_empty());
+            if payload.is_none() && image_source.is_none() {
+                return Err(ConnectorError::ResponseDeserializationFailed {
+                    context: ResponseTransformationErrorContext {
+                        http_status_code: None,
+                        additional_context: Some(
+                            "PingPong QR action requires qrCode or qrUrl".into(),
+                        ),
+                    },
+                }
+                .into());
+            }
+            let (image_url, image_base64) = match image_source {
+                Some(source)
+                    if url::Url::parse(source)
+                        .is_ok_and(|url| matches!(url.scheme(), "http" | "https")) =>
+                {
+                    (Some(source.to_owned()), None)
+                }
+                Some(source) => {
+                    let base64 = source
+                        .strip_prefix("data:")
+                        .and_then(|data| data.split_once(";base64,"))
+                        .map_or(source, |(_, data)| data);
+                    (None, Some(base64.to_owned()))
+                }
+                None => (None, None),
             };
-            Ok((CustomerAction::Qr, None, Some(qr)))
+            Ok((
+                CustomerAction::Qr,
+                Some(Box::new(RedirectForm::Qr {
+                    payload,
+                    image_base64,
+                    image_url,
+                    fallback_url: None,
+                    expires_at: None,
+                })),
+                None,
+            ))
         }
         // No usable action, or a type we do not recognise. Do not invent one.
         _ => Ok((CustomerAction::None, None, None)),
@@ -1132,7 +1158,7 @@ pub(crate) fn map_payment_envelope(
     }
 
     let biz = match envelope.biz_content.as_ref() {
-        Some(flexible) => parse_unified_pay_biz(flexible)?,
+        Some(flexible) => parse_unified_pay_biz(flexible, http_code)?,
         None => {
             return Err(ConnectorError::ResponseDeserializationFailed {
                 context: ResponseTransformationErrorContext {
@@ -1244,8 +1270,9 @@ impl<T: PaymentMethodDataTypes>
 /// Used by the response handler once the outer envelope has been unwrapped.
 pub(crate) fn parse_unified_pay_biz(
     biz: &FlexibleBizContent,
+    http_code: u16,
 ) -> Result<PingpongUnifiedPayBizResponse, error_stack::Report<ConnectorError>> {
-    biz.parse_as::<PingpongUnifiedPayBizResponse>()
+    biz.parse_as::<PingpongUnifiedPayBizResponse>(http_code)
 }
 
 // Capture: POST /v4/payment/capture.
@@ -1322,25 +1349,10 @@ impl TryFrom<&RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, Paymen
 
         // The framework supplies `merchant_order_id` as the original
         // `merchantTransactionId`; it is required by the wire contract.
-        let merchant_transaction_id = request
-            .merchant_order_id
-            .as_ref()
-            .map(|id| id.trim().to_string())
-            .filter(|id| !id.is_empty())
-            .ok_or_else(|| {
-                error_stack::report!(IntegrationError::MissingRequiredField {
-                    field_name: "merchant_order_id",
-                    context: IntegrationErrorContext {
-                        additional_context: Some(
-                            "PingPong capture requires the original merchantTransactionId \
-                            (the order reference sent on Authorize) as merchant_order_id"
-                            .to_string(),
-                        ),
-                        suggested_action: Some("Provide the named field. Preserve original payment references and reuse operation IDs on exact retries.".to_string()),
-                        doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
-                    },
-                })
-            })?;
+        let merchant_transaction_id = common::resolve_original_merchant_transaction_id(
+            request.merchant_order_id.as_deref(),
+            "merchant_order_id",
+        )?;
 
         // `merchantCaptureId` is the idempotency key. The framework derives
         // `connector_request_reference_id` from `merchant_capture_id`, which is
@@ -1463,7 +1475,7 @@ impl TryFrom<ResponseRouterData<PingpongCaptureResponse, Self>>
         }
 
         let biz = match envelope.biz_content.as_ref() {
-            Some(flexible) => parse_capture_biz(flexible)?,
+            Some(flexible) => parse_capture_biz(flexible, http_code)?,
             None => {
                 return Err(ConnectorError::ResponseDeserializationFailed {
                     context: ResponseTransformationErrorContext {
@@ -1533,8 +1545,9 @@ impl TryFrom<ResponseRouterData<PingpongCaptureResponse, Self>>
 
 pub(super) fn parse_capture_biz(
     biz: &FlexibleBizContent,
+    http_code: u16,
 ) -> Result<PingpongCaptureBizResponse, error_stack::Report<ConnectorError>> {
-    biz.parse_as::<PingpongCaptureBizResponse>()
+    biz.parse_as::<PingpongCaptureBizResponse>(http_code)
 }
 
 #[cfg(test)]

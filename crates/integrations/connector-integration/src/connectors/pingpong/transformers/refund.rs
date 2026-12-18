@@ -98,43 +98,6 @@ pub(super) fn truncate_remark(reason: &str) -> String {
     }
 }
 
-/// Resolve the original `merchantTransactionId` for a refund.///
-/// `RefundFlowData::connector_request_reference_id` is derived from
-/// `merchant_refund_id`, so it identifies *this refund*, not the payment. The
-/// payment reference is `connector_order_id` — the field whose documented
-/// purpose is "connector-side identifier for the original payment that this
-/// refund targets". Shared with RSync (see `rsync.rs`).
-pub(super) fn resolve_original_merchant_transaction_id(
-    connector_order_id: Option<&str>,
-) -> Result<String, error_stack::Report<IntegrationError>> {
-    connector_order_id
-        .map(|id| id.trim().to_string())
-        .filter(|id| !id.is_empty())
-        .ok_or_else(|| {
-            error_stack::report!(IntegrationError::MissingRequiredField {
-                field_name: "connector_order_id",
-                context: IntegrationErrorContext {
-                    suggested_action: Some(
-                        "Pass the original Authorize call's merchantTransactionId as \
-                        `connector_order_id` on the refund (or refund-sync) request."
-                        .to_string(),
-                    ),
-                    additional_context: Some(
-                        "PingPong resolves refunds by merchantTransactionId (the original \
-                        merchant order number). `RefundFlowData::connector_request_reference_id` \
-                        is derived from merchant_refund_id and identifies this refund call, so \
-                        it cannot locate the original payment."
-                        .to_string(),
-                    ),
-                    doc_url: Some(
-                        "https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/"
-                        .to_string(),
-                    ),
-                },
-            })
-        })
-}
-
 impl TryFrom<&RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>>
     for PingpongRefundBiz
 {
@@ -146,8 +109,10 @@ impl TryFrom<&RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseD
         let request = &item.request;
         let flow_data = &item.resource_common_data;
 
-        let merchant_transaction_id =
-            resolve_original_merchant_transaction_id(request.connector_order_id.as_deref())?;
+        let merchant_transaction_id = super::common::resolve_original_merchant_transaction_id(
+            request.connector_order_id.as_deref(),
+            "connector_order_id",
+        )?;
 
         let merchant_refund_id = flow_data.connector_request_reference_id.trim().to_string();
         if merchant_refund_id.is_empty() {

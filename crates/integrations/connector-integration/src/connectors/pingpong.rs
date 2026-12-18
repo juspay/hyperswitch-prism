@@ -194,7 +194,15 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         event_builder: Option<&mut events::Event>,
         connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-        pingpong::verify_api_response(&res.response, connector_config, res.status_code)?;
+        if pingpong::verify_api_response(&res.response, connector_config, res.status_code).is_err()
+        {
+            return Ok(ErrorResponse {
+                code: common_utils::consts::NO_ERROR_CODE.to_string(),
+                message: "PingPong HTTP error response could not be authenticated".to_string(),
+                status_code: res.status_code,
+                ..Default::default()
+            });
+        }
         // Outer envelope: {code, description, sign, signType, accId, clientId, bizContent}.
         // bizContent may be a JSON string OR an object; parse it loosely so either
         // encoding still yields the inner error detail when present.
@@ -499,27 +507,6 @@ macros::macro_connector_implementation!(
     }
 );
 
-// =============================================================================
-// DYNAMICALLY GENERATED IMPLEMENTATIONS
-// =============================================================================
-// `macro_connector_flow_status_impls!` emits both the marker-trait impl and a
-// stub `ConnectorIntegrationV2` impl per flow listed below. Each stub's
-// `get_url` returns `IntegrationError::connector_flow_not_implemented(...)`.
-//
-// To implement a flow:
-//   1. Remove that flow's name from the `not_implemented` list below.
-//   2. Add a manual marker-trait impl. `PaymentSyncV2` is the exception: it has
-//      a required `validate_psync_reference_id` method (usually
-//      `connector_types::validate_psync_connector_transaction_id(data)`).
-//   3. Add a `create_all_prerequisites!` api entry with per-flow unique
-//      request/response type names.
-//   4. Add a `macros::macro_connector_implementation!(...)` block with the
-//      HTTP method and `get_url`/`get_headers`.
-//
-// See crates/integrations/connector-integration/src/connectors/travelhub.rs for
-// a reference implementation that follows this pattern.
-// =============================================================================
-
 // ===== CONNECTOR SERVICE TRAIT IMPLEMENTATION =====
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ConnectorServiceTrait<T> for Pingpong<T>
@@ -633,21 +620,27 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     .clone()
                     .map(ResponseId::ConnectorTransactionId),
                 n.attempt_status(),
-                Some(format!("{:?}", n.status)),
+                serde_json::to_value(n.status)
+                    .ok()
+                    .and_then(|status| status.as_str().map(str::to_owned)),
             ),
             pingpong::webhooks::PingpongNotificationKind::Capture(n) => (
                 n.transaction_id
                     .clone()
                     .map(ResponseId::ConnectorTransactionId),
                 n.attempt_status(),
-                Some(format!("{:?}", n.status)),
+                serde_json::to_value(n.status)
+                    .ok()
+                    .and_then(|status| status.as_str().map(str::to_owned)),
             ),
             pingpong::webhooks::PingpongNotificationKind::Void(n) => (
                 n.transaction_id
                     .clone()
                     .map(ResponseId::ConnectorTransactionId),
                 n.attempt_status(),
-                Some(format!("{:?}", n.status)),
+                serde_json::to_value(n.status)
+                    .ok()
+                    .and_then(|status| status.as_str().map(str::to_owned)),
             ),
             pingpong::webhooks::PingpongNotificationKind::Refund(_) => {
                 // Wrong fan-out: the caller routed a refund notification here.
@@ -660,13 +653,30 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             }
         };
 
+        let amount = match &classified.kind {
+            pingpong::webhooks::PingpongNotificationKind::Payment(n) => n
+                .amount
+                .clone()
+                .zip(n.currency)
+                .map(|(amount, currency)| {
+                    common_utils::money::AmountConvertor::convert_back(
+                        &common_utils::money::StringMajorUnitForConnector,
+                        amount,
+                        currency,
+                    )
+                })
+                .transpose()
+                .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?,
+            _ => None,
+        };
+
         Ok(WebhookDetailsResponse {
             raw_connector_status: raw_status.map(|code| RawConnectorStatus {
                 code: Some(code),
                 message: None,
                 reason: None,
             }),
-            amount: None,
+            amount,
             resource_id,
             status,
             connector_response_reference_id: None,
@@ -706,11 +716,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         Ok(RefundWebhookDetailsResponse {
             raw_connector_status: Some(RawConnectorStatus {
-                code: Some(format!("{:?}", n.status)),
+                code: serde_json::to_value(n.status)
+                    .ok()
+                    .and_then(|status| status.as_str().map(str::to_owned)),
                 message: None,
                 reason: None,
             }),
-            connector_refund_id: n.refund_id.clone().or(n.merchant_refund_id.clone()),
+            connector_refund_id: n.refund_id.clone(),
             merchant_transaction_id: n.merchant_transaction_id.clone(),
             status: n.refund_status(),
             connector_response_reference_id: n.merchant_refund_id.clone(),

@@ -4,8 +4,7 @@
 //! Wire contract: `grace/rulesbook/codegen/references/pingpong/technical_specification.md`.
 //!
 //! This file contains the integration's one novel algorithm — the signature.
-//! Known-answer vectors are pinned in the `signing` tests at the bottom of this
-//! file so a refactor cannot silently change the bytes we send.
+//! Known-answer vectors live in the connector’s tests.rs.
 
 use common_utils::errors::CustomResult;
 use domain_types::{
@@ -101,10 +100,10 @@ pub(crate) mod response_code {
     /// Generic internal gateway error. Not matched explicitly — `is_accepted_api_code`
     /// treats every non-accepted code as a failure — but the value is documented here so
     /// it stays searchable and in sync with the vendor reference.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) const INTERNAL_ERROR: &str = "500000";
     /// No available payment channel. See `INTERNAL_ERROR` for why it is not matched.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) const NO_PAYMENT_CHANNEL: &str = "500008";
 }
 
@@ -307,11 +306,14 @@ impl<'de> Deserialize<'de> for FlexibleBizContent {
 
 impl FlexibleBizContent {
     /// Deserialize the inner value as `T`.
-    pub fn parse_as<T: for<'de> Deserialize<'de>>(&self) -> CustomResult<T, ConnectorError> {
+    pub fn parse_as<T: for<'de> Deserialize<'de>>(
+        &self,
+        http_code: u16,
+    ) -> CustomResult<T, ConnectorError> {
         serde_json::from_value(self.0.peek().clone()).change_context(
             ConnectorError::ResponseDeserializationFailed {
                 context: ResponseTransformationErrorContext {
-                    http_status_code: None,
+                    http_status_code: Some(http_code),
                     additional_context: Some(
                         "PingPong bizContent did not match the expected shape".to_string(),
                     ),
@@ -429,8 +431,6 @@ impl Serialize for PingpongCaptureDelayHours {
 }
 
 /// `paymentMethod.type` values for the payment methods this connector supports.
-/// Not all are consumed until the corresponding flow module lands.
-#[allow(dead_code)]
 pub(crate) mod payment_method_type {
     /// International card. `paymentMethod.cardInfo` is required alongside it.
     pub(crate) const SCHEME: &str = "scheme";
@@ -453,8 +453,6 @@ pub(crate) mod payment_method_type {
 }
 
 /// `device.orderTerminal` values.
-/// Not all are consumed until the Authorize flow lands.
-#[allow(dead_code)]
 pub(crate) mod order_terminal {
     /// Mobile browser / app.
     pub(crate) const MOBILE: &str = "01";
@@ -536,4 +534,26 @@ pub(super) fn constant_time_hex_eq(expected: &str, received: &str) -> bool {
             diff | (e.to_ascii_uppercase() ^ r.to_ascii_uppercase())
         })
         == 0
+}
+
+/// Resolve the original merchant order reference, separate from the operation ID.
+pub(super) fn resolve_original_merchant_transaction_id(
+    value: Option<&str>,
+    field_name: &'static str,
+) -> CustomResult<String, IntegrationError> {
+    value
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            IntegrationError::MissingRequiredField {
+                field_name,
+                context: IntegrationErrorContext {
+                    additional_context: Some("PingPong requires the original Authorize merchantTransactionId.".into()),
+                    suggested_action: Some(format!("Pass the original merchant order reference as {field_name}.")),
+                    doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/checkout/api/uniformly/".into()),
+                },
+            }
+            .into()
+        })
 }
