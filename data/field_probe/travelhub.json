@@ -74,7 +74,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"merchantId\":\"probe_key\",\"orderId\":\"probe_txn_001\",\"amount\":1000,\"currency\":\"USD\",\"capture\":true,\"payment\":{\"paymentMethod\":{\"code\":\"212\"},\"applePay\":{\"encryptedPaymentData\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\"},\"billingAddress\":{\"country\":\"US\"}}}"
+          "body": "{\"merchantId\":\"probe_key\",\"orderId\":\"probe_txn_001\",\"amount\":1000,\"currency\":\"USD\",\"capture\":true,\"payment\":{\"paymentMethod\":{\"code\":\"212\"},\"applePay\":{\"encryptedPaymentData\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\"},\"billingAddress\":{\"country\":\"US\"}},\"salesChannel\":\"WEB\",\"countryCode\":\"US\"}"
         }
       },
       "ApplePayDecrypted": {
@@ -125,7 +125,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"merchantId\":\"probe_key\",\"orderId\":\"probe_txn_001\",\"amount\":1000,\"currency\":\"USD\",\"capture\":true,\"payment\":{\"paymentMethod\":{\"code\":\"212\"},\"applePay\":{\"decryptedPaymentData\":{\"dpan\":\"4111111111111111\",\"expiryDate\":\"0330\",\"cryptogram\":\"AAAAAA==\",\"eci\":\"05\"}},\"billingAddress\":{\"country\":\"US\"}}}"
+          "body": "{\"merchantId\":\"probe_key\",\"orderId\":\"probe_txn_001\",\"amount\":1000,\"currency\":\"USD\",\"capture\":true,\"payment\":{\"paymentMethod\":{\"code\":\"212\"},\"applePay\":{\"decryptedPaymentData\":{\"dpan\":\"4111111111111111\",\"expiryDate\":\"0330\",\"cryptogram\":\"AAAAAA==\",\"eci\":\"05\"}},\"billingAddress\":{\"country\":\"US\"}},\"salesChannel\":\"WEB\",\"countryCode\":\"US\"}"
         }
       },
       "ApplePayThirdPartySdk": {
@@ -214,7 +214,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"merchantId\":\"probe_key\",\"orderId\":\"probe_txn_001\",\"amount\":1000,\"currency\":\"USD\",\"capture\":true,\"payment\":{\"paymentMethod\":{\"code\":\"108\"},\"paymentCard\":{\"cardName\":\"John Doe\",\"cardNumber\":\"4111111111111111\",\"expiryDate\":\"0330\",\"cvc\":\"737\",\"authentication\":false},\"billingAddress\":{\"country\":\"US\"}}}"
+          "body": "{\"merchantId\":\"probe_key\",\"orderId\":\"probe_txn_001\",\"amount\":1000,\"currency\":\"USD\",\"capture\":true,\"payment\":{\"paymentMethod\":{\"code\":\"108\"},\"paymentCard\":{\"cardName\":\"John Doe\",\"cardNumber\":\"4111111111111111\",\"expiryDate\":\"0330\",\"cvc\":\"737\",\"authentication\":false},\"billingAddress\":{\"country\":\"US\"}},\"salesChannel\":\"WEB\",\"countryCode\":\"US\"}"
         }
       },
       "CashappQr": {
@@ -794,7 +794,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"merchantId\":\"probe_key\",\"orderId\":\"probe_proxy_txn_001\",\"amount\":1000,\"currency\":\"USD\",\"capture\":true,\"payment\":{\"paymentMethod\":{\"code\":\"108\"},\"paymentCard\":{\"cardName\":\"John Doe\",\"cardNumber\":\"{{$card_number}}\",\"expiryDate\":\"0330\",\"cvc\":\"{{$card_cvc}}\",\"authentication\":false},\"billingAddress\":{\"country\":\"US\"}}}"
+          "body": "{\"merchantId\":\"probe_key\",\"orderId\":\"probe_proxy_txn_001\",\"amount\":1000,\"currency\":\"USD\",\"capture\":true,\"payment\":{\"paymentMethod\":{\"code\":\"108\"},\"paymentCard\":{\"cardName\":\"John Doe\",\"cardNumber\":\"{{$card_number}}\",\"expiryDate\":\"0330\",\"cvc\":\"{{$card_cvc}}\",\"authentication\":false},\"billingAddress\":{\"country\":\"US\"}},\"salesChannel\":\"WEB\",\"countryCode\":\"US\"}"
         }
       }
     },
