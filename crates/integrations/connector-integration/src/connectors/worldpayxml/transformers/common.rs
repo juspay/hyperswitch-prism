@@ -594,33 +594,49 @@ pub(super) fn get_worldpayxml_wallet_payment_method(
     }
 }
 
-/// Builds the `EMVCO_TOKEN-SSL` element for a vault-held Apple Pay / Google Pay. Every value is a
+/// Builds the payment method element for a vault-held Apple Pay / Google Pay. Every value is a
 /// vault placeholder (in element text or the expiry date attributes) that the vault proxy fills
-/// with the DPAN, expiry (MM, YYYY), cryptogram and ECI before the request reaches Worldpay.
-/// `eciIndicator` is sent only when the payment carries an ECI token.
+/// with the account number, expiry (MM, YYYY), cryptogram and ECI before the request reaches
+/// Worldpay. A wallet with a cryptogram is an `EMVCO_TOKEN-SSL`, with `eciIndicator` only when the
+/// payment carries an ECI token. A Google Pay `PAN_ONLY` token has no cryptogram, so its funding
+/// PAN goes as a `CARD-SSL`, as for a `PAN_ONLY` token decrypted outside the vault.
 pub(crate) fn get_worldpayxml_wallet_proxy_payment_method(
     wallet_proxy: &WalletProxyData,
+    customer_name: Option<Secret<String>>,
 ) -> requests::WorldpayxmlPaymentMethod {
-    requests::WorldpayxmlPaymentMethod::EmvcoToken(requests::WorldpayxmlEmvcoTokenData {
-        token_type: match wallet_proxy {
-            WalletProxyData::ApplePay(_) => requests::WorldpayxmlEmvcoTokenType::Applepay,
-            WalletProxyData::GooglePay(_) => requests::WorldpayxmlEmvcoTokenType::Googlepay,
+    let expiry_date = requests::WorldpayxmlExpiryDate {
+        date: requests::WorldpayxmlDate {
+            month: wallet_proxy.get_expiry_month().clone(),
+            year: wallet_proxy.get_expiry_year().clone(),
         },
-        token_number: wallet_proxy
-            .get_application_primary_account_number()
-            .clone(),
-        expiry_date: requests::WorldpayxmlExpiryDate {
-            date: requests::WorldpayxmlDate {
-                month: wallet_proxy.get_expiry_month().clone(),
-                year: wallet_proxy.get_expiry_year().clone(),
-            },
-        },
-        card_holder_name: None,
-        cryptogram: Some(wallet_proxy.get_cryptogram().clone()),
-        eci_indicator: wallet_proxy
-            .get_eci_indicator()
-            .map(|eci| eci.peek().clone()),
-    })
+    };
+    match wallet_proxy.get_cryptogram() {
+        Some(cryptogram) => {
+            requests::WorldpayxmlPaymentMethod::EmvcoToken(requests::WorldpayxmlEmvcoTokenData {
+                token_type: match wallet_proxy {
+                    WalletProxyData::ApplePay(_) => requests::WorldpayxmlEmvcoTokenType::Applepay,
+                    WalletProxyData::GooglePay(_) => requests::WorldpayxmlEmvcoTokenType::Googlepay,
+                },
+                token_number: wallet_proxy
+                    .get_application_primary_account_number()
+                    .clone(),
+                expiry_date,
+                card_holder_name: None,
+                cryptogram: Some(cryptogram.clone()),
+                eci_indicator: wallet_proxy
+                    .get_eci_indicator()
+                    .map(|eci| eci.peek().clone()),
+            })
+        }
+        None => requests::WorldpayxmlPaymentMethod::Card(requests::WorldpayxmlCard {
+            card_number: wallet_proxy
+                .get_application_primary_account_number()
+                .clone(),
+            expiry_date,
+            card_holder_name: customer_name,
+            cvc: None,
+        }),
+    }
 }
 
 /// Number of decimal places Worldpay expects for the order currency.

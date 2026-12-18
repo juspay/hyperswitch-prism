@@ -185,8 +185,9 @@ pub enum Source<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'sta
 #[serde(rename_all = "camelCase")]
 pub struct DecryptedWalletDetails {
     card: DecryptedWalletCardData,
-    /// The wallet's online payment cryptogram.
-    cavv: Secret<String>,
+    /// The wallet's online payment cryptogram; absent for a Google Pay `PAN_ONLY` token.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cavv: Option<Secret<String>>,
     wallet_type: FiservDecryptedWalletType,
     account_type: FiservWalletAccountType,
 }
@@ -206,20 +207,28 @@ pub enum FiservDecryptedWalletType {
     GooglePay,
 }
 
-/// Apple Pay and Google Pay network tokens are device PANs, never the funding card number.
+/// A wallet network token is a device PAN (DPAN); a Google Pay `PAN_ONLY` token, which has no
+/// cryptogram, carries the funding PAN (FPAN).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum FiservWalletAccountType {
     Dpan,
+    Fpan,
 }
 
-/// A vault-held wallet: the DPAN, expiry and cryptogram are vault placeholders, filled in by the
-/// vault before the request reaches Fiserv. The vault holds the expiry as MM and YYYY, as Fiserv
-/// expects. The Apple Pay transaction identifier is not sent: Fiserv takes it only in the
-/// encrypted Apple Pay source (`header.transactionId`), and `DecryptedWallet.xid` is a 3-D Secure
-/// XID of at most 40 characters, which rejects Apple's 64-character identifier.
+/// A vault-held wallet: the account number, expiry and cryptogram are vault placeholders, filled
+/// in by the vault before the request reaches Fiserv. The vault holds the expiry as MM and YYYY, as
+/// Fiserv expects. A Google Pay `PAN_ONLY` token has no cryptogram, so it goes without `cavv` as an
+/// FPAN. The Apple Pay transaction identifier is not sent: Fiserv takes it only in the encrypted
+/// Apple Pay source (`header.transactionId`), and `DecryptedWallet.xid` is a 3-D Secure XID of at
+/// most 40 characters, which rejects Apple's 64-character identifier.
 impl From<&WalletProxyData> for DecryptedWalletDetails {
     fn from(wallet_proxy: &WalletProxyData) -> Self {
+        let cavv = wallet_proxy.get_cryptogram().cloned();
+        let account_type = match cavv {
+            Some(_) => FiservWalletAccountType::Dpan,
+            None => FiservWalletAccountType::Fpan,
+        };
         Self {
             card: DecryptedWalletCardData {
                 card_data: wallet_proxy
@@ -228,13 +237,27 @@ impl From<&WalletProxyData> for DecryptedWalletDetails {
                 expiration_month: wallet_proxy.get_expiry_month().clone(),
                 expiration_year: wallet_proxy.get_expiry_year().clone(),
             },
-            cavv: wallet_proxy.get_cryptogram().clone(),
+            cavv,
             wallet_type: match wallet_proxy {
                 WalletProxyData::ApplePay(_) => FiservDecryptedWalletType::ApplePay,
                 WalletProxyData::GooglePay(_) => FiservDecryptedWalletType::GooglePay,
             },
-            account_type: FiservWalletAccountType::Dpan,
+            account_type,
         }
+    }
+}
+
+/// A vault-held wallet's `eciIndicator`. The ECI is in the encrypted wallet payload, so only the
+/// vault has it, and the vault proxy writes Fiserv's value for it. A Google Pay `PAN_ONLY` token
+/// has no ECI and goes as an unauthenticated card does.
+fn vault_wallet_eci_indicator(
+    wallet_proxy: &WalletProxyData,
+) -> Option<TransactionInteractionEciIndicator> {
+    match wallet_proxy.get_cryptogram() {
+        Some(_) => wallet_proxy
+            .get_eci_indicator_with_modifier(FISERV_VAULT_ECI_MODIFIER)
+            .map(TransactionInteractionEciIndicator::VaultMapped),
+        None => Some(TransactionInteractionEciIndicator::ChannelEncrypted),
     }
 }
 
@@ -457,26 +480,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     },
                 ))
             }
-            PaymentMethodData::WalletProxy(wallet_proxy) => {
-                Ok(FiservCheckoutChargesRequest::Charges(
-                    ChargesPaymentRequest {
-                        source: Source::DecryptedWallet(DecryptedWalletDetails::from(
-                            &wallet_proxy,
-                        )),
-                        transaction_details,
-                        transaction_interaction: Some(TransactionInteraction {
-                            origin: TransactionInteractionOrigin::Ecom,
-                            // The ECI is in the encrypted wallet payload, so only the vault has
-                            // it; the vault proxy writes Fiserv's value for it.
-                            eci_indicator: wallet_proxy
-                                .get_eci_indicator_with_modifier(FISERV_VAULT_ECI_MODIFIER)
-                                .map(TransactionInteractionEciIndicator::VaultMapped),
-                            pos_condition_code:
-                                TransactionInteractionPosConditionCode::CardNotPresentEcom,
-                        }),
-                    },
-                ))
-            }
+            PaymentMethodData::WalletProxy(wallet_proxy) => Ok(
+                FiservCheckoutChargesRequest::Charges(ChargesPaymentRequest {
+                    source: Source::DecryptedWallet(DecryptedWalletDetails::from(&wallet_proxy)),
+                    transaction_details,
+                    transaction_interaction: Some(TransactionInteraction {
+                        origin: TransactionInteractionOrigin::Ecom,
+                        eci_indicator: vault_wallet_eci_indicator(&wallet_proxy),
+                        pos_condition_code:
+                            TransactionInteractionPosConditionCode::CardNotPresentEcom,
+                    }),
+                }),
+            ),
             PaymentMethodData::Wallet(_)
             | PaymentMethodData::PayLater(_)
             | PaymentMethodData::BankRedirect(_)
@@ -793,18 +808,16 @@ mod wallet_proxy_tests {
     use hyperswitch_masking::{PeekInterface, Secret};
 
     use super::{
-        vault_proxy_transformation, DecryptedWalletDetails, ProxyEncoding, ProxyMessagePart,
-        ProxySerializeFormat, ProxySignScheme, ProxyTransformInstruction, Source,
-        TransactionInteraction, TransactionInteractionEciIndicator, TransactionInteractionOrigin,
+        vault_proxy_transformation, vault_wallet_eci_indicator, DecryptedWalletDetails,
+        ProxyEncoding, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
+        ProxyTransformInstruction, Source, TransactionInteraction, TransactionInteractionOrigin,
         TransactionInteractionPosConditionCode, FISERV_VAULT_ECI_MODIFIER,
     };
 
     fn vault_wallet_interaction_json(wallet_proxy: &WalletProxyData) -> serde_json::Value {
         let interaction = TransactionInteraction {
             origin: TransactionInteractionOrigin::Ecom,
-            eci_indicator: wallet_proxy
-                .get_eci_indicator_with_modifier(FISERV_VAULT_ECI_MODIFIER)
-                .map(TransactionInteractionEciIndicator::VaultMapped),
+            eci_indicator: vault_wallet_eci_indicator(wallet_proxy),
             pos_condition_code: TransactionInteractionPosConditionCode::CardNotPresentEcom,
         };
         serde_json::to_value(&interaction).expect("serialize transaction interaction")
@@ -814,7 +827,7 @@ mod wallet_proxy_tests {
     #[test]
     fn vault_wallet_eci_is_a_mapped_vault_placeholder() {
         let wallet_proxy =
-            WalletProxyData::GooglePay(WalletProxyGooglePay::new(true, true, None, None));
+            WalletProxyData::GooglePay(WalletProxyGooglePay::new(true, true, true, None, None));
         let expected = serde_json::json!({
             "origin": "ECOM",
             "eciIndicator": format!("{{{{$eci | {FISERV_VAULT_ECI_MODIFIER}}}}}"),
@@ -830,6 +843,19 @@ mod wallet_proxy_tests {
         let expected = serde_json::json!({
             "origin": "ECOM",
             "eciIndicator": null,
+            "posConditionCode": "CARD_NOT_PRESENT_ECOM"
+        });
+        assert_eq!(vault_wallet_interaction_json(&wallet_proxy), expected);
+    }
+
+    /// A PAN_ONLY token has no ECI for the vault to fill; it goes as an unauthenticated card.
+    #[test]
+    fn vault_google_pay_pan_only_is_channel_encrypted() {
+        let wallet_proxy =
+            WalletProxyData::GooglePay(WalletProxyGooglePay::new(false, false, true, None, None));
+        let expected = serde_json::json!({
+            "origin": "ECOM",
+            "eciIndicator": "CHANNEL_ENCRYPTED",
             "posConditionCode": "CARD_NOT_PRESENT_ECOM"
         });
         assert_eq!(vault_wallet_interaction_json(&wallet_proxy), expected);
@@ -869,7 +895,7 @@ mod wallet_proxy_tests {
     #[test]
     fn vault_google_pay_sets_google_pay_wallet_type() {
         let wallet_proxy =
-            WalletProxyData::GooglePay(WalletProxyGooglePay::new(true, true, None, None));
+            WalletProxyData::GooglePay(WalletProxyGooglePay::new(true, true, true, None, None));
         let expected = serde_json::json!({
             "sourceType": "DecryptedWallet",
             "card": {
@@ -880,6 +906,25 @@ mod wallet_proxy_tests {
             "cavv": "{{$cryptogram}}",
             "walletType": "GOOGLE_PAY",
             "accountType": "DPAN"
+        });
+        assert_eq!(source_json(&wallet_proxy), expected);
+    }
+
+    /// A PAN_ONLY token carries the funding PAN and no cryptogram, so no `cavv` placeholder is
+    /// left for the vault to fill.
+    #[test]
+    fn vault_google_pay_pan_only_is_an_fpan_without_cavv() {
+        let wallet_proxy =
+            WalletProxyData::GooglePay(WalletProxyGooglePay::new(false, false, true, None, None));
+        let expected = serde_json::json!({
+            "sourceType": "DecryptedWallet",
+            "card": {
+                "cardData": "{{$application_primary_account_number}}",
+                "expirationMonth": "{{$expiry_month}}",
+                "expirationYear": "{{$expiry_year}}"
+            },
+            "walletType": "GOOGLE_PAY",
+            "accountType": "FPAN"
         });
         assert_eq!(source_json(&wallet_proxy), expected);
     }

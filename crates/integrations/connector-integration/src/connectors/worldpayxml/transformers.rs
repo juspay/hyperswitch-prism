@@ -775,6 +775,21 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // Extract billing address
         let billing_address = get_worldpayxml_billing_address(&router_data.resource_common_data);
 
+        // A decrypted wallet sent as a card carries the shopper's name, which it does not hold.
+        let wallet_customer_name = || {
+            router_data
+                .request
+                .customer_name
+                .clone()
+                .map(Secret::new)
+                .or_else(|| {
+                    router_data
+                        .resource_common_data
+                        .get_optional_billing_full_name()
+                })
+                .map(utils::normalize_cardholder_name)
+        };
+
         // Get payment method
         let payment_method = match &router_data.request.payment_method_data {
             PaymentMethodData::Card(card) => get_worldpayxml_payment_method(
@@ -783,22 +798,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 &router_data.resource_common_data,
             )?,
             PaymentMethodData::Wallet(wallet_data) => {
-                let customer_name = router_data
-                    .request
-                    .customer_name
-                    .clone()
-                    .map(Secret::new)
-                    .or_else(|| {
-                        router_data
-                            .resource_common_data
-                            .get_optional_billing_full_name()
-                    })
-                    .map(utils::normalize_cardholder_name);
-
-                get_worldpayxml_wallet_payment_method(wallet_data, customer_name)?
+                get_worldpayxml_wallet_payment_method(wallet_data, wallet_customer_name())?
             }
             PaymentMethodData::WalletProxy(wallet_proxy) => {
-                get_worldpayxml_wallet_proxy_payment_method(wallet_proxy)
+                get_worldpayxml_wallet_proxy_payment_method(wallet_proxy, wallet_customer_name())
             }
             _ => {
                 return Err(IntegrationError::NotSupported {
