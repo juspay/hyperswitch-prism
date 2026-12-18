@@ -640,7 +640,22 @@
     },
     "handle_event": {
       "default": {
-        "status": "not_implemented"
+        "status": "supported",
+        "proto_request": {
+          "merchant_event_id": "probe_event_001",
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "ssl_txn_id=141226C2B-A79F3CA6-ACF9-42E2-BB46-A3F3CB9BA4A9&ssl_transaction_type=SALE&ssl_result=0&ssl_result_message=APPROVAL&ssl_amount=5.00"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "ssl_txn_id=141226C2B-A79F3CA6-ACF9-42E2-BB46-A3F3CB9BA4A9&ssl_transaction_type=SALE&ssl_result=0&ssl_result_message=APPROVAL&ssl_amount=5.00"
+        }
       }
     },
     "incremental_authorization": {
@@ -672,7 +687,21 @@
     },
     "parse_event": {
       "default": {
-        "status": "not_implemented"
+        "status": "supported",
+        "proto_request": {
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "ssl_txn_id=141226C2B-A79F3CA6-ACF9-42E2-BB46-A3F3CB9BA4A9&ssl_transaction_type=SALE&ssl_result=0&ssl_result_message=APPROVAL&ssl_amount=5.00"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "ssl_txn_id=141226C2B-A79F3CA6-ACF9-42E2-BB46-A3F3CB9BA4A9&ssl_transaction_type=SALE&ssl_result=0&ssl_result_message=APPROVAL&ssl_amount=5.00"
+        }
       }
     },
     "payment_method_eligibility": {

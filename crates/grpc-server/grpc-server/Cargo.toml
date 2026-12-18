@@ -23,7 +23,7 @@ hyperswitch_masking = { version = "0.0.1", default-features = false, features = 
     "serde",
     "time",
 ] }
-injector = { git = "https://github.com/juspay/hyperswitch", tag = "2026.12.09.1" }
+injector = { git = "https://github.com/juspay/hyperswitch", tag = "2026.12.14.1" }
 tracing-kafka = { path = "../../common/tracing-kafka", optional = true }
 connector_request_kafka = { path = "../../common/connector_request_kafka", optional = true }
 ucs_env = { path = "../../common/ucs_env" }

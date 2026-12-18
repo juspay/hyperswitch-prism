@@ -366,6 +366,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             PaymentMethodData::Card(_)
             | PaymentMethodData::CardWithNoCvc(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
             | PaymentMethodData::CardRedirect(_)
             | PaymentMethodData::Wallet(_)
@@ -665,6 +666,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             world_pay_merchant_id: auth.merchant_id,
             api_transaction_id: truncate_api_transaction_id(payment_id),
             local_date_time: get_local_datetime(),
+            stp_data: auth.stp_data,
         };
 
         match (is_debit, is_auto_capture) {
@@ -814,6 +816,8 @@ pub struct WorldpayraftCompletionInner {
     #[serde(rename = "APITransactionID")]
     pub api_transaction_id: String,
     pub local_date_time: String,
+    #[serde(rename = "STPData")]
+    pub stp_data: WorldpayraftStpData,
 }
 
 /// Outer wrapper for capture requests.
@@ -974,6 +978,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             world_pay_merchant_id: auth.merchant_id,
             api_transaction_id,
             local_date_time,
+            stp_data: auth.stp_data,
         };
 
         if is_debit {
@@ -1224,6 +1229,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             world_pay_merchant_id: auth.merchant_id,
             api_transaction_id: api_transaction_id.to_string(),
             local_date_time: get_local_datetime(),
+            stp_data: auth.stp_data,
         };
 
         Ok(Self::Credit {
@@ -1657,6 +1663,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     .connector_request_reference_id,
             ),
             local_date_time: get_local_datetime(),
+            stp_data: auth.stp_data,
         };
         if router_data.request.is_auto_capture() {
             Ok(Self::CreditPurchase {
@@ -1777,6 +1784,8 @@ pub struct WorldpayraftVoidPCInner {
     #[serde(rename = "APITransactionID")]
     api_transaction_id: String,
     local_date_time: String,
+    #[serde(rename = "STPData")]
+    stp_data: WorldpayraftStpData,
 }
 
 #[derive(Debug, Serialize)]
@@ -1925,6 +1934,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             world_pay_merchant_id: auth.merchant_id,
             api_transaction_id,
             local_date_time: get_local_datetime(),
+            stp_data: auth.stp_data,
         };
         if !is_completion {
             return Ok(Self::Purchase {
@@ -2076,6 +2086,8 @@ struct WorldpayraftIncrementalAuthorizationInner {
     #[serde(rename = "APITransactionID")]
     api_transaction_id: String,
     local_date_time: String,
+    #[serde(rename = "STPData")]
+    stp_data: WorldpayraftStpData,
 }
 
 #[derive(Debug, Serialize)]
@@ -2297,6 +2309,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 world_pay_merchant_id: auth.merchant_id,
                 api_transaction_id,
                 local_date_time: get_local_datetime(),
+                stp_data: auth.stp_data,
             },
         })
     }
