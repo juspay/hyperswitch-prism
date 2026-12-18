@@ -33,6 +33,46 @@ fn amount(value: &str) -> Result<StringMajorUnit, Box<dyn Error>> {
     Ok(serde_json::from_value(serde_json::json!(value))?)
 }
 
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(format!("assertion failed: {left:?} != {right:?}").into());
+        }
+    }};
+    ($left:expr, $right:expr, $($msg:tt)+) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(
+                format!("{}: {left:?} != {right:?}", format_args!($($msg)+)).into(),
+            );
+        }
+    }};
+}
+
+macro_rules! ensure {
+    ($cond:expr $(,)?) => {{
+        if !($cond) {
+            return Err(concat!("assertion failed: ", stringify!($cond)).into());
+        }
+    }};
+    ($cond:expr, $($msg:tt)+) => {{
+        if !($cond) {
+            return Err(format!($($msg)+).into());
+        }
+    }};
+}
+
+macro_rules! ensure_ne {
+    ($left:expr, $right:expr, $($msg:tt)+) => {{
+        if &$left == &$right {
+            return Err(format!($($msg)+).into());
+        }
+    }};
+}
+
 // PingPong connector regression tests.
 mod error_masking {
     use super::super::common::response_code;
@@ -49,7 +89,7 @@ mod error_masking {
                 "code": "500000", "accId": "private-account", "clientId": "private-client",
                 "sign": "private-signature", "bizContent": biz,
             }))?;
-            assert_eq!(
+            ensure_eq!(
                 response.error_code_and_message(),
                 ("500000".to_string(), "declined".to_string())
             );
@@ -61,9 +101,9 @@ mod error_masking {
                 "private-client",
                 "private-signature",
             ] {
-                assert!(!logged.contains(sensitive));
+                ensure!(!logged.contains(sensitive));
             }
-            assert_eq!(
+            ensure_eq!(
                 get_field(&masked, "code")?,
                 &serde_json::json!(response_code::INTERNAL_ERROR),
                 "outer code must survive masking"
@@ -79,11 +119,11 @@ mod authorize {
         use common_enums::CaptureMethod;
         use domain_types::errors::IntegrationError;
 
-        assert_eq!(
+        ensure_eq!(
             wallet_capture_delay_hours(None)?,
             PingpongCaptureDelayHours::AutoCapture
         );
-        assert_eq!(
+        ensure_eq!(
             wallet_capture_delay_hours(Some(CaptureMethod::Automatic))?,
             PingpongCaptureDelayHours::AutoCapture
         );
@@ -99,7 +139,7 @@ mod authorize {
                 )
                 .into());
             };
-            assert!(matches!(
+            ensure!(matches!(
                 error.current_context(),
                 IntegrationError::CaptureMethodNotSupported { .. }
             ));
@@ -142,13 +182,13 @@ mod authorize {
         ] {
             let original = get_field(&wire, key)?;
             let hidden = get_field(&masked, key)?;
-            assert_ne!(hidden, original, "{key} must be masked");
+            ensure_ne!(hidden, original, "{key} must be masked");
         }
-        assert_eq!(
+        ensure_eq!(
             get_field(&wire, "number")?,
             &serde_json::json!("4111111111111111")
         );
-        assert_eq!(
+        ensure_eq!(
             get_field(&masked, "paymentBrand")?,
             &serde_json::json!("visa")
         );
@@ -184,7 +224,7 @@ mod authorize {
             let fields = wire.as_object().ok_or("expected a JSON object")?;
             for (key, value) in fields {
                 let hidden = get_field(&masked, key)?;
-                assert_ne!(hidden, value, "{key} must be masked");
+                ensure_ne!(hidden, value, "{key} must be masked");
             }
         }
         let action: PingpongAction = serde_json::from_value(serde_json::json!({
@@ -192,8 +232,8 @@ mod authorize {
             "paymentRedirectUrl": "https://example.com/private-token"
         }))?;
         let masked = hyperswitch_masking::masked_serialize(&action)?;
-        assert!(!format!("{action:?} {masked}").contains("private-"));
-        assert_eq!(get_field(&masked, "type")?, &serde_json::json!("QR_CODE"));
+        ensure!(!format!("{action:?} {masked}").contains("private-"));
+        ensure_eq!(get_field(&masked, "type")?, &serde_json::json!("QR_CODE"));
         Ok(())
     }
 
@@ -224,10 +264,10 @@ mod authorize {
 
         let (kind, redirect, meta) =
             build_next_action(&response, PingpongPaymentStatus::Failed, None)?;
-        assert_eq!(kind, CustomerAction::None);
-        assert!(redirect.is_none());
-        assert!(meta.is_none());
-        assert_eq!(
+        ensure_eq!(kind, CustomerAction::None);
+        ensure!(redirect.is_none());
+        ensure!(meta.is_none());
+        ensure_eq!(
             resolve_attempt_status(PingpongPaymentStatus::Failed, CustomerAction::None,),
             common_enums::AttemptStatus::Failure
         );
@@ -261,18 +301,18 @@ mod authorize {
 
         let (kind, redirect, _meta) =
             build_next_action(&response, PingpongPaymentStatus::Processing, None)?;
-        assert_eq!(kind, CustomerAction::Redirect);
+        ensure_eq!(kind, CustomerAction::Redirect);
         let form = redirect.ok_or("redirect must be populated")?;
         match form.as_ref() {
             RedirectForm::Form {
                 endpoint, method, ..
             } => {
-                assert_eq!(endpoint, "https://wallet.example/pay/abc");
-                assert_eq!(*method, Method::Get);
+                ensure_eq!(endpoint, "https://wallet.example/pay/abc");
+                ensure_eq!(*method, Method::Get);
             }
             other => return Err(format!("expected RedirectForm::Form, got {other:?}").into()),
         }
-        assert_eq!(
+        ensure_eq!(
             resolve_attempt_status(PingpongPaymentStatus::Processing, CustomerAction::Redirect,),
             common_enums::AttemptStatus::AuthenticationPending
         );
@@ -307,13 +347,13 @@ mod authorize {
 
         let (kind, redirect, _meta) =
             build_next_action(&response, PingpongPaymentStatus::Processing, None)?;
-        assert_eq!(kind, CustomerAction::Redirect);
+        ensure_eq!(kind, CustomerAction::Redirect);
         let form = redirect.ok_or("redirect must be populated")?;
         match form.as_ref() {
             RedirectForm::Form { endpoint, .. } => {
                 // Verbatim: the query string is part of the opaque URL and must
                 // not be re-encoded or extended.
-                assert_eq!(endpoint, "https://acs.example/challenge?x=1");
+                ensure_eq!(endpoint, "https://acs.example/challenge?x=1");
             }
             other => return Err(format!("expected RedirectForm::Form, got {other:?}").into()),
         }
@@ -360,16 +400,16 @@ mod authorize {
         ] {
             let payment = PaymentMethodData::<DefaultPCIHolder>::Wallet(wallet);
             let preferred = requested_wallet_action(&payment);
-            assert_eq!(preferred, Some(expected));
+            ensure_eq!(preferred, Some(expected));
             let (kind, redirect, metadata) =
                 build_next_action(&response, response.status, preferred)?;
-            assert_eq!(kind, expected);
+            ensure_eq!(kind, expected);
             if expected == CustomerAction::Qr {
                 let Some(RedirectForm::Qr { payload, .. }) = redirect.as_deref() else {
                     return Err("expected QR next action".into());
                 };
-                assert_eq!(payload.as_deref(), Some("test-only-wallet-qr"));
-                assert!(metadata.is_none());
+                ensure_eq!(payload.as_deref(), Some("test-only-wallet-qr"));
+                ensure!(metadata.is_none());
             } else {
                 let Some(RedirectForm::Form {
                     endpoint,
@@ -379,17 +419,17 @@ mod authorize {
                 else {
                     return Err("expected redirect form".into());
                 };
-                assert_eq!(endpoint, "https://merchant.example/hosted-qr");
-                assert_eq!(method, &common_utils::request::Method::Get);
-                assert_eq!(
+                ensure_eq!(endpoint, "https://merchant.example/hosted-qr");
+                ensure_eq!(method, &common_utils::request::Method::Get);
+                ensure_eq!(
                     form_fields.get("token").map(String::as_str),
                     Some("test+token")
                 );
-                assert_eq!(
+                ensure_eq!(
                     form_fields.get("payRequestId").map(String::as_str),
                     Some("REQ1")
                 );
-                assert!(metadata.is_none());
+                ensure!(metadata.is_none());
             }
         }
         Ok(())
@@ -426,22 +466,22 @@ mod authorize {
         ] {
             let payment = PaymentMethodData::<DefaultPCIHolder>::Wallet(wallet);
             let preferred = requested_wallet_action(&payment);
-            assert_eq!(preferred, Some(expected));
+            ensure_eq!(preferred, Some(expected));
             let (kind, redirect, metadata) =
                 build_next_action(&response, response.status, preferred)?;
-            assert_eq!(kind, expected);
+            ensure_eq!(kind, expected);
             if expected == CustomerAction::Qr {
                 let Some(RedirectForm::Qr { payload, .. }) = redirect.as_deref() else {
                     return Err("expected QR next action".into());
                 };
-                assert_eq!(payload.as_deref(), Some("alipayhk://qr/test-only"));
-                assert!(metadata.is_none());
+                ensure_eq!(payload.as_deref(), Some("alipayhk://qr/test-only"));
+                ensure!(metadata.is_none());
             } else {
                 let Some(RedirectForm::Form { endpoint, .. }) = redirect.as_deref() else {
                     return Err("expected redirect form".into());
                 };
-                assert_eq!(endpoint, "https://merchant.example/hosted-qr");
-                assert!(metadata.is_none());
+                ensure_eq!(endpoint, "https://merchant.example/hosted-qr");
+                ensure!(metadata.is_none());
             }
         }
         Ok(())
@@ -466,47 +506,47 @@ mod authorize {
             }))?;
         let (kind, redirect, metadata) =
             build_next_action(&response, response.status, Some(CustomerAction::Qr))?;
-        assert_eq!(kind, CustomerAction::Qr);
+        ensure_eq!(kind, CustomerAction::Qr);
         let Some(RedirectForm::Qr { payload, .. }) = redirect.as_deref() else {
             return Err("expected QR next action".into());
         };
-        assert_eq!(payload.as_deref(), Some("weixin://wxpay/test-only"));
-        assert!(metadata.is_none());
+        ensure_eq!(payload.as_deref(), Some("weixin://wxpay/test-only"));
+        ensure!(metadata.is_none());
 
         let (kind, redirect, metadata) =
             build_next_action(&response, response.status, Some(CustomerAction::Redirect))?;
-        assert_eq!(kind, CustomerAction::Redirect);
-        assert!(redirect.is_some());
-        assert!(metadata.is_none());
+        ensure_eq!(kind, CustomerAction::Redirect);
+        ensure!(redirect.is_some());
+        ensure!(metadata.is_none());
 
         response
             .action
             .as_mut()
             .ok_or("action must be populated")?
             .qr_code = None;
-        assert!(build_next_action(&response, response.status, Some(CustomerAction::Qr)).is_err());
+        ensure!(build_next_action(&response, response.status, Some(CustomerAction::Qr)).is_err());
         response.status = PingpongPaymentStatus::Success;
-        assert_eq!(
+        ensure_eq!(
             build_next_action(&response, response.status, Some(CustomerAction::Qr))?.0,
             CustomerAction::None,
         );
         response.status = PingpongPaymentStatus::Processing;
         response.action = None;
-        assert!(build_next_action(&response, response.status, Some(CustomerAction::Qr)).is_err());
-        assert!(
+        ensure!(build_next_action(&response, response.status, Some(CustomerAction::Qr)).is_err());
+        ensure!(
             build_next_action(&response, response.status, Some(CustomerAction::Redirect)).is_err()
         );
         response.status = PingpongPaymentStatus::Success;
-        assert_eq!(
+        ensure_eq!(
             build_next_action(&response, response.status, Some(CustomerAction::Qr))?.0,
             CustomerAction::None,
         );
         response.status = PingpongPaymentStatus::Failed;
         let (kind, redirect, metadata) =
             build_next_action(&response, response.status, Some(CustomerAction::Qr))?;
-        assert_eq!(kind, CustomerAction::None);
-        assert!(redirect.is_none());
-        assert!(metadata.is_none());
+        ensure_eq!(kind, CustomerAction::None);
+        ensure!(redirect.is_none());
+        ensure!(metadata.is_none());
         Ok(())
     }
 
@@ -537,13 +577,13 @@ mod authorize {
 
         let (kind, redirect, meta) =
             build_next_action(&response, PingpongPaymentStatus::Processing, None)?;
-        assert_eq!(kind, CustomerAction::Qr);
+        ensure_eq!(kind, CustomerAction::Qr);
         let Some(RedirectForm::Qr { payload, .. }) = redirect.as_deref() else {
             return Err("expected QR next action".into());
         };
-        assert_eq!(payload.as_deref(), Some("qr-payload"));
-        assert!(meta.is_none());
-        assert_eq!(
+        ensure_eq!(payload.as_deref(), Some("qr-payload"));
+        ensure!(meta.is_none());
+        ensure_eq!(
             resolve_attempt_status(PingpongPaymentStatus::Processing, CustomerAction::Qr,),
             common_enums::AttemptStatus::AuthenticationPending
         );
@@ -552,7 +592,7 @@ mod authorize {
 
     #[test]
     fn only_visa_and_mastercard_are_accepted() -> TestResult {
-        assert!(matches!(
+        ensure!(matches!(
             common_enums::CardNetwork::Visa,
             common_enums::CardNetwork::Visa
         ));
@@ -579,7 +619,7 @@ mod capture {
             notification_url: None,
         };
         let json = serialize_biz_content(&biz)?;
-        assert_eq!(
+        ensure_eq!(
             json,
             r#"{"merchantTransactionId":"ORD1","merchantCaptureId":"CAP1","amount":"10.00","currency":"USD"}"#
         );
@@ -612,7 +652,7 @@ mod capture {
             .as_ref()
             .ok_or("envelope must carry a bizContent")?;
         let biz = parse_capture_biz(biz_content, 200)?;
-        assert_eq!(biz.status, PingpongOperationStatus::Processing);
+        ensure_eq!(biz.status, PingpongOperationStatus::Processing);
         Ok(())
     }
 
@@ -628,7 +668,7 @@ mod capture {
             S::Failed => A::CaptureFailed,
             S::Processing | S::Unknown => A::CaptureInitiated,
         };
-        assert_eq!(status, A::CaptureFailed);
+        ensure_eq!(status, A::CaptureFailed);
         Ok(())
     }
 }
@@ -655,14 +695,14 @@ mod common {
             PingpongRequestEnvelope::new_signed(&auth, r#"{"amount":"1.00"}"#.to_string())
                 .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
 
-        assert_eq!(
+        ensure_eq!(
             envelope.sign.peek(),
             "154FC89637A86B71C19B73D8A0361E68591964D86ECB93E591864813E19C720A"
         );
         // The envelope must carry the exact bytes that were signed.
-        assert_eq!(envelope.biz_content.peek(), r#"{"amount":"1.00"}"#);
-        assert_eq!(envelope.sign_type, "SHA256");
-        assert_eq!(envelope.version, "1.0");
+        ensure_eq!(envelope.biz_content.peek(), r#"{"amount":"1.00"}"#);
+        ensure_eq!(envelope.sign_type, "SHA256");
+        ensure_eq!(envelope.version, "1.0");
         Ok(())
     }
 
@@ -681,17 +721,17 @@ mod common {
             PingpongRequestEnvelope::new_signed(&auth, r#"{"amount":"1.00"}"#.to_string())
                 .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         let wire = serde_json::to_value(&envelope)?;
-        assert_eq!(get_field(&wire, "accId")?, &serde_json::json!("A1"));
-        assert_eq!(get_field(&wire, "clientId")?, &serde_json::json!("C1"));
-        assert_eq!(get_field(&wire, "signType")?, &serde_json::json!("SHA256"));
-        assert_eq!(get_field(&wire, "version")?, &serde_json::json!("1.0"));
-        assert_eq!(
+        ensure_eq!(get_field(&wire, "accId")?, &serde_json::json!("A1"));
+        ensure_eq!(get_field(&wire, "clientId")?, &serde_json::json!("C1"));
+        ensure_eq!(get_field(&wire, "signType")?, &serde_json::json!("SHA256"));
+        ensure_eq!(get_field(&wire, "version")?, &serde_json::json!("1.0"));
+        ensure_eq!(
             get_field(&wire, "bizContent")?,
             &serde_json::json!(r#"{"amount":"1.00"}"#)
         );
         // No snake_case leakage — those keys must not exist on the wire.
-        assert!(wire.get("acc_id").is_none());
-        assert!(wire.get("client_id").is_none());
+        ensure!(wire.get("acc_id").is_none());
+        ensure!(wire.get("client_id").is_none());
         Ok(())
     }
 
@@ -701,7 +741,7 @@ mod common {
             "accId": "A1", "clientId": "C1", "code": "500000",
             "description": "Gateway error", "sign": "fixture", "signType": "SHA256",
         });
-        assert!(serde_json::from_value::<PingpongResponseEnvelope>(wire.clone()).is_ok());
+        ensure!(serde_json::from_value::<PingpongResponseEnvelope>(wire.clone()).is_ok());
         for field in [
             "accId",
             "clientId",
@@ -715,7 +755,7 @@ mod common {
                 .as_object_mut()
                 .ok_or("expected an object")?
                 .remove(field);
-            assert!(
+            ensure!(
                 serde_json::from_value::<PingpongResponseEnvelope>(missing).is_err(),
                 "{field}"
             );
@@ -737,8 +777,8 @@ mod common {
             "signType": "SHA256",
             "bizContent": {"notifyType": "RECHARGE", "status": "SUCCESS"},
         }))?;
-        assert_eq!(envelope.acc_id.peek().as_str(), "A1");
-        assert_eq!(envelope.client_id.peek().as_str(), "C1");
+        ensure_eq!(envelope.acc_id.peek().as_str(), "A1");
+        ensure_eq!(envelope.client_id.peek().as_str(), "C1");
         Ok(())
     }
 
@@ -751,7 +791,7 @@ mod common {
         // Synthetic public test-vector salt; never a merchant or sandbox credential.
         // Keeping it fixed makes the expected SHA-256 digest independently reproducible.
         let sign = sign_canonical("salt-xyz", &canonical);
-        assert_eq!(
+        ensure_eq!(
             sign,
             "9532BB7DBB341C7943FC2CF193AE68470BDFC191BB09DED0F8F815CF6F891D4B"
         );
@@ -783,7 +823,7 @@ mod common {
                 value: Some(r#"{"a":1}"#.into()),
             },
         ]);
-        assert_eq!(
+        ensure_eq!(
             canonical,
             r#"accId=A1&bizContent={"a":1}&clientId=C1&signType=SHA256&version=1.0"#
         );
@@ -811,7 +851,7 @@ mod common {
                 value: Some("1.0".into()),
             },
         ]);
-        assert_eq!(canonical, "accId=A1&version=1.0");
+        ensure_eq!(canonical, "accId=A1&version=1.0");
         Ok(())
     }
 
@@ -830,7 +870,7 @@ mod common {
         let parsed: Biz = object
             .parse_as(200)
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
-        assert_eq!(parsed.amount, "1.00");
+        ensure_eq!(parsed.amount, "1.00");
 
         // String encoding (compact JSON as a JSON string).
         let string: FlexibleBizContent =
@@ -838,7 +878,7 @@ mod common {
         let parsed: Biz = string
             .parse_as(200)
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
-        assert_eq!(parsed.amount, "1.00");
+        ensure_eq!(parsed.amount, "1.00");
 
         // And through a full response envelope, since that is how it arrives.
         #[derive(Deserialize)]
@@ -851,14 +891,14 @@ mod common {
             .biz_content
             .parse_as(200)
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
-        assert_eq!(parsed.amount, "1.00");
+        ensure_eq!(parsed.amount, "1.00");
 
         let env: Envelope = serde_json::from_str(r#"{"bizContent":"{\"amount\":\"1.00\"}"}"#)?;
         let parsed: Biz = env
             .biz_content
             .parse_as(200)
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
-        assert_eq!(parsed.amount, "1.00");
+        ensure_eq!(parsed.amount, "1.00");
         Ok(())
     }
 
@@ -866,14 +906,14 @@ mod common {
     /// error. `500000`/`500008` are not.
     #[test]
     fn classifies_outer_codes() -> TestResult {
-        assert!(is_accepted_api_code(Some("000000")));
-        assert!(is_accepted_api_code(Some("001000")));
-        assert!(is_accepted_api_code(Some("002000")));
-        assert!(!is_accepted_api_code(Some(response_code::INTERNAL_ERROR)));
-        assert!(!is_accepted_api_code(Some(
+        ensure!(is_accepted_api_code(Some("000000")));
+        ensure!(is_accepted_api_code(Some("001000")));
+        ensure!(is_accepted_api_code(Some("002000")));
+        ensure!(!is_accepted_api_code(Some(response_code::INTERNAL_ERROR)));
+        ensure!(!is_accepted_api_code(Some(
             response_code::NO_PAYMENT_CHANNEL
         )));
-        assert!(!is_accepted_api_code(None));
+        ensure!(!is_accepted_api_code(None));
         Ok(())
     }
 }
@@ -905,8 +945,8 @@ mod psync {
             request_id: None,
         };
         let json = serialize_biz_content(&biz)?;
-        assert!(json.contains("\"transactionId\":\"TX1\""));
-        assert!(json.contains("\"merchantTransactionId\":\"ORD1\""));
+        ensure!(json.contains("\"transactionId\":\"TX1\""));
+        ensure!(json.contains("\"merchantTransactionId\":\"ORD1\""));
 
         // Optional fields are dropped rather than sent as null.
         let biz = PingpongPaymentQueryBiz {
@@ -915,7 +955,7 @@ mod psync {
             request_id: None,
         };
         let json = serialize_biz_content(&biz)?;
-        assert_eq!(json, r#"{"merchantTransactionId":"ORD1"}"#);
+        ensure_eq!(json, r#"{"merchantTransactionId":"ORD1"}"#);
         Ok(())
     }
 
@@ -924,11 +964,11 @@ mod psync {
         use domain_types::connector_types::ResponseId;
 
         let transaction_id = ResponseId::ConnectorTransactionId("TX1".into());
-        assert!(resolve_query_keys(&transaction_id, "").is_ok());
-        assert!(resolve_query_keys(&ResponseId::NoResponseId, "ORD1").is_ok());
-        assert!(resolve_query_keys(&transaction_id, "ORD1").is_ok());
-        assert!(resolve_query_keys(&ResponseId::NoResponseId, "  ").is_err());
-        assert!(resolve_query_keys(&ResponseId::ConnectorTransactionId("  ".into()), "").is_err());
+        ensure!(resolve_query_keys(&transaction_id, "").is_ok());
+        ensure!(resolve_query_keys(&ResponseId::NoResponseId, "ORD1").is_ok());
+        ensure!(resolve_query_keys(&transaction_id, "ORD1").is_ok());
+        ensure!(resolve_query_keys(&ResponseId::NoResponseId, "  ").is_err());
+        ensure!(resolve_query_keys(&ResponseId::ConnectorTransactionId("  ".into()), "").is_err());
         Ok(())
     }
 
@@ -937,9 +977,9 @@ mod psync {
         let envelope =
             PingpongRequestEnvelope::new_signed(&auth(), r#"{"transactionId":"TX1"}"#.into())
                 .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
-        assert_eq!(envelope.sign_type, "SHA256");
-        assert_eq!(envelope.version, "1.0");
-        assert_eq!(envelope.biz_content.peek(), r#"{"transactionId":"TX1"}"#);
+        ensure_eq!(envelope.sign_type, "SHA256");
+        ensure_eq!(envelope.version, "1.0");
+        ensure_eq!(envelope.biz_content.peek(), r#"{"transactionId":"TX1"}"#);
         // Query uses the same envelope shape, so the same sign covers it.
         Ok(())
     }
@@ -970,13 +1010,13 @@ mod psync {
                 .into(),
             )),
         };
-        assert!(envelope.is_accepted());
+        ensure!(envelope.is_accepted());
         let (_, response) =
             map_payment_envelope(&envelope, 200, common_enums::AttemptStatus::Pending, None)
                 .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         match response {
             Err(err) => {
-                assert_eq!(
+                ensure_eq!(
                     err.attempt_status,
                     Some(domain_types::router_data::FlowStatus::Payment(
                         common_enums::AttemptStatus::Failure
@@ -1018,7 +1058,7 @@ mod psync {
         let Err(err) = response else {
             return Err("expected error response".into());
         };
-        assert_eq!(err.message, "channel unavailable");
+        ensure_eq!(err.message, "channel unavailable");
         Ok(())
     }
 
@@ -1043,7 +1083,7 @@ mod psync {
             Ok(domain_types::connector_types::PaymentsResponseData::TransactionResponse {
                 connector_response_reference_id,
                 ..
-            }) => assert_eq!(connector_response_reference_id.as_deref(), Some("ORD1")),
+            }) => ensure_eq!(connector_response_reference_id.as_deref(), Some("ORD1")),
             _ => return Err("expected a successful payment response".into()),
         }
         Ok(())
@@ -1073,7 +1113,7 @@ mod refund {
     #[test]
     fn refund_biz_carries_both_refs_and_truncates_remark() -> TestResult {
         let remark = truncate_remark(&"x".repeat(40));
-        assert_eq!(remark.chars().count(), 32);
+        ensure_eq!(remark.chars().count(), 32);
 
         let biz = PingpongRefundBiz {
             merchant_transaction_id: "ORD1".into(),
@@ -1090,13 +1130,13 @@ mod refund {
             .peek()
             .chars()
             .count();
-        assert_eq!(remark, 32);
+        ensure_eq!(remark, 32);
 
         let json = serialize_biz_content(&biz)?;
-        assert!(json.contains(r#""merchantTransactionId":"ORD1""#));
-        assert!(json.contains(r#""merchantRefundId":"REF1""#));
+        ensure!(json.contains(r#""merchantTransactionId":"ORD1""#));
+        ensure!(json.contains(r#""merchantRefundId":"REF1""#));
         // notificationUrl omitted when absent — never sent as null.
-        assert!(!json.contains("notificationUrl"));
+        ensure!(!json.contains("notificationUrl"));
         Ok(())
     }
 
@@ -1114,9 +1154,9 @@ mod refund {
             "refundId": "PPREF9",
             "status": "PROCESSING",
         }))?;
-        assert_eq!(biz.refund_id, "PPREF9");
-        assert_eq!(biz.merchant_refund_id, "REF1");
-        assert_eq!(biz.status, PingpongOperationStatus::Processing);
+        ensure_eq!(biz.refund_id, "PPREF9");
+        ensure_eq!(biz.merchant_refund_id, "REF1");
+        ensure_eq!(biz.status, PingpongOperationStatus::Processing);
         Ok(())
     }
 }
@@ -1137,7 +1177,7 @@ mod rsync {
             merchant_transaction_id: "ORD1".into(),
         };
         let json = serialize_biz_content(&biz)?;
-        assert_eq!(
+        ensure_eq!(
             json,
             r#"{"merchantRefundId":"REF1","merchantTransactionId":"ORD1"}"#
         );
@@ -1168,18 +1208,17 @@ mod rsync {
                 .into(),
             )),
         };
-        let (status, response) =
-            map_refund_envelope(&envelope, 200, common_enums::RefundStatus::Pending)
-                .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
-        assert_eq!(status, RefundStatus::Pending);
+        let (status, response) = map_refund_envelope(&envelope, 200, RefundStatus::Pending)
+            .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
+        ensure_eq!(status, RefundStatus::Pending);
         let ok = response.map_err(|error| {
             Box::<dyn Error>::from(format!(
                 "PROCESSING must stay a pending refund, got: {:?}",
                 error.message
             ))
         })?;
-        assert_eq!(ok.connector_refund_id, "PPREF9");
-        assert_eq!(ok.refund_status, RefundStatus::Pending);
+        ensure_eq!(ok.connector_refund_id, "PPREF9");
+        ensure_eq!(ok.refund_status, RefundStatus::Pending);
         Ok(())
     }
 
@@ -1207,7 +1246,7 @@ mod rsync {
                 .into(),
             )),
         };
-        assert!(map_refund_envelope(&envelope, 200, common_enums::RefundStatus::Pending).is_err());
+        ensure!(map_refund_envelope(&envelope, 200, RefundStatus::Pending).is_err());
         Ok(())
     }
 
@@ -1236,14 +1275,13 @@ mod rsync {
                 .into(),
             )),
         };
-        let (status, response) =
-            map_refund_envelope(&envelope, 200, common_enums::RefundStatus::Pending)
-                .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
-        assert_eq!(status, RefundStatus::Failure);
+        let (status, response) = map_refund_envelope(&envelope, 200, RefundStatus::Pending)
+            .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
+        ensure_eq!(status, RefundStatus::Failure);
         let Err(err) = response else {
             return Err("expected an error response for a FAILED refund".into());
         };
-        assert_eq!(err.message, "refund not allowed");
+        ensure_eq!(err.message, "refund not allowed");
         Ok(())
     }
 }
@@ -1263,9 +1301,9 @@ mod void {
             notification_url: Some("https://merchant.example/notify".to_string().into()),
         };
         let json = serialize_biz_content(&biz)?;
-        assert!(json.contains(r#""merchantTransactionId":"ORD1""#));
-        assert!(json.contains(r#""merchantVoidId":"VOID1""#));
-        assert!(json.contains(r#""amount":"10.00""#));
+        ensure!(json.contains(r#""merchantTransactionId":"ORD1""#));
+        ensure!(json.contains(r#""merchantVoidId":"VOID1""#));
+        ensure!(json.contains(r#""amount":"10.00""#));
         Ok(())
     }
 
@@ -1282,10 +1320,10 @@ mod void {
                 S::Processing | S::Unknown => A::VoidInitiated,
             }
         }
-        assert_eq!(map(S::Success), A::Voided);
-        assert_eq!(map(S::Failed), A::VoidFailed);
-        assert_eq!(map(S::Processing), A::VoidInitiated);
-        assert_eq!(map(S::Unknown), A::VoidInitiated);
+        ensure_eq!(map(S::Success), A::Voided);
+        ensure_eq!(map(S::Failed), A::VoidFailed);
+        ensure_eq!(map(S::Processing), A::VoidInitiated);
+        ensure_eq!(map(S::Unknown), A::VoidInitiated);
         Ok(())
     }
 }
@@ -1308,21 +1346,21 @@ mod webhooks {
         let PingpongNotificationKind::Payment(n) = &classified.kind else {
             return Err("expected payment notification".into());
         };
-        assert_eq!(n.notify_type, "RECHARGE");
-        assert_eq!(n.status, PingpongPaymentStatus::Success);
-        assert_eq!(n.attempt_status(), AttemptStatus::Charged);
-        assert_eq!(
+        ensure_eq!(n.notify_type, "RECHARGE");
+        ensure_eq!(n.status, PingpongPaymentStatus::Success);
+        ensure_eq!(n.attempt_status(), AttemptStatus::Charged);
+        ensure_eq!(
             event_type(&classified.kind),
             EventType::PaymentIntentSuccess
         );
         let WebhookResourceReference::Payment(reference) = payment_webhook_reference(n) else {
             return Err("expected payment reference".into());
         };
-        assert_eq!(
+        ensure_eq!(
             reference.connector_transaction_id.as_deref(),
             Some("2024050750046460")
         );
-        assert_eq!(
+        ensure_eq!(
             reference.merchant_transaction_id.as_deref(),
             Some("PMT-2S7RR3K4LQ1715047351210")
         );
@@ -1348,14 +1386,14 @@ mod webhooks {
             body,
             query_params: None,
         };
-        assert!(verify_webhook_source(
+        ensure!(verify_webhook_source(
             &request,
             Some(ConnectorWebhookSecrets {
                 secret: b"S1".to_vec(),
                 additional_secret: None,
             })
         )?);
-        assert!(matches!(
+        ensure!(matches!(
             classify_notification(&request.body)?.kind,
             PingpongNotificationKind::Payment(_)
         ));
@@ -1377,8 +1415,8 @@ mod webhooks {
         let PingpongNotificationKind::Payment(n) = &classified.kind else {
             return Err("expected payment notification".into());
         };
-        assert_eq!(n.attempt_status(), AttemptStatus::Voided);
-        assert_eq!(
+        ensure_eq!(n.attempt_status(), AttemptStatus::Voided);
+        ensure_eq!(
             event_type(&classified.kind),
             EventType::PaymentIntentCancelled
         );
@@ -1400,8 +1438,8 @@ mod webhooks {
         let PingpongNotificationKind::Payment(n) = &classified.kind else {
             return Err("expected payment notification".into());
         };
-        assert_eq!(n.attempt_status(), AttemptStatus::Authorized);
-        assert_eq!(
+        ensure_eq!(n.attempt_status(), AttemptStatus::Authorized);
+        ensure_eq!(
             event_type(&classified.kind),
             EventType::PaymentIntentAuthorizationSuccess
         );
@@ -1425,16 +1463,16 @@ mod webhooks {
         let PingpongNotificationKind::Refund(n) = &classified.kind else {
             return Err("expected refund notification".into());
         };
-        assert_eq!(n.refund_status(), RefundStatus::Success);
-        assert_eq!(event_type(&classified.kind), EventType::RefundSuccess);
+        ensure_eq!(n.refund_status(), RefundStatus::Success);
+        ensure_eq!(event_type(&classified.kind), EventType::RefundSuccess);
         let WebhookResourceReference::Refund(reference) = refund_webhook_reference(n) else {
             return Err("expected refund reference".into());
         };
-        assert_eq!(reference.connector_refund_id.as_deref(), Some("PPREF9"));
-        assert_eq!(reference.merchant_refund_id.as_deref(), Some("REF1"));
+        ensure_eq!(reference.connector_refund_id.as_deref(), Some("PPREF9"));
+        ensure_eq!(reference.merchant_refund_id.as_deref(), Some("REF1"));
         // Parent payment identifiers, not the refund's own.
-        assert_eq!(reference.connector_transaction_id.as_deref(), Some("TX1"));
-        assert_eq!(reference.merchant_transaction_id.as_deref(), Some("ORD1"));
+        ensure_eq!(reference.connector_transaction_id.as_deref(), Some("TX1"));
+        ensure_eq!(reference.merchant_transaction_id.as_deref(), Some("ORD1"));
         Ok(())
     }
 
@@ -1455,8 +1493,8 @@ mod webhooks {
             return Err("expected capture notification".into());
         };
         // Authorization stays live after a failed capture leg.
-        assert_eq!(n.attempt_status(), AttemptStatus::CaptureFailed);
-        assert_eq!(
+        ensure_eq!(n.attempt_status(), AttemptStatus::CaptureFailed);
+        ensure_eq!(
             event_type(&classified.kind),
             EventType::PaymentIntentCaptureFailure
         );
@@ -1479,8 +1517,8 @@ mod webhooks {
         let PingpongNotificationKind::Void(n) = &classified.kind else {
             return Err("expected void notification".into());
         };
-        assert_eq!(n.attempt_status(), AttemptStatus::VoidFailed);
-        assert_eq!(
+        ensure_eq!(n.attempt_status(), AttemptStatus::VoidFailed);
+        ensure_eq!(
             event_type(&classified.kind),
             EventType::PaymentIntentCancelFailure
         );
@@ -1499,7 +1537,7 @@ mod webhooks {
         let PingpongNotificationKind::Refund(n) = &classified.kind else {
             return Err("expected refund notification".into());
         };
-        assert_eq!(n.refund_status(), RefundStatus::Success);
+        ensure_eq!(n.refund_status(), RefundStatus::Success);
         Ok(())
     }
 
@@ -1511,7 +1549,7 @@ mod webhooks {
             "code": "000000",
             "bizContent": {"notifyType": "CLOSE", "status": "SUCCESS"}
         }"#;
-        assert!(classify_notification(body).is_err());
+        ensure!(classify_notification(body).is_err());
         Ok(())
     }
 
@@ -1522,7 +1560,7 @@ mod webhooks {
             "code": "000000",
             "bizContent": {"status": "SUCCESS"}
         }"#;
-        assert!(classify_notification(body).is_err());
+        ensure!(classify_notification(body).is_err());
         Ok(())
     }
 }
@@ -1536,10 +1574,10 @@ fn typed_amount_and_currency_preserve_gateway_decimal_strings() -> TestResult {
     }
     let wire = serde_json::json!({"amount": "12.340000", "currency": "USD"});
     let payment: Payment = serde_json::from_value(wire.clone())?;
-    assert_eq!(payment.amount.get_amount_as_string(), "12.340000");
-    assert_eq!(payment.currency, Currency::USD);
-    assert_eq!(serde_json::to_value(payment)?, wire);
-    assert!(serde_json::from_value::<Payment>(
+    ensure_eq!(payment.amount.get_amount_as_string(), "12.340000");
+    ensure_eq!(payment.currency, Currency::USD);
+    ensure_eq!(serde_json::to_value(payment)?, wire);
+    ensure!(serde_json::from_value::<Payment>(
         serde_json::json!({"amount": "12.34", "currency": "invalid"})
     )
     .is_err());
@@ -1557,13 +1595,13 @@ fn rejected_query_preserves_existing_payment_status() -> TestResult {
     for previous in [AttemptStatus::Charged, AttemptStatus::Authorized] {
         let (status, response) = map_payment_envelope(&envelope, 200, previous, None)
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
-        assert_eq!(status, previous);
+        ensure_eq!(status, previous);
         let Err(error) = response else {
             return Err(
                 format!("a rejected query must not report success for {previous:?}").into(),
             );
         };
-        assert!(
+        ensure!(
             error.attempt_status.is_none(),
             "a rejected query must not invent a payment status for {previous:?}"
         );
@@ -1623,7 +1661,7 @@ mod api_signatures {
         ] {
             let mut value: serde_json::Value = serde_json::from_str(OBJECT)?;
             set_field(&mut value, field, replacement)?;
-            assert!(
+            ensure!(
                 verify_api_response(&serde_json::to_vec(&value)?, &config(), 200).is_err(),
                 "{field}"
             );
@@ -1634,7 +1672,7 @@ mod api_signatures {
                 .as_object_mut()
                 .ok_or("expected a JSON object")?
                 .remove(field);
-            assert!(verify_api_response(&serde_json::to_vec(&value)?, &config(), 200).is_err());
+            ensure!(verify_api_response(&serde_json::to_vec(&value)?, &config(), 200).is_err());
         }
         Ok(())
     }
@@ -1658,8 +1696,8 @@ mod api_signatures {
                 &config(),
             )
             .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
-        assert_eq!(response.code, response_code::INTERNAL_ERROR);
-        assert!(response.attempt_status.is_none());
+        ensure_eq!(response.code, response_code::INTERNAL_ERROR);
+        ensure!(response.attempt_status.is_none());
         for invalid in [
             ERROR.replace("ok", "tampered"),
             "<html>Bad gateway</html>".into(),
@@ -1675,9 +1713,9 @@ mod api_signatures {
                     &config(),
                 )
                 .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
-            assert_eq!(fallback.status_code, 502);
-            assert_eq!(fallback.code, common_utils::consts::NO_ERROR_CODE);
-            assert!(fallback.attempt_status.is_none());
+            ensure_eq!(fallback.status_code, 502);
+            ensure_eq!(fallback.code, common_utils::consts::NO_ERROR_CODE);
+            ensure!(fallback.attempt_status.is_none());
         }
         Ok(())
     }
@@ -1713,8 +1751,8 @@ mod response_contract {
         let n: PingpongPaymentNotification = serde_json::from_value(
             serde_json::json!({"notifyType":"RECHARGE", "status":"CLOSED"}),
         )?;
-        assert_eq!(n.attempt_status(), AttemptStatus::Failure);
-        assert_eq!(
+        ensure_eq!(n.attempt_status(), AttemptStatus::Failure);
+        ensure_eq!(
             event_type(&PingpongNotificationKind::Payment(n)),
             domain_types::connector_types::EventType::PaymentIntentFailure
         );
@@ -1794,7 +1832,7 @@ mod response_contract {
                 "void" => serde_json::from_value::<PingpongVoidBizResponse>(v).is_ok(),
                 _ => false,
             };
-            assert!(
+            ensure!(
                 parses(value.clone()),
                 "{flow} should accept absent conditional fields"
             );
@@ -1804,7 +1842,7 @@ mod response_contract {
                     .as_object_mut()
                     .ok_or("expected a JSON object")?
                     .remove(field);
-                assert!(!parses(missing), "{flow} must reject missing {field}");
+                ensure!(!parses(missing), "{flow} must reject missing {field}");
             }
         }
         Ok(())
@@ -1818,15 +1856,15 @@ mod response_contract {
         let (status, response) =
             map_payment_envelope(&envelope, 200, AttemptStatus::Authorized, None)
                 .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
-        assert_eq!(status, AttemptStatus::Authorized);
+        ensure_eq!(status, AttemptStatus::Authorized);
         let Err(error) = response else {
             return Err("expected an error response for a rejected envelope".into());
         };
-        assert_eq!(error.code, "101001");
+        ensure_eq!(error.code, "101001");
         let reason = error
             .reason
             .ok_or("expected the preserved-state explanation to be carried as the reason")?;
-        assert!(
+        ensure!(
             reason.contains("previous payment status is preserved"),
             "reason was: {reason}"
         );
@@ -1839,7 +1877,7 @@ mod response_contract {
         let reason = error
             .reason
             .ok_or("expected the refund rejection to explain that no outcome is available")?;
-        assert!(
+        ensure!(
             reason.contains("no refund outcome is available"),
             "reason was: {reason}"
         );
