@@ -39,6 +39,12 @@ fn build_client() -> ConnectorClient {
                     merchant_id: Some(hyperswitch_masking::Secret::new(
                         "YOUR_MERCHANT_ID".to_string(),
                     )), // Authentication credential
+                    stp_bank_id: Some(hyperswitch_masking::Secret::new(
+                        "YOUR_STP_BANK_ID".to_string(),
+                    )), // Authentication credential
+                    stp_terminal_id: Some(hyperswitch_masking::Secret::new(
+                        "YOUR_STP_TERMINAL_ID".to_string(),
+                    )), // Authentication credential
                     base_url: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
                     ..Default::default()
                 },
@@ -220,8 +226,6 @@ pub fn build_proxy_setup_recurring_request() -> PaymentServiceProxySetupRecurrin
         }),
         address: Some(PaymentAddress {
             billing_address: Some(Address {
-                line1: Some(Secret::new("123 Main St".to_string())),
-                zip_code: Some(Secret::new("98101".to_string())),
                 ..Default::default()
             }),
             ..Default::default()
@@ -353,8 +357,6 @@ pub fn build_setup_recurring_request() -> PaymentServiceSetupRecurringRequest {
         address: Some(PaymentAddress {
             // Address Information.
             billing_address: Some(Address {
-                line1: Some(Secret::new("123 Main St".to_string())),
-                zip_code: Some(Secret::new("98101".to_string())),
                 ..Default::default()
             }),
             ..Default::default()

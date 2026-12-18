@@ -6,7 +6,7 @@ use common_utils::{
     errors::CustomResult,
     events,
     ext_traits::BytesExt,
-    request::RequestContent,
+    request::{ProxyTransformation, RequestContent},
     types::FloatMajorUnit,
 };
 use domain_types::{
@@ -191,40 +191,43 @@ macros::create_all_prerequisites!(
         where
             Self: ConnectorIntegrationV2<F, FCD, Req, Res>,
         {
-            let temp_request_body_for_sig = self.get_request_body(req)?;
-            let payload_string_for_sig = match temp_request_body_for_sig.map(|d| d.content) {
-                Some(RequestContent::Json(json_body)) => serde_json::to_string(&json_body)
-                    .change_context(IntegrationError::RequestEncodingFailed { context: Default::default() })
-                    .attach_printable("Failed to serialize JSON request body for signature")?,
-                Some(RequestContent::FormUrlEncoded(form_body)) => serde_urlencoded::to_string(&form_body)
-                    .change_context(IntegrationError::RequestEncodingFailed { context: Default::default() })
-                    .attach_printable("Failed to serialize form request body for signature")?,
-                None => "".to_string(),
-                _ => return Err(IntegrationError::RequestEncodingFailed { context: Default::default() })
-                    .attach_printable("Unsupported request body type for signature generation")?
-};
-
             let timestamp_ms = i128::from(common_utils::date_time::now_unix_millis());
             let client_request_id = common_utils::fp_utils::generate_uuid_v4();
 
-            let auth_type_for_sig = transformers::FiservAuthType::try_from(&req.connector_config)
-                .change_context(IntegrationError::FailedToObtainAuthType { context: Default::default() })?;
-
-            let signature = self.generate_authorization_signature(
-                &auth_type_for_sig,
-                &client_request_id,
-                &payload_string_for_sig,
-                timestamp_ms,
-            )?;
-
-            // Step 4: Build and return the headers
             let mut http_headers = vec![
                 (headers::CONTENT_TYPE.to_string(), self.common_get_content_type().into()),
-                (headers::CLIENT_REQUEST_ID.to_string(), client_request_id.into()),
+                (headers::CLIENT_REQUEST_ID.to_string(), client_request_id.clone().into()),
                 (headers::TIMESTAMP.to_string(), timestamp_ms.to_string().into()),
                 (headers::AUTH_TOKEN_TYPE.to_string(), "HMAC".to_string().into()),
-                (headers::AUTHORIZATION.to_string(), signature.into_masked()),
             ];
+
+            // Through a vault, the vault proxy signs the body it sends
+            // (`get_vault_proxy_transformation`); a signature over placeholders would be rejected.
+            if self.get_vault_proxy_transformation(req)?.is_none() {
+                let temp_request_body_for_sig = self.get_request_body(req)?;
+                let payload_string_for_sig = match temp_request_body_for_sig.map(|d| d.content) {
+                    Some(RequestContent::Json(json_body)) => serde_json::to_string(&json_body)
+                        .change_context(IntegrationError::RequestEncodingFailed { context: Default::default() })
+                        .attach_printable("Failed to serialize JSON request body for signature")?,
+                    Some(RequestContent::FormUrlEncoded(form_body)) => serde_urlencoded::to_string(&form_body)
+                        .change_context(IntegrationError::RequestEncodingFailed { context: Default::default() })
+                        .attach_printable("Failed to serialize form request body for signature")?,
+                    None => "".to_string(),
+                    _ => return Err(IntegrationError::RequestEncodingFailed { context: Default::default() })
+                        .attach_printable("Unsupported request body type for signature generation")?
+                };
+
+                let auth_type_for_sig = transformers::FiservAuthType::try_from(&req.connector_config)
+                    .change_context(IntegrationError::FailedToObtainAuthType { context: Default::default() })?;
+
+                let signature = self.generate_authorization_signature(
+                    &auth_type_for_sig,
+                    &client_request_id,
+                    &payload_string_for_sig,
+                    timestamp_ms,
+                )?;
+                http_headers.push((headers::AUTHORIZATION.to_string(), signature.into_masked()));
+            }
 
             let mut api_key_header = self.get_auth_header(&req.connector_config)?;
             http_headers.append(&mut api_key_header);
@@ -340,6 +343,12 @@ macros::macro_connector_implementation!(
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
             self.build_headers(req)
+        }
+        fn get_vault_proxy_transformation(
+            &self,
+            req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Option<ProxyTransformation>, IntegrationError> {
+            transformers::vault_proxy_transformation::<T>(&req.connector_config)
         }
         fn get_url(
             &self,

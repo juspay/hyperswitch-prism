@@ -168,7 +168,7 @@
       },
       "DuitNow": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: Only card payments are supported by paynearme"
       },
       "EVoucher": {
         "status": "not_implemented",

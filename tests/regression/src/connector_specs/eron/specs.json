@@ -1,5 +1,5 @@
 {
-  "connector": "d24",
+  "connector": "eron",
   "supported_suites": [
     "PaymentService/Authorize",
     "PaymentService/Get",

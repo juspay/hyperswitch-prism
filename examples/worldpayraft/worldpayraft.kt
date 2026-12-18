@@ -35,6 +35,8 @@ val _defaultConfig: ConnectorConfig = ConnectorConfig.newBuilder()
             .setWorldpayraft(WorldpayraftConfig.newBuilder()
                 .setLicense(SecretString.newBuilder().setValue("YOUR_LICENSE").build())
                 .setMerchantId(SecretString.newBuilder().setValue("YOUR_MERCHANT_ID").build())
+                .setStpBankId(SecretString.newBuilder().setValue("YOUR_STP_BANK_ID").build())
+                .setStpTerminalId(SecretString.newBuilder().setValue("YOUR_STP_TERMINAL_ID").build())
                 .setBaseUrl("YOUR_BASE_URL")
                 .build())
             .build()
@@ -355,8 +357,6 @@ fun proxySetupRecurring(txnId: String, config: ConnectorConfig = _defaultConfig)
         }
         addressBuilder.apply {
             billingAddressBuilder.apply {
-                line1Builder.value = "123 Main St"
-                zipCodeBuilder.value = "98101"
             }
         }
         customerAcceptanceBuilder.apply {
@@ -437,8 +437,6 @@ fun setupRecurring(txnId: String, config: ConnectorConfig = _defaultConfig) {
         }
         addressBuilder.apply {  // Address Information.
             billingAddressBuilder.apply {
-                line1Builder.value = "123 Main St"
-                zipCodeBuilder.value = "98101"
             }
         }
         authType = AuthenticationType.NO_THREE_DS  // Type of authentication to be used.

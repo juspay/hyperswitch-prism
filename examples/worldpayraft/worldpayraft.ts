@@ -17,6 +17,8 @@ const _defaultConfig: types.IConnectorConfig = {
         worldpayraft: {
             license: { value: 'YOUR_LICENSE' },
             merchantId: { value: 'YOUR_MERCHANT_ID' },
+            stpBankId: { value: 'YOUR_STP_BANK_ID' },
+            stpTerminalId: { value: 'YOUR_STP_TERMINAL_ID' },
             baseUrl: 'YOUR_BASE_URL',
         }
     },
@@ -141,8 +143,6 @@ function _buildProxySetupRecurringRequest(): types.IPaymentServiceProxySetupRecu
         },
         "address": {
             "billingAddress": {
-                "line1": {"value": "123 Main St"},
-                "zipCode": {"value": "98101"}
             }
         },
         "customerAcceptance": {
@@ -236,8 +236,6 @@ function _buildSetupRecurringRequest(): types.IPaymentServiceSetupRecurringReque
         },
         "address": {  // Address Information.
             "billingAddress": {
-                "line1": {"value": "123 Main St"},
-                "zipCode": {"value": "98101"}
             }
         },
         "authType": AuthenticationType.NO_THREE_DS,  // Type of authentication to be used.

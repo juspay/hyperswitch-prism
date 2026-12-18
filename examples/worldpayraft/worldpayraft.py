@@ -19,6 +19,8 @@ _default_config = sdk_config_pb2.ConnectorConfig(
         worldpayraft=payment_pb2.WorldpayraftConfig(
             license=payment_methods_pb2.SecretString(value="YOUR_LICENSE"),
             merchant_id=payment_methods_pb2.SecretString(value="YOUR_MERCHANT_ID"),
+            stp_bank_id=payment_methods_pb2.SecretString(value="YOUR_STP_BANK_ID"),
+            stp_terminal_id=payment_methods_pb2.SecretString(value="YOUR_STP_TERMINAL_ID"),
             base_url="YOUR_BASE_URL",
         ),
     ),
@@ -137,10 +139,7 @@ def _build_proxy_setup_recurring_request():
             card_network=payment_methods_pb2.CardNetwork.Value("VISA"),
         ),
         address=payment_pb2.PaymentAddress(
-            billing_address=common_types_pb2.Address(
-                line1=payment_methods_pb2.SecretString(value="123 Main St"),
-                zip_code=payment_methods_pb2.SecretString(value="98101"),
-            ),
+            billing_address=common_types_pb2.Address(),
         ),
         customer_acceptance=payment_pb2.CustomerAcceptance(
             acceptance_type=payment_pb2.AcceptanceType.Value("OFFLINE"),  # Type of acceptance (e.g., online, offline).
@@ -231,10 +230,7 @@ def _build_setup_recurring_request():
             ),
         ),
         address=payment_pb2.PaymentAddress(  # Address Information.
-            billing_address=common_types_pb2.Address(
-                line1=payment_methods_pb2.SecretString(value="123 Main St"),
-                zip_code=payment_methods_pb2.SecretString(value="98101"),
-            ),
+            billing_address=common_types_pb2.Address(),
         ),
         auth_type=payment_pb2.AuthenticationType.Value("NO_THREE_DS"),  # Type of authentication to be used.
         enrolled_for_3ds=False,  # Indicates if the customer is enrolled for 3D Secure.

@@ -35,7 +35,7 @@ use domain_types::{
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::{
         ApplePayPaymentData, CardWithNoCvc, GpayTokenizationData, PaymentMethodData,
-        PaymentMethodDataTypes, RawCardNumber, WalletData,
+        PaymentMethodDataTypes, RawCardNumber, WalletData, WalletProxyData,
     },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
@@ -153,15 +153,14 @@ fn block_field_length(value: &str) -> String {
 
 fn encrypt_card_data<T: PaymentMethodDataTypes>(
     card: &domain_types::payment_method_data::Card<T>,
+    resource_common_data: &PaymentFlowData,
     key_id: String,
     public_key_der: &[u8],
 ) -> Result<EncryptedCardData, error_stack::Report<errors::IntegrationError>> {
     let card_data = card.card_number.peek().to_string();
-    let name_on_card = card
-        .card_holder_name
-        .as_ref()
-        .map(|n| n.peek().clone())
-        .ok_or(errors::IntegrationError::MissingRequiredField {
+    let name_on_card = resource_common_data
+        .get_card_holder_name(card.card_holder_name.as_ref())
+        .change_context(errors::IntegrationError::MissingRequiredField {
             field_name: "card_holder_name",
             context: errors::IntegrationErrorContext {
                 additional_context: Some(
@@ -169,7 +168,9 @@ fn encrypt_card_data<T: PaymentMethodDataTypes>(
                 ),
                 ..Default::default()
             },
-        })?;
+        })?
+        .peek()
+        .clone();
     let expiration_month = card.card_exp_month.peek().to_string();
     // The vault proxy expands a vault year to 4 digits, so its length is known before it does.
     let (expiration_year, expiration_year_len) = match vault_field(card.card_exp_year.peek()) {
@@ -216,57 +217,60 @@ fn encrypt_card_data<T: PaymentMethodDataTypes>(
     })
 }
 
-/// Steps for the vault proxy when the card block holds vault placeholders: encrypt the block with
-/// Fiserv's key, then sign the request as `build_hmac_headers` does for requests sent directly.
-/// `None` when Prism encrypts and signs the request itself.
+/// Steps for the vault proxy when the card block holds vault placeholders (a vault card, or a
+/// vault-held Apple Pay / Google Pay): encrypt the block with Fiserv's key, then sign the request
+/// as `build_hmac_headers` does for requests sent directly. `None` when Prism encrypts and signs
+/// the request itself.
 pub(super) fn vault_proxy_transformation<T: PaymentMethodDataTypes>(
     payment_method_data: &PaymentMethodData<T>,
     resource_common_data: &PaymentFlowData,
     connector_config: &ConnectorSpecificConfig,
 ) -> Result<Option<ProxyTransformation>, error_stack::Report<errors::IntegrationError>> {
-    (T::IS_VAULT_TOKEN && matches!(payment_method_data, PaymentMethodData::Card(_)))
-        .then(
-            || -> Result<_, error_stack::Report<errors::IntegrationError>> {
-                let access_token = resource_common_data.get_access_token()?;
-                let encoded_public_key = access_token
-                    .split(ACCESS_TOKEN_SEPARATOR)
-                    .nth(1)
-                    .filter(|key| !key.is_empty())
-                    .ok_or(errors::IntegrationError::MissingRequiredField {
-                        field_name: "encoded_public_key",
-                        context: Default::default(),
-                    })?;
-                let auth = FiservcommercehubAuthType::try_from(connector_config)?;
-                Ok(ProxyTransformation {
-                    steps: vec![
-                        ProxyTransformInstruction::Encrypt {
-                            field: ENCRYPTION_BLOCK_POINTER.to_owned(),
-                            scheme: ProxyEncryptScheme::RsaOaepSha256,
-                            key: Secret::new(encoded_public_key.to_owned()),
-                            encoding: ProxyEncoding::Base64,
-                        },
-                        ProxyTransformInstruction::Serialize {
-                            format: ProxySerializeFormat::Json,
-                        },
-                        ProxyTransformInstruction::Sign {
-                            message: vec![
-                                ProxyMessagePart::Header(super::headers::API_KEY.to_owned()),
-                                ProxyMessagePart::Header(
-                                    super::headers::CLIENT_REQUEST_ID.to_owned(),
-                                ),
-                                ProxyMessagePart::Header(super::headers::TIMESTAMP.to_owned()),
-                                ProxyMessagePart::Body,
-                            ],
-                            scheme: ProxySignScheme::HmacSha256,
-                            key: auth.api_secret,
-                            encoding: ProxySignEncoding::Single(ProxyEncoding::Base64),
-                            header: super::headers::AUTHORIZATION.to_owned(),
-                        },
-                    ],
-                })
-            },
-        )
-        .transpose()
+    (T::IS_VAULT_TOKEN
+        && matches!(
+            payment_method_data,
+            PaymentMethodData::Card(_) | PaymentMethodData::WalletProxy(_)
+        ))
+    .then(
+        || -> Result<_, error_stack::Report<errors::IntegrationError>> {
+            let access_token = resource_common_data.get_access_token()?;
+            let encoded_public_key = access_token
+                .split(ACCESS_TOKEN_SEPARATOR)
+                .nth(1)
+                .filter(|key| !key.is_empty())
+                .ok_or(errors::IntegrationError::MissingRequiredField {
+                    field_name: "encoded_public_key",
+                    context: Default::default(),
+                })?;
+            let auth = FiservcommercehubAuthType::try_from(connector_config)?;
+            Ok(ProxyTransformation {
+                steps: vec![
+                    ProxyTransformInstruction::Encrypt {
+                        field: ENCRYPTION_BLOCK_POINTER.to_owned(),
+                        scheme: ProxyEncryptScheme::RsaOaepSha256,
+                        key: Secret::new(encoded_public_key.to_owned()),
+                        encoding: ProxyEncoding::Base64,
+                    },
+                    ProxyTransformInstruction::Serialize {
+                        format: ProxySerializeFormat::Json,
+                    },
+                    ProxyTransformInstruction::Sign {
+                        message: vec![
+                            ProxyMessagePart::Header(super::headers::API_KEY.to_owned()),
+                            ProxyMessagePart::Header(super::headers::CLIENT_REQUEST_ID.to_owned()),
+                            ProxyMessagePart::Header(super::headers::TIMESTAMP.to_owned()),
+                            ProxyMessagePart::Body,
+                        ],
+                        scheme: ProxySignScheme::HmacSha256,
+                        key: auth.api_secret,
+                        encoding: ProxySignEncoding::Single(ProxyEncoding::Base64),
+                        header: super::headers::AUTHORIZATION.to_owned(),
+                    },
+                ],
+            })
+        },
+    )
+    .transpose()
 }
 
 // =============================================================================
@@ -399,12 +403,13 @@ fn encrypt_decrypted_wallet_data(
 
 fn encrypt_card_data_no_cvc(
     card: &CardWithNoCvc,
+    resource_common_data: &PaymentFlowData,
     key_id: String,
     public_key_der: &[u8],
 ) -> Result<EncryptedCardData, error_stack::Report<errors::IntegrationError>> {
     let card_data = card.card_number.get_card_no();
-    let name_on_card = card
-        .get_cardholder_name()
+    let name_on_card = resource_common_data
+        .get_card_holder_name(card.card_holder_name.as_ref())
         .change_context(errors::IntegrationError::MissingRequiredField {
             field_name: "card_holder_name",
             context: errors::IntegrationErrorContext {
@@ -461,6 +466,7 @@ fn encrypt_network_mit_card<T: PaymentMethodDataTypes>(
     card_exp_month: &Secret<String>,
     card_exp_year: &Secret<String>,
     card_holder_name: Option<&Secret<String>>,
+    resource_common_data: &PaymentFlowData,
     key_id: String,
     public_key_der: &[u8],
 ) -> Result<EncryptedCardData, error_stack::Report<errors::IntegrationError>> {
@@ -474,7 +480,12 @@ fn encrypt_network_mit_card<T: PaymentMethodDataTypes>(
         card_holder_name: card_holder_name.cloned(),
         ..Default::default()
     };
-    encrypt_card_data_no_cvc(&card_without_cvc, key_id, public_key_der)
+    encrypt_card_data_no_cvc(
+        &card_without_cvc,
+        resource_common_data,
+        key_id,
+        public_key_der,
+    )
 }
 
 /// Builds a `DecryptedWallet` source payload from hyperswitch's in-memory wallet data.
@@ -672,6 +683,51 @@ fn build_decrypted_wallet_source(
             )
         )),
     }
+}
+
+/// Builds the MUPK-encrypted `DecryptedWallet` source for a vault-held Apple Pay / Google Pay.
+///
+/// The block holds vault placeholders in Fiserv's order (cavv, card.cardData,
+/// card.expirationMonth, card.expirationYear) and the field lengths are placeholders the vault
+/// proxy computes from the values it substitutes. The vault proxy then encrypts the block with
+/// the MUPK (see `vault_proxy_transformation`). The ECI is not part of a `DecryptedWallet` block;
+/// it goes in `transactionInteraction` (see `FISERV_VAULT_ECI_MODIFIER`). The Apple Pay
+/// transaction identifier is not an `xid`, so it is not sent.
+pub(super) fn build_vault_wallet_source(
+    wallet_proxy: &WalletProxyData,
+    key_id: String,
+) -> FiservcommercehubSourceData {
+    let cavv = wallet_proxy.get_cryptogram().peek();
+    let card_data = wallet_proxy.get_application_primary_account_number().peek();
+    let expiration_month = wallet_proxy.get_expiry_month().peek();
+    // The vault proxy expands the year to 4 digits, so its length is known before it does.
+    let expiration_year = vault_field(wallet_proxy.get_expiry_year().peek()).map_or_else(
+        || wallet_proxy.get_expiry_year().peek().clone(),
+        |field| format!("{{{{{field} | exp_year_4}}}}"),
+    );
+    let encryption_block_fields = format!(
+        "cavv:{},card.cardData:{},card.expirationMonth:{},card.expirationYear:4",
+        block_field_length(cavv),
+        block_field_length(card_data),
+        block_field_length(expiration_month),
+    );
+
+    FiservcommercehubSourceData::DecryptedWallet(FiservcommercehubDecryptedWalletSource {
+        wallet_type: match wallet_proxy {
+            WalletProxyData::ApplePay(_) => FiservcommercehubWalletType::ApplePay,
+            WalletProxyData::GooglePay(_) => FiservcommercehubWalletType::GooglePay,
+        },
+        encryption_data: FiservcommercehubDecryptedWalletEncryptionData {
+            key_id,
+            encryption_type: FiservcommercehubEncryptionType::Rsa,
+            encryption_block: Secret::new(format!(
+                "{cavv}{card_data}{expiration_month}{expiration_year}"
+            )),
+            encryption_block_fields,
+            encryption_target: FiservcommercehubEncryptionTarget::Manual,
+        },
+        account_type: FiservcommercehubWalletAccountType::Dpan,
+    })
 }
 
 fn get_decrypted_wallet_eci_indicator(wallet_data: &WalletData) -> Option<String> {
@@ -1047,7 +1103,16 @@ pub enum FiservcommercehubEciIndicator {
     ChannelEncrypted,
     NonSecureEcom,
     AmexPaymentToken,
+    #[serde(untagged)]
+    VaultMapped(Secret<String>),
 }
+
+/// The vault proxy modifier that writes the network ECI it holds as Fiserv's `eciIndicator`,
+/// mirroring `FiservcommercehubEciIndicator::try_from`: Visa/Amex/Discover 5/6/7, Mastercard
+/// 2/1/0. The proxy writes an ECI outside the table as `null`, and Fiserv applies its default.
+pub(crate) const FISERV_VAULT_ECI_MODIFIER: &str = "map(05:SECURE_ECOM,5:SECURE_ECOM,\
+02:SECURE_ECOM,2:SECURE_ECOM,06:NON_AUTH_ECOM,6:NON_AUTH_ECOM,01:NON_AUTH_ECOM,1:NON_AUTH_ECOM,\
+07:CHANNEL_ENCRYPTED,7:CHANNEL_ENCRYPTED,00:CHANNEL_ENCRYPTED,0:CHANNEL_ENCRYPTED)";
 
 impl TryFrom<&str> for FiservcommercehubEciIndicator {
     type Error = error_stack::Report<errors::IntegrationError>;
@@ -1470,11 +1535,17 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         &card.card_exp_month,
                         &card.card_exp_year,
                         card.card_holder_name.as_ref(),
+                        &router_data.resource_common_data,
                         key_id,
                         &public_key_der,
                     )?
                 } else {
-                    encrypt_card_data(card, key_id, &public_key_der)?
+                    encrypt_card_data(
+                        card,
+                        &router_data.resource_common_data,
+                        key_id,
+                        &public_key_der,
+                    )?
                 };
 
                 (
@@ -1485,7 +1556,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )
             }
             PaymentMethodData::CardWithNoCvc(card) => {
-                let encrypted_card = encrypt_card_data_no_cvc(card, key_id, &public_key_der)?;
+                let encrypted_card = encrypt_card_data_no_cvc(
+                    card,
+                    &router_data.resource_common_data,
+                    key_id,
+                    &public_key_der,
+                )?;
                 let (stored_credentials, network_details) = card_stored_credentials(
                     router_data.request.mandate_id.as_ref(),
                     router_data.request.is_customer_initiated_mandate_payment(),
@@ -1507,6 +1583,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     &card.card_exp_month,
                     &card.card_exp_year,
                     card.card_holder_name.as_ref(),
+                    &router_data.resource_common_data,
                     key_id,
                     &public_key_der,
                 )?;
@@ -1532,6 +1609,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
                 (source, stored_credentials, None, wallet_eci)
             }
+            // The vault proxy fills the block and encrypts it with the MUPK.
+            PaymentMethodData::WalletProxy(wallet_proxy) => (
+                build_vault_wallet_source(wallet_proxy, key_id),
+                None,
+                None,
+                None,
+            ),
             PaymentMethodData::NetworkToken(token_data) => {
                 // A merchant-supplied third-party network token is passed through as a
                 // PaymentToken source (tokenSource=NETWORK_TOKEN), not RSA-encrypted like a
@@ -1600,6 +1684,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let origin = FiservcommercehubOrigin::from(router_data.request.payment_channel.as_ref());
 
+        // A vault-held wallet's ECI is never seen here; the vault proxy maps the one it holds.
+        let vault_wallet_eci = match &router_data.request.payment_method_data {
+            PaymentMethodData::WalletProxy(wallet_proxy) => wallet_proxy
+                .get_eci_indicator_with_modifier(FISERV_VAULT_ECI_MODIFIER)
+                .map(FiservcommercehubEciIndicator::VaultMapped),
+            _ => None,
+        };
+
         let eci_indicator = router_data
             .request
             .authentication_data
@@ -1607,7 +1699,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .and_then(|auth_data| auth_data.eci.as_deref())
             .or(wallet_eci.as_deref())
             .map(FiservcommercehubEciIndicator::try_from)
-            .transpose()?;
+            .transpose()?
+            .or(vault_wallet_eci);
 
         let additional_data_3ds =
             build_additional_data_3ds(router_data.request.authentication_data.as_ref());
@@ -3241,6 +3334,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     &card.card_exp_month,
                     &card.card_exp_year,
                     card.card_holder_name.as_ref(),
+                    &router_data.resource_common_data,
                     key_id.to_string(),
                     &public_key_der,
                 )?;
@@ -3528,7 +3622,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let (source, wallet_eci) = match &router_data.request.payment_method_data {
             PaymentMethodData::Card(card) => {
-                let encrypted_card = encrypt_card_data(card, key_id, &public_key_der)?;
+                let encrypted_card = encrypt_card_data(
+                    card,
+                    &router_data.resource_common_data,
+                    key_id,
+                    &public_key_der,
+                )?;
 
                 (
                     FiservcommercehubSourceData::PaymentCard(FiservcommercehubPaymentCardSource {
@@ -4023,10 +4122,10 @@ fn encrypt_three_ds_card_source<T: PaymentMethodDataTypes>(
             // 3DS requests carry no vault proxy steps, so a vault alias would reach CommerceHub
             // unencrypted; reject it as the network-MIT path does.
             card.card_number.try_card_number("fiservcommercehub")?;
-            encrypt_card_data(card, key_id, &public_key)?
+            encrypt_card_data(card, resource, key_id, &public_key)?
         }
         PaymentMethodData::CardWithNoCvc(card) => {
-            encrypt_card_data_no_cvc(card, key_id, &public_key)?
+            encrypt_card_data_no_cvc(card, resource, key_id, &public_key)?
         }
         _ => {
             return Err(error_stack::Report::new(
