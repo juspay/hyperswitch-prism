@@ -1324,7 +1324,12 @@ impl PaymentFlowData {
     pub fn get_optional_billing_phone_country_code(&self) -> Option<String> {
         self.address
             .get_payment_method_billing()
-            .and_then(|address| address.phone.as_ref().and_then(|phone| phone.country_code.clone()))
+            .and_then(|address| {
+                address
+                    .phone
+                    .as_ref()
+                    .and_then(|phone| phone.country_code.clone())
+            })
     }
 
     pub fn get_optional_billing_email(&self) -> Option<Email> {
