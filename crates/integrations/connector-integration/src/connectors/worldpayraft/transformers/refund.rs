@@ -140,6 +140,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             world_pay_merchant_id: auth.merchant_id,
             api_transaction_id,
             local_date_time,
+            stp_data: auth.stp_data,
         };
 
         if is_debit {

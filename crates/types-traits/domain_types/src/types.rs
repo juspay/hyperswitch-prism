@@ -1040,6 +1040,7 @@ impl Connectors {
             third_base_url: Some(urls.third_base_url.clone()),
         };
         match connector {
+            PayoutConnectorEnum::Eron => patched.eron.apply(params_patch),
             PayoutConnectorEnum::Nuvei => patched.nuvei.apply(params_patch),
             PayoutConnectorEnum::Checkout => patched.checkout.apply(params_patch),
             PayoutConnectorEnum::Loonio => patched.loonio.apply(params_patch),
@@ -3644,6 +3645,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             }
             grpc_api_types::payments::PaymentMethodType::Pix => Ok(PaymentMethodType::Pix),
             grpc_api_types::payments::PaymentMethodType::Ted => Ok(PaymentMethodType::Ted),
+            grpc_api_types::payments::PaymentMethodType::Tes => Ok(PaymentMethodType::Tes),
             grpc_api_types::payments::PaymentMethodType::PaySafeCard => {
                 Ok(PaymentMethodType::PaySafeCard)
             }
@@ -8986,6 +8988,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             } => Ok(Self::Upi),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::DuitNow(_)),
+            } => Ok(Self::RealTimePayment),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::ClassicReward(_)),
             } => Ok(Self::Reward),
             grpc_api_types::payments::PaymentMethod {
@@ -9567,6 +9573,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceGetRequest> for Paym
 
         Ok(Self {
             connector_transaction_id,
+            additional_connector_details: value
+                .additional_connector_details
+                .map(connector_types::AdditionalConnectorDetails::foreign_from),
             card_type,
             encoded_data: value.encoded_data,
             capture_method,
@@ -11076,6 +11085,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::Ach => Ok(Self::BankTransfer),
             grpc_api_types::payments::PaymentMethodType::Sepa => Ok(Self::BankTransfer),
             grpc_api_types::payments::PaymentMethodType::Bacs => Ok(Self::BankTransfer),
+            grpc_api_types::payments::PaymentMethodType::Tes => Ok(Self::BankTransfer),
 
             grpc_api_types::payments::PaymentMethodType::ClassicReward => Ok(Self::Reward),
             grpc_api_types::payments::PaymentMethodType::Evoucher => Ok(Self::Reward),
@@ -24071,6 +24081,22 @@ impl From<grpc_payment_types::IntegritySpecifications> for IntegritySpecificatio
 #[cfg(test)]
 mod sender_details_conversion_tests {
     use super::*;
+
+    #[test]
+    fn duit_now_classifies_as_real_time_payment() {
+        let payment_method = grpc_api_types::payments::PaymentMethod {
+            payment_method: Some(
+                grpc_api_types::payments::payment_method::PaymentMethod::DuitNow(
+                    grpc_api_types::payments::DuitNow {},
+                ),
+            ),
+        };
+
+        let classified = PaymentMethod::foreign_try_from(payment_method)
+            .expect("DuitNow must be classified before access-token handling");
+
+        assert_eq!(classified, PaymentMethod::RealTimePayment);
+    }
 
     /// Hyperswitch sends `sender_details` built from billing on every authorize, including
     /// non-AFT payments. A nameless sender must parse; AFT connectors enforce the names.

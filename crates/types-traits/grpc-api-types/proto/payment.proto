@@ -701,6 +701,7 @@ enum WebhookEventType {
   PAYOUT_CREATED = 34;    // Payout created
   PAYOUT_EXPIRED = 35;    // Payout expired
   PAYOUT_REVERSED = 36;   // Payout reversed
+  PAYOUT_REVIEW_REQUIRED = 47; // Payout requires manual review
 
   // Recovery events
   RECOVERY_PAYMENT_FAILURE = 37; // Recovery payment failure
@@ -1048,6 +1049,7 @@ enum PaymentMethodType {
   TAMARA_BNPL = 143;
   BOOST_WALLET = 144; // BOOST is already the connector enum value.
   ALI_PAY_PLUS_WALLET = 145; // Alipay+ cross-border wallet payment method.
+  TES = 146; // Chilean electronic bank transfer payout.
   SKRILL_ONE_TAP = 147;
 }
 
@@ -2999,6 +3001,9 @@ message PaymentServiceGetRequest {
   // Indicates if partial authorization is enabled. When true, a connector-reported
   // amount lower than the requested amount is not treated as an integrity failure.
   optional bool enable_partial_authorization = 21;
+
+  // Connector details from authorization, used to scope a payment lookup.
+  optional AdditionalConnectorDetails additional_connector_details = 22;
 }
 
 // Settlement phase reported by the connector on PaymentServiceGetResponse.
@@ -6196,6 +6201,8 @@ message MerchanteConfig {
 message WorldpayraftConfig {
   SecretString license = 1;
   SecretString merchant_id = 2;
+  SecretString stp_bank_id = 3;
+  SecretString stp_terminal_id = 4;
   optional string base_url = 50;
 }
 
