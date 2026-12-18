@@ -93,8 +93,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Inco
             raw_connector_status: None,
             amount: None,
             resource_id: Some(ResponseId::ConnectorTransactionId(deposit_id.clone())),
-            // The notification only says the deposit changed; PSync gets the status.
-            status: AttemptStatus::Pending,
+            // The notification only says the deposit changed, so it carries no
+            // status: `Unspecified` leaves the stored status untouched, and the
+            // PSync triggered by the unverified source gets the real one.
+            status: AttemptStatus::Unspecified,
             connector_response_reference_id: Some(deposit_id),
             connector_request_reference_id: None,
             mandate_reference: None,

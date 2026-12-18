@@ -205,7 +205,7 @@ fn deposit_notification_triggers_psync() {
     let details = connector
         .process_payment_webhook(request, None, Some(config()), None)
         .expect("details");
-    assert_eq!(details.status, common_enums::AttemptStatus::Pending);
+    assert_eq!(details.status, common_enums::AttemptStatus::Unspecified);
     assert!(matches!(
         details.resource_id,
         Some(ResponseId::ConnectorTransactionId(id)) if id == "301791492"
