@@ -41,7 +41,7 @@ use serde::Deserialize;
 
 use super::common::{
     build_canonical_string, constant_time_hex_eq, CanonicalParam, PingpongOperationStatus,
-    PingpongPaymentStatus, PingpongResponseEnvelope,
+    PingpongPaymentStatus, PingpongWebhookEnvelope,
 };
 
 /// `bizContent.notifyType` discriminants (verified against vendor docs).
@@ -204,8 +204,8 @@ impl PingpongVoidNotification {
 pub(crate) fn classify_notification(
     body: &[u8],
 ) -> Result<ClassifiedNotification, error_stack::Report<WebhookError>> {
-    let envelope: PingpongResponseEnvelope = body
-        .parse_struct("PingpongResponseEnvelope")
+    let envelope: PingpongWebhookEnvelope = body
+        .parse_struct("PingpongWebhookEnvelope")
         .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
     let biz = envelope
@@ -337,9 +337,9 @@ pub(crate) fn verify_webhook_source(
     let secrets = connector_webhook_secret
         .ok_or_else(|| error_stack::report!(WebhookError::WebhookVerificationSecretNotFound))?;
 
-    let envelope: PingpongResponseEnvelope = request
+    let envelope: PingpongWebhookEnvelope = request
         .body
-        .parse_struct("PingpongResponseEnvelope")
+        .parse_struct("PingpongWebhookEnvelope")
         .change_context(WebhookError::WebhookBodyDecodingFailed)?;
 
     let received_sign = envelope

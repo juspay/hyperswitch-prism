@@ -43,7 +43,7 @@ use domain_types::{
     router_data::ErrorResponse,
     router_data_v2::RouterDataV2,
     router_response_types::RedirectForm,
-    utils::{missing_field_err, split_full_name},
+    utils::split_full_name,
 };
 use error_stack::ResultExt;
 use hyperswitch_masking::{PeekInterface, Secret};
@@ -173,10 +173,10 @@ pub struct PingpongPaymentMethod<T: PaymentMethodDataTypes + std::fmt::Debug> {
 #[derive(Debug, Serialize)]
 pub struct PingpongCardInfo<T: PaymentMethodDataTypes + std::fmt::Debug> {
     pub number: RawCardNumber<T>,
-    #[serde(rename = "holderFirstName")]
-    pub holder_first_name: Secret<String>,
-    #[serde(rename = "holderLastName")]
-    pub holder_last_name: Secret<String>,
+    #[serde(rename = "holderFirstName", skip_serializing_if = "Option::is_none")]
+    pub holder_first_name: Option<Secret<String>>,
+    #[serde(rename = "holderLastName", skip_serializing_if = "Option::is_none")]
+    pub holder_last_name: Option<Secret<String>>,
     /// Two-digit month, e.g. `"09"`.
     #[serde(rename = "expireMonth")]
     pub expire_month: Secret<String>,
@@ -303,17 +303,18 @@ pub struct PingpongUnifiedPayBiz<T: PaymentMethodDataTypes + std::fmt::Debug> {
     #[serde(rename = "tradeCountry", skip_serializing_if = "Option::is_none")]
     pub trade_country: Option<String>,
     /// IPv4.
-    #[serde(rename = "shopperIP")]
-    pub shopper_ip: Secret<String>,
+    #[serde(rename = "shopperIP", skip_serializing_if = "Option::is_none")]
+    pub shopper_ip: Option<Secret<String>>,
     /// Merchant-side user ID, globally unique and stable across payments.
     /// Mapped from `customer_id`. **Never** the payment ID.
-    #[serde(rename = "merchantUserId")]
-    pub merchant_user_id: Secret<String>,
+    #[serde(rename = "merchantUserId", skip_serializing_if = "Option::is_none")]
+    pub merchant_user_id: Option<Secret<String>>,
     /// `0` auto capture, `-1` manual authorization. Fixed `0` for local wallets.
     #[serde(rename = "captureDelayHours")]
     pub capture_delay_hours: PingpongCaptureDelayHours,
     #[serde(rename = "paymentMethod")]
     pub payment_method: PingpongPaymentMethod<T>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub goods: Vec<PingpongGoods>,
     pub device: PingpongDevice,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -477,14 +478,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
         // blank). Confirm with PingPong GW before populating this from any address field.
         let trade_country = None;
 
-        let shopper_ip = request.get_ip_address()?;
+        let shopper_ip = request
+            .get_ip_address_as_optional()
+            .map(|ip| Secret::new(ip.peek().clone()));
 
         // Keep the merchant-side customer identifier stable across payments.
         let merchant_user_id = request
             .get_customer_id()
-            .or_else(|_| flow_data.get_customer_id())?
-            .get_string_repr()
-            .to_string();
+            .or_else(|_| flow_data.get_customer_id())
+            .ok()
+            .map(|id| Secret::new(id.get_string_repr().to_string()));
 
         let goods = build_goods(flow_data.order_details.as_deref(), &request.money)?;
 
@@ -542,8 +545,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
             merchant_transaction_id: flow_data.connector_request_reference_id.clone(),
             request_id: flow_data.attempt_id.clone(),
             trade_country,
-            shopper_ip: shopper_ip.peek().clone().into(),
-            merchant_user_id: merchant_user_id.into(),
+            shopper_ip,
+            merchant_user_id,
             capture_delay_hours,
             payment_method,
             goods,
@@ -612,11 +615,7 @@ fn build_payment_method<T: PaymentMethodDataTypes + std::fmt::Debug>(
             let expire_year = card.get_expiry_year_4_digit();
             let expire_month = card.get_card_expiry_month_2_digit()?;
             let (holder_first_name, holder_last_name) =
-                split_full_name(Some(card.get_cardholder_name()?));
-            let holder_first_name =
-                holder_first_name.ok_or_else(missing_field_err("card_holder_name.first_name"))?;
-            let holder_last_name =
-                holder_last_name.ok_or_else(missing_field_err("card_holder_name.last_name"))?;
+                split_full_name(card.get_optional_cardholder_name());
 
             Ok(PingpongPaymentMethod {
                 type_: payment_method_type::SCHEME.to_string(),
@@ -759,10 +758,8 @@ fn build_goods(
     order_details: Option<&[domain_types::payment_address::OrderDetailsWithAmount]>,
     money: &common_utils::types::Money,
 ) -> Result<Vec<PingpongGoods>, error_stack::Report<IntegrationError>> {
-    let lines = order_details
-        .filter(|lines| !lines.is_empty())
-        .ok_or_else(missing_field_err("order_details"))?;
-    lines
+    order_details
+        .unwrap_or_default()
         .iter()
         .map(|line| {
             Ok(PingpongGoods {
@@ -1040,13 +1037,19 @@ pub(crate) fn build_next_action(
                         ),
                     },
                 })?;
+            let redirect_url = url::Url::parse(url).map_err(|_| {
+                ConnectorError::ResponseDeserializationFailed {
+                    context: ResponseTransformationErrorContext {
+                        http_status_code: None,
+                        additional_context: Some(
+                            "PingPong returned an invalid paymentRedirectUrl".to_string(),
+                        ),
+                    },
+                }
+            })?;
             Ok((
                 CustomerAction::Redirect,
-                Some(Box::new(RedirectForm::Form {
-                    endpoint: url.to_string(),
-                    method: Method::Get,
-                    form_fields: HashMap::new(),
-                })),
+                Some(Box::new(RedirectForm::from((redirect_url, Method::Get)))),
                 None,
             ))
         }
@@ -1112,23 +1115,14 @@ pub(crate) fn map_payment_envelope(
     // routed 4xx/5xx to `build_error_response`, so this covers the 200-with-
     // error-body case (`500000`, `500008`, ...).
     if !envelope.is_accepted() {
-        let (code, message) = (
-            envelope
-                .code
-                .clone()
-                .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string()),
-            envelope
-                .description
-                .clone()
-                .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
-        );
+        let (code, message) = (envelope.code.clone(), envelope.description.clone());
         // No payment-level status can be inferred from a rejected envelope.
         return Ok((
             previous_status,
             Err(ErrorResponse {
                 code,
                 message: message.clone(),
-                reason: envelope.description.clone().or(Some(message)),
+                reason: Some(message),
                 status_code: http_code,
                 attempt_status: None,
                 connector_transaction_id: None,
@@ -1198,7 +1192,7 @@ pub(crate) fn map_payment_envelope(
             mandate_reference: None,
             network_txn_id: None,
             network_txn_link_id: None,
-            connector_response_reference_id: Some(biz.request_id.clone()),
+            connector_response_reference_id: Some(biz.merchant_transaction_id.clone()),
             incremental_authorization_allowed: None,
             splits: None,
             status_code: http_code,
@@ -1452,21 +1446,12 @@ impl TryFrom<ResponseRouterData<PingpongCaptureResponse, Self>>
         } = item;
 
         if !envelope.is_accepted() {
-            let (code, message) = (
-                envelope
-                    .code
-                    .clone()
-                    .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string()),
-                envelope
-                    .description
-                    .clone()
-                    .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
-            );
+            let (code, message) = (envelope.code.clone(), envelope.description.clone());
             return Ok(Self {
                 response: Err(ErrorResponse {
                     code,
                     message: message.clone(),
-                    reason: envelope.description.clone().or(Some(message)),
+                    reason: Some(message),
                     status_code: http_code,
                     // A rejected capture envelope says nothing about the payment:
                     // the authorization is still live. Do not force a terminal
@@ -1530,7 +1515,7 @@ impl TryFrom<ResponseRouterData<PingpongCaptureResponse, Self>>
                 mandate_reference: None,
                 network_txn_id: None,
                 network_txn_link_id: None,
-                connector_response_reference_id: Some(biz.merchant_capture_id.clone()),
+                connector_response_reference_id: None,
                 incremental_authorization_allowed: None,
                 splits: None,
                 status_code: http_code,

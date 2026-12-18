@@ -321,9 +321,32 @@ impl FlexibleBizContent {
     }
 }
 
-/// Outer response envelope shared by every PingPong call and every webhook.
+/// Outer response envelope for PingPong API calls.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PingpongResponseEnvelope {
+    /// Merchant account ID (echo).
+    #[serde(rename = "accId")]
+    pub acc_id: Secret<String>,
+    /// Client ID (echo).
+    #[serde(rename = "clientId")]
+    pub client_id: Secret<String>,
+    /// Outer API result code — see [`response_code`].
+    pub code: String,
+    /// Outer API result description, e.g. `"Transaction succeeded"`.
+    pub description: String,
+    /// Response signature.
+    pub sign: Secret<String>,
+    /// `"SHA256"`.
+    #[serde(rename = "signType")]
+    pub sign_type: String,
+    /// Business payload — object **or** JSON string.
+    #[serde(rename = "bizContent")]
+    pub biz_content: Option<FlexibleBizContent>,
+}
+
+/// Incoming notification envelope. Source verification checks the signature separately.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub(crate) struct PingpongWebhookEnvelope {
     /// Merchant account ID (echo).
     #[serde(rename = "accId")]
     pub acc_id: Option<Secret<String>>,
@@ -347,7 +370,7 @@ pub struct PingpongResponseEnvelope {
 impl PingpongResponseEnvelope {
     /// True when the outer code says the request itself was accepted.
     pub fn is_accepted(&self) -> bool {
-        is_accepted_api_code(self.code.as_deref())
+        is_accepted_api_code(Some(&self.code))
     }
 }
 

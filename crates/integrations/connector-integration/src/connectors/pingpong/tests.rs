@@ -107,8 +107,8 @@ mod authorize {
         Ok(())
     }
 
-    use super::super::*;
     use super::super::common::*;
+    use super::super::*;
     use super::{amount, get_field, Currency, TestResult};
     use common_utils::request::Method;
     use domain_types::payment_method_data::{DefaultPCIHolder, RawCardNumber};
@@ -123,8 +123,8 @@ mod authorize {
                     .parse()
                     .map_err(|_| Box::<dyn Error>::from("test card number must be a valid PAN"))?,
             ),
-            holder_first_name: "PrivateFirst".to_string().into(),
-            holder_last_name: "PrivateLast".to_string().into(),
+            holder_first_name: Some("PrivateFirst".to_string().into()),
+            holder_last_name: Some("PrivateLast".to_string().into()),
             expire_month: "09".to_string().into(),
             expire_year: "2030".to_string().into(),
             cvv: "123".to_string().into(),
@@ -337,7 +337,7 @@ mod authorize {
             "action": {
                 "type": "PAYMENT_REDIRECT_URL",
                 "qrCode": "test-only-wallet-qr",
-                "paymentRedirectUrl": "https://merchant.example/hosted-qr"
+                "paymentRedirectUrl": "https://merchant.example/hosted-qr?token=test%2Btoken&payRequestId=REQ1"
             }
         }))?;
         for (wallet, expected) in [
@@ -372,10 +372,24 @@ mod authorize {
                     &serde_json::json!("test-only-wallet-qr")
                 );
             } else {
-                let Some(RedirectForm::Form { endpoint, .. }) = redirect.as_deref() else {
+                let Some(RedirectForm::Form {
+                    endpoint,
+                    method,
+                    form_fields,
+                }) = redirect.as_deref()
+                else {
                     return Err("expected redirect form".into());
                 };
                 assert_eq!(endpoint, "https://merchant.example/hosted-qr");
+                assert_eq!(method, &common_utils::request::Method::Get);
+                assert_eq!(
+                    form_fields.get("token").map(String::as_str),
+                    Some("test+token")
+                );
+                assert_eq!(
+                    form_fields.get("payRequestId").map(String::as_str),
+                    Some("REQ1")
+                );
                 assert!(metadata.is_none());
             }
         }
@@ -553,8 +567,8 @@ mod authorize {
 }
 
 mod capture {
-    use super::super::*;
     use super::super::common::*;
+    use super::super::*;
     use super::{amount, Currency, TestResult};
 
     /// The capture body carries the original order reference and the
@@ -581,12 +595,12 @@ mod capture {
     #[test]
     fn processing_capture_is_initiated_not_failed() -> TestResult {
         let envelope = PingpongResponseEnvelope {
-            acc_id: None,
-            client_id: None,
-            code: Some("000000".into()),
-            description: None,
-            sign: None,
-            sign_type: None,
+            acc_id: "A1".to_string().into(),
+            client_id: "C1".to_string().into(),
+            code: "000000".into(),
+            description: "ok".into(),
+            sign: "fixture".to_string().into(),
+            sign_type: "SHA256".into(),
             biz_content: Some(FlexibleBizContent(
                 serde_json::json!({
                     "merchantCaptureId": "CAP1",
@@ -685,6 +699,34 @@ mod common {
         Ok(())
     }
 
+    #[test]
+    fn api_response_envelope_requires_documented_fields() -> TestResult {
+        let wire = serde_json::json!({
+            "accId": "A1", "clientId": "C1", "code": "500000",
+            "description": "Gateway error", "sign": "fixture", "signType": "SHA256",
+        });
+        assert!(serde_json::from_value::<PingpongResponseEnvelope>(wire.clone()).is_ok());
+        for field in [
+            "accId",
+            "clientId",
+            "code",
+            "description",
+            "sign",
+            "signType",
+        ] {
+            let mut missing = wire.clone();
+            missing
+                .as_object_mut()
+                .ok_or("expected an object")?
+                .remove(field);
+            assert!(
+                serde_json::from_value::<PingpongResponseEnvelope>(missing).is_err(),
+                "{field}"
+            );
+        }
+        Ok(())
+    }
+
     /// The response envelope must *accept* `accId` / `clientId` too: a valid
     /// notification deserialized under snake_case names would leave the
     /// signature inputs empty and every verified webhook would fail.
@@ -699,14 +741,8 @@ mod common {
             "signType": "SHA256",
             "bizContent": {"notifyType": "RECHARGE", "status": "SUCCESS"},
         }))?;
-        assert_eq!(
-            envelope.acc_id.as_ref().map(|s| s.peek().as_str()),
-            Some("A1")
-        );
-        assert_eq!(
-            envelope.client_id.as_ref().map(|s| s.peek().as_str()),
-            Some("C1")
-        );
+        assert_eq!(envelope.acc_id.peek().as_str(), "A1");
+        assert_eq!(envelope.client_id.peek().as_str(), "C1");
         Ok(())
     }
 
@@ -847,8 +883,8 @@ mod common {
 }
 
 mod psync {
-    use super::super::map_payment_envelope;
     use super::super::common::*;
+    use super::super::map_payment_envelope;
     use super::super::psync::*;
     use super::TestResult;
     use crate::connectors::pingpong::transformers::FlexibleBizContent;
@@ -917,12 +953,12 @@ mod psync {
     #[test]
     fn query_success_code_does_not_imply_payment_success() -> TestResult {
         let envelope = PingpongResponseEnvelope {
-            acc_id: Some("A1".to_string().into()),
-            client_id: Some("C1".to_string().into()),
-            code: Some("001000".into()),
-            description: Some("Successful request".into()),
-            sign: None,
-            sign_type: Some("SHA256".into()),
+            acc_id: "A1".to_string().into(),
+            client_id: "C1".to_string().into(),
+            code: "001000".into(),
+            description: "Successful request".into(),
+            sign: "fixture".to_string().into(),
+            sign_type: "SHA256".into(),
             biz_content: Some(FlexibleBizContent(
                 serde_json::json!({
                     "merchantTransactionId": "ORD1",
@@ -960,12 +996,12 @@ mod psync {
     #[test]
     fn query_result_description_is_read_as_the_message() -> TestResult {
         let envelope = PingpongResponseEnvelope {
-            acc_id: None,
-            client_id: None,
-            code: Some("001000".into()),
-            description: None,
-            sign: None,
-            sign_type: None,
+            acc_id: "A1".to_string().into(),
+            client_id: "C1".to_string().into(),
+            code: "001000".into(),
+            description: "ok".into(),
+            sign: "fixture".to_string().into(),
+            sign_type: "SHA256".into(),
             biz_content: Some(FlexibleBizContent(
                 serde_json::json!({
                     "merchantTransactionId": "ORD1",
@@ -987,6 +1023,35 @@ mod psync {
             return Err("expected error response".into());
         };
         assert_eq!(err.message, "channel unavailable");
+        Ok(())
+    }
+
+    #[test]
+    fn payment_sync_preserves_merchant_transaction_id() -> TestResult {
+        let envelope: PingpongResponseEnvelope = serde_json::from_value(serde_json::json!({
+            "accId":"A1", "clientId":"C1", "sign":"fixture", "signType":"SHA256", "description":"ok", "code": "001000",
+            "bizContent": {
+                "merchantTransactionId": "ORD1",
+                "requestId": "REQ1",
+                "transactionId": "TX1",
+                "transactionTime": "1714978654000",
+                "amount": "10.00",
+                "currency": "USD",
+                "status": "SUCCESS"
+            }
+        }))?;
+        let (_, response) =
+            map_payment_envelope(&envelope, 200, common_enums::AttemptStatus::Pending, None)
+                .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
+        match response {
+            Ok(
+                domain_types::router_response_types::PaymentsResponseData::TransactionResponse {
+                    connector_response_reference_id,
+                    ..
+                },
+            ) => assert_eq!(connector_response_reference_id.as_deref(), Some("ORD1")),
+            _ => return Err("expected a successful payment response".into()),
+        }
         Ok(())
     }
 
@@ -1089,12 +1154,12 @@ mod rsync {
     #[test]
     fn processing_refund_stays_pending() -> TestResult {
         let envelope = PingpongResponseEnvelope {
-            acc_id: None,
-            client_id: None,
-            code: Some("001000".into()),
-            description: Some("Successful request".into()),
-            sign: None,
-            sign_type: None,
+            acc_id: "A1".to_string().into(),
+            client_id: "C1".to_string().into(),
+            code: "001000".into(),
+            description: "Successful request".into(),
+            sign: "fixture".to_string().into(),
+            sign_type: "SHA256".into(),
             biz_content: Some(FlexibleBizContent(
                 serde_json::json!({
                     "transactionId": "TX1",
@@ -1127,12 +1192,12 @@ mod rsync {
     #[test]
     fn missing_refund_id_is_rejected() -> TestResult {
         let envelope = PingpongResponseEnvelope {
-            acc_id: None,
-            client_id: None,
-            code: Some("001000".into()),
-            description: None,
-            sign: None,
-            sign_type: None,
+            acc_id: "A1".to_string().into(),
+            client_id: "C1".to_string().into(),
+            code: "001000".into(),
+            description: "ok".into(),
+            sign: "fixture".to_string().into(),
+            sign_type: "SHA256".into(),
             biz_content: Some(FlexibleBizContent(
                 serde_json::json!({
                     "transactionId": "TX1",
@@ -1155,12 +1220,12 @@ mod rsync {
     #[test]
     fn failed_refund_maps_to_failure() -> TestResult {
         let envelope = PingpongResponseEnvelope {
-            acc_id: None,
-            client_id: None,
-            code: Some("001000".into()),
-            description: None,
-            sign: None,
-            sign_type: None,
+            acc_id: "A1".to_string().into(),
+            client_id: "C1".to_string().into(),
+            code: "001000".into(),
+            description: "ok".into(),
+            sign: "fixture".to_string().into(),
+            sign_type: "SHA256".into(),
             biz_content: Some(FlexibleBizContent(
                 serde_json::json!({
                     "transactionId": "TX1",
@@ -1455,11 +1520,11 @@ fn typed_amount_and_currency_preserve_gateway_decimal_strings() -> TestResult {
 
 #[test]
 fn rejected_query_preserves_existing_payment_status() -> TestResult {
-    use super::map_payment_envelope;
     use super::common::{response_code, PingpongResponseEnvelope};
+    use super::map_payment_envelope;
     use common_enums::AttemptStatus;
     let envelope: PingpongResponseEnvelope = serde_json::from_value(serde_json::json!({
-        "code": response_code::INTERNAL_ERROR, "description": "Temporary query error"
+        "accId":"A1", "clientId":"C1", "sign":"fixture", "signType":"SHA256", "code": response_code::INTERNAL_ERROR, "description": "Temporary query error"
     }))?;
     for previous in [AttemptStatus::Charged, AttemptStatus::Authorized] {
         let (status, response) = map_payment_envelope(&envelope, 200, previous, None)
@@ -1584,11 +1649,12 @@ mod api_signatures {
 }
 
 mod response_contract {
-    use super::super::{resolve_attempt_status, map_payment_envelope, CustomerAction, PingpongUnifiedPayBizResponse};
     use super::super::{
-        common::*, PingpongCaptureBizResponse,
-        refund::PingpongRefundBizResponse, rsync::map_refund_envelope,
-        void::PingpongVoidBizResponse, webhooks::*,
+        common::*, refund::PingpongRefundBizResponse, rsync::map_refund_envelope,
+        void::PingpongVoidBizResponse, webhooks::*, PingpongCaptureBizResponse,
+    };
+    use super::super::{
+        map_payment_envelope, resolve_attempt_status, CustomerAction, PingpongUnifiedPayBizResponse,
     };
     use super::{set_field, TestResult};
     use common_enums::AttemptStatus;
@@ -1732,7 +1798,7 @@ mod response_contract {
     #[test]
     fn rejected_envelopes_need_no_business_fields_and_explain_preserved_state() -> TestResult {
         let envelope: PingpongResponseEnvelope = serde_json::from_value(
-            serde_json::json!({"code":"101001", "description":"Error on merchant config"}),
+            serde_json::json!({"accId":"A1", "clientId":"C1", "sign":"fixture", "signType":"SHA256", "code":"101001", "description":"Error on merchant config"}),
         )?;
         let (status, response) =
             map_payment_envelope(&envelope, 200, AttemptStatus::Authorized, None)

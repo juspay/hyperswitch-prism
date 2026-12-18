@@ -60,22 +60,13 @@ pub(super) fn map_refund_envelope(
     error_stack::Report<ConnectorError>,
 > {
     if !envelope.is_accepted() {
-        let (code, message) = (
-            envelope
-                .code
-                .clone()
-                .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string()),
-            envelope
-                .description
-                .clone()
-                .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
-        );
+        let (code, message) = (envelope.code.clone(), envelope.description.clone());
         return Ok((
             RefundStatus::Pending,
             Err(ErrorResponse {
                 code,
                 message: message.clone(),
-                reason: envelope.description.clone().or(Some(message)),
+                reason: Some(message),
                 status_code: http_code,
                 attempt_status: None,
                 connector_transaction_id: None,

@@ -9,9 +9,9 @@ use domain_types::{
     connector_types::{
         ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentVoidData,
         PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData,
-        PaymentsSyncData, RawConnectorStatus, RefundFlowData, RefundSyncData,
-        RefundWebhookDetailsResponse, RefundsData, RefundsResponseData, RequestDetails, ResponseId,
-        WebhookDetailsResponse, WebhookResourceReference,
+        PaymentsSyncData, RawConnectorStatus, RedirectDetailsResponse, RefundFlowData,
+        RefundSyncData, RefundWebhookDetailsResponse, RefundsData, RefundsResponseData,
+        RequestDetails, ResponseId, WebhookDetailsResponse, WebhookResourceReference,
     },
     errors::{self, IntegrationErrorContext},
     payment_method_data::PaymentMethodDataTypes,
@@ -24,7 +24,7 @@ use error_stack::ResultExt;
 use hyperswitch_masking::Maskable;
 use interfaces::{
     api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2, connector_types,
-    decode::BodyDecoding,
+    decode::BodyDecoding, verification::ConnectorSourceVerificationSecrets,
 };
 use serde::Serialize;
 use transformers as pingpong;
@@ -756,6 +756,42 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::VerifyRedirectResponse for Pingpong<T>
 {
+    fn decode_redirect_response_body(
+        &self,
+        request: &RequestDetails,
+        _secrets: Option<ConnectorSourceVerificationSecrets>,
+    ) -> CustomResult<Vec<u8>, errors::IntegrationError> {
+        Ok(request.body.clone())
+    }
+
+    fn verify_redirect_response_source(
+        &self,
+        _request: &RequestDetails,
+        _secrets: Option<ConnectorSourceVerificationSecrets>,
+    ) -> CustomResult<bool, errors::IntegrationError> {
+        // The browser return is unverified. Confirm the outcome through PSync
+        // or a verified webhook.
+        Ok(false)
+    }
+
+    fn process_redirect_response(
+        &self,
+        _request: &RequestDetails,
+        _connector_feature_data: Option<&hyperswitch_masking::Secret<String>>,
+    ) -> CustomResult<RedirectDetailsResponse, errors::IntegrationError> {
+        // A return to payResultUrl only indicates that the shopper came back.
+        Ok(RedirectDetailsResponse {
+            resource_id: None,
+            status: None,
+            response_money: None,
+            connector_response_reference_id: None,
+            error_code: None,
+            error_message: None,
+            error_reason: None,
+            raw_connector_response: None,
+            connector_feature_data: None,
+        })
+    }
 }
 
 // ===== SOURCE VERIFICATION IMPLEMENTATION =====
