@@ -153,6 +153,10 @@ pub enum PaysafePaymentMethod<T: PaymentMethodDataTypes> {
         #[serde(rename = "applePay")]
         apple_pay: Box<PaysafeApplePay>,
     },
+    SkrillOneTap {
+        #[serde(rename = "skrill1tap")]
+        skrill_one_tap: PaysafeSkrillOneTap,
+    },
     Skrill {
         skrill: PaysafeSkrill,
     },
@@ -452,6 +456,8 @@ pub enum PaysafePaymentType {
     Card,
     Ach,
     Skrill,
+    #[serde(rename = "SKRILL1TAP")]
+    SkrillOneTap,
     #[serde(rename = "Neteller")]
     Neteller,
     #[serde(rename = "INTERAC_ETRANSFER")]
@@ -592,3 +598,9 @@ pub struct PaysafeVaultFromHandleRequest {
 
 // Type aliases for flows
 pub type PaysafeRepeatPaymentRequest = PaysafePaymentsRequest;
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PaysafeSkrillOneTap {
+    pub consumer_id: common_utils::id_type::CustomerId,
+}

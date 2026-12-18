@@ -239,6 +239,8 @@ message PaymentMethod {
 
     // NETBANKING - Indian net banking (bank redirect)
     NetbankingPayment netbanking = 158;                          // Netbanking - Indian online banking (bank redirect)
+
+    SkrillOneTapWallet skrill_one_tap = 197;
   }
 }
 
@@ -2553,3 +2555,6 @@ enum BankHolderType {
   BANK_HOLDER_TYPE_PERSONAL = 1;
   BANK_HOLDER_TYPE_BUSINESS = 2;
 }
+
+// Customer identity is carried in the shared customer context.
+message SkrillOneTapWallet {}

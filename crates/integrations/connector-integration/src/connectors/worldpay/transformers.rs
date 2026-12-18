@@ -245,6 +245,7 @@ fn fetch_payment_instrument<
             | WalletDataPaymentMethod::BoostRedirect {}
             | WalletDataPaymentMethod::QwikcilverWalletDirect(_)
             | WalletDataPaymentMethod::Skrill(_)
+            | WalletDataPaymentMethod::SkrillOneTap(_)
             | WalletDataPaymentMethod::Neteller(_) => {
                 Err(error_stack::report!(IntegrationError::NotSupported {
                     message: utils::get_unimplemented_payment_method_error_message("worldpay"),

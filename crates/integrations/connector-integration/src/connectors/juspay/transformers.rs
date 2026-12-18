@@ -620,6 +620,7 @@ fn wallet_to_juspay(
         | WalletData::Paze(_)
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
+        | WalletData::SkrillOneTap(_)
         | WalletData::Neteller(_)
         | WalletData::PaymayaRedirect(_)
         | WalletData::AliPayPlusRedirect {}

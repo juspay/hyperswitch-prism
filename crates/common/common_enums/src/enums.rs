@@ -1645,6 +1645,7 @@ pub enum PaymentMethodType {
     SepaGuaranteedDebit,
     IndonesianBankTransfer,
     Skrill,
+    SkrillOneTap,
     Neteller,
     Boost,
     Paysera,
