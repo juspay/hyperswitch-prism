@@ -70,10 +70,6 @@ pub const BASE64_ENGINE_URL_SAFE: base64::engine::GeneralPurpose =
 
 const AUTHORIZE_PATH: &str = "/v1/payments";
 
-fn requires_proxy_signature<T: PaymentMethodDataTypes>(method: &PaymentMethodData<T>) -> bool {
-    T::IS_VAULT_TOKEN && matches!(method, PaymentMethodData::Card(_))
-}
-
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ClientAuthentication for Rapyd<T>
 {
@@ -573,22 +569,14 @@ macros::create_all_prerequisites!(
         where
             Self: ConnectorIntegrationV2<F, FCD, Req, Res>,
         {
-            self.build_auth_headers(&req.connector_config, Some((http_method, url_path, body)))
-        }
-
-        pub fn build_auth_headers(
-            &self,
-            config: &ConnectorSpecificConfig,
-            signing_input: Option<(&str, &str, &str)>,
-        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            let auth = RapydAuthType::try_from(config)?;
+            let auth = RapydAuthType::try_from(&req.connector_config)?;
             let timestamp = common_utils::date_time::now_unix_timestamp();
             let salt = common_utils::crypto::generate_cryptographically_secure_random_string(12);
-            let signature = signing_input
-                .map(|(method, path, body)| {
-                    self.generate_signature(&auth, method, path, body, timestamp, &salt)
-                })
-                .transpose()?;
+            let signature = if self.get_vault_proxy_transformation(req)?.is_some() {
+                None
+            } else {
+                Some(self.generate_signature(&auth, http_method, url_path, body, timestamp, &salt)?)
+            };
             let mut headers = vec![
                 (headers::CONTENT_TYPE.to_string(), "application/json".to_string().into()),
                 ("access_key".to_string(), auth.access_key.into_masked()),
@@ -666,9 +654,6 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            if requires_proxy_signature(&req.request.payment_method_data) {
-                return self.build_auth_headers(&req.connector_config, None);
-            }
             // Get the exact request body that will be sent
             let body = self.get_request_body(req)?
                 .map(|content| content.content.get_inner_value().expose())
@@ -680,7 +665,7 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Option<ProxyTransformation>, IntegrationError> {
-            if !requires_proxy_signature(&req.request.payment_method_data) {
+            if !T::IS_VAULT_TOKEN || !matches!(&req.request.payment_method_data, PaymentMethodData::Card(_)) {
                 return Ok(None);
             }
             // Match generate_signature, but sign the bytes after the vault replaces the card.
