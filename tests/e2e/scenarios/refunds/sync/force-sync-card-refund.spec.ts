@@ -6,7 +6,7 @@ import { scenarioFromFile } from "../../catalog.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Force-sync a card refund through UCS",
-  description: "Capture a card payment, submit a partial refund, and request a processor read of the completed refund.",
+  description: "Capture a card payment, submit a partial refund, and request a processor read of the refund.",
   verifies: "Verify the retrieved refund and check for a correlated UCS refund-sync connector call when evidence is available.",
   requirements: {
     connectorAccount: {
@@ -20,7 +20,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 
 test(scenario.title, async ({
-  connector, customer, merchant, payments, refunds, databaseEvidence, report,
+  connector, customer, merchant, payments, refunds, databaseEvidence, report, expected,
 }) => {
   const payment = await report.step("Capture a card payment", async () => {
     const response = await payments.createPayment("refund-payment", request("payments/card-payment.json", {
@@ -52,10 +52,10 @@ test(scenario.title, async ({
         refund_id: response.refund_id, payment_id: response.payment_id,
         amount: response.amount, status: response.status,
       },
-      expected: {
+      expected: expected("refund-sync-fields", {
         refund_id: refund.refund_id, payment_id: payment.payment_id,
         amount: 2000, status: "succeeded",
-      },
+      }),
     }, ({ actual, expected }) => expect(actual).toEqual(expected));
   });
   await report.checkUcs(
@@ -66,8 +66,8 @@ test(scenario.title, async ({
   );
   await report.check("Recorded refund outcome", {
     actual: await databaseEvidence.readRefund(refund.refund_id, payment.payment_id),
-    expected: {
+    expected: expected("refund-sync-recorded-outcome", {
       status: "success", connectorRefundIdPresent: true, paymentIdMatches: true,
-    },
+    }),
   }, ({ actual, expected }) => expect(actual).toEqual(expected));
 });

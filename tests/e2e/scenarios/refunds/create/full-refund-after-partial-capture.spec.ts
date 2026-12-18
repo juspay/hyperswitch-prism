@@ -6,7 +6,7 @@ import { scenarioFromFile } from "../../catalog.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Fully refund a partially captured card payment",
-  description: "Authorize 6000 minor units, capture 2000, then create a refund without specifying an amount.",
+  description: "Authorize 6000 minor units, capture 2000, wait for the capture to settle, then create a refund without specifying an amount.",
   verifies: "Verify the full refund uses the captured amount and corroborate the recorded refund and UCS call when available.",
   requirements: {
     connectorAccount: {
@@ -19,7 +19,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 
 test.use({ scenario });
 
-test(scenario.title, async ({ connector, customer, merchant, payments, refunds, databaseEvidence, report }) => {
+test(scenario.title, async ({ connector, customer, merchant, payments, refunds, databaseEvidence, report, expected }) => {
   const payment = await report.step("Authorize the card payment", async () => {
     const response = await payments.createPayment("refund-payment", request("payments/card-payment.json", {
       profile_id: merchant.profileId,
@@ -36,12 +36,37 @@ test(scenario.title, async ({ connector, customer, merchant, payments, refunds, 
     });
     return response;
   });
-  await report.step("Capture 2000 minor units", async () => {
+
+  const captureResponse = await report.step("Capture 2000 minor units", async () => {
     const response = await payments.capturePayment("capture-before-refund", payment.payment_id,
       request("payments/capture.json", { amount_to_capture: 2000 }),
     );
-    expect(response).toMatchObject({ status: "partially_captured", amount_received: 2000 });
+    const expectedCapture = expected("partial-capture-fields", {
+      status: "partially_captured",
+      amount_received: 2000,
+    });
+    await report.check("Partial capture response", {
+      actual: { status: response.status, amount_received: response.amount_received },
+      expected: expectedCapture,
+    }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
+    return response;
   });
+
+  // Connectors with asynchronous capture (e.g. Checkout.com) return
+  // "processing" immediately. Poll until the capture settles so the
+  // refund is accepted by HS.
+  if (captureResponse.status !== "partially_captured") {
+    await report.step("Wait for the partial capture to settle", async () => {
+      await expect.poll(
+        async () => {
+          const r = await payments.retrievePayment(payment.payment_id, { force_sync: true });
+          return r.status;
+        },
+        { message: "Partial capture did not settle within the timeout", timeout: 30_000, intervals: [2_000] },
+      ).toBe("partially_captured");
+    });
+  }
+
   await report.step("Retrieve the partially captured payment", async () => {
     const response = await payments.retrievePayment(payment.payment_id, { force_sync: false });
     expect(response).toMatchObject({
@@ -58,15 +83,24 @@ test(scenario.title, async ({ connector, customer, merchant, payments, refunds, 
     const response = await refunds.createRefund("card-refund", request("refunds/create.json", {
       payment_id: payment.payment_id,
     }));
-    expect(response).toMatchObject({
+    const expectedRefund = expected("refund-submission-fields", {
       payment_id: payment.payment_id, amount: 2000, currency: "USD", status: "succeeded",
     });
+    await report.check("Refund submission", {
+      actual: {
+        payment_id: response.payment_id, amount: response.amount,
+        currency: response.currency, status: response.status,
+      },
+      expected: expectedRefund,
+    }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
     return response;
   });
   await report.checkUcs("UCS submitted the refund", { method: "POST", path: "/refunds", flow: "Refund" },
     { found: true }, ({ actual, expected }) => expect(actual).toEqual(expected));
   await report.check("Recorded full refund", {
     actual: await databaseEvidence.readRefund(refunded.refund_id, payment.payment_id),
-    expected: { status: "success", connectorRefundIdPresent: true, paymentIdMatches: true },
+    expected: expected("refund-recorded-outcome", {
+      status: "success", connectorRefundIdPresent: true, paymentIdMatches: true,
+    }),
   }, ({ actual, expected }) => expect(actual).toEqual(expected));
 });

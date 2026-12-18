@@ -49,6 +49,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-payment-account-reference": { reason: "No validated sandbox card with a Payment Account Reference is configured." },
     "payments/02-capture/manual-capture-after-redirect-challenge": { reason: "Adyen manual capture is asynchronous and the terminal webhook is not available in this sandbox journey." },
     "refunds/create/full-refund-after-partial-capture": { reason: "Adyen partial capture is asynchronous and this journey requires a terminal capture before refunding." },
+    "refunds/create/full-refund-after-manual-capture": { reason: "Adyen capture and refund are asynchronous; terminal capture is required before refunding." },
     "refunds/sync/force-sync-card-refund": { reason: "The processor-backed card refund sync is not certified in this sandbox." },
     "webhooks/payments/payment-status-update": {
       reason: "Adyen signed replay requires its own sandbox webhook signing configuration and event profile.",
@@ -63,6 +64,12 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     "payments/04-retrieve/force-sync-payment": {
       reason:
         "Adyen PSync requires customer-returned redirect encoded_data; an unfinished 3DS payment is rejected by UCS pre-flight without calling Adyen.",
+    },
+    "payments/04-retrieve/force-sync-captured-payment": {
+      reason: "Adyen PSync sandbox certification is deferred to its follow-up coverage change.",
+    },
+    "payments/01-create-confirm/card/repeat-cit/no3ds/saved-card-resubmit-create-confirm": {
+      reason: "The card-resubmit repeat CIT flow is owned by Checkout in this coverage change.",
     },
   },
   overrides: {

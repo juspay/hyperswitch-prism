@@ -51,8 +51,16 @@ export type ConnectorAccountConfiguration = {
 
 type SandboxCardFixtures = {
   billingDescriptor?: {
+    /** The billing_descriptor object to send in the payment request. */
+    descriptor: Record<string, string>;
+    /** UCS audit request field for the primary descriptor value. */
     auditNameField: string;
+    /** Expected value in the primary audit field. */
+    auditNameValue: string;
+    /** UCS audit request field for the secondary descriptor value. */
     auditSuffixField: string;
+    /** Expected value in the secondary audit field. */
+    auditSuffixValue: string;
   };
 };
 
