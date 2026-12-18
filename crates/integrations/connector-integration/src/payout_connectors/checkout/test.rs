@@ -889,7 +889,7 @@ mod tests {
         }
 
         #[test]
-        fn empty_merchant_payout_id_fails() {
+        fn empty_merchant_request_id_fails() {
             // The reference ID doubles as the Cko-Idempotency-Key; empty must be rejected
             // before any money-moving request is built.
             let req = router_data(

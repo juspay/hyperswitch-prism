@@ -19,6 +19,8 @@ _default_config = sdk_config_pb2.ConnectorConfig(
         worldpayraft=payment_pb2.WorldpayraftConfig(
             license=payment_methods_pb2.SecretString(value="YOUR_LICENSE"),
             merchant_id=payment_methods_pb2.SecretString(value="YOUR_MERCHANT_ID"),
+            stp_bank_id=payment_methods_pb2.SecretString(value="YOUR_STP_BANK_ID"),
+            stp_terminal_id=payment_methods_pb2.SecretString(value="YOUR_STP_TERMINAL_ID"),
             base_url="YOUR_BASE_URL",
         ),
     ),
