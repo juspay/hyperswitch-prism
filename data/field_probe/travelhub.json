@@ -246,8 +246,8 @@
         "error": "Selected payment method is not supported by travelhub. Travelhub currently supports card and Apple Pay payments"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Selected payment method is not supported by travelhub. Travelhub currently supports card and Apple Pay payments"
       },
       "EVoucher": {
         "status": "not_supported",

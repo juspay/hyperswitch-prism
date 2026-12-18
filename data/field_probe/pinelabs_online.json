@@ -129,8 +129,8 @@
         "error": "Payment method not supported for PineLabs Online: Discriminant(10) is not supported by PinelabsOnline"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Payment method not supported for PineLabs Online: Discriminant(14) is not supported by PinelabsOnline"
       },
       "EVoucher": {
         "status": "not_supported",
