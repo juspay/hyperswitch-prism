@@ -679,6 +679,8 @@ pub struct PaymentsSyncData {
     pub split_payments: Option<SplitPaymentsDetails>,
     pub setup_future_usage: Option<common_enums::FutureUsage>,
     pub mandate_reference: Option<MandateReference>,
+    /// Whether the payment being synced was created as an account-funded transaction (AFT).
+    pub is_account_funding_transaction: Option<bool>,
 }
 
 impl Default for PaymentsSyncData {
@@ -706,6 +708,7 @@ impl Default for PaymentsSyncData {
             split_payments: Default::default(),
             setup_future_usage: Default::default(),
             mandate_reference: Default::default(),
+            is_account_funding_transaction: Default::default(),
         }
     }
 }
@@ -6888,6 +6891,8 @@ pub struct RecipientDetails {
     pub phone_number: Option<Secret<String>>,
     pub tax_id: Option<Secret<String>>,
     pub address: Option<AddressDetails>,
+    pub email: Option<Email>,
+    pub date_of_birth: Option<Secret<time::Date>>,
 }
 
 /// Address of the party providing the funds in an account-funded transaction.
@@ -6972,6 +6977,8 @@ pub struct AdditionalConnectorDetails {
     pub user_data3: Option<String>,
     /// Destination wallet to include in the connector payment request.
     pub ewallet: Option<Secret<String>>,
+    /// Category of the digital asset being bought in an account-funded transaction.
+    pub digital_asset_category: Option<common_enums::DigitalAssetCategory>,
 }
 
 /// Stripe-specific additional information.

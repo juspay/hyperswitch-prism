@@ -345,6 +345,10 @@ message CompositeGetRequest {
   optional bool enable_partial_authorization = 23;
 
   optional AdditionalConnectorDetails additional_connector_details = 24;
+
+  // Whether the payment is an Account Funding Transaction (AFT). Callers should send the
+  // same value they used when the payment was created.
+  optional bool is_account_funding_transaction = 25;
 }
 
 // Response message for composite get flow.
