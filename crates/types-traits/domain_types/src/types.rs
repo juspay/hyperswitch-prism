@@ -2539,6 +2539,11 @@ impl<
                         payment_method_data::SkrillData {},
                     )),
                 ),
+                grpc_api_types::payments::payment_method::PaymentMethod::SkrillOneTap(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::SkrillOneTap(
+                        payment_method_data::SkrillOneTapData {},
+                    )),
+                ),
                 grpc_api_types::payments::payment_method::PaymentMethod::NetellerRedirect(_) => Ok(
                     Self::Wallet(payment_method_data::WalletData::Neteller(
                         payment_method_data::NetellerData {},
@@ -3524,6 +3529,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
                 Ok(PaymentMethodType::QwikcilverWallet)
             }
             grpc_api_types::payments::PaymentMethodType::Skrill => Ok(PaymentMethodType::Skrill),
+            grpc_api_types::payments::PaymentMethodType::SkrillOneTap => {
+                Ok(PaymentMethodType::SkrillOneTap)
+            }
             grpc_api_types::payments::PaymentMethodType::Neteller => {
                 Ok(PaymentMethodType::Neteller)
             }
@@ -3872,6 +3880,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::MobilePayRedirect(_) => Ok(Some(PaymentMethodType::MobilePay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::VenmoRedirect(_) => Ok(Some(PaymentMethodType::Venmo)),
                 grpc_api_types::payments::payment_method::PaymentMethod::SkrillRedirect(_) => Ok(Some(PaymentMethodType::Skrill)),
+                grpc_api_types::payments::payment_method::PaymentMethod::SkrillOneTap(_) => Ok(Some(PaymentMethodType::SkrillOneTap)),
                 grpc_api_types::payments::payment_method::PaymentMethod::NetellerRedirect(_) => Ok(Some(PaymentMethodType::Neteller)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PayseraRedirect(_) => Ok(Some(PaymentMethodType::Paysera)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PaymayaRedirect(_) => Ok(Some(PaymentMethodType::Paymaya)),
@@ -9017,7 +9026,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
-                    Some(grpc_api_types::payments::payment_method::PaymentMethod::SkrillRedirect(_)),
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::SkrillRedirect(_))
+                    | Some(grpc_api_types::payments::payment_method::PaymentMethod::SkrillOneTap(_)),
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
@@ -11026,6 +11036,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             | grpc_api_types::payments::PaymentMethodType::MayaWallet => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::QwikcilverWallet => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::Skrill => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethodType::SkrillOneTap => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::Neteller => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::GrabPay
             | grpc_api_types::payments::PaymentMethodType::GrabpayWallet => Ok(Self::Wallet),
@@ -16093,6 +16104,7 @@ pub enum PaymentMethodDataType {
     Netbanking,
     QwikcilverWalletDirect,
     Skrill,
+    SkrillOneTap,
     Neteller,
     CardWithNoCvc,
 }

@@ -1059,6 +1059,7 @@ pub enum WalletData {
     QwikcilverWalletDirect(Box<QwikcilverWalletDirectData>),
     /// Skrill redirect wallet — consumer email is sourced from billing details.
     Skrill(SkrillData),
+    SkrillOneTap(SkrillOneTapData),
     /// Neteller redirect wallet — consumer email is sourced from billing details.
     Neteller(NetellerData),
 }
@@ -1131,6 +1132,9 @@ impl WalletData {
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct SkrillData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct SkrillOneTapData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct NetellerData {}

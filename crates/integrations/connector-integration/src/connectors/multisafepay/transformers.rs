@@ -164,6 +164,7 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
+            | WalletData::SkrillOneTap(_)
             | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
@@ -383,6 +384,7 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
+            | WalletData::SkrillOneTap(_)
             | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),

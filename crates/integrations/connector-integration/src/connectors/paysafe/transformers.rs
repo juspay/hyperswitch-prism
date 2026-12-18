@@ -171,7 +171,9 @@ pub(crate) fn is_paysafe_redirect_apm<T: PaymentMethodDataTypes>(
     payment_method_data: &PaymentMethodData<T>,
 ) -> bool {
     match payment_method_data {
-        PaymentMethodData::Wallet(WalletData::Skrill(_) | WalletData::Neteller(_))
+        PaymentMethodData::Wallet(
+            WalletData::Skrill(_) | WalletData::SkrillOneTap(_) | WalletData::Neteller(_),
+        )
         | PaymentMethodData::BankRedirect(BankRedirectData::Interac { .. }) => true,
         PaymentMethodData::GiftCard(gift_card_data) => {
             matches!(gift_card_data.as_ref(), GiftCardData::PaySafeCard {})
@@ -309,6 +311,18 @@ where
                 Default::default(),
             )
             .into());
+        }
+        PaymentMethodData::Wallet(WalletData::SkrillOneTap(_)) => {
+            (
+                PaysafePaymentMethod::SkrillOneTap {
+                    skrill_one_tap: PaysafeSkrillOneTap {
+                        consumer_id: router_data.resource_common_data.get_customer_id()?,
+                    },
+                },
+                PaysafePaymentType::SkrillOneTap,
+                Some(account_id.get_account_id(PaysafeAccountKind::SkrillOneTap, currency)?),
+                None, None, None,
+            )
         }
         PaymentMethodData::Wallet(WalletData::Skrill(_)) => {
             // Skrill consumer id is the billing email (mandatory). The FMA carries a
@@ -1304,6 +1318,17 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         Some(skrill_account_id),
                     )
                 }
+                PaymentMethodData::Wallet(WalletData::SkrillOneTap(_)) => {
+                    (
+                        PaysafePaymentMethod::SkrillOneTap {
+                            skrill_one_tap: PaysafeSkrillOneTap {
+                                consumer_id: router_data.resource_common_data.get_customer_id()?,
+                            },
+                        },
+                        PaysafePaymentType::SkrillOneTap,
+                        Some(account_id.get_account_id(PaysafeAccountKind::SkrillOneTap, currency)?),
+                    )
+                }
                 PaymentMethodData::Wallet(WalletData::Neteller(_)) => {
                     let consumer_id = router_data
                         .resource_common_data
@@ -1398,7 +1423,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 router_data.request.capture_method,
                 Some(enums::CaptureMethod::Automatic) | None
             )),
-            PaysafePaymentType::Skrill => None,
+            PaysafePaymentType::Skrill | PaysafePaymentType::SkrillOneTap => None,
             PaysafePaymentType::Neteller => None,
             PaysafePaymentType::InteracEtransfer => None,
             PaysafePaymentType::Paysafecard => None,

@@ -1500,6 +1500,7 @@ impl TryFrom<common_enums::PaymentMethodType> for StripePaymentMethodType {
             | common_enums::PaymentMethodType::PayU
             | common_enums::PaymentMethodType::EaseBuzz
             | common_enums::PaymentMethodType::Skrill
+            | common_enums::PaymentMethodType::SkrillOneTap
             | common_enums::PaymentMethodType::Neteller
             | common_enums::PaymentMethodType::Paysera
             | common_enums::PaymentMethodType::Tamara
@@ -1837,6 +1838,7 @@ fn get_stripe_payment_method_type_from_wallet_data(
         | WalletData::PayhereRedirect {}
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
+        | WalletData::SkrillOneTap(_)
         | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
             get_unimplemented_payment_method_error_message("stripe"),
             Default::default(),
@@ -2661,6 +2663,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
+            | WalletData::SkrillOneTap(_)
             | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
                 get_unimplemented_payment_method_error_message("stripe"),
                 Default::default(),

@@ -1048,6 +1048,7 @@ enum PaymentMethodType {
   TAMARA_BNPL = 143;
   BOOST_WALLET = 144; // BOOST is already the connector enum value.
   ALI_PAY_PLUS_WALLET = 145; // Alipay+ cross-border wallet payment method.
+  SKRILL_ONE_TAP = 147;
 }
 
 // Product type enumeration
@@ -5457,6 +5458,7 @@ message PaysafePaymentMethodDetails {
   map<string, PaysafeRedirectAccountId> pay_safe_card = 6;
   // Neteller wallet processing accounts, keyed by currency.
   map<string, PaysafeRedirectAccountId> neteller = 7;
+  map<string, PaysafeRedirectAccountId> skrill_one_tap = 8;
 }
 
 message LoonioConfig {

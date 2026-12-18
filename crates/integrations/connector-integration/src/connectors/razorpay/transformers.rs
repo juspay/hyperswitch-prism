@@ -351,6 +351,7 @@ impl TryFrom<&WalletData> for RazorpayWalletType {
             | WalletData::BoostRedirect {}
             | WalletData::PayhereRedirect {}
             | WalletData::Skrill(_)
+            | WalletData::SkrillOneTap(_)
             | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
                 format!("Payment Method {wallet_data:?} not supported for Razorpay"),
                 Default::default(),

@@ -446,6 +446,7 @@ pub(crate) fn build_noon_payment_data<
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
+            | WalletData::SkrillOneTap(_)
             | WalletData::Neteller(_) => Err(noon_payment_method_not_supported(
                 PaymentMethodDataType::from(payment_method_data.clone()),
             )),
