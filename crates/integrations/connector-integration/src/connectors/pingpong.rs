@@ -680,9 +680,15 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         };
 
         let merchant_transaction_id = match &classified.kind {
-            pingpong::webhooks::PingpongNotificationKind::Payment(n) => n.merchant_transaction_id.clone(),
-            pingpong::webhooks::PingpongNotificationKind::Capture(n) => n.merchant_transaction_id.clone(),
-            pingpong::webhooks::PingpongNotificationKind::Void(n) => n.merchant_transaction_id.clone(),
+            pingpong::webhooks::PingpongNotificationKind::Payment(n) => {
+                n.merchant_transaction_id.clone()
+            }
+            pingpong::webhooks::PingpongNotificationKind::Capture(n) => {
+                n.merchant_transaction_id.clone()
+            }
+            pingpong::webhooks::PingpongNotificationKind::Void(n) => {
+                n.merchant_transaction_id.clone()
+            }
             pingpong::webhooks::PingpongNotificationKind::Refund(_) => None,
         };
 
