@@ -47,7 +47,7 @@ pub struct DatawireClientId {
     pub auth: Secret<String>,
     /// `0{STAN}V{TPPID}`.
     #[serde(rename = "ClientRef")]
-    pub client_ref: String,
+    pub client_ref: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -702,27 +702,18 @@ pub enum MastercardFinalAuth {
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum VisaAuthIndicator {
-    /// May get incremental authorizations.
-    #[serde(rename = "EstAuth")]
-    EstimatedAuthorization,
     #[serde(rename = "CrdOnFile")]
     CardOnFile,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum AmexAuthIndicator {
-    /// May get incremental authorizations.
-    #[serde(rename = "EstAuth")]
-    EstimatedAuthorization,
     #[serde(rename = "CrdOnFile")]
     CardOnFile,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum DiscoverAuthIndicator {
-    /// May get incremental authorizations.
-    #[serde(rename = "PreAuth")]
-    PreAuthorization,
     #[serde(rename = "CrdOnFile")]
     CardOnFile,
 }

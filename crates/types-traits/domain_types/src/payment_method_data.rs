@@ -2348,9 +2348,17 @@ pub struct AdditionalCardInfo {
     pub issuer_country: Option<CountryAlpha2>,
     /// Card network (e.g. Visa, Mastercard)
     pub card_network: Option<String>,
-    /// AVS and CVV results returned by the connector, in the connector's own shape
-    #[schema(value_type = Option<Object>)]
-    pub payment_checks: Option<serde_json::Value>,
+    /// AVS and CVV results the connector returned for the authorization
+    pub payment_checks: Option<CardPaymentChecks>,
+}
+
+/// AVS and CVV results of a card authorization, as result codes.
+#[derive(Debug, Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct CardPaymentChecks {
+    /// Address verification (AVS) result code, as the connector returned it
+    pub avs_result_code: Option<String>,
+    /// Card verification (CVV/CVC) result code, as the connector returned it
+    pub cvv_result_code: Option<String>,
 }
 
 /// Discriminated wallet variant carried by [`AdditionalPaymentData::Wallet`].

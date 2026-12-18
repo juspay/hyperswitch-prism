@@ -1,6 +1,8 @@
 //! Rapid Connect response wire types. Only fields Prism consumes are read: the echoed
 //! card number and the original request a reject echoes back are never deserialized.
 
+use std::borrow::Cow;
+
 use common_utils::types::StringMinorUnit;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -129,16 +131,24 @@ struct RawPayload {
     text: String,
 }
 
+const REJECT_RESPONSE_START: &str = "<RejectResponse>";
 const ECHO_START: &str = "<![CDATA[";
 const REJECT_RESPONSE_END: &str = "</RejectResponse></GMF>";
 
-/// A RejectResponse echoes our whole request (card data) after RespGrp in a nested,
-/// unterminated CDATA; cut it off so it is never parsed, stored or logged.
-fn without_rejected_request_echo(payload: &str) -> String {
-    payload
-        .split_once(ECHO_START)
-        .map(|(response, _echo)| format!("{response}{REJECT_RESPONSE_END}"))
-        .unwrap_or_else(|| payload.to_owned())
+/// A RejectResponse echoes our request (expiry, CVV) after RespGrp in a nested CDATA;
+/// cut it off so it is never parsed, stored or logged. Other responses are left as they are.
+pub(super) fn without_rejected_request_echo(payload: &str) -> Cow<'_, str> {
+    let echo_start = payload
+        .find(REJECT_RESPONSE_START)
+        .and_then(|reject_start| {
+            payload[reject_start..]
+                .find(ECHO_START)
+                .map(|echo| reject_start + echo)
+        });
+    match echo_start {
+        Some(echo_start) => Cow::Owned(format!("{}{REJECT_RESPONSE_END}", &payload[..echo_start])),
+        None => Cow::Borrowed(payload),
+    }
 }
 
 // ===== GMF =====

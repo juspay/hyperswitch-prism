@@ -1946,8 +1946,16 @@ message AdditionalCardInfo {
   // Card network (e.g. Visa, Mastercard)
   optional string card_network = 15;
 
-  // AVS and CVV results from the connector, as JSON bytes (same shape the connector returned).
-  optional bytes payment_checks = 16;
+  // AVS and CVV results the connector returned for the authorization.
+  optional CardPaymentChecks payment_checks = 16;
+}
+
+// AVS and CVV results of a card authorization, as result codes.
+message CardPaymentChecks {
+  // Address verification (AVS) result code, as the connector returned it.
+  optional string avs_result_code = 1;
+  // Card verification (CVV/CVC) result code, as the connector returned it.
+  optional string cvv_result_code = 2;
 }
 
 // Apple Pay additional data for recurring payments.
@@ -3152,18 +3160,18 @@ message PaymentServiceVoidRequest {
   optional PaymentMethod payment_method = 14;
 
   // Network transaction id returned on the original authorization.
-  optional string network_transaction_id = 15;
+  optional string original_payment_network_transaction_id = 15;
   // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
-  optional string network_transaction_link_id = 16;
+  optional string original_payment_network_transaction_link_id = 16;
   // Payment method details saved from the original authorization (auth code, payment checks).
-  optional AdditionalPaymentData additional_payment_data = 17;
+  optional AdditionalPaymentData original_payment_additional_payment_data = 17;
   // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
-  optional FutureUsage setup_future_usage = 18;
+  optional FutureUsage original_payment_setup_future_usage = 18;
   // Customer acceptance given on the original payment.
-  optional CustomerAcceptance customer_acceptance = 19;
+  optional CustomerAcceptance original_payment_customer_acceptance = 19;
 
   // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 20;
+  optional MitCategory original_payment_mit_category = 20;
   // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
   optional bool original_payment_off_session = 21;
 }
@@ -3259,18 +3267,18 @@ message PaymentServiceReverseRequest {
   optional ConnectorState state = 13;
 
   // Network transaction id returned on the original authorization.
-  optional string network_transaction_id = 14;
+  optional string original_payment_network_transaction_id = 14;
   // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
-  optional string network_transaction_link_id = 15;
+  optional string original_payment_network_transaction_link_id = 15;
   // Payment method details saved from the original authorization (auth code, payment checks).
-  optional AdditionalPaymentData additional_payment_data = 16;
+  optional AdditionalPaymentData original_payment_additional_payment_data = 16;
   // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
-  optional FutureUsage setup_future_usage = 17;
+  optional FutureUsage original_payment_setup_future_usage = 17;
   // Customer acceptance given on the original payment.
-  optional CustomerAcceptance customer_acceptance = 18;
+  optional CustomerAcceptance original_payment_customer_acceptance = 18;
 
   // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 19;
+  optional MitCategory original_payment_mit_category = 19;
   // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
   optional bool original_payment_off_session = 20;
 }
@@ -3519,18 +3527,18 @@ message PaymentServiceCaptureRequest {
   optional Money payment_amount = 21;
 
   // Network transaction id returned on the original authorization.
-  optional string network_transaction_id = 22;
+  optional string original_payment_network_transaction_id = 22;
   // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
-  optional string network_transaction_link_id = 23;
+  optional string original_payment_network_transaction_link_id = 23;
   // Payment method details saved from the original authorization (auth code, payment checks).
-  optional AdditionalPaymentData additional_payment_data = 24;
+  optional AdditionalPaymentData original_payment_additional_payment_data = 24;
   // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
-  optional FutureUsage setup_future_usage = 25;
+  optional FutureUsage original_payment_setup_future_usage = 25;
   // Customer acceptance given on the original payment.
-  optional CustomerAcceptance customer_acceptance = 26;
+  optional CustomerAcceptance original_payment_customer_acceptance = 26;
 
   // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 27;
+  optional MitCategory original_payment_mit_category = 27;
   // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
   optional bool original_payment_off_session = 28;
 }

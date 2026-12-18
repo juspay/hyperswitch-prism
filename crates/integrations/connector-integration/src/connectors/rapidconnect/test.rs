@@ -13,8 +13,8 @@ mod tests {
     use crate::connectors::rapidconnect::{
         requests::{BillPaymentIndicator, CardType, CustomerInfoGroup},
         responses::{
-            CvvResult, DatawireResponse, GmfMessage, GmfPayload, GmfResponse, RejectResponse,
-            ResponseCode, VisaFundingSource,
+            without_rejected_request_echo, CvvResult, DatawireResponse, GmfMessage, GmfPayload,
+            GmfResponse, RejectResponse, ResponseCode, VisaFundingSource,
         },
         transformers::{
             currency_from_numeric, reject_card_three_ds, saved_card_network, saved_expiry_date,
@@ -194,16 +194,15 @@ mod tests {
 
     #[test]
     fn reject_echo_of_the_request_is_cut_before_parsing() {
-        let echo = format!(
-            r#"<![CDATA[<?xml version="1.0" encoding="UTF-8"?><GMF xmlns="com/fiserv/Merchant/gmfV15.04"><CreditRequest><CardGrp><AcctNum>{TEST_PAN}</AcctNum><CardExpiryDate>204912</CardExpiryDate><CCVData>123</CCVData></CardGrp></CreditRequest></GMF>]]&gt;"#
-        );
+        // Shape captured from a staging RejectResponse; Fiserv masks AcctNum but echoes expiry and CVV.
+        let echo = r#"<![CDATA[<GMF xmlns="com/fiserv/Merchant/gmfV15.04"><CreditRequest><CommonGrp><PymtType>Credit</PymtType><TxnType>Sale</TxnType><STAN>292047</STAN><RefNum>412352216035</RefNum></CommonGrp><CardGrp><AcctNum>****************</AcctNum><CardExpiryDate>20491231</CardExpiryDate><CardType>Visa</CardType><CCVInd>Prvded</CCVInd><CCVData>987</CCVData></CardGrp><EcommGrp><EcommTxnInd>03</EcommTxnInd></EcommGrp><BogusGrp>x</BogusGrp></CreditRequest></GMF>]]&gt;"#;
         let xml = envelope(&format!(
-            "<RejectResponse><CommonGrp><PymtType>Credit</PymtType></CommonGrp><RespGrp><RespCode>001</RespCode><ErrorData>EC000 - XML Validation Error</ErrorData></RespGrp>{echo}</RejectResponse>"
+            "<RejectResponse><CommonGrp><PymtType>Credit</PymtType><TxnType>Sale</TxnType><RefNum>412352216035</RefNum></CommonGrp><RespGrp><RespCode>001</RespCode><ErrorData>EC000 - XML Validation Error: /GMF/CreditRequest | CreditRequest | com/fiserv/Merchant/gmfV15.04 | no declaration found for element &apos;BogusGrp&apos;</ErrorData></RespGrp>{echo}</RejectResponse>"
         ));
         let response: DatawireResponse = xml.as_str().parse_xml().expect("reject parses");
         let logged = format!("{response:?}");
-        assert!(!logged.contains(TEST_PAN));
-        assert!(!logged.contains("204912"));
+        assert!(!logged.contains("20491231"));
+        assert!(!logged.contains("987"));
 
         let message = response
             .transaction
@@ -221,7 +220,17 @@ mod tests {
         );
         assert_eq!(
             response_group.error_data.as_deref(),
-            Some("EC000 - XML Validation Error")
+            Some("EC000 - XML Validation Error: /GMF/CreditRequest | CreditRequest | com/fiserv/Merchant/gmfV15.04 | no declaration found for element 'BogusGrp'")
+        );
+    }
+
+    #[test]
+    fn only_a_reject_response_is_cut() {
+        let credit = "<GMF><CreditResponse><RespGrp><AddtlRespData><![CDATA[x]]></AddtlRespData></RespGrp></CreditResponse></GMF>";
+        assert_eq!(without_rejected_request_echo(credit), credit);
+        assert_eq!(
+            without_rejected_request_echo("<GMF><RejectResponse><RespGrp/><![CDATA[echo"),
+            "<GMF><RejectResponse><RespGrp/></RejectResponse></GMF>"
         );
     }
 

@@ -3,7 +3,7 @@ use grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsResponse;
 use std::{borrow::Cow, collections::HashMap, fmt::Debug, str::FromStr};
 
 pub use crate::payment_method_data::{
-    AdditionalCardInfo, AdditionalPaymentData, GooglePayAdditionalData,
+    AdditionalCardInfo, AdditionalPaymentData, CardPaymentChecks, GooglePayAdditionalData,
 };
 
 use crate::{
@@ -11870,8 +11870,10 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
     fn foreign_try_from(
         value: PaymentServiceVoidRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
-        let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
-        let mit_category = optional_mit_category(value.mit_category());
+        let original_payment_setup_future_usage =
+            optional_future_usage(value.original_payment_setup_future_usage())?;
+        let original_payment_mit_category =
+            optional_mit_category(value.original_payment_mit_category());
         let amount = value
             .amount
             .map(|a| {
@@ -11887,17 +11889,18 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
             .flatten();
         let currency = amount.as_ref().map(|amount| amount.currency());
         Ok(Self {
-            network_transaction_id: value.network_transaction_id,
-            network_transaction_link_id: value.network_transaction_link_id,
-            additional_payment_data: value
-                .additional_payment_data
+            original_payment_network_transaction_id: value.original_payment_network_transaction_id,
+            original_payment_network_transaction_link_id: value
+                .original_payment_network_transaction_link_id,
+            original_payment_additional_payment_data: value
+                .original_payment_additional_payment_data
                 .and_then(Option::<AdditionalPaymentData>::foreign_from),
-            setup_future_usage,
-            customer_acceptance: value
-                .customer_acceptance
+            original_payment_setup_future_usage,
+            original_payment_customer_acceptance: value
+                .original_payment_customer_acceptance
                 .map(mandates::CustomerAcceptance::foreign_try_from)
                 .transpose()?,
-            mit_category,
+            original_payment_mit_category,
             original_payment_off_session: value.original_payment_off_session,
             payment_method_data: value
                 .payment_method
@@ -11938,21 +11941,24 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceReverseRequest>
     fn foreign_try_from(
         value: grpc_api_types::payments::PaymentServiceReverseRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
-        let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
-        let mit_category = optional_mit_category(value.mit_category());
+        let original_payment_setup_future_usage =
+            optional_future_usage(value.original_payment_setup_future_usage())?;
+        let original_payment_mit_category =
+            optional_mit_category(value.original_payment_mit_category());
         let capture_method = Some(CaptureMethod::foreign_try_from(value.capture_method())?);
         Ok(Self {
-            network_transaction_id: value.network_transaction_id,
-            network_transaction_link_id: value.network_transaction_link_id,
-            additional_payment_data: value
-                .additional_payment_data
+            original_payment_network_transaction_id: value.original_payment_network_transaction_id,
+            original_payment_network_transaction_link_id: value
+                .original_payment_network_transaction_link_id,
+            original_payment_additional_payment_data: value
+                .original_payment_additional_payment_data
                 .and_then(Option::<AdditionalPaymentData>::foreign_from),
-            setup_future_usage,
-            customer_acceptance: value
-                .customer_acceptance
+            original_payment_setup_future_usage,
+            original_payment_customer_acceptance: value
+                .original_payment_customer_acceptance
                 .map(mandates::CustomerAcceptance::foreign_try_from)
                 .transpose()?,
-            mit_category,
+            original_payment_mit_category,
             original_payment_off_session: value.original_payment_off_session,
             payment_method_data: value
                 .payment_method
@@ -13713,8 +13719,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
         value: grpc_api_types::payments::PaymentServiceCaptureRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let capture_method = Some(CaptureMethod::foreign_try_from(value.capture_method())?);
-        let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
-        let mit_category = optional_mit_category(value.mit_category());
+        let original_payment_setup_future_usage =
+            optional_future_usage(value.original_payment_setup_future_usage())?;
+        let original_payment_mit_category =
+            optional_mit_category(value.original_payment_mit_category());
 
         let connector_transaction_id =
             ResponseId::ConnectorTransactionId(value.connector_transaction_id);
@@ -13737,17 +13745,18 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
         }?;
 
         Ok(Self {
-            network_transaction_id: value.network_transaction_id,
-            network_transaction_link_id: value.network_transaction_link_id,
-            additional_payment_data: value
-                .additional_payment_data
+            original_payment_network_transaction_id: value.original_payment_network_transaction_id,
+            original_payment_network_transaction_link_id: value
+                .original_payment_network_transaction_link_id,
+            original_payment_additional_payment_data: value
+                .original_payment_additional_payment_data
                 .and_then(Option::<AdditionalPaymentData>::foreign_from),
-            setup_future_usage,
-            customer_acceptance: value
-                .customer_acceptance
+            original_payment_setup_future_usage,
+            original_payment_customer_acceptance: value
+                .original_payment_customer_acceptance
                 .map(mandates::CustomerAcceptance::foreign_try_from)
                 .transpose()?,
-            mit_category,
+            original_payment_mit_category,
             original_payment_off_session: value.original_payment_off_session,
             payment_method_data: value
                 .payment_method
@@ -15919,14 +15928,9 @@ fn grpc_card_info_to_domain(card: grpc_payment_types::AdditionalCardInfo) -> Add
         funding_source,
         issuer_country,
         card_network: card.card_network,
-        payment_checks: card.payment_checks.and_then(|bytes| {
-            serde_json::from_slice(&bytes)
-                .inspect_err(|_| {
-                    tracing::warn!(
-                        "invalid payment_checks JSON in additional_payment_data, dropping"
-                    )
-                })
-                .ok()
+        payment_checks: card.payment_checks.map(|checks| CardPaymentChecks {
+            avs_result_code: checks.avs_result_code,
+            cvv_result_code: checks.cvv_result_code,
         }),
     }
 }

@@ -96,12 +96,12 @@ fn void_data() -> PaymentVoidData {
         metadata: None,
         merchant_order_id: None,
         split_payments: None,
-        network_transaction_id: None,
-        network_transaction_link_id: None,
-        additional_payment_data: None,
-        setup_future_usage: None,
-        customer_acceptance: None,
-        mit_category: None,
+        original_payment_network_transaction_id: None,
+        original_payment_network_transaction_link_id: None,
+        original_payment_additional_payment_data: None,
+        original_payment_setup_future_usage: None,
+        original_payment_customer_acceptance: None,
+        original_payment_mit_category: None,
         original_payment_off_session: None,
     }
 }
