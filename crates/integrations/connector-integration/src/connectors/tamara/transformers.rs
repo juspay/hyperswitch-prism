@@ -197,8 +197,8 @@ fn to_tamara_date(value: &str) -> String {
 fn tamara_locale(locale: Option<&str>) -> Option<String> {
     let normalized = locale?.trim().replace('-', "_").to_lowercase();
     match normalized.split('_').next().unwrap_or_default() {
-        "ar" => Some("ar_SA".to_string()),
-        "en" => Some("en_US".to_string()),
+        "ar" | "arabic" => Some("ar_SA".to_string()),
+        "en" | "english" => Some("en_US".to_string()),
         _ => None,
     }
 }

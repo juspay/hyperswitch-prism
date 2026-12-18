@@ -22,6 +22,15 @@ fn expands_bare_language_codes() {
 }
 
 #[test]
+fn expands_full_language_names() {
+    assert_eq!(tamara_locale(Some("ENGLISH")).as_deref(), Some("en_US"));
+    assert_eq!(tamara_locale(Some("english")).as_deref(), Some("en_US"));
+    assert_eq!(tamara_locale(Some("English")).as_deref(), Some("en_US"));
+    assert_eq!(tamara_locale(Some("ARABIC")).as_deref(), Some("ar_SA"));
+    assert_eq!(tamara_locale(Some("arabic")).as_deref(), Some("ar_SA"));
+}
+
+#[test]
 fn collapses_regions_outside_enum_to_language_default() {
     assert_eq!(tamara_locale(Some("en_GB")).as_deref(), Some("en_US"));
     assert_eq!(tamara_locale(Some("ar_AE")).as_deref(), Some("ar_SA"));
