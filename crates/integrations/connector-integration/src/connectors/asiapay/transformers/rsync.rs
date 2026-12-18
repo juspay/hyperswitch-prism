@@ -250,9 +250,7 @@ fn validate_matched_refund_money(
     request_money: Option<&Money>,
     http_code: u16,
 ) -> Option<(&'static str, String)> {
-    let Some(expected_money) = request_money else {
-        return None;
-    };
+    let expected_money = request_money?;
 
     let unverified = || {
         (

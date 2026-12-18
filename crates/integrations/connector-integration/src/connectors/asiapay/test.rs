@@ -308,6 +308,20 @@ fn partial_refund_response() -> AsiapayRSyncResponse {
     quick_xml::de::from_str(PARTIAL_REFUND_QUERY_XML).expect("repeated refund query XML must parse")
 }
 
+fn rsync_record(response: &AsiapayRSyncResponse, index: usize) -> &AsiapayRSyncRecord {
+    response
+        .record
+        .get(index)
+        .expect("RSync fixture should contain the requested record")
+}
+
+fn rsync_record_mut(response: &mut AsiapayRSyncResponse, index: usize) -> &mut AsiapayRSyncRecord {
+    response
+        .record
+        .get_mut(index)
+        .expect("RSync fixture should contain the requested mutable record")
+}
+
 fn transform_rsync_response(
     response: AsiapayRSyncResponse,
     router_data: RSyncRouterData,
@@ -768,24 +782,27 @@ fn psync_empty_records_returns_pending_error_response() {
 fn rsync_selects_second_exact_refund_with_same_amount_and_preserves_identity() {
     let response = partial_refund_response();
     assert_eq!(response.record.len(), 4);
-    assert_eq!(response.record[0].refund_ref.as_deref(), Some("RF-0001"));
     assert_eq!(
-        response.record[1].refund_ref.as_deref(),
+        rsync_record(&response, 0).refund_ref.as_deref(),
+        Some("RF-0001")
+    );
+    assert_eq!(
+        rsync_record(&response, 1).refund_ref.as_deref(),
         Some(TARGET_REFUND_REF)
     );
-    assert!(response.record[2].refund_ref.is_none());
-    assert!(response.record[3].refund_ref.is_none());
+    assert!(rsync_record(&response, 2).refund_ref.is_none());
+    assert!(rsync_record(&response, 3).refund_ref.is_none());
     assert!(matches!(
-        response.record[2].order_status,
+        rsync_record(&response, 2).order_status,
         Some(AsiapayOrderStatus::AcceptedAdj)
     ));
     assert!(matches!(
-        response.record[3].order_status,
+        rsync_record(&response, 3).order_status,
         Some(AsiapayOrderStatus::PartialRefunded)
     ));
     for index in [0, 1] {
         assert_eq!(
-            response.record[index]
+            rsync_record(&response, index)
                 .amt
                 .as_ref()
                 .map(StringMajorUnit::get_amount_as_string)
@@ -833,9 +850,9 @@ fn rsync_selects_second_exact_refund_with_same_amount_and_preserves_identity() {
 #[test]
 fn rsync_validates_negative_twd_amount_and_iso_currency_on_exact_refund() {
     let mut response = partial_refund_response();
-    response.record[1].amt =
+    rsync_record_mut(&mut response, 1).amt =
         Some(serde_json::from_value(json!("-10")).expect("negative refund amount must construct"));
-    response.record[1].cur = Some("901".to_string());
+    rsync_record_mut(&mut response, 1).cur = Some("901".to_string());
     let mut router_data = rsync_router_data();
     router_data.request.refund_money = Some(money(1000, Currency::TWD));
 
@@ -859,9 +876,9 @@ fn rsync_matched_refund_amount_or_currency_mismatch_requires_manual_review() {
     // Keep the normalized amount equal to 1000 minor units, but make only the
     // currency differ: -10 TWD (901) versus the requested 10 USD (840).
     let mut currency_response = partial_refund_response();
-    currency_response.record[1].amt =
+    rsync_record_mut(&mut currency_response, 1).amt =
         Some(serde_json::from_value(json!("-10")).expect("negative refund amount must construct"));
-    currency_response.record[1].cur = Some("901".to_string());
+    rsync_record_mut(&mut currency_response, 1).cur = Some("901".to_string());
     let mut currency_router_data = rsync_router_data();
     currency_router_data.request.refund_money = Some(money(1000, Currency::USD));
     let currency_result = transform_rsync_response(currency_response, currency_router_data);
@@ -873,9 +890,9 @@ fn rsync_missing_or_unusable_matched_refund_money_cannot_be_verified() {
     for missing_currency in [false, true] {
         let mut response = partial_refund_response();
         if missing_currency {
-            response.record[1].cur = None;
+            rsync_record_mut(&mut response, 1).cur = None;
         } else {
-            response.record[1].amt = None;
+            rsync_record_mut(&mut response, 1).amt = None;
         }
         let mut router_data = rsync_router_data();
         router_data.request.refund_money = Some(money(250, Currency::USD));
@@ -886,7 +903,7 @@ fn rsync_missing_or_unusable_matched_refund_money_cannot_be_verified() {
     }
 
     let mut response = partial_refund_response();
-    response.record[1].cur = Some("unsupported-currency".to_string());
+    rsync_record_mut(&mut response, 1).cur = Some("unsupported-currency".to_string());
     let mut router_data = rsync_router_data();
     router_data.request.refund_money = Some(money(250, Currency::USD));
     assert_rsync_money_requires_manual_review(
@@ -896,7 +913,7 @@ fn rsync_missing_or_unusable_matched_refund_money_cannot_be_verified() {
 
     for invalid_amount in ["not-a-number", "", "-92233720368547758.08"] {
         let mut response = partial_refund_response();
-        response.record[1].amt = Some(
+        rsync_record_mut(&mut response, 1).amt = Some(
             serde_json::from_value(json!(invalid_amount))
                 .expect("raw StringMajorUnit must preserve the wire value"),
         );
@@ -914,12 +931,12 @@ fn rsync_unrelated_refund_money_cannot_make_target_validation_succeed() {
     let mut response = partial_refund_response();
     // Other records match the requested amount, but are not selected. The
     // exact target instead carries 3 TWD and cannot pass a 10 TWD comparison.
-    response.record[1].amt =
+    rsync_record_mut(&mut response, 1).amt =
         Some(serde_json::from_value(json!("-3")).expect("target refund amount must construct"));
-    response.record[1].cur = Some("901".to_string());
-    response.record[0].amt =
+    rsync_record_mut(&mut response, 1).cur = Some("901".to_string());
+    rsync_record_mut(&mut response, 0).amt =
         Some(serde_json::from_value(json!("-10")).expect("unrelated refund amount must construct"));
-    response.record[0].cur = Some("901".to_string());
+    rsync_record_mut(&mut response, 0).cur = Some("901".to_string());
     let mut router_data = rsync_router_data();
     router_data.request.refund_money = Some(money(1000, Currency::TWD));
 
@@ -1223,7 +1240,8 @@ fn rsync_status_mapping_is_pending_safe_for_unknown_and_query_errors() {
 #[test]
 fn rsync_unsuccessful_target_ignores_unrelated_successful_and_system_records() {
     let mut response = partial_refund_response();
-    response.record[1].order_status = Some(AsiapayOrderStatus::RequestPartialRefund);
+    rsync_record_mut(&mut response, 1).order_status =
+        Some(AsiapayOrderStatus::RequestPartialRefund);
 
     let result = transform_rsync_response(response, rsync_router_data());
     assert_eq!(result.resource_common_data.status, RefundStatus::Pending);
@@ -1237,7 +1255,7 @@ fn rsync_unsuccessful_target_ignores_unrelated_successful_and_system_records() {
 #[test]
 fn rsync_unrelated_rejected_refund_does_not_fail_successful_target() {
     let mut response = partial_refund_response();
-    response.record[0].order_status = Some(AsiapayOrderStatus::Rejected);
+    rsync_record_mut(&mut response, 0).order_status = Some(AsiapayOrderStatus::Rejected);
 
     let result = transform_rsync_response(response, rsync_router_data());
     assert_eq!(result.resource_common_data.status, RefundStatus::Success);
@@ -1257,7 +1275,7 @@ fn rsync_case_mismatch_missing_refund_ref_and_no_match_are_nonterminal_errors() 
     ] {
         let mut response = partial_refund_response();
         if omit_target_ref {
-            response.record[1].refund_ref = None;
+            rsync_record_mut(&mut response, 1).refund_ref = None;
         }
         let mut router_data = rsync_router_data();
         router_data
@@ -1284,7 +1302,11 @@ fn rsync_case_mismatch_missing_refund_ref_and_no_match_are_nonterminal_errors() 
 #[test]
 fn rsync_duplicate_exact_refund_refs_are_ambiguous_and_nonterminal() {
     let mut response = partial_refund_response();
-    let mut duplicate = response.record[1].clone();
+    let mut duplicate = response
+        .record
+        .get(1)
+        .cloned()
+        .expect("target refund record should exist");
     duplicate.pay_ref = Some("PAY-REFUND-DUPLICATE".to_string());
     response.record.push(duplicate);
 
@@ -1308,9 +1330,9 @@ fn rsync_duplicate_exact_refund_refs_are_ambiguous_and_nonterminal() {
 #[test]
 fn rsync_matched_rejected_target_is_terminal_with_original_payment_error_identity() {
     let mut response = partial_refund_response();
-    response.record[1].order_status = Some(AsiapayOrderStatus::Rejected);
-    response.record[1].prc = Some("-8".to_string());
-    response.record[1].src = Some("12".to_string());
+    rsync_record_mut(&mut response, 1).order_status = Some(AsiapayOrderStatus::Rejected);
+    rsync_record_mut(&mut response, 1).prc = Some("-8".to_string());
+    rsync_record_mut(&mut response, 1).src = Some("12".to_string());
 
     let result = transform_rsync_response(response, rsync_router_data());
     assert_eq!(result.resource_common_data.status, RefundStatus::Failure);
