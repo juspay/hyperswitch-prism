@@ -10,7 +10,7 @@ use hyperswitch_payments_client::ConnectorClient;
 use std::collections::HashMap;
 
 #[allow(dead_code)]
-pub const SUPPORTED_FLOWS: &[&str] = &["get", "parse_event", "refund", "refund_get"];
+pub const SUPPORTED_FLOWS: &[&str] = &["get", "parse_event", "refund"];
 
 #[allow(dead_code)]
 fn build_client() -> ConnectorClient {
@@ -96,15 +96,6 @@ pub fn build_refund_request(connector_transaction_id: &str) -> PaymentServiceRef
     }
 }
 
-pub fn build_refund_get_request() -> RefundServiceGetRequest {
-    RefundServiceGetRequest {
-        merchant_refund_id: Some("probe_refund_001".to_string()), // Identification.
-        connector_transaction_id: "probe_connector_txn_001".to_string(),
-        refund_id: "probe_refund_id_001".to_string(), // Deprecated.
-        ..Default::default()
-    }
-}
-
 #[allow(dead_code)]
 pub fn build_verify_redirect_request() -> PaymentServiceVerifyRedirectResponseRequest {
     PaymentServiceVerifyRedirectResponseRequest {
@@ -154,18 +145,6 @@ pub async fn process_refund(
     Ok(format!("status: {:?}", response.status()))
 }
 
-// Flow: RefundService.Get
-#[allow(dead_code)]
-pub async fn process_refund_get(
-    client: &ConnectorClient,
-    _merchant_transaction_id: &str,
-) -> Result<String, Box<dyn std::error::Error>> {
-    let response = client
-        .refund_get(build_refund_get_request(), &HashMap::new(), None)
-        .await?;
-    Ok(format!("status: {:?}", response.status()))
-}
-
 #[allow(dead_code)]
 #[tokio::main]
 async fn main() {
@@ -177,9 +156,11 @@ async fn main() {
         "process_get" => process_get(&client, "txn_001").await,
         "process_parse_event" => process_parse_event(&client, "txn_001").await,
         "process_refund" => process_refund(&client, "txn_001").await,
-        "process_refund_get" => process_refund_get(&client, "txn_001").await,
         _ => {
-            eprintln!("Unknown flow: {}. Available: process_get, process_parse_event, process_refund, process_refund_get", flow);
+            eprintln!(
+                "Unknown flow: {}. Available: process_get, process_parse_event, process_refund",
+                flow
+            );
             return;
         }
     };

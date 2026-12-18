@@ -131,7 +131,6 @@ let config = ConnectorConfig {
 | [EventService.HandleEvent](#eventservicehandleevent) | Events | `EventServiceHandleRequest` |
 | [EventService.ParseEvent](#eventserviceparseevent) | Events | `EventServiceParseRequest` |
 | [PaymentService.Refund](#paymentservicerefund) | Payments | `PaymentServiceRefundRequest` |
-| [RefundService.Get](#refundserviceget) | Refunds | `RefundServiceGetRequest` |
 | [PaymentService.VerifyRedirectResponse](#paymentserviceverifyredirectresponse) | Payments | `PaymentServiceVerifyRedirectResponseRequest` |
 
 ### Payments
@@ -145,7 +144,7 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/asiapay/asiapay.py) · [TypeScript](../../examples/asiapay/asiapay.ts#L94) · [Kotlin](../../examples/asiapay/asiapay.kt#L70) · [Rust](../../examples/asiapay/asiapay.rs)
+**Examples:** [Python](../../examples/asiapay/asiapay.py) · [TypeScript](../../examples/asiapay/asiapay.ts#L86) · [Kotlin](../../examples/asiapay/asiapay.kt#L69) · [Rust](../../examples/asiapay/asiapay.rs)
 
 #### PaymentService.Refund
 
@@ -156,7 +155,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/asiapay/asiapay.py) · [TypeScript](../../examples/asiapay/asiapay.ts#L121) · [Kotlin](../../examples/asiapay/asiapay.kt#L109) · [Rust](../../examples/asiapay/asiapay.rs)
+**Examples:** [Python](../../examples/asiapay/asiapay.py) · [TypeScript](../../examples/asiapay/asiapay.ts#L113) · [Kotlin](../../examples/asiapay/asiapay.kt#L108) · [Rust](../../examples/asiapay/asiapay.rs)
 
 #### PaymentService.VerifyRedirectResponse
 
@@ -167,17 +166,4 @@ Verify and process redirect responses from 3D Secure or other external flows. Va
 | **Request** | `PaymentServiceVerifyRedirectResponseRequest` |
 | **Response** | `PaymentServiceVerifyRedirectResponseResponse` |
 
-**Examples:** [Python](../../examples/asiapay/asiapay.py) · [TypeScript](../../examples/asiapay/asiapay.ts#L139) · [Kotlin](../../examples/asiapay/asiapay.kt#L131) · [Rust](../../examples/asiapay/asiapay.rs)
-
-### Refunds
-
-#### RefundService.Get
-
-Retrieve refund status from the payment processor. Tracks refund progress through processor settlement for accurate customer communication.
-
-| | Message |
-|---|---------|
-| **Request** | `RefundServiceGetRequest` |
-| **Response** | `RefundResponse` |
-
-**Examples:** [Python](../../examples/asiapay/asiapay.py) · [TypeScript](../../examples/asiapay/asiapay.ts#L130) · [Kotlin](../../examples/asiapay/asiapay.kt#L119) · [Rust](../../examples/asiapay/asiapay.rs)
+**Examples:** [Python](../../examples/asiapay/asiapay.py) · [TypeScript](../../examples/asiapay/asiapay.ts#L122) · [Kotlin](../../examples/asiapay/asiapay.kt#L118) · [Rust](../../examples/asiapay/asiapay.rs)

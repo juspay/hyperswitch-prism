@@ -655,27 +655,14 @@
             "content-type": "application/x-www-form-urlencoded",
             "via": "HyperSwitch"
           },
-          "body": "merchantId=probe_key&loginId=probe_key&password=probe_key&actionType=RequestRefund&payRef=probe_connector_txn_001&amount=10.00"
+          "body": "merchantId=probe_key&loginId=probe_key&password=probe_key&actionType=OnlineReversal&payRef=probe_connector_txn_001&refundRef=probe_refund_001&amount=10.00"
         }
       }
     },
     "refund_get": {
       "default": {
-        "status": "supported",
-        "proto_request": {
-          "merchant_refund_id": "probe_refund_001",
-          "connector_transaction_id": "probe_connector_txn_001",
-          "refund_id": "probe_refund_id_001"
-        },
-        "sample": {
-          "url": "https://test.paydollar.com/b2cDemo/eng/merchant/api/orderApi.jsp",
-          "method": "Post",
-          "headers": {
-            "content-type": "application/x-www-form-urlencoded",
-            "via": "HyperSwitch"
-          },
-          "body": "merchantId=probe_key&loginId=probe_key&password=probe_key&actionType=Query&payRef=probe_refund_id_001"
-        }
+        "status": "error",
+        "error": "Stuck on field: connector_order_id. asiapay RSync — Missing required field: connector_order_id. asiapay RSync (Query by orderRef) requires the original Authorize merchant_transaction_id/orderRef on connector_order_id. Neither merchant_refund_id nor connector_transaction_id (payment payRef) can replace it."
       }
     },
     "reverse": {

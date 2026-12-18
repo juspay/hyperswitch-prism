@@ -12,7 +12,6 @@ import types.Events.*
 import types.PaymentMethods.*
 import payments.PaymentClient
 import payments.EventClient
-import payments.RefundClient
 import payments.Currency
 import payments.HttpMethod
 import payments.ConnectorConfig
@@ -22,7 +21,7 @@ import payments.ConnectorSpecificConfig
 import types.Payment.AsiapayConfig
 import payments.SecretString
 
-val SUPPORTED_FLOWS = listOf<String>("get", "parse_event", "refund", "refund_get")
+val SUPPORTED_FLOWS = listOf<String>("get", "parse_event", "refund")
 
 val _defaultConfig: ConnectorConfig = ConnectorConfig.newBuilder()
     .setOptions(SdkOptions.newBuilder().setEnvironment(Environment.SANDBOX).build())
@@ -115,18 +114,6 @@ fun refund(txnId: String, config: ConnectorConfig = _defaultConfig) {
     println("Done: ${response.status.name}")
 }
 
-// Flow: RefundService.Get
-fun refundGet(txnId: String, config: ConnectorConfig = _defaultConfig) {
-    val client = RefundClient(config)
-    val request = RefundServiceGetRequest.newBuilder().apply {
-        merchantRefundId = "probe_refund_001"  // Identification.
-        connectorTransactionId = "probe_connector_txn_001"
-        refundId = "probe_refund_id_001"  // Deprecated.
-    }.build()
-    val response = client.refund_get(request)
-    println("Status: ${response.status.name}")
-}
-
 // Flow: PaymentService.VerifyRedirectResponse
 fun verifyRedirect(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val client = PaymentClient(config)
@@ -146,8 +133,7 @@ fun main(args: Array<String>) {
         "handleEvent" -> handleEvent(txnId)
         "parseEvent" -> parseEvent(txnId)
         "refund" -> refund(txnId)
-        "refundGet" -> refundGet(txnId)
         "verifyRedirect" -> verifyRedirect(txnId)
-        else -> System.err.println("Unknown flow: $flow. Available: get, handleEvent, parseEvent, refund, refundGet, verifyRedirect")
+        else -> System.err.println("Unknown flow: $flow. Available: get, handleEvent, parseEvent, refund, verifyRedirect")
     }
 }

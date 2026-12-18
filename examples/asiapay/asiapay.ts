@@ -5,9 +5,9 @@
 // Asiapay — all integration scenarios and flows in one file.
 // Run a scenario:  npx tsx asiapay.ts checkout_autocapture
 
-import { PaymentClient, EventClient, RefundClient, types } from 'hyperswitch-prism';
+import { PaymentClient, EventClient, types } from 'hyperswitch-prism';
 const { Environment, Currency, HttpMethod } = types;
-export const SUPPORTED_FLOWS = ["get", "parse_event", "refund", "refund_get"];
+export const SUPPORTED_FLOWS = ["get", "parse_event", "refund"];
 
 const _defaultConfig: types.IConnectorConfig = {
     options: {
@@ -75,14 +75,6 @@ function _buildRefundRequest(connectorTransactionId: string): types.IPaymentServ
     };
 }
 
-function _buildRefundGetRequest(): types.IRefundServiceGetRequest {
-    return {
-        "merchantRefundId": "probe_refund_001",  // Identification.
-        "connectorTransactionId": "probe_connector_txn_001",
-        "refundId": "probe_refund_id_001"  // Deprecated.
-    };
-}
-
 function _buildVerifyRedirectRequest(): types.IPaymentServiceVerifyRedirectResponseRequest {
     return {
     };
@@ -126,15 +118,6 @@ async function refund(merchantTransactionId: string, config: types.IConnectorCon
     return refundResponse;
 }
 
-// Flow: RefundService.Get
-async function refundGet(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
-    const refundClient = new RefundClient(config);
-
-    const refundResponse = await refundClient.refundGet(_buildRefundGetRequest());
-
-    return refundResponse;
-}
-
 // Flow: PaymentService.VerifyRedirectResponse
 async function verifyRedirect(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
@@ -147,7 +130,7 @@ async function verifyRedirect(merchantTransactionId: string, config: types.IConn
 
 // Export all process* functions for the smoke test
 export {
-    get, handleEvent, parseEvent, refund, refundGet, verifyRedirect, _buildGetRequest, _buildHandleEventRequest, _buildParseEventRequest, _buildRefundRequest, _buildRefundGetRequest, _buildVerifyRedirectRequest
+    get, handleEvent, parseEvent, refund, verifyRedirect, _buildGetRequest, _buildHandleEventRequest, _buildParseEventRequest, _buildRefundRequest, _buildVerifyRedirectRequest
 };
 
 // CLI runner
