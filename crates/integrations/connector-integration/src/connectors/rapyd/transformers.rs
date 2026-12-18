@@ -43,6 +43,8 @@ use crate::utils;
 
 use super::RapydRouterData;
 
+const RAPYD_SUCCESS: &str = "SUCCESS";
+
 /// Rapyd digital-wallet `payment_type` values.
 const WALLET_TYPE_GOOGLE_PAY: &str = "google_pay";
 const WALLET_TYPE_APPLE_PAY: &str = "apple_pay";
@@ -475,7 +477,38 @@ impl TryFrom<ResponseRouterData<RapydPSyncResponse, Self>>
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(item: ResponseRouterData<RapydPSyncResponse, Self>) -> Result<Self, Self::Error> {
-        let RapydPSyncResponse(response) = item.response;
+        let by_reference = matches!(
+            item.router_data.request.connector_transaction_id,
+            ResponseId::NoResponseId
+        );
+        let response = match item.response {
+            RapydPSyncResponse::Single(response) if !by_reference || response.data.is_none() => {
+                *response
+            }
+            RapydPSyncResponse::List { status, .. } if !status.is_success() => {
+                RapydPaymentsResponse { status, data: None }
+            }
+            RapydPSyncResponse::List { status, data } if by_reference && data.len() == 1 => {
+                let reference = &item
+                    .router_data
+                    .resource_common_data
+                    .connector_request_reference_id;
+                let Some(payment) = data.into_iter().next().filter(|payment| {
+                    !payment.id.trim().is_empty()
+                        && payment
+                            .merchant_reference_id
+                            .as_deref()
+                            .is_some_and(|id| id.eq_ignore_ascii_case(reference))
+                }) else {
+                    return Ok(unresolved_sync(item.router_data, item.http_code));
+                };
+                RapydPaymentsResponse {
+                    status,
+                    data: Some(payment),
+                }
+            }
+            _ => return Ok(unresolved_sync(item.router_data, item.http_code)),
+        };
         let is_zero_setup = item.router_data.request.money.amount() == MinorUnit::zero()
             && item.router_data.request.is_mandate_payment()
             && response
@@ -495,6 +528,33 @@ impl TryFrom<ResponseRouterData<RapydPSyncResponse, Self>>
             mapped.resource_common_data.status = common_enums::AttemptStatus::Charged;
         }
         Ok(mapped)
+    }
+}
+
+// An inconclusive lookup must not replace the caller's previous payment status.
+fn unresolved_sync(
+    data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+    http_code: u16,
+) -> RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData> {
+    RouterDataV2 {
+        resource_common_data: PaymentFlowData {
+            status: common_enums::AttemptStatus::Unknown,
+            ..data.resource_common_data
+        },
+        response: Ok(PaymentsResponseData::TransactionResponse {
+            resource_id: ResponseId::NoResponseId,
+            redirection_data: None,
+            mandate_reference: None,
+            connector_metadata: None,
+            network_txn_id: None,
+            network_txn_link_id: None,
+            connector_response_reference_id: None,
+            incremental_authorization_allowed: None,
+            status_code: http_code,
+            splits: None,
+            payment_account_reference: None,
+        }),
+        ..data
     }
 }
 
@@ -1891,8 +1951,14 @@ pub struct RapydErrorResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct RapydPSyncResponse(pub RapydPaymentsResponse);
+#[serde(untagged)]
+pub enum RapydPSyncResponse {
+    Single(Box<RapydPaymentsResponse>),
+    List {
+        status: Status,
+        data: Vec<ResponseData>,
+    },
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Status {
@@ -1904,6 +1970,10 @@ pub struct Status {
 }
 
 impl Status {
+    fn is_success(&self) -> bool {
+        self.status.as_deref() == Some(RAPYD_SUCCESS) && self.error_code.is_empty()
+    }
+
     /// Build the error response for a rejected request. Rapyd reports the
     /// machine code in `error_code`, the outcome in `status` and the
     /// human-readable text in `message`, matching the connector-level handler.
@@ -2835,9 +2905,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     fn try_from(
         item: ResponseRouterData<RapydSetupMandateResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        if item.response.status.status.as_deref() != Some("SUCCESS")
-            || !item.response.status.error_code.is_empty()
-        {
+        if !item.response.status.is_success() {
             return Ok(Self {
                 response: Err(item.response.status.to_error_response(item.http_code)),
                 ..item.router_data

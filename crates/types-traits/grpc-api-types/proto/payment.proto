@@ -3000,6 +3000,9 @@ message PaymentServiceGetRequest {
   // Indicates if partial authorization is enabled. When true, a connector-reported
   // amount lower than the requested amount is not treated as an integrity failure.
   optional bool enable_partial_authorization = 21;
+
+  // Connector details from authorization, used to scope a payment lookup.
+  optional AdditionalConnectorDetails additional_connector_details = 22;
 }
 
 // Settlement phase reported by the connector on PaymentServiceGetResponse.

@@ -653,6 +653,7 @@ pub struct IntegritySpecifications {
 #[derive(Debug, Clone)]
 pub struct PaymentsSyncData {
     pub connector_transaction_id: ResponseId,
+    pub additional_connector_details: Option<AdditionalConnectorDetails>,
     /// Card funding type, preserved from the sync request for connectors that distinguish
     /// credit and debit transactions during recovery.
     pub card_type: Option<common_enums::CardType>,
@@ -684,6 +685,7 @@ impl Default for PaymentsSyncData {
     fn default() -> Self {
         Self {
             connector_transaction_id: Default::default(),
+            additional_connector_details: None,
             card_type: Default::default(),
             encoded_data: Default::default(),
             capture_method: Default::default(),
