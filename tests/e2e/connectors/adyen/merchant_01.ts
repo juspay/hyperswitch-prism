@@ -42,7 +42,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       card_holder_name: "Test Customer",
       card_cvc: "737",
     },
-    frameSelectors: ["iframe:visible"],
+    frameSelectors: ["iframe:visible", "iframe:visible"],
     fields: [{ selector: 'input[type="password"]', value: "password" }],
     submitSelector: "#buttonSubmit",
   },
