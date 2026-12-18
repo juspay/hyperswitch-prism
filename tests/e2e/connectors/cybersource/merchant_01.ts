@@ -6,6 +6,11 @@ import type { ScenarioId } from "../../scenarios/catalog.js";
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
+  // Sandbox Visa from https://developer.cybersource.com/hello-world/testing-guide.html
+  card: {
+    card_number: "4622943127013705",
+    card_cvc: "838",
+  },
   exclude: {
     "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
       reason:
