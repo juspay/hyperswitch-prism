@@ -115,17 +115,197 @@ let config = ConnectorConfig {
 </tr>
 </table>
 
+## Integration Scenarios
+
+Complete, runnable examples for common integration patterns. Each example shows the full flow with status handling. Copy-paste into your app and replace placeholder values.
+
+### One-step Payment (Authorize + Capture)
+
+Simple payment that authorizes and captures in one call. Use for immediate charges.
+
+**Response status handling:**
+
+| Status | Recommended action |
+|--------|-------------------|
+| `AUTHORIZED` | Payment authorized and captured — funds will be settled automatically |
+| `PENDING` | Payment processing — await webhook for final status before fulfilling |
+| `FAILED` | Payment declined — surface error to customer, do not retry without new details |
+
+**Examples:** [Python](../../examples/pingpong/pingpong.py#L121) · [JavaScript](../../examples/pingpong/pingpong.js) · [Kotlin](../../examples/pingpong/pingpong.kt#L110) · [Rust](../../examples/pingpong/pingpong.rs#L178)
+
+### Card Payment (Authorize + Capture)
+
+Two-step card payment. First authorize, then capture. Use when you need to verify funds before finalizing.
+
+**Response status handling:**
+
+| Status | Recommended action |
+|--------|-------------------|
+| `AUTHORIZED` | Funds reserved — proceed to Capture to settle |
+| `PENDING` | Awaiting async confirmation — wait for webhook before capturing |
+| `FAILED` | Payment declined — surface error to customer, do not retry without new details |
+
+**Examples:** [Python](../../examples/pingpong/pingpong.py#L140) · [JavaScript](../../examples/pingpong/pingpong.js) · [Kotlin](../../examples/pingpong/pingpong.kt#L126) · [Rust](../../examples/pingpong/pingpong.rs#L194)
+
+### Refund
+
+Return funds to the customer for a completed payment.
+
+**Examples:** [Python](../../examples/pingpong/pingpong.py#L165) · [JavaScript](../../examples/pingpong/pingpong.js) · [Kotlin](../../examples/pingpong/pingpong.kt#L148) · [Rust](../../examples/pingpong/pingpong.rs#L217)
+
+### Get Payment Status
+
+Retrieve current payment status from the connector.
+
+**Examples:** [Python](../../examples/pingpong/pingpong.py#L190) · [JavaScript](../../examples/pingpong/pingpong.js) · [Kotlin](../../examples/pingpong/pingpong.kt#L170) · [Rust](../../examples/pingpong/pingpong.rs#L240)
+
 ## API Reference
 
 | Flow (Service.RPC) | Category | gRPC Request Message |
 |--------------------|----------|----------------------|
+| [PaymentService.Authorize](#paymentserviceauthorize) | Payments | `PaymentServiceAuthorizeRequest` |
 | [PaymentService.Capture](#paymentservicecapture) | Payments | `PaymentServiceCaptureRequest` |
 | [PaymentService.Get](#paymentserviceget) | Payments | `PaymentServiceGetRequest` |
 | [EventService.HandleEvent](#eventservicehandleevent) | Events | `EventServiceHandleRequest` |
 | [EventService.ParseEvent](#eventserviceparseevent) | Events | `EventServiceParseRequest` |
+| [PaymentService.ProxyAuthorize](#paymentserviceproxyauthorize) | Payments | `PaymentServiceProxyAuthorizeRequest` |
 | [PaymentService.Refund](#paymentservicerefund) | Payments | `PaymentServiceRefundRequest` |
+| [PaymentService.VerifyRedirectResponse](#paymentserviceverifyredirectresponse) | Payments | `PaymentServiceVerifyRedirectResponseRequest` |
 
 ### Payments
+
+#### PaymentService.Authorize
+
+Authorize a payment amount on a payment method. This reserves funds without capturing them, essential for verifying availability before finalizing.
+
+| | Message |
+|---|---------|
+| **Request** | `PaymentServiceAuthorizeRequest` |
+| **Response** | `PaymentServiceAuthorizeResponse` |
+
+**Supported payment method types:**
+
+| Payment Method | Supported |
+|----------------|:---------:|
+| Card | ✓ |
+| Bancontact | x |
+| Apple Pay | x |
+| Apple Pay Dec | x |
+| Apple Pay SDK | x |
+| Google Pay | x |
+| Google Pay Dec | x |
+| Google Pay SDK | x |
+| PayPal SDK | x |
+| Amazon Pay | x |
+| Cash App | x |
+| PayPal | x |
+| WeChat Pay | ✓ |
+| Alipay | ✓ |
+| Revolut Pay | x |
+| MiFinity | x |
+| Bluecode | x |
+| Paze | ⚠ |
+| Samsung Pay | x |
+| MB Way | x |
+| Satispay | x |
+| Wero | x |
+| GoPay | x |
+| GCash | x |
+| Momo | x |
+| Dana | x |
+| Kakao Pay | ✓ |
+| Touch 'n Go | x |
+| Twint | x |
+| Vipps | x |
+| Swish | x |
+| Affirm | x |
+| Afterpay | x |
+| Klarna | x |
+| UPI Collect | x |
+| UPI Intent | x |
+| UPI QR | x |
+| Thailand | x |
+| Czech | x |
+| Finland | x |
+| FPX | x |
+| Poland | x |
+| Slovakia | x |
+| UK | x |
+| PIS | ⚠ |
+| Generic | x |
+| WebPay | x |
+| Local | x |
+| iDEAL | x |
+| Sofort | x |
+| Trustly | x |
+| Giropay | x |
+| EPS | x |
+| Przelewy24 | x |
+| PSE | x |
+| BLIK | x |
+| Interac | x |
+| Bizum | x |
+| EFT | x |
+| DuitNow | ⚠ |
+| ACH | x |
+| SEPA | x |
+| BACS | x |
+| Multibanco | x |
+| Instant | x |
+| Instant FI | x |
+| Instant PL | x |
+| Pix | x |
+| Permata | x |
+| BCA | x |
+| BNI VA | x |
+| BRI VA | x |
+| CIMB VA | x |
+| Danamon VA | x |
+| Mandiri VA | x |
+| Local | x |
+| Indonesian | x |
+| ACH | x |
+| SEPA | x |
+| BACS | x |
+| BECS | x |
+| SEPA Guaranteed | x |
+| Crypto | ⚠ |
+| Reward | x |
+| Givex | ⚠ |
+| PaySafeCard | x |
+| E-Voucher | x |
+| Boleto | x |
+| Efecty | x |
+| Pago Efectivo | x |
+| Red Compra | x |
+| Red Pagos | x |
+| Alfamart | x |
+| Indomaret | x |
+| Oxxo | x |
+| 7-Eleven | x |
+| Lawson | x |
+| Mini Stop | x |
+| Family Mart | x |
+| Seicomart | x |
+| Pay Easy | x |
+
+**Payment method objects** — use these in the `payment_method` field of the Authorize request.
+
+##### Card (Raw PAN)
+
+```python
+"payment_method": {
+  "card": {
+    "card_number": "4111111111111111",
+    "card_exp_month": "03",
+    "card_exp_year": "2030",
+    "card_cvc": "737",
+    "card_holder_name": "John Doe"
+  }
+}
+```
+
+**Examples:** [Python](../../examples/pingpong/pingpong.py) · [TypeScript](../../examples/pingpong/pingpong.ts#L241) · [Kotlin](../../examples/pingpong/pingpong.kt#L188) · [Rust](../../examples/pingpong/pingpong.rs)
 
 #### PaymentService.Capture
 
@@ -136,7 +316,7 @@ Finalize an authorized payment by transferring funds. Captures the authorized am
 | **Request** | `PaymentServiceCaptureRequest` |
 | **Response** | `PaymentServiceCaptureResponse` |
 
-**Examples:** [Python](../../examples/pingpong/pingpong.py) · [TypeScript](../../examples/pingpong/pingpong.ts#L92) · [Kotlin](../../examples/pingpong/pingpong.kt#L80) · [Rust](../../examples/pingpong/pingpong.rs)
+**Examples:** [Python](../../examples/pingpong/pingpong.py) · [TypeScript](../../examples/pingpong/pingpong.ts#L250) · [Kotlin](../../examples/pingpong/pingpong.kt#L200) · [Rust](../../examples/pingpong/pingpong.rs)
 
 #### PaymentService.Get
 
@@ -147,7 +327,18 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/pingpong/pingpong.py) · [TypeScript](../../examples/pingpong/pingpong.ts#L101) · [Kotlin](../../examples/pingpong/pingpong.kt#L90) · [Rust](../../examples/pingpong/pingpong.rs)
+**Examples:** [Python](../../examples/pingpong/pingpong.py) · [TypeScript](../../examples/pingpong/pingpong.ts#L259) · [Kotlin](../../examples/pingpong/pingpong.kt#L210) · [Rust](../../examples/pingpong/pingpong.rs)
+
+#### PaymentService.ProxyAuthorize
+
+Authorize using vault-aliased card data. Proxy substitutes before connector.
+
+| | Message |
+|---|---------|
+| **Request** | `PaymentServiceProxyAuthorizeRequest` |
+| **Response** | `PaymentServiceAuthorizeResponse` |
+
+**Examples:** [Python](../../examples/pingpong/pingpong.py) · [TypeScript](../../examples/pingpong/pingpong.ts#L286) · [Kotlin](../../examples/pingpong/pingpong.kt#L249) · [Rust](../../examples/pingpong/pingpong.rs)
 
 #### PaymentService.Refund
 
@@ -158,4 +349,15 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/pingpong/pingpong.py) · [TypeScript](../../examples/pingpong/pingpong.ts#L128) · [Kotlin](../../examples/pingpong/pingpong.kt#L129) · [Rust](../../examples/pingpong/pingpong.rs)
+**Examples:** [Python](../../examples/pingpong/pingpong.py) · [TypeScript](../../examples/pingpong/pingpong.ts#L295) · [Kotlin](../../examples/pingpong/pingpong.kt#L278) · [Rust](../../examples/pingpong/pingpong.rs)
+
+#### PaymentService.VerifyRedirectResponse
+
+Verify and process redirect responses from 3D Secure or other external flows. Validates authentication results and updates payment state accordingly.
+
+| | Message |
+|---|---------|
+| **Request** | `PaymentServiceVerifyRedirectResponseRequest` |
+| **Response** | `PaymentServiceVerifyRedirectResponseResponse` |
+
+**Examples:** [Python](../../examples/pingpong/pingpong.py) · [TypeScript](../../examples/pingpong/pingpong.ts#L304) · [Kotlin](../../examples/pingpong/pingpong.kt#L288) · [Rust](../../examples/pingpong/pingpong.rs)

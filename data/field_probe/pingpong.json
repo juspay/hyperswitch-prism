@@ -29,8 +29,32 @@
         "error": "payment method Voucher(Alfamart(AlfamartVoucherData)) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
       },
       "AliPayRedirect": {
-        "status": "error",
-        "error": "Stuck on field: order_details — Missing required field: order_details"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "ali_pay_redirect": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/unifiedPay",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\",\\\"merchantTransactionId\\\":\\\"probe_txn_001\\\",\\\"requestId\\\":\\\"IRRELEVANT_ATTEMPT_ID\\\",\\\"captureDelayHours\\\":0,\\\"paymentMethod\\\":{\\\"type\\\":\\\"Alipay\\\"},\\\"device\\\":{\\\"orderTerminal\\\":\\\"02\\\"},\\\"billingAddress\\\":{},\\\"payResultUrl\\\":\\\"https://example.com/return\\\"}\",\"sign\":\"0B51699D6791457013FC78B0E6A1ADA7F2BF9584D75066B3EB7EE0ADBC20037B\"}"
+        }
       },
       "AmazonPayRedirect": {
         "status": "not_supported",
@@ -97,8 +121,38 @@
         "error": "payment method BankTransfer(BriVaBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
       },
       "Card": {
-        "status": "error",
-        "error": "Stuck on field: order_details — Missing required field: order_details"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/unifiedPay",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\",\\\"merchantTransactionId\\\":\\\"probe_txn_001\\\",\\\"requestId\\\":\\\"IRRELEVANT_ATTEMPT_ID\\\",\\\"captureDelayHours\\\":0,\\\"paymentMethod\\\":{\\\"type\\\":\\\"scheme\\\",\\\"cardInfo\\\":{\\\"number\\\":\\\"4111111111111111\\\",\\\"holderFirstName\\\":\\\"John\\\",\\\"holderLastName\\\":\\\"Doe\\\",\\\"expireMonth\\\":\\\"03\\\",\\\"expireYear\\\":\\\"2030\\\",\\\"cvv\\\":\\\"737\\\"}},\\\"device\\\":{\\\"orderTerminal\\\":\\\"02\\\"},\\\"billingAddress\\\":{},\\\"payResultUrl\\\":\\\"https://example.com/return\\\"}\",\"sign\":\"C5E4890D21AB2FF99CC4D5D4604943133B82A70A7AB9608B198ED79523714E37\"}"
+        }
       },
       "CashappQr": {
         "status": "not_supported",
@@ -213,8 +267,32 @@
         "error": "payment method BankRedirect(Interac { country: None, email: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
       },
       "KakaoPay": {
-        "status": "error",
-        "error": "Stuck on field: order_details — Missing required field: order_details"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "kakao_pay_redirect": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/unifiedPay",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\",\\\"merchantTransactionId\\\":\\\"probe_txn_001\\\",\\\"requestId\\\":\\\"IRRELEVANT_ATTEMPT_ID\\\",\\\"captureDelayHours\\\":0,\\\"paymentMethod\\\":{\\\"type\\\":\\\"Kakaopay\\\"},\\\"device\\\":{\\\"orderTerminal\\\":\\\"02\\\"},\\\"billingAddress\\\":{},\\\"payResultUrl\\\":\\\"https://example.com/return\\\"}\",\"sign\":\"CE4A6445AE26C43A445B02743AF1ED25D8F17A7E2F3B403436AE0AB07CD9548A\"}"
+        }
       },
       "Klarna": {
         "status": "not_supported",
@@ -441,8 +519,32 @@
         "error": "wallet VippsRedirect is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
       },
       "WeChatPayQr": {
-        "status": "error",
-        "error": "Stuck on field: order_details — Missing required field: order_details"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "we_chat_pay_qr": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/unifiedPay",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\",\\\"merchantTransactionId\\\":\\\"probe_txn_001\\\",\\\"requestId\\\":\\\"IRRELEVANT_ATTEMPT_ID\\\",\\\"captureDelayHours\\\":0,\\\"paymentMethod\\\":{\\\"type\\\":\\\"WeChat Pay\\\"},\\\"device\\\":{\\\"orderTerminal\\\":\\\"02\\\"},\\\"billingAddress\\\":{},\\\"payResultUrl\\\":\\\"https://example.com/return\\\"}\",\"sign\":\"B7A1DB2CA8496A39FFCCBA25687C767C1C85A327A415C86B2F09C82ACCA9D7AA\"}"
+        }
       },
       "Webpay": {
         "status": "not_supported",
@@ -627,8 +729,37 @@
     },
     "proxy_authorize": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: order_details — Missing required field: order_details"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_proxy_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "card_proxy": {
+            "card_number": "4111111111111111",
+            "card_exp_month": "03",
+            "card_exp_year": "2030",
+            "card_cvc": "123",
+            "card_holder_name": "John Doe",
+            "card_network": "VISA"
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/unifiedPay",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\",\\\"merchantTransactionId\\\":\\\"probe_proxy_txn_001\\\",\\\"requestId\\\":\\\"IRRELEVANT_ATTEMPT_ID\\\",\\\"captureDelayHours\\\":0,\\\"paymentMethod\\\":{\\\"type\\\":\\\"scheme\\\",\\\"cardInfo\\\":{\\\"number\\\":\\\"{{$card_number}}\\\",\\\"holderFirstName\\\":\\\"John\\\",\\\"holderLastName\\\":\\\"Doe\\\",\\\"expireMonth\\\":\\\"03\\\",\\\"expireYear\\\":\\\"2030\\\",\\\"cvv\\\":\\\"{{$card_cvc}}\\\",\\\"paymentBrand\\\":\\\"visa\\\"}},\\\"device\\\":{\\\"orderTerminal\\\":\\\"02\\\"},\\\"billingAddress\\\":{},\\\"payResultUrl\\\":\\\"https://example.com/return\\\"}\",\"sign\":\"DCDEB80138B14735774DAD834C6254E948B14B7F5060475E5A7A26B35BDD1572\"}"
+        }
       }
     },
     "proxy_setup_recurring": {
@@ -737,7 +868,7 @@
     },
     "verify_redirect": {
       "default": {
-        "status": "not_implemented"
+        "status": "supported"
       }
     },
     "void": {
