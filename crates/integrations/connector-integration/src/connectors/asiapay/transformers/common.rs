@@ -205,14 +205,14 @@ pub(super) fn parse_echoed_amount(
     parse_echoed_money(amt, currency, http_code).map(|money| money.amount())
 }
 
-/// AsiaPay `actionType`: the operation a Merchant API (`orderApi.jsp`) call
-/// performs. serde renames match the wire values exactly.
+/// AsiaPay `actionType`: Query calls use `orderApi.jsp`, while OnlineReversal
+/// refunds use `orderApi.jsp`. serde renames match the wire values exactly.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum AsiapayActionType {
     #[serde(rename = "Query")]
     Query,
-    #[serde(rename = "RequestRefund")]
-    RequestRefund,
+    #[serde(rename = "OnlineReversal")]
+    OnlineReversal,
 }
 
 /// `errMsg` value AsiaPay attaches to a SUCCESSFUL Query response. Any other
@@ -323,15 +323,11 @@ impl From<AsiapayOrderStatus> for AttemptStatus {
     }
 }
 
-/// Refund-context mapping of AsiaPay's `orderStatus`. Reuses the shared
-/// `AsiapayOrderStatus` wire enum; per the tech spec, a RequestRefund response
-/// normally echoes `RequestRefund` / `RequestPartialRefund` — the refund is
-/// ACCEPTED and settles asynchronously (RSync observes the terminal state) —
-/// while a synchronously settled refund echoes `Refunded` / `PartialRefunded` /
-/// `Accepted_Adj` (a completed transaction partially refunded). A present
-/// nonzero `resultCode`, or a missing result code, cannot establish success
-/// from an apparently successful orderStatus. A present failure keeps
-/// non-terminal error handling except for an explicit Rejected status.
+/// Refund-context fallback mapping of AsiaPay's shared `orderStatus` when an
+/// OnlineReversal `resultCode` is missing or unrecognized. The Refund response
+/// transformer handles synchronous `0` / `-1` outcomes before calling this:
+/// an order-level status cannot override those results. Other outcomes retain
+/// the previous nonterminal behavior except for an explicit Rejected status.
 /// Exhaustive on purpose — no `_` arm — so a new `AsiapayOrderStatus` variant
 /// breaks compilation here rather than being silently misclassified.
 pub(super) fn map_refund_status(
@@ -343,19 +339,15 @@ pub(super) fn map_refund_status(
     }
 
     match status {
-        // Refund settled synchronously. Accepted_Adj denotes a completed
-        // transaction partially refunded, not a partial capture.
+        // Legacy order-level terminal states. The OnlineReversal caller handles
+        // resultCode=0 directly, so this arm is not its success authority.
         AsiapayOrderStatus::Refunded
         | AsiapayOrderStatus::PartialRefunded
         | AsiapayOrderStatus::AcceptedAdj => RefundStatus::Success,
-        // Preserve the existing reversal-style refund behavior, supported by a
-        // prior live observation of resultCode=0 + Voided. The official
-        // RequestRefund examples do not establish that case, and Reversal-Auth
-        // can arise from cancellation or failed payment. These terminal refund
-        // mappings remain connector-local assumptions needing provider evidence.
+        // Preserve the existing reversal-style order-status mappings for
+        // compatibility with the nonauthoritative fallback behavior.
         AsiapayOrderStatus::Voided | AsiapayOrderStatus::ReversalAuth => RefundStatus::Success,
-        // Refund accepted by the gateway, settling asynchronously — the normal
-        // success outcome of `actionType=RequestRefund`.
+        // An order status naming a refund request does not establish completion.
         AsiapayOrderStatus::RequestRefund | AsiapayOrderStatus::RequestPartialRefund => {
             RefundStatus::Pending
         }

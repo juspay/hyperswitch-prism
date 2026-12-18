@@ -1,16 +1,16 @@
 use super::*;
 
 // ============================================================================
-// RSYNC (Merchant API Query, `orderApi.jsp`, `actionType=Query` keyed by
-// `payRef`; application/x-www-form-urlencoded request, XML response)
+// RSYNC (Merchant API Query, `orderApi.jsp`, `actionType=Query` keyed by the
+// original merchant `orderRef`; application/x-www-form-urlencoded request,
+// XML response)
 // ============================================================================
 
-/// Merchant API Query request posted to `{base}/eng/merchant/api/orderApi.jsp`,
-/// keyed by `payRef` — AsiaPay's Query accepts orderRef XOR payRef, and for a
-/// refund sync payRef keys the precise payment the refund applies to. AsiaPay
-/// issues no distinct refund identifier: the Refund response stores the
-/// payment's payRef on `connector_refund_id`, so that carrier is the Query
-/// key here.
+/// Merchant API Query request posted to `{base}/eng/merchant/api/orderApi.jsp`.
+/// RSync queries the original merchant `orderRef` so AsiaPay returns every
+/// payment/refund record under that order. The exact refund is selected from
+/// the response by its lowercase `refundref`; `payRef` is deliberately absent
+/// from this request because it would narrow the Query to one payment record.
 #[derive(Debug, Serialize)]
 pub struct AsiapayRSyncRequest {
     #[serde(rename = "merchantId")]
@@ -21,8 +21,8 @@ pub struct AsiapayRSyncRequest {
     pub password: Secret<String>,
     #[serde(rename = "actionType")]
     pub action_type: AsiapayActionType,
-    #[serde(rename = "payRef")]
-    pub pay_ref: String,
+    #[serde(rename = "orderRef")]
+    pub order_ref: String,
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -44,28 +44,85 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let router_data = &item.router_data;
         let auth = AsiapayAuthType::try_from(&router_data.connector_config)?;
 
-        // payRef SOURCE RULE: the refund-sync Query is keyed ONLY by the
-        // refund's own carrier — `RefundSyncData::connector_refund_id`, which
-        // holds the payRef our Refund response published. Never re-derive or
-        // synthesize a lookup key and never fall back to a re-computed id —
-        // an empty carrier is a hard MissingRequiredField, not a silent
-        // `payRef=`.
-        let pay_ref = router_data.request.connector_refund_id.clone();
-        if pay_ref.trim().is_empty() {
-            return Err(error_stack::report!(
-                IntegrationError::MissingRequiredField {
-                    field_name: "connector_refund_id",
+        // Query by the original Authorize merchant_transaction_id/orderRef,
+        // carried directly on RefundSyncData. No refund or gateway payment ID
+        // is a valid substitute for this lookup key. Trim only for validation;
+        // the opaque merchant reference sent on the wire is unchanged.
+        let order_ref = router_data
+            .request
+            .connector_order_id
+            .clone()
+            .filter(|order_ref| !order_ref.trim().is_empty())
+            .ok_or_else(|| {
+                error_stack::report!(IntegrationError::MissingRequiredField {
+                    field_name: "connector_order_id",
                     context: IntegrationErrorContext {
                         additional_context: Some(
-                            "asiapay RSync (Query by payRef) requires the connector_refund_id \
-                             returned by the original Refund call (AsiaPay issues no distinct \
-                             refund id, so the refund carrier holds the payment's payRef), \
-                             which is empty for this refund sync request."
+                            "asiapay RSync (Query by orderRef) requires the original Authorize \
+                             merchant_transaction_id/orderRef on connector_order_id. Neither \
+                             merchant_refund_id nor connector_transaction_id (payment payRef) \
+                             can replace it."
                                 .to_string(),
                         ),
                         suggested_action: Some(
-                            "Pass the connector_refund_id surfaced by the asiapay Refund \
-                             response (the payment's payRef) into the refund sync request."
+                            "Pass the original Authorize merchant_transaction_id/orderRef as \
+                             connector_order_id on every asiapay RSync request."
+                                .to_string(),
+                        ),
+                        doc_url: None,
+                    },
+                })
+            })?;
+
+        // merchant_refund_id arrives here on connector_request_reference_id,
+        // not RefundFlowData.refund_id. It is the only authoritative correlation
+        // key for <refundref>. request.connector_refund_id may instead contain a
+        // resolved gateway refund payRef, so it is never the matching fallback.
+        let target_refund_ref = router_data
+            .resource_common_data
+            .connector_request_reference_id
+            .clone();
+        if target_refund_ref.trim().is_empty() {
+            return Err(error_stack::report!(
+                IntegrationError::MissingRequiredField {
+                    field_name: "connector_request_reference_id",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "asiapay RSync requires a nonblank original merchant_refund_id, \
+                             carried on connector_request_reference_id, to select the exact \
+                             <refundref> from all records returned for the order."
+                                .to_string(),
+                        ),
+                        suggested_action: Some(
+                            "Provide the original nonblank merchant_refund_id and reuse that same \
+                             value on every RSync call, including after a resolved sync returns a \
+                             refund-specific gateway payRef."
+                                .to_string(),
+                        ),
+                        doc_url: None,
+                    },
+                }
+            ));
+        }
+
+        // The original payment payRef is retained independently for response
+        // errors and integrity identity. Never replace it with the merchant
+        // orderRef, the target refundRef, or a refund record's own payRef.
+        let payment_pay_ref = router_data.request.connector_transaction_id.clone();
+        if payment_pay_ref.trim().is_empty() {
+            return Err(error_stack::report!(
+                IntegrationError::MissingRequiredField {
+                    field_name: "connector_transaction_id",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "asiapay RSync requires the original payment gateway payRef on \
+                             connector_transaction_id for payment identity in errors and the \
+                             RefundSyncIntegrityObject; it is blank for this refund sync request."
+                                .to_string(),
+                        ),
+                        suggested_action: Some(
+                            "Preserve and pass the original payment's connector_transaction_id \
+                             (AsiaPay payRef) on every RSync request."
                                 .to_string(),
                         ),
                         doc_url: None,
@@ -79,54 +136,44 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             login_id: auth.login_id,
             password: auth.password,
             action_type: AsiapayActionType::Query,
-            pay_ref,
+            order_ref,
         })
     }
 }
 
-/// RSync-context mapping of AsiaPay's shared `orderStatus`. The payment mapper
-/// answers whether the original payment is charged; this mapper answers whether
-/// its refund is settled. `Accepted_Adj` denotes a completed transaction
-/// partially refunded, so it is refund Success, not payment PartialCharged.
-/// Exhaustive on purpose — no `_` arm — so a new `AsiapayOrderStatus` variant
-/// breaks compilation here rather than being silently misclassified. An errored
-/// Query cannot establish refund Success from a success-looking status; retain
-/// the non-terminal error behavior except for an explicit Rejected status.
+/// RSync-context mapping of AsiaPay's shared `orderStatus`, applied only to the
+/// single record selected by exact `refundref` equality. Generic payment records
+/// and positive PartialRefunded system records without that exact reference are
+/// never candidates. An errored Query cannot establish refund Success from a
+/// success-looking status; retain non-terminal behavior except when the matched
+/// target itself is explicitly Rejected. Exhaustive on purpose — no `_` arm.
 fn map_refund_sync_status(status: AsiapayOrderStatus, query_errored: bool) -> RefundStatus {
     if query_errored && !matches!(status, AsiapayOrderStatus::Rejected) {
         return RefundStatus::Pending;
     }
 
     match status {
-        // Refund settled. `Accepted_Adj` specifically: the transaction
-        // completed and was refunded partial — the adjusted (refunded)
-        // portion is settled, so the refund succeeded.
+        // Refund settled. On the matched target these states describe the
+        // requested refund; unrelated order-level records never reach this map.
         AsiapayOrderStatus::Refunded
         | AsiapayOrderStatus::PartialRefunded
         | AsiapayOrderStatus::AcceptedAdj => RefundStatus::Success,
-        // This carries the same connector-local reversal-refund assumption as
-        // map_refund_status; the official Query reference alone does not prove
-        // that a RequestRefund operation produced either of these order states.
+        // Preserve the existing connector-local reversal-refund assumption,
+        // now scoped strictly to the exact matched target record.
         AsiapayOrderStatus::Voided | AsiapayOrderStatus::ReversalAuth => RefundStatus::Success,
         // Refund request accepted and settling asynchronously, an adjacent
-        // capture/void in flight on the same order, or a plain payment
-        // pending state — the refund settlement is still pending.
+        // capture/void in flight on the same order, or a plain payment pending
+        // state on the matched target: settlement remains pending.
         AsiapayOrderStatus::RequestRefund
         | AsiapayOrderStatus::RequestPartialRefund
         | AsiapayOrderStatus::Capturing
         | AsiapayOrderStatus::Voiding
         | AsiapayOrderStatus::Pending
         | AsiapayOrderStatus::PendingFeedback
-        // A 3DS challenge on the underlying payment is still outstanding —
-        // the refund cannot settle until the payment does.
         | AsiapayOrderStatus::Pending3d => RefundStatus::Pending,
-        // The connector itself reports the refund rejected: a terminal,
-        // refund-specific failure.
+        // Only this matched target's explicit rejection is terminal failure.
         AsiapayOrderStatus::Rejected => RefundStatus::Failure,
-        // Payment statuses that OUTLIVE the refund ask (the payment sits in
-        // a completed/authorized state while the refund request has not
-        // surfaced as Refunded/PartialRefunded yet): the refund settlement is
-        // still pending — stay non-terminal so a later RSync reconciles.
+        // All other states do not prove that the requested refund settled.
         AsiapayOrderStatus::Accepted
         | AsiapayOrderStatus::Captured
         | AsiapayOrderStatus::Authorized
@@ -138,18 +185,19 @@ fn map_refund_sync_status(status: AsiapayOrderStatus, query_errored: bool) -> Re
     }
 }
 
-/// Wire response of the Merchant API Query when polled from RSync — the SAME
-/// Same `<records><record>…</record></records>` envelope as PSync,
-/// deserialized directly by quick-xml via the `response_format: xml`
-/// prerequisite in asiapay.rs. A dedicated struct per the repo's connector-
-/// named response-type rule (NOT a type alias of `AsiapayPSyncResponse`).
+/// Wire response of the Merchant API Query when polled from RSync. AsiaPay may
+/// repeat `<record>` for the original payment, each partial refund, and system
+/// adjustment records under `<records>`. A Vec preserves all of them, while
+/// `default` represents both `<records></records>` and an omitted `record` tag.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AsiapayRSyncResponse {
-    pub record: Option<AsiapayRSyncRecord>,
+    #[serde(default)]
+    pub record: Vec<AsiapayRSyncRecord>,
 }
 
-/// The result tags carried inside `<record>`; only the tags the integration
-/// needs are modelled and AsiaPay's card-info / MPS / VAS blocks are ignored.
+/// The result tags carried inside `<record>`; unrelated card-info / MPS / VAS
+/// blocks are ignored. Legacy records may omit `refundref`; that omission never
+/// makes such a record the requested refund.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AsiapayRSyncRecord {
     #[serde(rename = "merchantId")]
@@ -161,10 +209,13 @@ pub struct AsiapayRSyncRecord {
     /// Echo of the merchant order reference (`orderRef`).
     #[serde(rename = "ref")]
     pub order_ref: Option<String>,
-    /// AsiaPay's payment-gateway reference — the payRef the refund applies to
-    /// (and, for this connector, the refund carrier itself).
+    /// This record's own gateway payRef. For a matched refund record it is the
+    /// refund-specific identity, never a substitute for the original payment ID.
     #[serde(rename = "payRef")]
     pub pay_ref: Option<String>,
+    /// Exact merchant refundRef sent by Refund. The wire name is lowercase.
+    #[serde(rename = "refundref")]
+    pub refund_ref: Option<String>,
     #[serde(rename = "mpsMode")]
     pub mps_mode: Option<String>,
     /// Major-unit amount string (e.g. "80.00").
@@ -186,62 +237,256 @@ pub struct AsiapayRSyncRecord {
     pub alert_code: Option<String>,
 }
 
+/// Verify a matched refund's money only when the caller supplies refund_money
+/// on RSync. The generic RefundSyncIntegrityObject contains identities, not
+/// money, so this comparison belongs here before a successful refund is emitted.
+/// Never use a payment/system/other-refund record for this check.
+///
+/// Query results report a successful partial refund with a negative amount;
+/// compare its positive magnitude using checked arithmetic. Missing or unusable
+/// money on a matched target cannot be silently treated as verified money.
+fn validate_matched_refund_money(
+    record: &AsiapayRSyncRecord,
+    request_money: Option<&Money>,
+    http_code: u16,
+) -> Option<(&'static str, String)> {
+    let Some(expected_money) = request_money else {
+        return None;
+    };
+
+    let unverified = || {
+        (
+            "ASIAPAY_REFUND_MONEY_UNVERIFIED",
+            "AsiaPay matched the expected refundRef, but refund_amount was supplied and the \
+             target record's amount/currency is missing, empty, or unsupported. Exact-refund \
+             money verification could not be completed; manual review is required."
+                .to_string(),
+        )
+    };
+
+    let Some(amount) = record.amt.as_ref() else {
+        return Some(unverified());
+    };
+    let Some(response_currency) = record.cur.as_deref() else {
+        return Some(unverified());
+    };
+    let Some(currency) = crate::utils::currency_from_iso_4217_numeric(response_currency.trim())
+    else {
+        return Some(unverified());
+    };
+
+    let amount = match parse_echoed_amount(amount, currency, http_code) {
+        Ok(amount) => amount,
+        Err(_) => return Some(unverified()),
+    };
+    let Some(magnitude) = amount.get_amount_as_i64().checked_abs() else {
+        return Some(unverified());
+    };
+
+    if MinorUnit::new(magnitude) != expected_money.amount() || currency != expected_money.currency()
+    {
+        return Some((
+            "ASIAPAY_REFUND_MONEY_MISMATCH",
+            "AsiaPay matched the expected refundRef, but the target record's amount or currency \
+             differs from the supplied refund_amount. Manual review is required."
+                .to_string(),
+        ));
+    }
+
+    None
+}
+
 impl TryFrom<ResponseRouterData<AsiapayRSyncResponse, Self>>
     for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(item: ResponseRouterData<AsiapayRSyncResponse, Self>) -> Result<Self, Self::Error> {
-        // An empty envelope is a non-authoritative Query result. Surface a
-        // specific connector error instead of returning a successful Pending sync.
-        let empty_response = item.response.record.is_none();
-        let mut response = item.response.record.unwrap_or_default();
-        if empty_response {
-            response.err_msg = Some(ASIAPAY_EMPTY_SYNC_RESPONSE_MESSAGE.to_string());
+        let ResponseRouterData {
+            response,
+            router_data,
+            http_code,
+        } = item;
+        let records = response.record;
+
+        let target_refund_ref = router_data
+            .resource_common_data
+            .connector_request_reference_id
+            .clone();
+        let request_refund_id = router_data.request.connector_refund_id.clone();
+        let payment_pay_ref = router_data.request.connector_transaction_id.clone();
+
+        // The request transformer validates both identities. Keep response
+        // conversion fail-closed too, so direct invocation cannot correlate a
+        // blank target or emit an invented/empty original payment identity.
+        if target_refund_ref.trim().is_empty() {
+            return Err(error_stack::report!(
+                ConnectorError::response_handling_failed_with_context(
+                    http_code,
+                    Some(
+                        "asiapay RSync cannot select a refund because the original \
+                         merchant_refund_id carrier (connector_request_reference_id) is blank"
+                            .to_string(),
+                    ),
+                )
+            ));
         }
-        let router_data = item.router_data;
-        let http_code = item.http_code;
+        if payment_pay_ref.trim().is_empty() {
+            return Err(error_stack::report!(
+                ConnectorError::response_handling_failed_with_context(
+                    http_code,
+                    Some(
+                        "asiapay RSync cannot preserve payment identity because the original \
+                         connector_transaction_id (payment payRef) is blank"
+                            .to_string(),
+                    ),
+                )
+            ));
+        }
 
-        // No orderStatus at all → the Query itself failed in-band (only
-        // merchantId+errMsg come back); keep it non-terminal. An errored Query
-        // likewise cannot turn an included payment status into refund Success.
+        // Exact, case-sensitive opaque equality is the ONLY refund selector.
+        // Do not trim either side for comparison, and never use amount, time,
+        // orderStatus, payment payRef, generic PartialRefunded, first, or last.
+        let mut matching_records = records
+            .iter()
+            .filter(|record| record.refund_ref.as_deref() == Some(target_refund_ref.as_str()));
+        let matched_record = matching_records.next();
+        let multiple_matches = matching_records.next().is_some();
+
+        let (response, target_matched) = match (matched_record, multiple_matches) {
+            (Some(_), true) => {
+                return Ok(Self {
+                    resource_common_data: RefundFlowData {
+                        status: RefundStatus::Pending,
+                        raw_connector_status: None,
+                        ..router_data.resource_common_data.clone()
+                    },
+                    response: Err(ErrorResponse {
+                        code: "ASIAPAY_AMBIGUOUS_REFUND_REF".to_string(),
+                        message: format!(
+                            "AsiaPay Query returned multiple records with refundref exactly \
+                             matching `{target_refund_ref}`; no record was selected and the \
+                             refund remains Pending."
+                        ),
+                        reason: Some(
+                            "Duplicate refundref records are ambiguous. Investigate the duplicate \
+                             merchant_refund_id at AsiaPay, then retry RSync with the same \
+                             original merchant_refund_id after the provider data is unambiguous."
+                                .to_string(),
+                        ),
+                        status_code: http_code,
+                        attempt_status: Some(FlowStatus::Refund(RefundStatus::Pending)),
+                        connector_transaction_id: Some(payment_pay_ref.clone()),
+                        ..Default::default()
+                    }),
+                    ..router_data
+                });
+            }
+            (Some(record), false) => (record, true),
+            (None, _) => match records.as_slice() {
+                // Preserve a genuine single-record Query error even though it
+                // has no refundref. Its raw errMsg (including "Last refund ref
+                // in process") and codes stay attached; it is not refund truth.
+                [record] if is_query_err_msg(record.err_msg.as_deref()) => (record, false),
+                _ => {
+                    return Ok(Self {
+                        resource_common_data: RefundFlowData {
+                            status: RefundStatus::Pending,
+                            raw_connector_status: None,
+                            ..router_data.resource_common_data.clone()
+                        },
+                        response: Err(ErrorResponse {
+                            code: "ASIAPAY_REFUND_RECORD_NOT_FOUND".to_string(),
+                            message: format!(
+                                "AsiaPay Query returned no record with refundref exactly matching \
+                                 `{target_refund_ref}`."
+                            ),
+                            reason: Some(
+                                "Retry RSync later with the same original merchant_refund_id and \
+                                 original payment orderRef. Do not substitute an accepted payment, \
+                                 PartialRefunded system record, or another refund's record."
+                                    .to_string(),
+                            ),
+                            status_code: http_code,
+                            attempt_status: Some(FlowStatus::Refund(RefundStatus::Pending)),
+                            connector_transaction_id: Some(payment_pay_ref.clone()),
+                            ..Default::default()
+                        }),
+                        ..router_data
+                    });
+                }
+            },
+        };
+
+        // A Query-level error record with no exact target match says nothing
+        // about this refund's orderStatus. Keep it Pending while preserving its
+        // genuine Query error. Only an exact target's Rejected can be terminal.
         let query_errored = is_query_err_msg(response.err_msg.as_deref());
-        let refund_status = response
-            .order_status
-            .map(|status| map_refund_sync_status(status, query_errored))
-            .unwrap_or(RefundStatus::Pending);
+        let refund_status = if target_matched {
+            response
+                .order_status
+                .map(|status| map_refund_sync_status(status, query_errored))
+                .unwrap_or(RefundStatus::Pending)
+        } else {
+            RefundStatus::Pending
+        };
 
-        // Keep the raw connector outcome for observability. `message` falls
-        // back to prc when src is absent (same contract as PSync).
+        // Only the selected record contributes raw outcome fields. For a lone
+        // genuine Query error this preserves prc/src/errMsg without borrowing
+        // success/failure evidence from any unrelated successful record.
         let raw_connector_status = RawConnectorStatus {
             code: response.prc.clone(),
             message: response.src.clone().or_else(|| response.prc.clone()),
             reason: response.err_msg.clone(),
         };
 
-        // The request transformer proved this carrier non-empty; bind it
-        // (and the payment-side id) before the struct literals move
-        // `router_data`.
-        let sent_pay_ref = router_data.request.connector_refund_id.clone();
-        let payment_pay_ref = {
-            let transaction_id = router_data.request.connector_transaction_id.clone();
-            if transaction_id.trim().is_empty() {
-                sent_pay_ref.clone()
-            } else {
-                transaction_id
-            }
+        // Validate actual refund money only for a genuine matched, non-errored,
+        // nonterminal-failure target. Rejected/query-error paths keep their
+        // original diagnostic priority. Missing request refund_money means no
+        // comparison is claimed; selection still depends solely on refundRef.
+        let money_validation_error = if target_matched
+            && !query_errored
+            && !crate::utils::is_refund_failure(refund_status)
+        {
+            validate_matched_refund_money(
+                response,
+                router_data.request.refund_money.as_ref(),
+                http_code,
+            )
+        } else {
+            None
         };
 
-        // IN-BAND FAILURE: the Query endpoint answers HTTP 200 for "order not
-        // found", bad credentials, and rejected refunds alike. Failure = an
-        // explicit errMsg other than the success sentinel, or a status the
-        // connector itself reports as Rejected (mapped above to Failure).
+        if let Some((code, message)) = money_validation_error {
+            return Ok(Self {
+                resource_common_data: RefundFlowData {
+                    status: RefundStatus::ManualReview,
+                    raw_connector_status: Some(raw_connector_status),
+                    ..router_data.resource_common_data.clone()
+                },
+                response: Err(ErrorResponse {
+                    code: code.to_string(),
+                    message,
+                    reason: Some(
+                        "Verify the exact refundRef record and its amount/currency with AsiaPay \
+                         before retrying Refund. Do not substitute another refund's record."
+                            .to_string(),
+                    ),
+                    status_code: http_code,
+                    attempt_status: Some(FlowStatus::Refund(RefundStatus::ManualReview)),
+                    connector_transaction_id: Some(payment_pay_ref.clone()),
+                    ..Default::default()
+                }),
+                ..router_data
+            });
+        }
+
+        // IN-BAND FAILURE: Query answers HTTP 200 for Query errors and rejected
+        // refunds. Preserve existing error handling, scoped to this selection.
         if query_errored || crate::utils::is_refund_failure(refund_status) {
-            // errMsg reports the Query operation's outcome, not the refund's:
-            // an errored Query keeps its genuine errMsg, but a Rejected refund
-            // observed via a SUCCESSFUL Query must not surface the query
-            // success sentinel as the refund error message — report the raw
-            // prc/src pair instead.
+            // An errored Query keeps its genuine errMsg. A Rejected target from
+            // a successful Query reports its raw prc/src pair instead of the
+            // Query success sentinel. No retry of Refund is initiated here.
             let message = if query_errored {
                 response
                     .err_msg
@@ -257,10 +502,6 @@ impl TryFrom<ResponseRouterData<AsiapayRSyncResponse, Self>>
                     ..router_data.resource_common_data.clone()
                 },
                 response: Err(ErrorResponse {
-                    // prc identifies the bank/payment outcome; src the system
-                    // component. Never `.unwrap_or_default()`: the NO_ERROR_*
-                    // sentinels keep a missing code/message distinguishable
-                    // from "".
                     code: response
                         .prc
                         .clone()
@@ -269,18 +510,12 @@ impl TryFrom<ResponseRouterData<AsiapayRSyncResponse, Self>>
                     message,
                     reason: response.err_msg.clone(),
                     status_code: http_code,
-                    // Flow-aware: RSync reports a refund status, so the tag is
-                    // FlowStatus::Refund (never FlowStatus::Payment); the value
-                    // comes from the orderStatus and Query outcome — terminal
-                    // ONLY for Rejected → Failure. Other query errors stay
-                    // Pending, never an orderStatus-derived Success, so a
-                    // later RSync can still resolve the refund.
+                    // Query errors stay Pending; only the exact target's
+                    // Rejected mapping reaches terminal Failure.
                     attempt_status: Some(FlowStatus::Refund(refund_status)),
-                    connector_transaction_id: Some(
-                        // Echoed payRef wins; the sent carrier is the proven
-                        // non-empty fallback, so this is never an empty id.
-                        response.pay_ref.clone().unwrap_or(sent_pay_ref),
-                    ),
+                    // Always the ORIGINAL payment payRef, never the selected
+                    // refund record's own payRef or the merchant orderRef.
+                    connector_transaction_id: Some(payment_pay_ref.clone()),
                     ..Default::default()
                 }),
                 ..router_data
@@ -288,12 +523,15 @@ impl TryFrom<ResponseRouterData<AsiapayRSyncResponse, Self>>
         }
 
         // ---- success / pending ----
-        // REFUND ID CHAIN: prefer the connector-echoed payRef; fall back to
-        // the carrier we sent (proven non-empty by the request transformer)
-        // so the id chain never breaks. AsiaPay echoes no amount/currency
-        // carrier on RefundsResponseData, so the echoed amt/cur are surfaced
-        // only through the raw status / integrity ids.
-        let connector_refund_id = response.pay_ref.clone().unwrap_or(sent_pay_ref);
+        // A resolved matched refund publishes its own nonblank payRef. Until it
+        // exists, preserve the request-side refund carrier when usable, or the
+        // validated original merchant refund reference. Never use payment payRef.
+        let connector_refund_id = response
+            .pay_ref
+            .clone()
+            .filter(|pay_ref| !pay_ref.trim().is_empty())
+            .or_else(|| (!request_refund_id.trim().is_empty()).then(|| request_refund_id.clone()))
+            .unwrap_or_else(|| target_refund_ref.clone());
 
         Ok(Self {
             resource_common_data: RefundFlowData {
@@ -304,20 +542,19 @@ impl TryFrom<ResponseRouterData<AsiapayRSyncResponse, Self>>
             // `RefundsResponseData` is a plain struct of four fields — every
             // one is listed (no functional-update syntax).
             response: Ok(RefundsResponseData {
-                connector_refund_id: connector_refund_id.clone(),
+                connector_refund_id,
                 refund_status,
                 status_code: http_code,
                 // AsiaPay's merchant API echoes no acquirer reference number.
                 acquirer_reference_number: None,
             }),
             request: RefundSyncData {
-                // Integrity: the Query response's identity anchors. AsiaPay
-                // issues no distinct refund id — the refund carrier IS the
-                // payment's payRef — so both ids prefer the echoed payRef and
-                // fall back to the ids the sync request carried.
+                // Integrity preserves REQUEST identities exactly: the original
+                // payment payRef and the incoming request carrier. In particular,
+                // do not replace either with response.pay_ref or orderRef.
                 integrity_object: Some(RefundSyncIntegrityObject {
-                    connector_transaction_id: response.pay_ref.clone().unwrap_or(payment_pay_ref),
-                    connector_refund_id,
+                    connector_transaction_id: payment_pay_ref,
+                    connector_refund_id: request_refund_id,
                 }),
                 ..router_data.request.clone()
             },

@@ -131,8 +131,9 @@ macros::create_all_prerequisites!(
             flow: RSync,
             request_body: AsiapayRSyncRequest,
             response_body: AsiapayRSyncResponse,
-            // RSync is the SAME Merchant API Query as PSync (keyed by payRef),
-            // answering the same XML envelope — deserialized via quick-xml.
+            // RSync uses the original merchant orderRef to return every record
+            // under the order, then selects the exact lowercase refundref match.
+            // The XML envelope is deserialized via quick-xml.
             response_format: xml,
             router_data: RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
         )
@@ -205,12 +206,11 @@ macros::macro_connector_local_flow_implementation!(
     }
 );
 
-// Refund: Merchant API (`actionType=RequestRefund`) — refunds fully or
-// partially by `payRef`. A normal `RequestRefund` or `RequestPartialRefund`
-// response means the gateway accepted the refund asynchronously, so it remains
-// `RefundStatus::Pending` until RSync observes the terminal state. A full refund
-// of an unsettled sale can instead complete as `Voided`; that provider response
-// is handled within Refund, not by exposing a separate UCS Void flow.
+// Refund: Merchant API (`actionType=OnlineReversal`) — synchronously refunds
+// fully or partially by the original payment's `payRef`, with the merchant's
+// nonblank `refundRef` identifying the refund. `resultCode=0` is synchronous
+// success and `resultCode=-1` is terminal failure; unrelated order-level state
+// does not override either result.
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
     connector: Asiapay,
@@ -277,15 +277,13 @@ macros::macro_connector_implementation!(
     }
 );
 
-// RSync: Merchant API Query (`actionType=Query`) — the SAME endpoint as
-// PSync, but keyed by `payRef` (AsiaPay's Query accepts orderRef XOR payRef;
-// payRef keys the precise payment the refund applies to). AsiaPay issues no
-// distinct refund identifier: the Refund response stores the payment's payRef
-// on `connector_refund_id`, so RSync queries by that carrier. The refund is
-// ACCEPTED asynchronously by `RequestRefund`; RSync observes the terminal
-// state (`Refunded` / `PartialRefunded` / `Accepted_Adj` → Success,
-// `Rejected` → Failure). Response is the same XML envelope as PSync, handled
-// by the `response_format: xml` prerequisite (quick-xml), so NO
+// RSync: Merchant API Query (`actionType=Query`) by the original merchant
+// `orderRef`, returning the original payment and every refund/system record for
+// that order. RSync selects only the exact case-sensitive `refundref` matching
+// the original merchant_refund_id; no record means Pending, and duplicate exact
+// matches are ambiguous rather than a first/last winner. A matched refund's own
+// nonblank payRef becomes its resolved connector_refund_id. Response XML uses
+// the `response_format: xml` prerequisite (quick-xml), so NO
 // `preprocess_response: true` here either.
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
@@ -679,7 +677,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Inco
         _connector_account_details: Option<ConnectorSpecificConfig>,
     ) -> Result<RefundWebhookDetailsResponse, error_stack::Report<errors::WebhookError>> {
         // AsiaPay sends no refund data feed; refund outcomes are tracked via
-        // RSync (Merchant API Query keyed by payRef).
+        // RSync (orderRef Query matched by the exact per-refund refundref).
         Err(error_stack::report!(
             errors::WebhookError::WebhooksNotImplemented {
                 operation: "process_refund_webhook",
