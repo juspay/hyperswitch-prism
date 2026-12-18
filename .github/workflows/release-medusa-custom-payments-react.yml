@@ -43,6 +43,7 @@ jobs:
 
   bump-version:
     name: Bump Version
+    environment: release
     runs-on: ubuntu-latest
     needs: [authorize]
     if: ${{ inputs.version_bump != 'none' && inputs.preview_only == false }}

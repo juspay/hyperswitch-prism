@@ -17,6 +17,7 @@ on:
 jobs:
   authorize:
     name: Check if user is authorized to trigger workflow
+    environment: release
     runs-on: ubuntu-latest
     # The membership check authenticates with a GitHub app token minted from
     # the secrets above; `GITHUB_TOKEN` is not used at all.

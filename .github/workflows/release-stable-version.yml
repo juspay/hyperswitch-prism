@@ -31,6 +31,7 @@ jobs:
 
   tag-release:
     name: Bump version, tag, and generate changelog
+    environment: release
     runs-on: ubuntu-latest
     needs: [authorize]
     outputs:
@@ -217,6 +218,7 @@ jobs:
   # does not create a new workflow run.
   publish-sdks:
     name: Publish SDKs
+    environment: release
     runs-on: ubuntu-latest
     needs: [tag-release]
     if: ${{ inputs.dry_run == false && needs.tag-release.result == 'success' }}
