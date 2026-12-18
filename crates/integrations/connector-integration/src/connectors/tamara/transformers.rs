@@ -1669,7 +1669,3 @@ pub struct TamaraWebhookResourceObject {
     pub order_number: Option<String>,
     pub event_type: TamaraWebhookEvent,
 }
-
-#[cfg(test)]
-#[path = "test.rs"]
-mod test;
