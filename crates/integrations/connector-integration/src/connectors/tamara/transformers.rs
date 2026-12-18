@@ -194,6 +194,15 @@ fn to_tamara_date(value: &str) -> String {
     }
 }
 
+fn tamara_locale(locale: Option<&str>) -> Option<String> {
+    let normalized = locale?.trim().replace('-', "_").to_lowercase();
+    match normalized.split('_').next().unwrap_or_default() {
+        "ar" => Some("ar_SA".to_string()),
+        "en" => Some("en_US".to_string()),
+        _ => None,
+    }
+}
+
 /// Tamara collects passenger / guest names as dynamic keys, e.g. `passenger1_name`.
 fn tamara_name_map<I>(names: I, key_prefix: &str) -> Option<BTreeMap<String, String>>
 where
@@ -936,7 +945,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             order_reference_id: order_ref.clone(),
             country_code,
             description: description.clone(),
-            locale: router_data.request.locale.clone(),
+            locale: tamara_locale(router_data.request.locale.as_deref()),
             items,
             consumer: TamaraConsumer {
                 first_name: first_name.clone(),
@@ -1660,3 +1669,7 @@ pub struct TamaraWebhookResourceObject {
     pub order_number: Option<String>,
     pub event_type: TamaraWebhookEvent,
 }
+
+#[cfg(test)]
+#[path = "test.rs"]
+mod test;
