@@ -101,6 +101,13 @@ mod void_pc {
                 money: None,
                 payment_method_data: None,
                 capture_method: None,
+                original_payment_network_transaction_id: None,
+                original_payment_network_transaction_link_id: None,
+                original_payment_additional_payment_data: None,
+                original_payment_setup_future_usage: None,
+                original_payment_customer_acceptance: None,
+                original_payment_mit_category: None,
+                original_payment_off_session: None,
             },
             response: Err(ErrorResponse::default()),
         }
