@@ -1102,6 +1102,8 @@ pub enum ConnectorSpecificConfig {
         license: Secret<String>,
         merchant_id: Secret<String>,
         base_url: Option<String>,
+        stp_bank_id: Option<Secret<String>>,
+        stp_terminal_id: Option<Secret<String>>,
     },
     JpmorganOrbital {
         username: Secret<String>,
@@ -3037,6 +3039,8 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 license: worldpayraft.license.ok_or_else(err)?,
                 merchant_id: worldpayraft.merchant_id.ok_or_else(err)?,
                 base_url: worldpayraft.base_url,
+                stp_bank_id: worldpayraft.stp_bank_id,
+                stp_terminal_id: worldpayraft.stp_terminal_id,
             }),
             AuthType::JpmorganOrbital(jpmorgan_orbital) => Ok(Self::JpmorganOrbital {
                 username: jpmorgan_orbital.username.ok_or_else(err)?,
@@ -4550,6 +4554,8 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         license: api_key.clone(),
                         merchant_id: key1.clone(),
                         base_url: None,
+                        stp_bank_id: None,
+                        stp_terminal_id: None,
                     }),
                     _ => Err(err().into()),
                 },

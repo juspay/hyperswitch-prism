@@ -41,6 +41,8 @@ pub struct WorldpayraftVoidInner {
     #[serde(rename = "APITransactionID")]
     pub api_transaction_id: String,
     pub local_date_time: String,
+    #[serde(rename = "STPData")]
+    pub stp_data: WorldpayraftStpData,
 }
 
 /// Outer wrapper for void/reversal requests.
@@ -176,6 +178,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 world_pay_merchant_id: auth.merchant_id,
                 api_transaction_id,
                 local_date_time,
+                stp_data: auth.stp_data,
             },
         })
     }
