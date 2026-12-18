@@ -183,8 +183,8 @@
         "error": "payment method BankTransfer(DanamonVaBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "payment method RealTimePayment(DuitNow) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
       },
       "EVoucher": {
         "status": "not_supported",
@@ -813,7 +813,7 @@
     "refund_get": {
       "default": {
         "status": "error",
-        "error": "Stuck on field: connector_order_id. PingPong resolves refunds by merchantTransactionId — Missing required field: connector_order_id. PingPong resolves refunds by merchantTransactionId (the original merchant order number). `RefundFlowData::connector_request_reference_id` is derived from merchant_refund_id and identifies this refund call, so it cannot locate the original payment."
+        "error": "Stuck on field: connector_order_id. PingPong requires the original Authorize merchantTransactionId. — Missing required field: connector_order_id. PingPong requires the original Authorize merchantTransactionId."
       }
     },
     "reverse": {
