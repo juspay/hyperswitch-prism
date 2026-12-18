@@ -1349,40 +1349,40 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 ),
             })?;
 
-        // Capture intent applies to every payment method. Wallets carry
-        // their own authentication.
         let capture = Some(item.router_data.request.is_auto_capture());
-        // The payment method data is the discriminator: the shared flow data
-        // reports `Card` for customer-present network token requests.
-        let is_card = matches!(
-            &item.router_data.request.payment_method_data,
-            PaymentMethodData::Card(_)
-        ) || matches!(
-            &item.router_data.request.payment_method_data,
-            PaymentMethodData::PaymentMethodToken(token)
-                if token.token_payment_method_type.is_none()
+        let three_ds = matches!(
+            item.router_data.resource_common_data.auth_type,
+            common_enums::AuthenticationType::ThreeDs
         );
-        // Network tokens require a fresh TAVV and retain any supplied
-        // external 3DS result. Cards carry the hosted flag or external 3DS.
+        let authentication_data = item.router_data.request.authentication_data.as_ref();
+        // The shared flow data also reports `Card` for network tokens.
+        let use_card_authentication = match &item.router_data.request.payment_method_data {
+            PaymentMethodData::Card(_) => true,
+            PaymentMethodData::PaymentMethodToken(token) => {
+                token.token_payment_method_type.is_none()
+            }
+            // Google Pay PAN_ONLY has no wallet cryptogram and can require separate 3DS.
+            PaymentMethodData::Wallet(WalletData::GooglePay(wallet)) => {
+                (three_ds || authentication_data.is_some())
+                    && matches!(
+                        &wallet.tokenization_data,
+                        GpayTokenizationData::Decrypted(data) if data.cryptogram.is_none()
+                    )
+            }
+            _ => false,
+        };
         // Completed external 3DS results are forwarded under
         // `payment_method_options` and never combined with the hosted
         // `3d_required` flag. Requests without external results keep the
         // existing auth-type-driven flag.
         // Reference: https://docs.rapyd.net/en/creating-a-card-payment-with-3ds-authentication---external-3ds.html
-        let payment_method_options = if is_card {
-            Some(
-                match item.router_data.request.authentication_data.as_ref() {
-                    Some(authentication_data) => RapydAuthenticationOptions::External(
-                        build_external_3ds_options(authentication_data)?,
-                    ),
-                    None => RapydAuthenticationOptions::Hosted(PaymentMethodOptions {
-                        three_ds: matches!(
-                            item.router_data.resource_common_data.auth_type,
-                            common_enums::AuthenticationType::ThreeDs
-                        ),
-                    }),
-                },
-            )
+        let payment_method_options = if use_card_authentication {
+            Some(match authentication_data {
+                Some(data) => {
+                    RapydAuthenticationOptions::External(build_external_3ds_options(data)?)
+                }
+                None => RapydAuthenticationOptions::Hosted(PaymentMethodOptions { three_ds }),
+            })
         } else if let PaymentMethodData::NetworkToken(token_data) =
             &item.router_data.request.payment_method_data
         {
@@ -1398,11 +1398,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             Some(RapydAuthenticationOptions::NetworkToken(
                 RapydNetworkTokenOptions {
                     tavv,
-                    external_3ds: item
-                        .router_data
-                        .request
-                        .authentication_data
-                        .as_ref()
+                    external_3ds: authentication_data
                         .map(build_external_3ds_options)
                         .transpose()?,
                 },
