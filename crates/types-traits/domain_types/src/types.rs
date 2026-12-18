@@ -8979,6 +8979,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             } => Ok(Self::Upi),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::DuitNow(_)),
+            } => Ok(Self::RealTimePayment),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::ClassicReward(_)),
             } => Ok(Self::Reward),
             grpc_api_types::payments::PaymentMethod {
@@ -24062,6 +24066,22 @@ impl From<grpc_payment_types::IntegritySpecifications> for IntegritySpecificatio
 #[cfg(test)]
 mod sender_details_conversion_tests {
     use super::*;
+
+    #[test]
+    fn duit_now_classifies_as_real_time_payment() {
+        let payment_method = grpc_api_types::payments::PaymentMethod {
+            payment_method: Some(
+                grpc_api_types::payments::payment_method::PaymentMethod::DuitNow(
+                    grpc_api_types::payments::DuitNow {},
+                ),
+            ),
+        };
+
+        let classified = PaymentMethod::foreign_try_from(payment_method)
+            .expect("DuitNow must be classified before access-token handling");
+
+        assert_eq!(classified, PaymentMethod::RealTimePayment);
+    }
 
     /// Hyperswitch sends `sender_details` built from billing on every authorize, including
     /// non-AFT payments. A nameless sender must parse; AFT connectors enforce the names.
