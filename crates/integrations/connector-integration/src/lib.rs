@@ -1,3 +1,4 @@
+#![recursion_limit = "512"]
 #![allow(clippy::result_large_err)]
 // Future: restore forbid once the temporary payout currency exceptions are resolved.
 // #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
