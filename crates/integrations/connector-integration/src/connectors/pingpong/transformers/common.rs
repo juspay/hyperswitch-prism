@@ -347,21 +347,6 @@ pub struct PingpongResponseEnvelope {
 /// Incoming notification envelope. Source verification checks the signature separately.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub(crate) struct PingpongWebhookEnvelope {
-    /// Merchant account ID (echo).
-    #[serde(rename = "accId")]
-    pub acc_id: Option<Secret<String>>,
-    /// Client ID (echo).
-    #[serde(rename = "clientId")]
-    pub client_id: Option<Secret<String>>,
-    /// Outer API result code — see [`response_code`].
-    pub code: Option<String>,
-    /// Outer API result description, e.g. `"Transaction succeeded"`.
-    pub description: Option<String>,
-    /// Response signature. Verified when present.
-    pub sign: Option<Secret<String>>,
-    /// `"SHA256"`.
-    #[serde(rename = "signType")]
-    pub sign_type: Option<String>,
     /// Business payload — object **or** JSON string.
     #[serde(rename = "bizContent")]
     pub biz_content: Option<FlexibleBizContent>,
@@ -510,6 +495,18 @@ pub(crate) fn verify_api_response(
             }
         }
     }
+    let expected = envelope_signature(fields, auth.secret_salt.peek()).change_context(failure())?;
+    if !constant_time_hex_eq(&expected, received) {
+        return Err(failure().into());
+    }
+    Ok(())
+}
+
+/// Sign all outer fields except sign, preserving string values verbatim.
+pub(super) fn envelope_signature(
+    fields: &serde_json::Map<String, serde_json::Value>,
+    salt: &str,
+) -> Result<String, serde_json::Error> {
     let mut params = Vec::new();
     for (key, value) in fields {
         if key == "sign" {
@@ -518,16 +515,13 @@ pub(crate) fn verify_api_response(
         let value = match value {
             serde_json::Value::Null => None,
             serde_json::Value::String(value) => Some(value.clone()),
-            value => Some(serde_json::to_string(value).change_context(failure())?),
+            value => Some(serde_json::to_string(value)?),
         };
         params.push(CanonicalParam { key, value });
     }
     let canonical = build_canonical_string(params);
-    let expected = sign_canonical(auth.secret_salt.peek(), &canonical);
-    if !constant_time_hex_eq(&expected, received) {
-        return Err(failure().into());
-    }
-    Ok(())
+    let expected = sign_canonical(salt, &canonical);
+    Ok(expected)
 }
 
 /// Compare hex digests without early exit on a differing byte.

@@ -55,6 +55,7 @@ pub type PingpongRefundQueryBizResponse = super::refund::PingpongRefundBizRespon
 pub(super) fn map_refund_envelope(
     envelope: &PingpongResponseEnvelope,
     http_code: u16,
+    status_on_rejection: RefundStatus,
 ) -> Result<
     (RefundStatus, Result<RefundsResponseData, ErrorResponse>),
     error_stack::Report<ConnectorError>,
@@ -62,13 +63,15 @@ pub(super) fn map_refund_envelope(
     if !envelope.is_accepted() {
         let (code, message) = (envelope.code.clone(), envelope.description.clone());
         return Ok((
-            RefundStatus::Pending,
+            status_on_rejection,
             Err(ErrorResponse {
                 code,
                 message: message.clone(),
                 reason: Some(message),
                 status_code: http_code,
-                attempt_status: None,
+                attempt_status: Some(domain_types::router_data::FlowStatus::Refund(
+                    status_on_rejection,
+                )),
                 connector_transaction_id: None,
                 ..Default::default()
             }),
@@ -234,7 +237,11 @@ impl TryFrom<ResponseRouterData<PingpongRefundQueryResponse, Self>>
             http_code,
         } = item;
 
-        let (status, response) = map_refund_envelope(&envelope, http_code)?;
+        let (status, response) = map_refund_envelope(
+            &envelope,
+            http_code,
+            router_data.resource_common_data.status,
+        )?;
 
         Ok(Self {
             response,

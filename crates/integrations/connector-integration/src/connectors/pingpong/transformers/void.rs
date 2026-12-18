@@ -206,7 +206,7 @@ impl TryFrom<&RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsRespo
             },
         )?;
 
-        let currency = request.currency.unwrap_or_else(|| money.currency());
+        let currency = money.currency();
 
         Ok(Self {
             merchant_transaction_id,

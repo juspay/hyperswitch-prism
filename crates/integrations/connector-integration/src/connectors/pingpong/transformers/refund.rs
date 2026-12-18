@@ -191,7 +191,7 @@ impl TryFrom<&RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseD
             merchant_transaction_id,
             merchant_refund_id,
             amount,
-            currency: request.currency,
+            currency: request.refund_money.currency(),
             notification_url: request.webhook_url.clone().map(Secret::new),
             remark: remark.map(Secret::new),
         })
@@ -249,7 +249,11 @@ impl TryFrom<ResponseRouterData<PingpongRefundResponse, Self>>
             http_code,
         } = item;
 
-        let (status, response) = super::rsync::map_refund_envelope(&envelope, http_code)?;
+        let (status, response) = super::rsync::map_refund_envelope(
+            &envelope,
+            http_code,
+            common_enums::RefundStatus::Failure,
+        )?;
 
         Ok(Self {
             response,

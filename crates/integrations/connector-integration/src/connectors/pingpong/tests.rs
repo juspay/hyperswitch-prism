@@ -1174,8 +1174,9 @@ mod rsync {
                 .into(),
             )),
         };
-        let (status, response) = map_refund_envelope(&envelope, 200)
-            .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
+        let (status, response) =
+            map_refund_envelope(&envelope, 200, common_enums::RefundStatus::Pending)
+                .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         assert_eq!(status, RefundStatus::Pending);
         let ok = response.map_err(|error| {
             Box::<dyn Error>::from(format!(
@@ -1212,7 +1213,7 @@ mod rsync {
                 .into(),
             )),
         };
-        assert!(map_refund_envelope(&envelope, 200).is_err());
+        assert!(map_refund_envelope(&envelope, 200, common_enums::RefundStatus::Pending).is_err());
         Ok(())
     }
 
@@ -1241,8 +1242,9 @@ mod rsync {
                 .into(),
             )),
         };
-        let (status, response) = map_refund_envelope(&envelope, 200)
-            .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
+        let (status, response) =
+            map_refund_envelope(&envelope, 200, common_enums::RefundStatus::Pending)
+                .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         assert_eq!(status, RefundStatus::Failure);
         let Err(err) = response else {
             return Err("expected an error response for a FAILED refund".into());
@@ -1334,7 +1336,40 @@ mod webhooks {
     }
 
     #[test]
-    fn cancel_is_a_terminal_failure_not_a_pending() -> TestResult {
+    fn webhook_signature_covers_extra_fields_and_string_payload() -> TestResult {
+        use domain_types::connector_types::{ConnectorWebhookSecrets, RequestDetails};
+
+        let biz = r#"{ "notifyType": "RECHARGE", "status": "CANCEL" }"#;
+        let canonical = format!("bizContent={biz}&signType=SHA256&version=1.0");
+        let body = serde_json::to_vec(&serde_json::json!({
+            "bizContent": biz,
+            "signType": "SHA256",
+            "version": "1.0",
+            "sign": sign_canonical("S1", &canonical),
+        }))?;
+        let request = RequestDetails {
+            method: domain_types::connector_types::HttpMethod::Post,
+            uri: None,
+            headers: Default::default(),
+            body,
+            query_params: None,
+        };
+        assert!(verify_webhook_source(
+            &request,
+            Some(ConnectorWebhookSecrets {
+                secret: b"S1".to_vec(),
+                additional_secret: None,
+            })
+        )?);
+        assert!(matches!(
+            classify_notification(&request.body)?.kind,
+            PingpongNotificationKind::Payment(_)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn cancel_webhook_maps_to_voided() -> TestResult {
         let body = br#"{
             "code": "000000",
             "bizContent": {
@@ -1348,8 +1383,7 @@ mod webhooks {
         let PingpongNotificationKind::Payment(n) = &classified.kind else {
             return Err("expected payment notification".into());
         };
-        // CANCEL is a risk-review rejection — never a success, never stuck pending.
-        assert_eq!(n.attempt_status(), AttemptStatus::Failure);
+        assert_eq!(n.attempt_status(), AttemptStatus::Voided);
         assert_eq!(
             event_type(&classified.kind),
             EventType::PaymentIntentCancelled
@@ -1661,36 +1695,16 @@ mod response_contract {
     use std::error::Error;
 
     #[test]
-    fn cancel_distinguishes_void_from_rejection_and_closed_is_failure() -> TestResult {
-        let expected = AttemptStatus::Failure;
-        for previous in [AttemptStatus::Pending, AttemptStatus::AuthenticationPending] {
-            assert_eq!(
-                resolve_attempt_status(PingpongPaymentStatus::Cancel, CustomerAction::None,),
-                expected,
-                "Cancel with previous state {previous:?}"
-            );
-        }
-        let expected = AttemptStatus::Voided;
-        for previous in [
-            AttemptStatus::Authorized,
-            AttemptStatus::VoidInitiated,
-            AttemptStatus::Voided,
+    fn cancel_maps_to_voided_and_closed_maps_to_failure() {
+        for (status, expected) in [
+            (PingpongPaymentStatus::Cancel, AttemptStatus::Voided),
+            (PingpongPaymentStatus::Closed, AttemptStatus::Failure),
         ] {
             assert_eq!(
-                resolve_attempt_status(PingpongPaymentStatus::Cancel, CustomerAction::None,),
-                expected,
-                "Cancel with previous state {previous:?}"
+                resolve_attempt_status(status, CustomerAction::None),
+                expected
             );
         }
-        let expected = AttemptStatus::Failure;
-        for previous in [AttemptStatus::Pending, AttemptStatus::Authorized] {
-            assert_eq!(
-                resolve_attempt_status(PingpongPaymentStatus::Closed, CustomerAction::None,),
-                expected,
-                "Closed with previous state {previous:?}"
-            );
-        }
-        Ok(())
     }
 
     #[test]
@@ -1701,7 +1715,7 @@ mod response_contract {
         assert_eq!(n.attempt_status(), AttemptStatus::Failure);
         assert_eq!(
             event_type(&PingpongNotificationKind::Payment(n)),
-            domain_types::connector_types::EventType::PaymentIntentCancelled
+            domain_types::connector_types::EventType::PaymentIntentFailure
         );
         Ok(())
     }
@@ -1815,8 +1829,9 @@ mod response_contract {
             reason.contains("previous payment status is preserved"),
             "reason was: {reason}"
         );
-        let (_, response) = map_refund_envelope(&envelope, 200)
-            .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
+        let (_, response) =
+            map_refund_envelope(&envelope, 200, common_enums::RefundStatus::Pending)
+                .map_err(|e| Box::<dyn Error>::from(e.to_string()))?;
         let Err(error) = response else {
             return Err("expected an error response for a rejected refund envelope".into());
         };

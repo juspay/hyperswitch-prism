@@ -541,7 +541,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug>
 
         Ok(Self {
             amount,
-            currency: request.currency,
+            currency: request.money.currency(),
             merchant_transaction_id: flow_data.connector_request_reference_id.clone(),
             request_id: flow_data.attempt_id.clone(),
             trade_country,
@@ -1320,9 +1320,6 @@ impl TryFrom<&RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, Paymen
         let request = &item.request;
         let flow_data = &item.resource_common_data;
 
-        // PingPong has no partial capture. A capture that is not the full
-        // authorized amount can only fail at the vendor, so refuse it here with
-        // a clear message rather than sending a request that cannot succeed.
         // The framework supplies `merchant_order_id` as the original
         // `merchantTransactionId`; it is required by the wire contract.
         let merchant_transaction_id = request
@@ -1388,7 +1385,7 @@ impl TryFrom<&RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, Paymen
             merchant_transaction_id,
             merchant_capture_id,
             amount,
-            currency: request.currency,
+            currency: request.capture_money.currency(),
             notification_url: None,
         })
     }

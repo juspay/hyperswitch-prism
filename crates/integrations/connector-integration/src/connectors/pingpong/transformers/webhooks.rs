@@ -36,12 +36,12 @@ use domain_types::{
     errors::WebhookError,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
+use hyperswitch_masking::PeekInterface;
 use serde::Deserialize;
 
 use super::common::{
-    build_canonical_string, constant_time_hex_eq, CanonicalParam, PingpongOperationStatus,
-    PingpongPaymentStatus, PingpongWebhookEnvelope,
+    constant_time_hex_eq, envelope_signature, PingpongOperationStatus, PingpongPaymentStatus,
+    PingpongWebhookEnvelope,
 };
 
 /// `bizContent.notifyType` discriminants (verified against vendor docs).
@@ -140,8 +140,7 @@ pub(crate) struct ClassifiedNotification {
 }
 
 impl PingpongPaymentNotification {
-    /// Without a previous payment state, CANCEL cannot prove a void: it can
-    /// also be a risk rejection. A successful VOID notification proves a void.
+    /// UCS maps CANCEL to Voided for both API responses and webhooks.
     pub(crate) fn attempt_status(&self) -> AttemptStatus {
         use PingpongPaymentStatus as S;
         match self.status {
@@ -293,7 +292,6 @@ pub(crate) fn event_type(kind: &PingpongNotificationKind) -> EventType {
             PingpongPaymentStatus::Failed | PingpongPaymentStatus::Closed => {
                 EventType::PaymentIntentFailure
             }
-            // CANCEL is a risk-review rejection — terminal failure.
             PingpongPaymentStatus::Cancel => EventType::PaymentIntentCancelled,
             PingpongPaymentStatus::Init
             | PingpongPaymentStatus::Processing
@@ -337,58 +335,23 @@ pub(crate) fn verify_webhook_source(
     let secrets = connector_webhook_secret
         .ok_or_else(|| error_stack::report!(WebhookError::WebhookVerificationSecretNotFound))?;
 
-    let envelope: PingpongWebhookEnvelope = request
-        .body
-        .parse_struct("PingpongWebhookEnvelope")
+    let envelope: serde_json::Value = serde_json::from_slice(&request.body)
         .change_context(WebhookError::WebhookBodyDecodingFailed)?;
-
-    let received_sign = envelope
-        .sign
-        .clone()
-        .ok_or_else(|| error_stack::report!(WebhookError::WebhookSignatureNotFound))?;
-
-    let canonical = build_canonical_string(vec![
-        CanonicalParam {
-            key: "accId",
-            value: envelope.acc_id.clone().map(ExposeInterface::expose),
-        },
-        CanonicalParam {
-            key: "bizContent",
-            // The canonical string signs the bizContent exactly as the signer
-            // serialized it. The notification signer signs the JSON-stringified
-            // bizContent (compact form), so re-serialize the decoded value the
-            // same way. Null (absent) is skipped by `build_canonical_string`.
-            value: envelope
-                .biz_content
-                .as_ref()
-                .map(|b| serde_json::to_string(b.0.peek()))
-                .transpose()
-                .change_context(WebhookError::WebhookSourceVerificationFailed)?,
-        },
-        CanonicalParam {
-            key: "clientId",
-            value: envelope.client_id.clone().map(ExposeInterface::expose),
-        },
-        CanonicalParam {
-            key: "code",
-            value: envelope.code.clone(),
-        },
-        CanonicalParam {
-            key: "description",
-            value: envelope.description.clone(),
-        },
-        CanonicalParam {
-            key: "signType",
-            value: envelope.sign_type.clone(),
-        },
-    ]);
+    let fields = envelope
+        .as_object()
+        .ok_or(WebhookError::WebhookBodyDecodingFailed)?;
+    let received_sign = fields
+        .get("sign")
+        .and_then(serde_json::Value::as_str)
+        .ok_or(WebhookError::WebhookSignatureNotFound)?;
 
     let salt = String::from_utf8(secrets.secret.clone()).map_err(|_| {
         error_stack::report!(WebhookError::WebhookVerificationSecretInvalid)
             .attach_printable("PingPong webhook secret must be UTF-8 (the signing salt)")
     })?;
 
-    let expected = super::common::sign_canonical(&salt, &canonical);
+    let expected = envelope_signature(fields, &salt)
+        .change_context(WebhookError::WebhookSourceVerificationFailed)?;
 
-    Ok(constant_time_hex_eq(&expected, received_sign.peek()))
+    Ok(constant_time_hex_eq(&expected, received_sign))
 }
