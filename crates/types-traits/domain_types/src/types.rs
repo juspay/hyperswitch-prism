@@ -4946,9 +4946,29 @@ impl ForeignTryFrom<grpc_api_types::payments::WalletProxyDetails>
                 ))
             }
             Some(grpc_api_types::payments::wallet_proxy_details::Wallet::GooglePay(google_pay)) => {
+                // A PAN_ONLY token has no cryptogram, so it has no ECI either.
+                let has_cryptogram = has_token(google_pay.cryptogram.as_ref());
+                let has_eci_indicator = has_token(google_pay.eci_indicator.as_ref());
+                if has_eci_indicator && !has_cryptogram {
+                    Err(report!(IntegrationError::InvalidDataFormat {
+                        field_name: "payment_method.wallet_proxy.google_pay.eci_indicator",
+                        context: IntegrationErrorContext {
+                            additional_context: Some(
+                                "An ECI token was sent without a cryptogram token; a PAN_ONLY Google Pay token carries neither"
+                                    .to_string(),
+                            ),
+                            suggested_action: Some(
+                                "Send both cryptogram and eci_indicator for a CRYPTOGRAM_3DS token, and neither for a PAN_ONLY token"
+                                    .to_string(),
+                            ),
+                            ..Default::default()
+                        },
+                    }))?
+                }
                 Ok(Self::GooglePay(
                     payment_method_data::WalletProxyGooglePay::new(
-                        has_token(google_pay.eci_indicator.as_ref()),
+                        has_cryptogram,
+                        has_eci_indicator,
                         has_token(google_pay.auth_method.as_ref()),
                         to_card_network(google_pay.card_network),
                         google_pay.last4,

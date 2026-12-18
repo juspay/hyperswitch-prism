@@ -672,20 +672,24 @@ mod wallet_proxy {
     use domain_types::payment_method_data::{
         WalletProxyApplePay, WalletProxyData, WalletProxyGooglePay,
     };
+    use hyperswitch_masking::Secret;
 
     use super::super::transformers::get_worldpayxml_wallet_proxy_payment_method;
 
     /// The payment method element as it appears inside `paymentDetails`.
     fn payment_method_xml(wallet_proxy: &WalletProxyData) -> String {
-        quick_xml::se::to_string(&get_worldpayxml_wallet_proxy_payment_method(wallet_proxy))
-            .expect("payment method serializes")
+        quick_xml::se::to_string(&get_worldpayxml_wallet_proxy_payment_method(
+            wallet_proxy,
+            Some(Secret::new("Jane Doe".to_string())),
+        ))
+        .expect("payment method serializes")
     }
 
     /// The vault fills these placeholders in element text and the expiry date attributes.
     #[test]
     fn vault_google_pay_is_an_emvco_token_of_placeholders() {
         let xml = payment_method_xml(&WalletProxyData::GooglePay(WalletProxyGooglePay::new(
-            true, true, None, None,
+            true, true, true, None, None,
         )));
         assert_eq!(
             xml,
@@ -700,5 +704,17 @@ mod wallet_proxy {
         )));
         assert!(xml.contains(r#"<EMVCO_TOKEN-SSL type="APPLEPAY">"#));
         assert!(!xml.contains("eciIndicator"));
+    }
+
+    /// A PAN_ONLY token has no cryptogram: its funding PAN goes as a card, with the shopper's name.
+    #[test]
+    fn vault_google_pay_pan_only_is_a_card_of_placeholders() {
+        let xml = payment_method_xml(&WalletProxyData::GooglePay(WalletProxyGooglePay::new(
+            false, false, true, None, None,
+        )));
+        assert_eq!(
+            xml,
+            r#"<CARD-SSL><cardNumber>{{$application_primary_account_number}}</cardNumber><expiryDate><date month="{{$expiry_month}}" year="{{$expiry_year}}"/></expiryDate><cardHolderName>Jane Doe</cardHolderName></CARD-SSL>"#
+        );
     }
 }

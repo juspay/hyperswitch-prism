@@ -370,11 +370,11 @@ message WalletProxyApplePayDetails {
 
 // Google Pay held in an external vault; mirrors the decrypted Google Pay payment data.
 message WalletProxyGooglePayDetails {
-  SecretString application_primary_account_number = 1;  // Required. Vault token for the DPAN
+  SecretString application_primary_account_number = 1;  // Required. Vault token for the DPAN (the FPAN of a PAN_ONLY token)
   SecretString card_exp_month = 2;                       // Required. Vault token for the expiry month (MM)
   SecretString card_exp_year = 3;                        // Required. Vault token for the expiry year (YYYY)
-  SecretString cryptogram = 4;                           // Required. Vault token for the one-time cryptogram
-  optional SecretString eci_indicator = 5;               // Vault token for the ECI; absent when the wallet has none
+  SecretString cryptogram = 4;                           // Vault token for the one-time cryptogram; absent for a PAN_ONLY token, which is then sent as a card
+  optional SecretString eci_indicator = 5;               // Vault token for the ECI; absent when the wallet has none, and always for a PAN_ONLY token
   optional SecretString auth_method = 6;                 // Vault token for the auth method (PAN_ONLY or CRYPTOGRAM_3DS); absent when not sent
   // Plain display values, not vault tokens. Hyperswitch sets them from the token's unencrypted `info`
   // (card_network and card_details) so a connector that needs the card brand or last digits can send

@@ -1866,10 +1866,12 @@ impl WalletProxyData {
         }
     }
 
-    pub fn get_cryptogram(&self) -> &Secret<String> {
+    /// `None` for a Google Pay `PAN_ONLY` token: it carries no cryptogram, and its account number
+    /// is the funding PAN (FPAN), so a connector sends it as a card rather than a network token.
+    pub fn get_cryptogram(&self) -> Option<&Secret<String>> {
         match self {
-            Self::ApplePay(apple_pay) => &apple_pay.online_payment_cryptogram,
-            Self::GooglePay(google_pay) => &google_pay.cryptogram,
+            Self::ApplePay(apple_pay) => Some(&apple_pay.online_payment_cryptogram),
+            Self::GooglePay(google_pay) => google_pay.cryptogram.as_ref(),
         }
     }
 
@@ -1948,10 +1950,12 @@ impl WalletProxyApplePay {
 /// Google Pay held in an external vault; mirrors the decrypted Google Pay payment data.
 #[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]
 pub struct WalletProxyGooglePay {
+    /// The DPAN of a `CRYPTOGRAM_3DS` token, or the funding PAN of a `PAN_ONLY` token
     pub application_primary_account_number: Secret<String>,
     pub card_exp_month: Secret<String>,
     pub card_exp_year: Secret<String>,
-    pub cryptogram: Secret<String>,
+    /// `None` for a `PAN_ONLY` token, which carries no cryptogram
+    pub cryptogram: Option<Secret<String>>,
     /// `None` when the wallet carries no ECI token
     pub eci_indicator: Option<Secret<String>>,
     /// `None` when no auth method token was sent
@@ -1962,6 +1966,7 @@ pub struct WalletProxyGooglePay {
 
 impl WalletProxyGooglePay {
     pub fn new(
+        has_cryptogram: bool,
         has_eci_indicator: bool,
         has_auth_method: bool,
         card_network: Option<CardNetwork>,
@@ -1973,7 +1978,8 @@ impl WalletProxyGooglePay {
             ),
             card_exp_month: WalletProxyData::placeholder(WalletProxyData::EXPIRY_MONTH_PLACEHOLDER),
             card_exp_year: WalletProxyData::placeholder(WalletProxyData::EXPIRY_YEAR_PLACEHOLDER),
-            cryptogram: WalletProxyData::placeholder(WalletProxyData::CRYPTOGRAM_PLACEHOLDER),
+            cryptogram: has_cryptogram
+                .then(|| WalletProxyData::placeholder(WalletProxyData::CRYPTOGRAM_PLACEHOLDER)),
             eci_indicator: has_eci_indicator
                 .then(|| WalletProxyData::placeholder(WalletProxyData::ECI_PLACEHOLDER)),
             auth_method: has_auth_method
