@@ -710,7 +710,7 @@ jobs:
 
       - name: Install nextest
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.12
+        uses: taiki-e/install-action@v2.91.0
         with:
           tool: nextest
           checksum: true
