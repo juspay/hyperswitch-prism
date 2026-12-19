@@ -5532,6 +5532,8 @@ message BankOfAmericaConfig {
   SecretString merchant_account = 2;
   SecretString api_secret = 3;
   optional string base_url = 50;
+  optional bool disable_avs = 51;
+  optional bool disable_cvn = 52;
 }
 
 message BarclaycardConfig {

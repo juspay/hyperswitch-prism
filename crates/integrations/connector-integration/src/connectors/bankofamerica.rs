@@ -2,26 +2,39 @@ pub mod transformers;
 use super::macros;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
+    crypto::{self, VerifySignature},
     errors::CustomResult,
     events,
-    ext_traits::BytesExt,
+    ext_traits::{ByteSliceExt, BytesExt},
     request::Method,
     types::StringMajorUnit,
 };
 use domain_types::router_data::ConnectorSpecificConfig;
 use std::fmt::Debug;
 pub const BASE64_ENGINE: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
+pub const BASE64_URL_SAFE_NO_PAD_ENGINE: base64::engine::GeneralPurpose =
+    base64::engine::general_purpose::URL_SAFE_NO_PAD;
 const UNAUTHORIZED_STATUS_CODE: u16 = 401;
 
 use domain_types::{
-    connector_flow::{Authorize, Capture, PSync, RSync, Refund, SetupMandate, Void, VoidPC},
-    connector_types::{
-        PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
-        PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData, RefundFlowData,
-        RefundSyncData, RefundsData, RefundsResponseData, SetupMandateRequestData,
+    connector_flow::{
+        Authorize, Capture, ClientAuthenticationToken, IncrementalAuthorization, MandateRevoke,
+        PSync, RSync, Refund, RepeatPayment, SetupMandate, Void, VoidPC,
     },
+    connector_types::{
+        ClientAuthenticationTokenRequestData, ConnectorWebhookSecrets, EventContext, EventType,
+        MandateRevokeRequestData, MandateRevokeResponseData, PaymentFlowData, PaymentVoidData,
+        PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
+        PaymentsCaptureData, PaymentsIncrementalAuthorizationData, PaymentsResponseData,
+        PaymentsSyncData, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
+        RefundWebhookReference, RefundsData, RefundsResponseData, RepeatPaymentData,
+        RequestDetails, ResponseId, SetupMandateRequestData, WebhookDetailsResponse,
+        WebhookResourceReference,
+    },
+    errors::WebhookError,
+    merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::PaymentMethodDataTypes,
-    router_data::ErrorResponse,
+    router_data::{ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
     types::{Connectors, HasConnectors},
@@ -40,18 +53,22 @@ use interfaces::{
     decode::BodyDecoding, verification::SourceVerification,
 };
 
+use crate::finalize_connector_response;
 use crate::types::ResponseRouterData;
 use domain_types::errors::ConnectorError;
 use domain_types::errors::IntegrationError;
 use transformers::{
-    BankOfAmericaAuthType, BankOfAmericaPaymentsResponseForSetupMandate,
+    self as bankofamerica, BankOfAmericaAuthType, BankOfAmericaPaymentsResponseForSetupMandate,
     BankOfAmericaPaymentsResponseForVoid, BankOfAmericaPaymentsResponseForVoidPC,
     BankOfAmericaRefundRequestForRefund, BankOfAmericaRefundResponseForRefund,
     BankOfAmericaRsyncResponseForRSync, BankOfAmericaTransactionResponse,
-    BankofamericaCaptureRequest, BankofamericaErrorResponse, BankofamericaPaymentsRequest,
+    BankofamericaCaptureRequest, BankofamericaClientAuthRequest, BankofamericaClientAuthResponse,
+    BankofamericaErrorResponse, BankofamericaPaymentsIncrementalAuthorizationRequest,
+    BankofamericaPaymentsIncrementalAuthorizationResponse, BankofamericaPaymentsRequest,
     BankofamericaPaymentsRequestForSetupMandate, BankofamericaPaymentsResponse,
-    BankofamericaPaymentsResponseForCapture, BankofamericaVoidPCRequestForVoidPC,
-    BankofamericaVoidRequestForVoid,
+    BankofamericaPaymentsResponse as BankofamericaRepeatPaymentResponse,
+    BankofamericaPaymentsResponseForCapture, BankofamericaRepeatPaymentRequest,
+    BankofamericaVoidPCRequestForVoidPC, BankofamericaVoidRequestForVoid,
 };
 
 pub(crate) mod headers {
@@ -101,8 +118,227 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 {
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::RepeatPaymentV2<T> for Bankofamerica<T>
+{
+}
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentIncrementalAuthorization for Bankofamerica<T>
+{
+}
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::MandateRevokeV2 for Bankofamerica<T>
+{
+}
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::ClientAuthentication for Bankofamerica<T>
+{
+}
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Bankofamerica<T>
 {
+    fn get_webhook_source_verification_signature(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secret: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, Report<WebhookError>> {
+        let signature = get_bankofamerica_webhook_signature(request)?;
+
+        BASE64_ENGINE
+            .decode(signature.signature)
+            .change_context(WebhookError::WebhookSignatureNotFound)
+            .attach_printable("Bank of America webhook: `sig` is not valid Base64")
+    }
+
+    fn get_webhook_source_verification_message(
+        &self,
+        request: &RequestDetails,
+        _connector_webhook_secret: &ConnectorWebhookSecrets,
+    ) -> Result<Vec<u8>, Report<WebhookError>> {
+        let signature = get_bankofamerica_webhook_signature(request)?;
+
+        let mut message = signature.timestamp.into_bytes();
+        message.push(b'.');
+        message.extend_from_slice(&request.body);
+        Ok(message)
+    }
+
+    fn verify_webhook_source(
+        &self,
+        request: RequestDetails,
+        connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<bool, Report<WebhookError>> {
+        let connector_webhook_secret = connector_webhook_secret
+            .ok_or_else(|| Report::new(WebhookError::WebhookVerificationSecretNotFound))?;
+
+        let key = BASE64_ENGINE
+            .decode(&connector_webhook_secret.secret)
+            .change_context(WebhookError::WebhookVerificationSecretInvalid)
+            .attach_printable("Bank of America webhook: the webhook secret is not valid Base64")?;
+        if key.is_empty() {
+            return Err(Report::new(WebhookError::WebhookVerificationSecretInvalid))
+                .attach_printable("Bank of America webhook: the webhook secret is empty");
+        }
+
+        let signature =
+            self.get_webhook_source_verification_signature(&request, &connector_webhook_secret)?;
+        let message =
+            self.get_webhook_source_verification_message(&request, &connector_webhook_secret)?;
+
+        crypto::HmacSha256
+            .verify_signature(&key, &signature, &message)
+            .change_context(WebhookError::WebhookSourceVerificationFailed)
+    }
+
+    fn get_event_type(&self, request: RequestDetails) -> Result<EventType, Report<WebhookError>> {
+        let body = parse_bankofamerica_webhook_body(&request)?;
+
+        EventType::try_from(body.event_type)
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Option<WebhookResourceReference>, Report<WebhookError>> {
+        let body = parse_bankofamerica_webhook_body(&request)?;
+        let merchant_reference_id = body.merchant_reference_id();
+
+        if body.event_type.is_payment_event() {
+            Ok(Some(WebhookResourceReference::Payment(
+                PaymentWebhookReference {
+                    connector_transaction_id: Some(body.object_reference_id()?),
+                    merchant_transaction_id: merchant_reference_id,
+                    connector_preprocessing_id: None,
+                },
+            )))
+        } else if body.event_type.refund_status().is_some() {
+            Ok(Some(WebhookResourceReference::Refund(
+                RefundWebhookReference {
+                    connector_refund_id: Some(body.object_reference_id()?),
+                    merchant_refund_id: merchant_reference_id,
+                    connector_transaction_id: None,
+                    merchant_transaction_id: None,
+                },
+            )))
+        } else {
+            Err(Report::new(WebhookError::WebhookEventTypeNotFound))
+                .attach_printable("Bank of America webhook: unsupported eventType")
+        }
+    }
+
+    fn process_payment_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+        event_context: Option<EventContext>,
+    ) -> Result<WebhookDetailsResponse, Report<WebhookError>> {
+        let body = parse_bankofamerica_webhook_body(&request)?;
+
+        let status = body
+            .event_type
+            .payment_status(event_context.as_ref())
+            .attach_printable(
+                "Bank of America webhook: an accepted authorization is ambiguous without the \
+                 payment context: AUTOMATIC (or omitted) capture means the payment was Charged, \
+                 MANUAL means Authorized.",
+            )?
+            .ok_or_else(|| Report::new(WebhookError::WebhookEventTypeNotFound))
+            .attach_printable("Bank of America webhook: eventType is not a payment event")?;
+        let connector_transaction_id = body.object_reference_id()?;
+
+        Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
+            resource_id: Some(ResponseId::ConnectorTransactionId(connector_transaction_id)),
+            status,
+            connector_response_reference_id: None,
+            connector_request_reference_id: None,
+            mandate_reference: None,
+            error_code: None,
+            error_message: None,
+            error_reason: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            status_code: 200,
+            response_headers: None,
+            captured_money: None,
+            network_txn_id: None,
+            payment_method_update: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+        })
+    }
+
+    fn process_refund_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<RefundWebhookDetailsResponse, Report<WebhookError>> {
+        let body = parse_bankofamerica_webhook_body(&request)?;
+
+        let status = body
+            .event_type
+            .refund_status()
+            .ok_or_else(|| Report::new(WebhookError::WebhookEventTypeNotFound))
+            .attach_printable("Bank of America webhook: eventType is not a refund event")?;
+        let connector_refund_id = body.object_reference_id()?;
+
+        Ok(RefundWebhookDetailsResponse {
+            raw_connector_status: None,
+            connector_refund_id: Some(connector_refund_id),
+            merchant_transaction_id: None,
+            status,
+            connector_response_reference_id: None,
+            error_code: None,
+            error_message: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            status_code: 200,
+            response_headers: None,
+        })
+    }
+}
+
+fn parse_bankofamerica_webhook_body(
+    request: &RequestDetails,
+) -> Result<bankofamerica::BankOfAmericaWebhookBody, Report<WebhookError>> {
+    request
+        .body
+        .parse_struct("BankOfAmericaWebhookBody")
+        .change_context(WebhookError::WebhookBodyDecodingFailed)
+}
+
+fn get_bankofamerica_webhook_signature(
+    request: &RequestDetails,
+) -> Result<bankofamerica::BankOfAmericaWebhookSignature, Report<WebhookError>> {
+    let header = request
+        .headers
+        .iter()
+        .find(|(name, _)| {
+            name.eq_ignore_ascii_case(bankofamerica::BANK_OF_AMERICA_WEBHOOK_SIGNATURE_HEADER)
+        })
+        .map(|(_, value)| value.as_str())
+        .ok_or_else(|| Report::new(WebhookError::WebhookSignatureNotFound))
+        .attach_printable("Bank of America webhook: v-c-signature header is missing")?;
+
+    bankofamerica::parse_bankofamerica_webhook_signature(header)
+}
+
+/// `true` when the response is the 404 the Bank of America transaction search
+/// (TSS, the Cybersource platform) returns for a transaction that exists but is
+/// not yet indexed. The search index lags transaction creation by a few
+/// seconds, so a sync that lands inside that window must be reported as
+/// `Pending` rather than as a terminal connector failure.
+fn is_tss_transaction_not_found(res: &Response) -> bool {
+    res.status_code == 404
+        && serde_json::from_slice::<serde_json::Value>(&res.response)
+            .ok()
+            .and_then(|body| {
+                body.get("message")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            })
+            .is_some_and(|message| message == "The requested resource does not exist")
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::VerifyRedirectResponse for Bankofamerica<T>
@@ -314,6 +550,24 @@ macros::create_all_prerequisites!(
             flow: RSync,
             response_body: BankOfAmericaRsyncResponseForRSync,
             router_data: RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+        ),
+        (
+            flow: RepeatPayment,
+            request_body: BankofamericaRepeatPaymentRequest,
+            response_body: BankofamericaRepeatPaymentResponse,
+            router_data: RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ),
+        (
+            flow: ClientAuthenticationToken,
+            request_body: BankofamericaClientAuthRequest,
+            response_body: BankofamericaClientAuthResponse,
+            router_data: RouterDataV2<ClientAuthenticationToken, MerchantAuthenticationFlowData, ClientAuthenticationTokenRequestData, PaymentsResponseData>,
+        ),
+        (
+            flow: IncrementalAuthorization,
+            request_body: BankofamericaPaymentsIncrementalAuthorizationRequest,
+            response_body: BankofamericaPaymentsIncrementalAuthorizationResponse,
+            router_data: RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>,
         )
     ],
     amount_converters: [
@@ -406,6 +660,13 @@ macros::create_all_prerequisites!(
             &req.resource_common_data.connectors.bankofamerica.base_url
         }
 
+        pub fn connector_base_url_merchant_auth<'a, F, Req, Res>(
+            &self,
+            req: &'a RouterDataV2<F, MerchantAuthenticationFlowData, Req, Res>,
+        ) -> &'a str {
+            &req.resource_common_data.connectors.bankofamerica.base_url
+        }
+
         pub fn generate_digest(&self, payload: &[u8]) -> String {
         let payload_digest = digest::digest(&digest::SHA256, payload);
         BASE64_ENGINE.encode(payload_digest)
@@ -423,13 +684,24 @@ macros::create_all_prerequisites!(
         let BankOfAmericaAuthType {
             api_key,
             merchant_account,
-            api_secret
+            api_secret,
+            ..
 } = auth;
         let is_post_method = matches!(http_method, Method::Post);
-        let digest_str = if is_post_method { "digest " } else { "" };
+        let is_patch_method = matches!(http_method, Method::Patch);
+        let is_delete_method = matches!(http_method, Method::Delete);
+        let digest_str = if is_post_method || is_patch_method {
+            "digest "
+        } else {
+            ""
+        };
         let headers = format!("host date (request-target) {digest_str}v-c-merchant-id");
         let request_target = if is_post_method {
             format!("(request-target): post {resource}\ndigest: SHA-256={payload}\n")
+        } else if is_patch_method {
+            format!("(request-target): patch {resource}\ndigest: SHA-256={payload}\n")
+        } else if is_delete_method {
+            format!("(request-target): delete {resource}\n")
         } else {
             format!("(request-target): get {resource}\n")
         };
@@ -490,7 +762,7 @@ macros::macro_connector_implementation!(
 );
 
 macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector_default_implementations: [get_content_type],
     connector: Bankofamerica,
     curl_response: BankOfAmericaTransactionResponse,
     flow_name: PSync,
@@ -521,6 +793,20 @@ macros::macro_connector_implementation!(
             "{}tss/v2/transactions/{connector_payment_id}",
             self.connector_base_url_payments(req)
         ))
+    }
+
+    fn get_error_response_v2(
+        &self,
+        res: Response,
+        event_builder: Option<&mut events::Event>,
+        connector_config: &ConnectorSpecificConfig,
+    ) -> CustomResult<ErrorResponse, ConnectorError> {
+        let tss_lag = is_tss_transaction_not_found(&res);
+        let mut error = self.build_error_response(res, event_builder, connector_config)?;
+        if tss_lag {
+            error.attempt_status = Some(FlowStatus::Payment(common_enums::AttemptStatus::Pending));
+        }
+        Ok(error)
     }
     }
 );
@@ -703,7 +989,7 @@ macros::macro_connector_implementation!(
 );
 
 macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector_default_implementations: [get_content_type],
     connector: Bankofamerica,
     curl_response: BankOfAmericaRsyncResponseForRSync,
     flow_name: RSync,
@@ -731,32 +1017,424 @@ macros::macro_connector_implementation!(
             self.connector_base_url_refunds(req)
         ))
     }
+
+    fn get_error_response_v2(
+        &self,
+        res: Response,
+        event_builder: Option<&mut events::Event>,
+        connector_config: &ConnectorSpecificConfig,
+    ) -> CustomResult<ErrorResponse, ConnectorError> {
+        let tss_lag = is_tss_transaction_not_found(&res);
+        let mut error = self.build_error_response(res, event_builder, connector_config)?;
+        if tss_lag {
+            error.attempt_status = Some(FlowStatus::Refund(common_enums::RefundStatus::Pending));
+        }
+        Ok(error)
+    }
     }
 );
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Bankofamerica,
+    curl_request: Json(BankofamericaRepeatPaymentRequest),
+    curl_response: BankofamericaRepeatPaymentResponse,
+    flow_name: RepeatPayment,
+    resource_common_data: PaymentFlowData,
+    flow_request: RepeatPaymentData<T>,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            Ok(format!(
+                "{}pts/v2/payments/",
+                self.connector_base_url_payments(req)
+            ))
+        }
+    }
+);
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Bankofamerica,
+    curl_request: Json(BankofamericaPaymentsIncrementalAuthorizationRequest),
+    curl_response: BankofamericaPaymentsIncrementalAuthorizationResponse,
+    flow_name: IncrementalAuthorization,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsIncrementalAuthorizationData,
+    flow_response: PaymentsResponseData,
+    http_method: Patch,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            self.build_headers(req)
+        }
+        fn get_url(
+            &self,
+            req: &RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            let connector_payment_id = req
+                .request
+                .connector_transaction_id
+                .get_connector_transaction_id()
+                .change_context(IntegrationError::MissingConnectorTransactionID { context: Default::default() })
+                .attach_printable("Missing connector_transaction_id for incremental authorization")?;
+            Ok(format!(
+                "{}pts/v2/payments/{}",
+                self.connector_base_url_payments(req),
+                connector_payment_id
+            ))
+        }
+    }
+);
+
+// Manual implementation for ClientAuthenticationToken: Bank of America's Flex
+// microform v2 sessions API returns the capture context as JSON (or a raw JWT),
+// not the standard JSON body the macro expects.
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    ConnectorIntegrationV2<
+        ClientAuthenticationToken,
+        MerchantAuthenticationFlowData,
+        ClientAuthenticationTokenRequestData,
+        PaymentsResponseData,
+    > for Bankofamerica<T>
+{
+    fn get_http_method(&self) -> Method {
+        Method::Post
+    }
+    fn get_content_type(&self) -> &'static str {
+        self.common_get_content_type()
+    }
+    fn get_headers(
+        &self,
+        req: &RouterDataV2<
+            ClientAuthenticationToken,
+            MerchantAuthenticationFlowData,
+            ClientAuthenticationTokenRequestData,
+            PaymentsResponseData,
+        >,
+    ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+        self.build_headers(req)
+    }
+    fn get_url(
+        &self,
+        req: &RouterDataV2<
+            ClientAuthenticationToken,
+            MerchantAuthenticationFlowData,
+            ClientAuthenticationTokenRequestData,
+            PaymentsResponseData,
+        >,
+    ) -> CustomResult<String, IntegrationError> {
+        Ok(format!(
+            "{}microform/v2/sessions",
+            self.connector_base_url_merchant_auth(req)
+        ))
+    }
+    fn get_request_body(
+        &self,
+        req: &RouterDataV2<
+            ClientAuthenticationToken,
+            MerchantAuthenticationFlowData,
+            ClientAuthenticationTokenRequestData,
+            PaymentsResponseData,
+        >,
+    ) -> CustomResult<Option<common_utils::request::ConnectorRequestData>, IntegrationError> {
+        let bridge = self.client_authentication_token;
+        let input_data = BankofamericaRouterData {
+            connector: self.to_owned(),
+            router_data: req.clone(),
+        };
+        let request = bridge.request_body(input_data)?;
+        let typed =
+            events::MaskedSerdeValue::from_masked_optional(&request, "typed_connector_request");
+        Ok(Some(common_utils::request::ConnectorRequestData::new(
+            common_utils::request::RequestContent::Json(Box::new(request)),
+            typed,
+        )))
+    }
+    fn handle_response_v2(
+        &self,
+        data: &RouterDataV2<
+            ClientAuthenticationToken,
+            MerchantAuthenticationFlowData,
+            ClientAuthenticationTokenRequestData,
+            PaymentsResponseData,
+        >,
+        event_builder: Option<&mut events::Event>,
+        res: Response,
+    ) -> CustomResult<
+        RouterDataV2<
+            ClientAuthenticationToken,
+            MerchantAuthenticationFlowData,
+            ClientAuthenticationTokenRequestData,
+            PaymentsResponseData,
+        >,
+        ConnectorError,
+    > {
+        let response_bytes = res.response.to_vec();
+        let response_str = String::from_utf8(response_bytes.clone())
+            .map_err(|_| ConnectorError::response_handling_failed(res.status_code))?;
+
+        // Cybersource Microform v2 sessions API returns JSON with captureContext field
+        // Flex v2 sessions API returns a raw JWT string (content-type: application/jwt)
+        let capture_context_jwt =
+            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&response_str) {
+                json.get("captureContext")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or(response_str)
+            } else {
+                response_str
+            };
+
+        // Decode JWT payload to extract client library info
+        let parts: Vec<&str> = capture_context_jwt.split('.').collect();
+        if parts.len() < 2 {
+            return Err(Report::new(ConnectorError::response_handling_failed(
+                res.status_code,
+            )));
+        }
+
+        let payload = parts.get(1).ok_or_else(|| {
+            Report::new(ConnectorError::response_handling_failed(res.status_code))
+        })?;
+        // Flex capture-context JWT segments are base64url WITHOUT padding
+        // (RFC 7515); STANDARD base64 fails for ~3/4 of payloads depending on
+        // length (varies with targetOrigins, e.g. long tunnel domains).
+        let decoded_bytes = Engine::decode(&BASE64_URL_SAFE_NO_PAD_ENGINE, payload)
+            .map_err(|_| ConnectorError::response_handling_failed(res.status_code))?;
+        let decoded_str = String::from_utf8(decoded_bytes)
+            .map_err(|_| ConnectorError::response_handling_failed(res.status_code))?;
+        let decoded: serde_json::Value = serde_json::from_str(&decoded_str)
+            .map_err(|_| ConnectorError::response_handling_failed(res.status_code))?;
+
+        let client_library = decoded
+            .get("ctx")
+            .and_then(|ctx| ctx.as_array())
+            .and_then(|arr| arr.first())
+            .and_then(|item| item.get("data"))
+            .and_then(|data| data.get("clientLibrary"))
+            .and_then(|val| val.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let client_library_integrity = decoded
+            .get("ctx")
+            .and_then(|ctx| ctx.as_array())
+            .and_then(|arr| arr.first())
+            .and_then(|item| item.get("data"))
+            .and_then(|data| data.get("clientLibraryIntegrity"))
+            .and_then(|val| val.as_str())
+            .unwrap_or_default()
+            .to_string();
+
+        let response_body = BankofamericaClientAuthResponse {
+            capture_context: capture_context_jwt,
+            client_library,
+            client_library_integrity,
+        };
+        finalize_connector_response!(event_builder, response_body, data, res.status_code)
+    }
+    fn get_error_response_v2(
+        &self,
+        res: Response,
+        event_builder: Option<&mut events::Event>,
+        connector_config: &ConnectorSpecificConfig,
+    ) -> CustomResult<ErrorResponse, ConnectorError> {
+        self.build_error_response(res, event_builder, connector_config)
+    }
+}
+
+// Manual implementation for MandateRevoke: DELETE on the stored payment
+// instrument; a successful revoke returns HTTP 204 with no body.
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    ConnectorIntegrationV2<
+        MandateRevoke,
+        PaymentFlowData,
+        MandateRevokeRequestData,
+        MandateRevokeResponseData,
+    > for Bankofamerica<T>
+{
+    fn get_headers(
+        &self,
+        req: &RouterDataV2<
+            MandateRevoke,
+            PaymentFlowData,
+            MandateRevokeRequestData,
+            MandateRevokeResponseData,
+        >,
+    ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+        self.build_headers(req)
+    }
+    fn get_http_method(&self) -> Method {
+        Method::Delete
+    }
+    fn get_content_type(&self) -> &'static str {
+        self.common_get_content_type()
+    }
+    fn get_url(
+        &self,
+        req: &RouterDataV2<
+            MandateRevoke,
+            PaymentFlowData,
+            MandateRevokeRequestData,
+            MandateRevokeResponseData,
+        >,
+    ) -> CustomResult<String, IntegrationError> {
+        let connector_mandate_id = req
+            .request
+            .connector_mandate_id
+            .clone()
+            .ok_or_else(crate::utils::missing_field_err("connector_mandate_id"))?;
+        Ok(format!(
+            "{}tms/v1/paymentinstruments/{}",
+            self.connector_base_url_payments(req),
+            connector_mandate_id.expose(),
+        ))
+    }
+    fn get_request_body(
+        &self,
+        _req: &RouterDataV2<
+            MandateRevoke,
+            PaymentFlowData,
+            MandateRevokeRequestData,
+            MandateRevokeResponseData,
+        >,
+    ) -> CustomResult<Option<common_utils::request::ConnectorRequestData>, IntegrationError> {
+        Ok(None)
+    }
+    fn handle_response_v2(
+        &self,
+        data: &RouterDataV2<
+            MandateRevoke,
+            PaymentFlowData,
+            MandateRevokeRequestData,
+            MandateRevokeResponseData,
+        >,
+        event_builder: Option<&mut events::Event>,
+        res: Response,
+    ) -> CustomResult<
+        RouterDataV2<
+            MandateRevoke,
+            PaymentFlowData,
+            MandateRevokeRequestData,
+            MandateRevokeResponseData,
+        >,
+        ConnectorError,
+    > {
+        use domain_types::connector_types::RawConnectorRequestResponse;
+
+        if res.status_code == 204 {
+            let synthetic_response = serde_json::json!({"mandate_status": common_enums::MandateStatus::Revoked.to_string()});
+            let masked = events::MaskedSerdeValue::from_masked_optional(
+                &synthetic_response,
+                "connector_response",
+            );
+            if let Some(ref msv) = masked {
+                if let Some(evt) = event_builder {
+                    evt.response_data = Some(msv.clone());
+                }
+            }
+            let mut result = RouterDataV2 {
+                response: Ok(MandateRevokeResponseData {
+                    mandate_status: common_enums::MandateStatus::Revoked,
+                    status_code: res.status_code,
+                }),
+                ..data.clone()
+            };
+            result
+                .resource_common_data
+                .set_typed_connector_response(masked.as_ref().map(|m| m.inner().to_string()));
+            Ok(result)
+        } else {
+            let response_value: serde_json::Value = serde_json::from_slice(&res.response)
+                .change_context(crate::utils::response_handling_fail_for_connector(
+                    res.status_code,
+                    "bankofamerica",
+                ))?;
+            let response_string = response_value.to_string();
+
+            let synthetic_response =
+                serde_json::json!({"response_string": response_string.clone()});
+            let masked = events::MaskedSerdeValue::from_masked_optional(
+                &synthetic_response,
+                "connector_response",
+            );
+            if let Some(ref msv) = masked {
+                if let Some(evt) = event_builder {
+                    evt.response_data = Some(msv.clone());
+                }
+            }
+            tracing::info!(connector_response=?response_string);
+
+            let mut result = RouterDataV2 {
+                response: Err(ErrorResponse {
+                    code: NO_ERROR_CODE.to_string(),
+                    message: response_string.clone(),
+                    reason: Some(response_string),
+                    status_code: res.status_code,
+                    attempt_status: None,
+                    connector_transaction_id: None,
+                    network_advice_code: None,
+                    network_decline_code: None,
+                    network_error_message: None,
+                    typed_connector_response: None,
+                    raw_connector_response: None,
+                    raw_connector_request: None,
+                    typed_connector_request: None,
+                }),
+                ..data.clone()
+            };
+            result
+                .resource_common_data
+                .set_typed_connector_response(masked.as_ref().map(|m| m.inner().to_string()));
+            Ok(result)
+        }
+    }
+    fn get_error_response_v2(
+        &self,
+        res: Response,
+        event_builder: Option<&mut events::Event>,
+        connector_config: &ConnectorSpecificConfig,
+    ) -> CustomResult<ErrorResponse, ConnectorError> {
+        self.build_error_response(res, event_builder, connector_config)
+    }
+}
 
 macros::macro_connector_flow_status_impls!(
     connector: Bankofamerica,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     not_implemented: [
-        IncrementalAuthorization,
         CreateOrder,
-        SubmitEvidence,
-        DefendDispute,
-        Accept,
-        RepeatPayment,
         ServerSessionAuthenticationToken,
-        ServerAuthenticationToken,
         PaymentMethodToken,
+        ServerAuthenticationToken,
         CreateConnectorCustomer,
         GetConnectorCustomer,
-        PreAuthenticate,
-        Authenticate,
-        PostAuthenticate,
-        ClientAuthenticationToken,
-        MandateRevoke,
     ],
     not_supported: [
         VoidPostRefund,
+        SubmitEvidence,
+        DefendDispute,
+        Accept,
+        PreAuthenticate,
+        Authenticate,
+        PostAuthenticate,
     ],
 );

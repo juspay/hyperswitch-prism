@@ -630,6 +630,8 @@ pub enum ConnectorSpecificConfig {
         merchant_account: Secret<String>,
         api_secret: Secret<String>,
         base_url: Option<String>,
+        disable_avs: Option<bool>,
+        disable_cvn: Option<bool>,
     },
     Bamboraapac {
         username: Secret<String>,
@@ -2387,6 +2389,8 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 merchant_account: bankofamerica.merchant_account.ok_or_else(err)?,
                 api_secret: bankofamerica.api_secret.ok_or_else(err)?,
                 base_url: bankofamerica.base_url,
+                disable_avs: bankofamerica.disable_avs,
+                disable_cvn: bankofamerica.disable_cvn,
             }),
             AuthType::Billwerk(billwerk) => Ok(Self::Billwerk {
                 api_key: billwerk.api_key.ok_or_else(err)?,
@@ -3755,6 +3759,8 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         merchant_account: key1.clone(),
                         api_secret: api_secret.clone(),
                         base_url: None,
+                        disable_avs: None,
+                        disable_cvn: None,
                     }),
                     _ => Err(err().into()),
                 },

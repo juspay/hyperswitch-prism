@@ -28,11 +28,21 @@ impl<F> TryFrom<ResponseRouterData<BankofamericaPaymentsResponse, Self>>
     ) -> Result<Self, Self::Error> {
         match item.response {
             BankofamericaPaymentsResponse::ClientReferenceInformation(info_response) => {
-                let status = map_boa_attempt_status((info_response.status.clone(), false));
+                let status = map_boa_attempt_status((
+                    info_response
+                        .status
+                        .clone()
+                        .unwrap_or(BankofamericaPaymentStatus::StatusNotReceived),
+                    false,
+                ));
                 let response = get_payment_response((&info_response, status, item.http_code))
                     .map_err(|err| *err);
                 Ok(Self {
                     response,
+                    resource_common_data: PaymentFlowData {
+                        status,
+                        ..item.router_data.resource_common_data
+                    },
                     ..item.router_data
                 })
             }
@@ -59,12 +69,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             T,
         >,
     ) -> Result<Self, Self::Error> {
-        let merchant_defined_information = item
-            .router_data
-            .request
-            .metadata
-            .clone()
-            .map(|metadata| convert_metadata_to_merchant_defined_info(metadata.expose()));
+        let merchant_defined_information =
+            item.router_data.request.metadata.clone().map(|metadata| {
+                convert_metadata_to_merchant_defined_info(
+                    metadata.expose(),
+                    item.router_data.request.merchant_order_id.clone(),
+                )
+            });
 
         let amount =
             item.router_data
@@ -104,6 +115,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             context: Default::default(),
                         })?,
                     currency,
+                    tax_amount: None,
+                    discount_amount: None,
+                    duty_amount: None,
+                    freight_amount: None,
                 },
                 reason: item.router_data.request.cancellation_reason.clone().ok_or(
                     IntegrationError::MissingRequiredField {

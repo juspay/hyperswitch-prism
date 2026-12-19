@@ -34,6 +34,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             context: Default::default(),
                         })?,
                     currency: item.router_data.request.currency,
+                    tax_amount: None,
+                    discount_amount: None,
+                    duty_amount: None,
+                    freight_amount: None,
                 },
             },
             client_reference_information: ClientReferenceInformation {

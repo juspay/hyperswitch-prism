@@ -62,7 +62,6 @@ pub struct BankOfAmericaTransactionResponse {
     risk_information: Option<ClientRiskInformation>,
     token_information: Option<BankOfAmericaTokenInformation>,
     reconciliation_id: Option<String>,
-    consumer_authentication_information: Option<ConsumerAuthenticationInformation>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -105,9 +104,15 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaSetupMandatesResponse, Self>>
                             connector_mandate_request_reference_id: None,
                             mandate_metadata: None,
                         });
-                let mut mandate_status =
-                    map_boa_attempt_status((info_response.status.clone(), false));
+                let mut mandate_status = map_boa_attempt_status((
+                    info_response
+                        .status
+                        .clone()
+                        .unwrap_or(BankofamericaPaymentStatus::StatusNotReceived),
+                    false,
+                ));
                 if matches!(mandate_status, common_enums::AttemptStatus::Authorized) {
+                    //In case of zero auth mandates we want to make the payment reach the terminal status so we are converting the authorized status to charged as well.
                     mandate_status = common_enums::AttemptStatus::Charged
                 }
                 let error_response =
@@ -138,6 +143,10 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaSetupMandatesResponse, Self>>
                             payment_account_reference: None,
                         }),
                     },
+                    resource_common_data: PaymentFlowData {
+                        status: mandate_status,
+                        ..item.router_data.resource_common_data
+                    },
                     ..item.router_data
                 })
             }
@@ -162,12 +171,12 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaTransactionResponse, Self>>
     fn try_from(
         item: ResponseRouterData<BankOfAmericaTransactionResponse, Self>,
     ) -> Result<Self, Self::Error> {
+        let mut router_data = item.router_data;
         match item.response.application_information.status {
             Some(app_status) => {
-                let status = map_boa_attempt_status((
-                    app_status,
-                    item.router_data.request.is_auto_capture(),
-                ));
+                let status =
+                    map_boa_attempt_status((app_status, router_data.request.is_auto_capture()));
+                router_data.resource_common_data.set_status(status);
 
                 let incremental_authorization_allowed =
                     Some(status == common_enums::AttemptStatus::Authorized);
@@ -182,7 +191,7 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaTransactionResponse, Self>>
                             item.http_code,
                             item.response.id.clone(),
                         )),
-                        ..item.router_data
+                        ..router_data
                     })
                 } else {
                     Ok(Self {
@@ -205,26 +214,37 @@ impl<F> TryFrom<ResponseRouterData<BankOfAmericaTransactionResponse, Self>>
                             splits: None,
                             payment_account_reference: None,
                         }),
-                        ..item.router_data
+                        resource_common_data: PaymentFlowData {
+                            status,
+                            ..router_data.resource_common_data
+                        },
+                        ..router_data
                     })
                 }
             }
-            None => Ok(Self {
-                response: Ok(PaymentsResponseData::TransactionResponse {
-                    resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
-                    redirection_data: None,
-                    mandate_reference: None,
-                    connector_metadata: None,
-                    network_txn_id: None,
-                    network_txn_link_id: None,
-                    connector_response_reference_id: Some(item.response.id),
-                    incremental_authorization_allowed: None,
-                    status_code: item.http_code,
-                    splits: None,
-                    payment_account_reference: None,
-                }),
-                ..item.router_data
-            }),
+            None => {
+                // The TSS search can omit the application status; without a
+                // status the sync is inconclusive, so keep the payment Pending.
+                router_data
+                    .resource_common_data
+                    .set_status(common_enums::AttemptStatus::Pending);
+                Ok(Self {
+                    response: Ok(PaymentsResponseData::TransactionResponse {
+                        resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
+                        redirection_data: None,
+                        mandate_reference: None,
+                        connector_metadata: None,
+                        network_txn_id: None,
+                        network_txn_link_id: None,
+                        connector_response_reference_id: Some(item.response.id),
+                        incremental_authorization_allowed: None,
+                        status_code: item.http_code,
+                        splits: None,
+                        payment_account_reference: None,
+                    }),
+                    ..router_data
+                })
+            }
         }
     }
 }
