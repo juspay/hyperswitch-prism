@@ -288,20 +288,15 @@ fn signature_payload_bytes(connector: &str, grpc_req: &Value) -> Option<Vec<u8>>
 
 /// Extra, connector-specific signature inputs beyond payload/secret — see
 /// crate::webhook_signatures::SignatureContext. A connector needing a new
-/// kind of context gets a new arm here, not a branch in the caller.
-fn signature_context<'a>(
-    connector: &str,
-    grpc_req: &'a Value,
-) -> crate::webhook_signatures::SignatureContext<'a> {
-    match connector {
-        "phonepe" => crate::webhook_signatures::SignatureContext {
-            api_path: grpc_req
-                .pointer("/request_details/uri")
-                .and_then(Value::as_str),
-            ..Default::default()
-        },
-        _ => crate::webhook_signatures::SignatureContext::default(),
-    }
+/// kind of context gets an arm here, not a branch in the caller.
+fn signature_context(
+    _connector: &str,
+    _grpc_req: &Value,
+) -> crate::webhook_signatures::SignatureContext<'_> {
+    // PhonePe's callback checksum covers only the base64 `response` string and the salt
+    // key, so it needs nothing from the request shape. A scheme that does gets an arm
+    // here.
+    crate::webhook_signatures::SignatureContext::default()
 }
 
 /// Writes the connector's signature into `request_details.body.<field>` when the body
