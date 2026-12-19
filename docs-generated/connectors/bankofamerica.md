@@ -102,7 +102,7 @@ Simple payment that authorizes and captures in one call. Use for immediate charg
 | `PENDING` | Payment processing — await webhook for final status before fulfilling |
 | `FAILED` | Payment declined — surface error to customer, do not retry without new details |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py#L353) · [JavaScript](../../examples/bankofamerica/bankofamerica.js) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L124) · [Rust](../../examples/bankofamerica/bankofamerica.rs#L446)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py#L277) · [JavaScript](../../examples/bankofamerica/bankofamerica.js) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L123) · [Rust](../../examples/bankofamerica/bankofamerica.rs#L349)
 
 ### Card Payment (Authorize + Capture)
 
@@ -116,31 +116,30 @@ Two-step card payment. First authorize, then capture. Use when you need to verif
 | `PENDING` | Awaiting async confirmation — wait for webhook before capturing |
 | `FAILED` | Payment declined — surface error to customer, do not retry without new details |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py#L372) · [JavaScript](../../examples/bankofamerica/bankofamerica.js) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L140) · [Rust](../../examples/bankofamerica/bankofamerica.rs#L462)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py#L296) · [JavaScript](../../examples/bankofamerica/bankofamerica.js) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L139) · [Rust](../../examples/bankofamerica/bankofamerica.rs#L365)
 
 ### Refund
 
 Return funds to the customer for a completed payment.
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py#L397) · [JavaScript](../../examples/bankofamerica/bankofamerica.js) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L162) · [Rust](../../examples/bankofamerica/bankofamerica.rs#L485)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py#L321) · [JavaScript](../../examples/bankofamerica/bankofamerica.js) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L161) · [Rust](../../examples/bankofamerica/bankofamerica.rs#L388)
 
 ### Void Payment
 
 Cancel an authorized but not-yet-captured payment.
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py#L422) · [JavaScript](../../examples/bankofamerica/bankofamerica.js) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L184) · [Rust](../../examples/bankofamerica/bankofamerica.rs#L508)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py#L346) · [JavaScript](../../examples/bankofamerica/bankofamerica.js) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L183) · [Rust](../../examples/bankofamerica/bankofamerica.rs#L411)
 
 ### Get Payment Status
 
 Retrieve current payment status from the connector.
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py#L444) · [JavaScript](../../examples/bankofamerica/bankofamerica.js) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L203) · [Rust](../../examples/bankofamerica/bankofamerica.rs#L527)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py#L368) · [JavaScript](../../examples/bankofamerica/bankofamerica.js) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L202) · [Rust](../../examples/bankofamerica/bankofamerica.rs#L430)
 
 ## API Reference
 
 | Flow (Service.RPC) | Category | gRPC Request Message |
 |--------------------|----------|----------------------|
-| [PaymentMethodAuthenticationService.Authenticate](#paymentmethodauthenticationserviceauthenticate) | Authentication | `PaymentMethodAuthenticationServiceAuthenticateRequest` |
 | [PaymentService.Authorize](#paymentserviceauthorize) | Payments | `PaymentServiceAuthorizeRequest` |
 | [PaymentService.Capture](#paymentservicecapture) | Payments | `PaymentServiceCaptureRequest` |
 | [MerchantAuthenticationService.CreateClientAuthenticationToken](#merchantauthenticationservicecreateclientauthenticationtoken) | Authentication | `MerchantAuthenticationServiceCreateClientAuthenticationTokenRequest` |
@@ -148,8 +147,6 @@ Retrieve current payment status from the connector.
 | [EventService.HandleEvent](#eventservicehandleevent) | Events | `EventServiceHandleRequest` |
 | [PaymentService.IncrementalAuthorization](#paymentserviceincrementalauthorization) | Payments | `PaymentServiceIncrementalAuthorizationRequest` |
 | [EventService.ParseEvent](#eventserviceparseevent) | Events | `EventServiceParseRequest` |
-| [PaymentMethodAuthenticationService.PostAuthenticate](#paymentmethodauthenticationservicepostauthenticate) | Authentication | `PaymentMethodAuthenticationServicePostAuthenticateRequest` |
-| [PaymentMethodAuthenticationService.PreAuthenticate](#paymentmethodauthenticationservicepreauthenticate) | Authentication | `PaymentMethodAuthenticationServicePreAuthenticateRequest` |
 | [PaymentService.ProxyAuthorize](#paymentserviceproxyauthorize) | Payments | `PaymentServiceProxyAuthorizeRequest` |
 | [PaymentService.ProxySetupRecurring](#paymentserviceproxysetuprecurring) | Payments | `PaymentServiceProxySetupRecurringRequest` |
 | [RecurringPaymentService.Charge](#recurringpaymentservicecharge) | Mandates | `RecurringPaymentServiceChargeRequest` |
@@ -365,7 +362,7 @@ Authorize a payment amount on a payment method. This reserves funds without capt
 }
 ```
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L509) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L256) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L417) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L220) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### PaymentService.Capture
 
@@ -376,7 +373,7 @@ Finalize an authorized payment by transferring funds. Captures the authorized am
 | **Request** | `PaymentServiceCaptureRequest` |
 | **Response** | `PaymentServiceCaptureResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L518) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L268) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L426) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L232) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### PaymentService.Get
 
@@ -387,7 +384,7 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L536) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L295) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L444) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L259) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### PaymentService.IncrementalAuthorization
 
@@ -398,7 +395,7 @@ Increase the authorized amount for an existing payment. Enables you to capture a
 | **Request** | `PaymentServiceIncrementalAuthorizationRequest` |
 | **Response** | `PaymentServiceIncrementalAuthorizationResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L554) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L319) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L462) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L283) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### PaymentService.ProxyAuthorize
 
@@ -409,7 +406,7 @@ Authorize using vault-aliased card data. Proxy substitutes before connector.
 | **Request** | `PaymentServiceProxyAuthorizeRequest` |
 | **Response** | `PaymentServiceAuthorizeResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L590) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L408) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L480) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L314) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### PaymentService.ProxySetupRecurring
 
@@ -420,7 +417,7 @@ Setup recurring mandate using vault-aliased card data.
 | **Request** | `PaymentServiceProxySetupRecurringRequest` |
 | **Response** | `PaymentServiceSetupRecurringResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L599) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L438) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L489) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L344) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### PaymentService.Refund
 
@@ -431,7 +428,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L626) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L514) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L516) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L420) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### PaymentService.Reverse
 
@@ -442,7 +439,7 @@ Reverse a captured payment in full. Initiates a complete refund when you need to
 | **Request** | `PaymentServiceReverseRequest` |
 | **Response** | `PaymentServiceReverseResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L644) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L536) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L534) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L442) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### PaymentService.SetupRecurring
 
@@ -453,7 +450,7 @@ Configure a payment method for recurring billing. Sets up the mandate and paymen
 | **Request** | `PaymentServiceSetupRecurringRequest` |
 | **Response** | `PaymentServiceSetupRecurringResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L653) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L544) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L543) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L450) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### PaymentService.TokenAuthorize
 
@@ -464,7 +461,7 @@ Authorize using a connector-issued payment method token.
 | **Request** | `PaymentServiceTokenAuthorizeRequest` |
 | **Response** | `PaymentServiceAuthorizeResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L662) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L586) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L552) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L492) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### PaymentService.Void
 
@@ -475,7 +472,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L610) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L516) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 ### Refunds
 
@@ -488,7 +485,7 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L635) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L524) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L525) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L430) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 ### Mandates
 
@@ -501,7 +498,7 @@ Charge using an existing stored recurring payment instruction. Processes repeat 
 | **Request** | `RecurringPaymentServiceChargeRequest` |
 | **Response** | `RecurringPaymentServiceChargeResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L608) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L473) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L498) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L379) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### RecurringPaymentService.Revoke
 
@@ -512,20 +509,9 @@ Cancel an existing recurring payment mandate. Stops future automatic charges on 
 | **Request** | `RecurringPaymentServiceRevokeRequest` |
 | **Response** | `RecurringPaymentServiceRevokeResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L617) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L502) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L507) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L408) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 ### Authentication
-
-#### PaymentMethodAuthenticationService.Authenticate
-
-Execute 3DS challenge or frictionless verification. Authenticates customer via bank challenge or behind-the-scenes verification for fraud prevention.
-
-| | Message |
-|---|---------|
-| **Request** | `PaymentMethodAuthenticationServiceAuthenticateRequest` |
-| **Response** | `PaymentMethodAuthenticationServiceAuthenticateResponse` |
-
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L500) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L221) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
 
 #### MerchantAuthenticationService.CreateClientAuthenticationToken
 
@@ -536,26 +522,4 @@ Initialize client-facing SDK sessions for wallets, device fingerprinting, etc. R
 | **Request** | `MerchantAuthenticationServiceCreateClientAuthenticationTokenRequest` |
 | **Response** | `MerchantAuthenticationServiceCreateClientAuthenticationTokenResponse` |
 
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L527) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L278) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
-
-#### PaymentMethodAuthenticationService.PostAuthenticate
-
-Validate authentication results with the issuing bank. Processes bank's authentication decision to determine if payment can proceed.
-
-| | Message |
-|---|---------|
-| **Request** | `PaymentMethodAuthenticationServicePostAuthenticateRequest` |
-| **Response** | `PaymentMethodAuthenticationServicePostAuthenticateResponse` |
-
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L572) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L350) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
-
-#### PaymentMethodAuthenticationService.PreAuthenticate
-
-Initiate 3DS flow before payment authorization. Collects device data and prepares authentication context for frictionless or challenge-based verification.
-
-| | Message |
-|---|---------|
-| **Request** | `PaymentMethodAuthenticationServicePreAuthenticateRequest` |
-| **Response** | `PaymentMethodAuthenticationServicePreAuthenticateResponse` |
-
-**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L581) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L380) · [Rust](../../examples/bankofamerica/bankofamerica.rs)
+**Examples:** [Python](../../examples/bankofamerica/bankofamerica.py) · [TypeScript](../../examples/bankofamerica/bankofamerica.ts#L435) · [Kotlin](../../examples/bankofamerica/bankofamerica.kt#L242) · [Rust](../../examples/bankofamerica/bankofamerica.rs)

@@ -8,14 +8,13 @@
 import asyncio
 import sys
 from payments import PaymentClient
-from payments import PaymentMethodAuthenticationClient
 from payments import MerchantAuthenticationClient
 from payments import EventClient
 from payments import RecurringPaymentClient
 from payments import RefundClient
 from payments.generated import common_types_pb2, events_pb2, payment_methods_pb2, payment_pb2, sdk_config_pb2
 
-SUPPORTED_FLOWS = ["authenticate", "authorize", "capture", "create_client_authentication_token", "get", "incremental_authorization", "parse_event", "post_authenticate", "pre_authenticate", "proxy_authorize", "proxy_setup_recurring", "recurring_charge", "recurring_revoke", "refund", "refund_get", "reverse", "setup_recurring", "token_authorize", "void"]
+SUPPORTED_FLOWS = ["authorize", "capture", "create_client_authentication_token", "get", "incremental_authorization", "parse_event", "proxy_authorize", "proxy_setup_recurring", "recurring_charge", "recurring_revoke", "refund", "refund_get", "reverse", "setup_recurring", "token_authorize", "void"]
 
 _default_config = sdk_config_pb2.ConnectorConfig(
     options=sdk_config_pb2.SdkOptions(environment=sdk_config_pb2.Environment.SANDBOX),
@@ -26,35 +25,6 @@ _default_config = sdk_config_pb2.ConnectorConfig(
 
 
 
-
-def _build_authenticate_request():
-    return payment_pb2.PaymentMethodAuthenticationServiceAuthenticateRequest(
-        amount=common_types_pb2.Money(  # Amount Information.
-            minor_amount=1000,
-            currency=common_types_pb2.Currency.Value("USD"),
-        ),
-        payment_method=payment_methods_pb2.PaymentMethod(  # Payment Method.
-            card=payment_methods_pb2.CardDetails(
-                card_number=payment_methods_pb2.CardNumberType(value="4111111111111111"),  # Card Identification.
-                card_exp_month=payment_methods_pb2.SecretString(value="03"),
-                card_exp_year=payment_methods_pb2.SecretString(value="2030"),
-                card_cvc=payment_methods_pb2.SecretString(value="737"),
-                card_holder_name=payment_methods_pb2.SecretString(value="John Doe"),  # Cardholder Information.
-            ),
-        ),
-        customer=common_types_pb2.Customer(  # Customer Information.
-            email=payment_methods_pb2.SecretString(value="test@example.com"),
-        ),
-        address=payment_pb2.PaymentAddress(  # Address Information.
-            billing_address=common_types_pb2.Address(),
-        ),
-        return_url="https://example.com/3ds-return",  # URLs for Redirection. For 3DS this is the browser challenge return URL (EMVCo notificationURL / threeDSRequestorURL).
-        continue_redirection_url="https://example.com/3ds-continue",
-        redirection_response=payment_pb2.RedirectionResponse(  # Redirection Information after DDC step.
-            params="probe_redirect_params",
-            payload={"transaction_id": "probe_txn_123"},
-        ),
-    )
 
 def _build_authorize_request(capture_method: str):
     return payment_pb2.PaymentServiceAuthorizeRequest(
@@ -133,52 +103,6 @@ def _build_parse_event_request():
             headers={},  # Headers of the HTTP request.
             body="{}".encode(),  # Body of the HTTP request.
         ),
-    )
-
-def _build_post_authenticate_request():
-    return payment_pb2.PaymentMethodAuthenticationServicePostAuthenticateRequest(
-        amount=common_types_pb2.Money(  # Amount Information.
-            minor_amount=1000,
-            currency=common_types_pb2.Currency.Value("USD"),
-        ),
-        payment_method=payment_methods_pb2.PaymentMethod(  # Payment Method.
-            card=payment_methods_pb2.CardDetails(
-                card_number=payment_methods_pb2.CardNumberType(value="4111111111111111"),  # Card Identification.
-                card_exp_month=payment_methods_pb2.SecretString(value="03"),
-                card_exp_year=payment_methods_pb2.SecretString(value="2030"),
-                card_cvc=payment_methods_pb2.SecretString(value="737"),
-                card_holder_name=payment_methods_pb2.SecretString(value="John Doe"),  # Cardholder Information.
-            ),
-        ),
-        address=payment_pb2.PaymentAddress(  # Address Information.
-            billing_address=common_types_pb2.Address(),
-        ),
-        redirection_response=payment_pb2.RedirectionResponse(  # Redirection Information after DDC step.
-            params="probe_redirect_params",
-            payload={"transaction_id": "probe_txn_123"},
-        ),
-    )
-
-def _build_pre_authenticate_request():
-    return payment_pb2.PaymentMethodAuthenticationServicePreAuthenticateRequest(
-        amount=common_types_pb2.Money(  # Amount Information.
-            minor_amount=1000,
-            currency=common_types_pb2.Currency.Value("USD"),
-        ),
-        payment_method=payment_methods_pb2.PaymentMethod(  # Payment Method.
-            card=payment_methods_pb2.CardDetails(
-                card_number=payment_methods_pb2.CardNumberType(value="4111111111111111"),  # Card Identification.
-                card_exp_month=payment_methods_pb2.SecretString(value="03"),
-                card_exp_year=payment_methods_pb2.SecretString(value="2030"),
-                card_cvc=payment_methods_pb2.SecretString(value="737"),
-                card_holder_name=payment_methods_pb2.SecretString(value="John Doe"),  # Cardholder Information.
-            ),
-        ),
-        address=payment_pb2.PaymentAddress(  # Address Information.
-            billing_address=common_types_pb2.Address(),
-        ),
-        enrolled_for_3ds=False,  # Authentication Details.
-        return_url="https://example.com/3ds-return",  # URLs for Redirection.
     )
 
 def _build_proxy_authorize_request():
@@ -463,15 +387,6 @@ async def process_get_payment(merchant_transaction_id: str, config: sdk_config_p
     return {"status": getattr(get_response, "status", ""), "transaction_id": getattr(get_response, "connector_transaction_id", ""), "error": getattr(get_response, "error", None)}
 
 
-async def process_authenticate(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
-    """Flow: PaymentMethodAuthenticationService.Authenticate"""
-    paymentmethodauthentication_client = PaymentMethodAuthenticationClient(config)
-
-    authenticate_response = await paymentmethodauthentication_client.authenticate(_build_authenticate_request())
-
-    return {"status": authenticate_response.status}
-
-
 async def process_authorize(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
     """Flow: PaymentService.Authorize (Card)"""
     payment_client = PaymentClient(config)
@@ -524,24 +439,6 @@ async def process_parse_event(merchant_transaction_id: str, config: sdk_config_p
     parse_response = event_client.parse_event(_build_parse_event_request())
 
     return {"event_type": parse_response.event_type}
-
-
-async def process_post_authenticate(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
-    """Flow: PaymentMethodAuthenticationService.PostAuthenticate"""
-    paymentmethodauthentication_client = PaymentMethodAuthenticationClient(config)
-
-    post_response = await paymentmethodauthentication_client.post_authenticate(_build_post_authenticate_request())
-
-    return {"status": post_response.status}
-
-
-async def process_pre_authenticate(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
-    """Flow: PaymentMethodAuthenticationService.PreAuthenticate"""
-    paymentmethodauthentication_client = PaymentMethodAuthenticationClient(config)
-
-    pre_response = await paymentmethodauthentication_client.pre_authenticate(_build_pre_authenticate_request())
-
-    return {"status": pre_response.status}
 
 
 async def process_proxy_authorize(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
