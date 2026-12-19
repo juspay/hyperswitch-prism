@@ -107,7 +107,10 @@ impl ForeignFrom<(&CompositeAuthorizeRequest, &ConnectorEnum)>
         };
 
         Self {
-            merchant_server_session_id: item.merchant_server_session_id.clone(),
+            merchant_server_session_id: item
+                .merchant_server_session_id
+                .clone()
+                .or_else(|| item.merchant_transaction_id.clone()),
             connector_feature_data: item.connector_feature_data.clone(),
             state: item.state.clone(),
             test_mode: item.test_mode,
