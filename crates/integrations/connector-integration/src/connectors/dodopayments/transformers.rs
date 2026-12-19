@@ -826,6 +826,7 @@ pub struct DodopaymentsPSyncResponse {
     pub currency: Currency,
     pub error_code: Option<String>,
     pub error_message: Option<String>,
+    pub metadata: Option<DodopaymentsWebhookPaymentMetadata>,
 }
 
 impl TryFrom<ResponseRouterData<DodopaymentsPSyncResponse, Self>>
@@ -890,7 +891,9 @@ impl TryFrom<ResponseRouterData<DodopaymentsPSyncResponse, Self>>
                 mandate_reference: None,
                 network_txn_id: None,
                 network_txn_link_id: None,
-                connector_response_reference_id: None,
+                connector_response_reference_id: response
+                    .metadata
+                    .and_then(|metadata| metadata.merchant_transaction_id),
                 incremental_authorization_allowed: None,
                 splits: None,
                 status_code: http_code,
@@ -940,6 +943,8 @@ pub struct DodopaymentsRefundItem {
 #[derive(Debug, Serialize)]
 pub struct DodopaymentsRefundMetadata {
     pub merchant_refund_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merchant_transaction_id: Option<String>,
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
@@ -983,6 +988,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             reason: request.reason,
             metadata: DodopaymentsRefundMetadata {
                 merchant_refund_id: request.refund_id,
+                merchant_transaction_id: request.connector_order_id,
             },
         })
     }
@@ -1319,7 +1325,7 @@ pub struct DodopaymentsWebhookPayment {
 }
 
 /// The payment `metadata` the checkout step set (`DodopaymentsCheckoutMetadata`).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DodopaymentsWebhookPaymentMetadata {
     /// Absent on a payment this connector did not create.
     pub merchant_transaction_id: Option<String>,
@@ -1340,6 +1346,7 @@ pub struct DodopaymentsWebhookRefund {
 pub struct DodopaymentsWebhookRefundMetadata {
     /// Absent on a refund this connector did not create.
     pub merchant_refund_id: Option<String>,
+    pub merchant_transaction_id: Option<String>,
 }
 
 #[cfg(test)]

@@ -832,16 +832,22 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             (None, None)
         };
 
+        let (merchant_transaction_id, merchant_refund_id) = refund
+            .metadata
+            .map(|metadata| {
+                (
+                    metadata.merchant_transaction_id,
+                    metadata.merchant_refund_id,
+                )
+            })
+            .unwrap_or_default();
+
         Ok(RefundWebhookDetailsResponse {
             raw_connector_status: None,
             connector_refund_id: Some(refund.refund_id),
-            // The Refund object does not echo the payment's merchant id.
-            merchant_transaction_id: None,
+            merchant_transaction_id,
             status,
-            // The id the Refund flow put in `metadata`.
-            connector_response_reference_id: refund
-                .metadata
-                .and_then(|metadata| metadata.merchant_refund_id),
+            connector_response_reference_id: merchant_refund_id,
             error_code,
             error_message,
             raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
