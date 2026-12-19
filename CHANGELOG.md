@@ -19,6 +19,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.19.0
+
+### Features
+
+- **connector:**
+  - Adding GPAY for [TRAVELHUB] ([#2966](https://github.com/juspay/connector-service/pull/2966)) ([`50c1ef2`](https://github.com/juspay/connector-service/commit/50c1ef253ba526442e401008e811f8b01212b258))
+  - [Elavon] handle Converge Export Script webhooks ([#3072](https://github.com/juspay/connector-service/pull/3072)) ([`1a2919d`](https://github.com/juspay/connector-service/commit/1a2919d807f4f3cb4b4b4628b0023fd86ec265bd))
+  - [Rapyd] Sync payments by attempt reference ([#3085](https://github.com/juspay/connector-service/pull/3085)) ([`675d725`](https://github.com/juspay/connector-service/commit/675d725363315bdd18447bc2de75d83725f6baae))
+  - [Eron] handle deposit notifications ([#3075](https://github.com/juspay/connector-service/pull/3075)) ([`684e512`](https://github.com/juspay/connector-service/commit/684e512995f17d8a599785646013ea436d1a311b))
+
+### Bug Fixes
+
+- **connector:**
+  - [Ilixium] PSync keeps status when payment is not in history ([#3066](https://github.com/juspay/connector-service/pull/3066)) ([`f972ab6`](https://github.com/juspay/connector-service/commit/f972ab60066ebfafcbf8df30d48c22df25fb9515))
+  - Adding DUITNOW PM for REVPAY ([#3089](https://github.com/juspay/connector-service/pull/3089)) ([`a617f0d`](https://github.com/juspay/connector-service/commit/a617f0dcb70ef1640d697286a327e7ff4687de93))
+  - Forward 3DS for Rapyd Google Pay PAN_ONLY ([#3092](https://github.com/juspay/connector-service/pull/3092)) ([`4127437`](https://github.com/juspay/connector-service/commit/41274375c6561d5112c46172531f97e9b1c85bd7))
+  - [Worldpayxml] read card type from the scheme code when cardBin is absent ([#3091](https://github.com/juspay/connector-service/pull/3091)) ([`5a0347d`](https://github.com/juspay/connector-service/commit/5a0347d04b13cde4e2ca6e45e625b6bf46a220dc))
+
+**Full Changelog:** [`2026.12.16.1...2026.12.19.0`](https://github.com/juspay/connector-service/compare/2026.12.16.1...2026.12.19.0)
+
+- - -
+
 ## 2026.12.16.1
 
 ### Features
