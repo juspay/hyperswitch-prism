@@ -4,6 +4,7 @@
     "PaymentService/Authorize",
     "PaymentService/Capture",
     "PaymentService/Get",
+    "RecurringPaymentService/Charge",
     "PaymentService/Void",
     "PaymentService/Refund",
     "RefundService/Get"
