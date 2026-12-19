@@ -410,6 +410,7 @@ fn get_wallet_details<
         | WalletData::BluecodeRedirect { .. }
         | WalletData::AliPayRedirect(_)
         | WalletData::AliPayHkRedirect(_)
+        | WalletData::AliPayHkQr(_)
         | WalletData::AmazonPayRedirect(_)
         | WalletData::MomoRedirect(_)
         | WalletData::KakaoPayRedirect(_)
@@ -453,7 +454,13 @@ fn get_wallet_details<
         | WalletData::PayhereRedirect {}
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
-        | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+        | WalletData::Neteller(_)
+        | WalletData::PaypayRedirect(_)
+        | WalletData::NaverpayRedirect(_)
+        | WalletData::TruemoneyWalletRedirect(_)
+        | WalletData::TruemoneyWalletQr(_)
+        | WalletData::RabbitLinePayRedirect(_)
+        | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
             utils::get_unimplemented_payment_method_error_message("nexinets"),
             Default::default(),
         ))?,

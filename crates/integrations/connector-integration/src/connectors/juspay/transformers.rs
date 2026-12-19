@@ -576,7 +576,9 @@ fn wallet_to_juspay(
         WalletData::AmazonPayRedirect(_) => Ok(JuspayPaymentMethod::Amazonpay),
         WalletData::PaypalRedirect(_) | WalletData::PaypalSdk(_) => Ok(JuspayPaymentMethod::Paypal),
         WalletData::AliPayRedirect(_) | WalletData::AliPayQr(_) => Ok(JuspayPaymentMethod::Alipay),
-        WalletData::AliPayHkRedirect(_) => Ok(JuspayPaymentMethod::AlipayHk),
+        WalletData::AliPayHkRedirect(_) | WalletData::AliPayHkQr(_) => {
+            Ok(JuspayPaymentMethod::AlipayHk)
+        }
         WalletData::ApplePay(_)
         | WalletData::ApplePayRedirect(_)
         | WalletData::ApplePayThirdPartySdk(_) => Ok(JuspayPaymentMethod::Applepay),
@@ -621,6 +623,12 @@ fn wallet_to_juspay(
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
         | WalletData::Neteller(_)
+        | WalletData::PaypayRedirect(_)
+        | WalletData::NaverpayRedirect(_)
+        | WalletData::TruemoneyWalletRedirect(_)
+        | WalletData::TruemoneyWalletQr(_)
+        | WalletData::RabbitLinePayRedirect(_)
+        | WalletData::RabbitLinePayQr(_)
         | WalletData::PaymayaRedirect(_)
         | WalletData::AliPayPlusRedirect {}
         | WalletData::BoostRedirect {}

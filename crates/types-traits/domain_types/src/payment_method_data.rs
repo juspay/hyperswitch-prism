@@ -1011,6 +1011,7 @@ pub enum WalletData {
     AliPayQr(Box<AliPayQr>),
     AliPayRedirect(AliPayRedirection),
     AliPayHkRedirect(AliPayHkRedirection),
+    AliPayHkQr(Box<AliPayHkQr>),
     BluecodeRedirect {},
     AmazonPayRedirect(Box<AmazonPayRedirectData>),
     MomoRedirect(MomoRedirection),
@@ -1061,6 +1062,18 @@ pub enum WalletData {
     Skrill(SkrillData),
     /// Neteller redirect wallet — consumer email is sourced from billing details.
     Neteller(NetellerData),
+    /// PayPay redirect wallet — Japanese QR/redirect wallet.
+    PaypayRedirect(PaypayData),
+    /// Naver Pay redirect wallet — Korean wallet.
+    NaverpayRedirect(NaverpayData),
+    /// TrueMoney Wallet redirect wallet — Thai wallet.
+    TruemoneyWalletRedirect(TruemoneyWalletData),
+    /// Rabbit LINE Pay redirect wallet — Thai wallet.
+    RabbitLinePayRedirect(RabbitLinePayData),
+    /// TrueMoney Wallet merchant-displayed QR wallet — Thai wallet.
+    TruemoneyWalletQr(TruemoneyWalletQrData),
+    /// Rabbit LINE Pay merchant-displayed QR wallet — Thai wallet.
+    RabbitLinePayQr(RabbitLinePayQrData),
 }
 
 impl WalletData {
@@ -1134,6 +1147,24 @@ pub struct SkrillData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct NetellerData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct PaypayData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct NaverpayData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct TruemoneyWalletData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct RabbitLinePayData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct TruemoneyWalletQrData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct RabbitLinePayQrData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct RevolutPayData {}
@@ -1787,6 +1818,9 @@ pub struct MomoRedirection {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct AliPayHkRedirection {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct AliPayHkQr {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct AliPayRedirection {}
