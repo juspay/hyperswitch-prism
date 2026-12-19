@@ -1,5 +1,7 @@
 name: Release a stable version
 
+run-name: Release ${{ inputs.calver_tag }} ${{ inputs.dry_run == false && '(publish)' || '(dry run)' }}
+
 on:
   workflow_dispatch:
     inputs:

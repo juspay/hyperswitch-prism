@@ -1,5 +1,8 @@
 name: Release medusa-custom-payments
 
+run-name: >-
+  medusa-custom-payments: ${{ inputs.version_bump }}${{ inputs.preview_only && ' (preview)' || '' }}${{ inputs.publish_npm && ' (publish to npm)' || '' }}
+
 on:
   workflow_dispatch:
     inputs:
