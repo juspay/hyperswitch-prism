@@ -3,8 +3,6 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
-    '.github/workflows/authorize-release.yml':
-        - 'actions/create-github-app-token@v3.4.0'
     '.github/workflows/ci.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
@@ -18,9 +16,7 @@ workflows:
         - 'dtolnay/rust-toolchain@master'
         - 'swatinem/rust-cache@v2.9.3'
         - 'taiki-e/install-action@v2.90.12'
-    '.github/workflows/create-hotfix-branch.yml':
-        - 'actions/checkout@v7.0.1'
-        - 'actions/create-github-app-token@v3.4.0'
+    '.github/workflows/create-hotfix-branch.yml': []
     '.github/workflows/create-hotfix-tag.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
