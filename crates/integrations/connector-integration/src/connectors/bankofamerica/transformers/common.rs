@@ -6,9 +6,6 @@ use hyperswitch_masking::PeekInterface;
 pub const FLUID_DATA_DESCRIPTOR: &str = "RklEPUNPTU1PTi5BUFBMRS5JTkFQUC5QQVlNRU5U";
 pub const FLUID_DATA_DESCRIPTOR_FOR_SAMSUNG_PAY: &str = "FID=COMMON.SAMSUNG.INAPP.PAYMENT";
 pub const BANK_OF_AMERICA_WEBHOOK_SIGNATURE_HEADER: &str = "v-c-signature";
-pub(crate) const MASTERCARD_UCAF_COLLECTION_INDICATOR: &str = "2";
-pub(crate) const VERES_ENROLLED_AUTHENTICATED: &str = "Y";
-const BOA_MASTERCARD_CARD_TYPE: &str = "002";
 const MAX_STATE_LENGTH: usize = 20;
 
 #[derive(Debug, Serialize)]
@@ -20,8 +17,6 @@ pub struct BankofamericaPaymentsRequest<
     pub(crate) payment_information: PaymentInformation<T>,
     pub(crate) order_information: OrderInformationWithBill,
     pub(crate) client_reference_information: ClientReferenceInformation,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) consumer_authentication_information: Option<BankOfAmericaConsumerAuthInformation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) merchant_defined_information: Option<Vec<MerchantDefinedInformation>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -449,110 +444,6 @@ pub struct ClientReferenceInformation {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BankOfAmericaConsumerAuthInformation {
-    pub(crate) ucaf_collection_indicator: Option<Secret<String>>,
-    pub(crate) cavv: Option<Secret<String>>,
-    pub(crate) ucaf_authentication_data: Option<Secret<String>>,
-    pub(crate) xid: Option<Secret<String>>,
-    pub(crate) directory_server_transaction_id: Option<Secret<String>>,
-    pub(crate) specification_version: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) pa_specification_version: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) pares_status: Option<BankOfAmericaParesStatus>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) veres_enrolled: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) eci_raw: Option<String>,
-}
-
-/// `consumerAuthenticationInformation.paresStatus`: the outcome of a 3-D Secure
-/// authentication run through Bank of America payer authentication.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-pub enum BankOfAmericaParesStatus {
-    #[serde(rename = "C")]
-    CardChallenged,
-    #[serde(rename = "R")]
-    AuthenticationRejected,
-    #[serde(rename = "Y")]
-    AuthenticationSuccessful,
-    #[serde(rename = "A")]
-    AuthenticationAttempted,
-    #[serde(rename = "N")]
-    AuthenticationFailed,
-    #[serde(rename = "U")]
-    AuthenticationNotCompleted,
-}
-
-impl From<BankOfAmericaParesStatus> for common_enums::TransactionStatus {
-    fn from(status: BankOfAmericaParesStatus) -> Self {
-        match status {
-            BankOfAmericaParesStatus::AuthenticationSuccessful => Self::Success,
-            BankOfAmericaParesStatus::AuthenticationAttempted => Self::NotVerified,
-            BankOfAmericaParesStatus::AuthenticationFailed => Self::Failure,
-            BankOfAmericaParesStatus::AuthenticationNotCompleted => Self::VerificationNotPerformed,
-            BankOfAmericaParesStatus::CardChallenged => Self::ChallengeRequired,
-            BankOfAmericaParesStatus::AuthenticationRejected => Self::Rejected,
-        }
-    }
-}
-
-impl From<common_enums::TransactionStatus> for BankOfAmericaParesStatus {
-    fn from(status: common_enums::TransactionStatus) -> Self {
-        match status {
-            common_enums::TransactionStatus::Success => Self::AuthenticationSuccessful,
-            common_enums::TransactionStatus::Failure => Self::AuthenticationFailed,
-            common_enums::TransactionStatus::VerificationNotPerformed => {
-                Self::AuthenticationNotCompleted
-            }
-            common_enums::TransactionStatus::NotVerified => Self::AuthenticationAttempted,
-            common_enums::TransactionStatus::Rejected => Self::AuthenticationRejected,
-            common_enums::TransactionStatus::ChallengeRequired => Self::CardChallenged,
-            common_enums::TransactionStatus::ChallengeRequiredDecoupledAuthentication => {
-                Self::CardChallenged
-            }
-            common_enums::TransactionStatus::SecurePaymentConfirmationRequired => {
-                Self::CardChallenged
-            }
-            common_enums::TransactionStatus::InformationOnly => Self::AuthenticationNotCompleted,
-        }
-    }
-}
-
-/// `consumerAuthenticationInformation.veresEnrolled` of the enrollment check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-pub enum BankOfAmericaVeresEnrolled {
-    /// Card enrolled; the outcome is in `paresStatus`.
-    #[serde(rename = "Y")]
-    Enrolled,
-    /// Card not enrolled or cardholder not participating.
-    #[serde(rename = "N")]
-    NotEnrolled,
-    /// Unable to authenticate (not available on lookup, enrollment error, time out).
-    #[serde(rename = "U")]
-    Unavailable,
-    /// Authentication bypassed.
-    #[serde(rename = "B")]
-    Bypassed,
-    /// Any value this connector does not list.
-    #[serde(other)]
-    Unknown,
-}
-
-impl BankOfAmericaVeresEnrolled {
-    pub(crate) fn as_code(self) -> &'static str {
-        match self {
-            Self::Enrolled => "Y",
-            Self::NotEnrolled => "N",
-            Self::Unavailable => "U",
-            Self::Bypassed => "B",
-            Self::Unknown => "",
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MerchantDefinedInformation {
     key: usize,
     value: String,
@@ -907,29 +798,11 @@ pub fn get_boa_mandate_action_details(
     )
 }
 
-pub fn normalize_bankofamerica_card_network(card_network: Option<&str>) -> Option<&'static str> {
-    card_network.and_then(|network| match network.to_lowercase().as_str() {
-        "001" | "visa" => Some("visa"),
-        "002" | "mastercard" => Some("mastercard"),
-        "024" | "042" | "maestro" => Some("maestro"),
-        "003" | "amex" | "americanexpress" => Some("amex"),
-        "004" | "discover" => Some("discover"),
-        "005" | "diners" | "dinersclub" => Some("diners"),
-        "007" | "jcb" => Some("jcb"),
-        "036" | "cartesbancaires" => Some("cartesbancaires"),
-        "rupay" => Some("rupay"),
-        "062" | "unionpay" | "upi" => Some("unionpay"),
-        _ => None,
-    })
-}
-
-/// Commerce indicator for a wallet payment: network-specific authenticated
-/// values for PAN-only GooglePay under 3DS, the wallet's own cryptogram
-/// carrier otherwise, and `internet` for plain card payments.
+/// Commerce indicator for a wallet payment: network-specific values for the
+/// wallet's cryptogram carrier, and `internet` for plain card payments.
 pub fn get_commerce_indicator_for_wallet_payment<T: PaymentMethodDataTypes>(
     payment_solution: Option<&PaymentSolution>,
     payment_method_data: &PaymentMethodData<T>,
-    authentication_type: common_enums::AuthenticationType,
     card_network: Option<&str>,
 ) -> Option<String> {
     match payment_solution {
@@ -945,25 +818,10 @@ pub fn get_commerce_indicator_for_wallet_payment<T: PaymentMethodDataTypes>(
             );
 
             if is_pan_only {
-                Some(
-                    if authentication_type == common_enums::AuthenticationType::ThreeDs {
-                        match normalize_bankofamerica_card_network(card_network) {
-                            Some("diners") => "pb",
-                            Some("mastercard") | Some("maestro") => "spa",
-                            Some("visa") => "vbv",
-                            Some("amex") => "aesk",
-                            Some("discover") => "dipb",
-                            Some("jcb") => "js",
-                            _ => "internet",
-                        }
-                    } else {
-                        "internet"
-                    }
-                    .to_string(),
-                )
+                Some("internet".to_string())
             } else {
-                // CRYPTOGRAM_3DS tokens already carry their cryptogram and ECI,
-                // so the commerce indicator is omitted.
+                // Wallet cryptogram tokens already carry their cryptogram and
+                // ECI, so the commerce indicator is omitted.
                 None
             }
         }
@@ -978,121 +836,6 @@ pub fn get_commerce_indicator_for_wallet_payment<T: PaymentMethodDataTypes>(
         ),
         None => Some(String::from("internet")),
     }
-}
-
-pub fn get_commerce_indicator_for_authentication_result(
-    card_network: Option<String>,
-    eci: String,
-    trans_status: Option<&common_enums::TransactionStatus>,
-) -> String {
-    let card_network = normalize_bankofamerica_card_network(card_network.as_deref());
-    let mastercard_identity_check_failed =
-        matches!(card_network, Some("mastercard") | Some("maestro"))
-            && matches!(
-                trans_status,
-                Some(common_enums::TransactionStatus::Failure)
-                    | Some(common_enums::TransactionStatus::Rejected)
-            );
-    if mastercard_identity_check_failed {
-        return "spa_failure".to_string();
-    }
-    match eci.as_str() {
-        "00" | "01" | "02" => match card_network {
-            Some("mastercard") | Some("maestro") => "spa",
-            _ => "internet",
-        },
-        "05" => match card_network {
-            Some("amex") => "aesk",
-            Some("discover") => "dipb",
-            Some("diners") => "pb",
-            Some("unionpay") => "up3ds",
-            Some("visa") => "vbv",
-            Some("jcb") => "js",
-            Some("rupay") => "oci",
-            _ => "internet",
-        },
-        "06" => match card_network {
-            Some("amex") => "aesk_attempted",
-            Some("discover") => "dipb_attempted",
-            Some("diners") => "pb_attempted",
-            Some("unionpay") => "up3ds_attempted",
-            Some("visa") => "vbv_attempted",
-            Some("jcb") => "js_attempted",
-            Some("rupay") => "oci_attempted",
-            Some("mastercard") | Some("maestro") => "spa",
-            _ => "internet",
-        },
-        "07" => match card_network {
-            Some("unionpay") => "up3ds_failure",
-            Some("visa") => "vbv_failure",
-            Some("jcb") => "js_failure",
-            Some("rupay") => "oci_failure",
-            Some("mastercard") | Some("maestro") => "spa",
-            _ => "internet",
-        },
-        _ => "internet",
-    }
-    .to_string()
-}
-
-/// Builds `consumerAuthenticationInformation` for a card that was authenticated by
-/// an external 3-D Secure service (Hyperswitch-provided `authentication_data`).
-/// Fails closed when the external authentication did not succeed.
-pub(crate) fn build_boa_consumer_auth_information(
-    authn_data: &domain_types::router_request_types::AuthenticationData,
-    card_network: Option<&common_enums::CardNetwork>,
-    card_type: Option<&str>,
-) -> Result<BankOfAmericaConsumerAuthInformation, error_stack::Report<IntegrationError>> {
-    if matches!(
-        authn_data.trans_status,
-        Some(common_enums::TransactionStatus::Failure)
-            | Some(common_enums::TransactionStatus::Rejected)
-            | Some(common_enums::TransactionStatus::ChallengeRequired)
-            | Some(common_enums::TransactionStatus::ChallengeRequiredDecoupledAuthentication)
-            | Some(common_enums::TransactionStatus::SecurePaymentConfirmationRequired)
-    ) {
-        return Err(IntegrationError::InvalidDataFormat {
-            field_name: "authentication_data.trans_status",
-            context: utils::integration_ctx(
-                "the external 3DS authentication failed, was rejected, or stopped at a challenge that was never validated",
-                "Do not authorize after a failed authentication; complete the challenge before authorizing",
-            ),
-        }
-        .into());
-    }
-    let (ucaf_authentication_data, cavv, ucaf_collection_indicator) = if card_network
-        == Some(&common_enums::CardNetwork::Mastercard)
-        || card_type == Some(BOA_MASTERCARD_CARD_TYPE)
-    {
-        (
-            authn_data.cavv.clone(),
-            None,
-            Some(MASTERCARD_UCAF_COLLECTION_INDICATOR.to_string()),
-        )
-    } else {
-        (None, authn_data.cavv.clone(), None)
-    };
-    Ok(BankOfAmericaConsumerAuthInformation {
-        ucaf_collection_indicator: ucaf_collection_indicator.map(Secret::new),
-        cavv,
-        ucaf_authentication_data,
-        xid: None,
-        directory_server_transaction_id: authn_data.ds_trans_id.clone().map(Secret::new),
-        specification_version: authn_data
-            .message_version
-            .clone()
-            .map(|version| Secret::new(version.to_string())),
-        pa_specification_version: authn_data
-            .message_version
-            .clone()
-            .map(|version| Secret::new(version.to_string())),
-        pares_status: authn_data
-            .trans_status
-            .clone()
-            .map(BankOfAmericaParesStatus::from),
-        veres_enrolled: Some(VERES_ENROLLED_AUTHENTICATED.to_string()),
-        eci_raw: authn_data.eci.clone(),
-    })
 }
 
 pub(crate) type BoaSetupMandateWalletPaymentInformation<T> = (
@@ -1414,7 +1157,6 @@ pub struct BankOfAmericaClientReferenceResponse {
     sender_information: Option<SenderInformation>,
     payment_account_information: Option<PaymentAccountInformation>,
     reconciliation_id: Option<String>,
-    pub(crate) consumer_authentication_information: Option<ConsumerAuthenticationInformation>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -1428,13 +1170,11 @@ pub enum BankofamericaPaymentStatus {
     Pending,
     Declined,
     Rejected,
-    Challenge,
     AuthorizedPendingReview,
     AuthorizedRiskDeclined,
     Transmitted,
     InvalidRequest,
     ServerError,
-    PendingAuthentication,
     PendingReview,
     Accepted,
     Cancelled,
@@ -1460,7 +1200,6 @@ pub struct ClientProcessorInformation {
     pub(super) system_trace_audit_number: Option<String>,
     event_status: Option<String>,
     pub(super) retrieval_reference_number: Option<String>,
-    pub(super) consumer_authentication_response: Option<ConsumerAuthenticationResponse>,
     response_details: Option<String>,
     transaction_id: Option<Secret<String>>,
 }
@@ -1496,13 +1235,6 @@ pub struct MerchantAdvice {
 #[serde(rename_all = "camelCase")]
 pub struct AchVerification {
     result_code_raw: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConsumerAuthenticationResponse {
-    code: Option<String>,
-    code_raw: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1689,15 +1421,6 @@ pub struct PaymentAccountFeatureInformation {
     health_card: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConsumerAuthenticationInformation {
-    pub(super) eci_raw: Option<String>,
-    pub(super) eci: Option<String>,
-    pub(super) acs_transaction_id: Option<String>,
-    pub(crate) cavv: Option<String>,
-}
-
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BankOfAmericaErrorInformationResponse {
@@ -1797,12 +1520,8 @@ pub fn map_boa_attempt_status(
         | BankofamericaPaymentStatus::InvalidRequest
         | BankofamericaPaymentStatus::Rejected
         | BankofamericaPaymentStatus::ServerError => common_enums::AttemptStatus::Failure,
-        BankofamericaPaymentStatus::PendingAuthentication => {
-            common_enums::AttemptStatus::AuthenticationPending
-        }
         BankofamericaPaymentStatus::PendingReview
         | BankofamericaPaymentStatus::StatusNotReceived
-        | BankofamericaPaymentStatus::Challenge
         | BankofamericaPaymentStatus::Accepted
         | BankofamericaPaymentStatus::Pending
         | BankofamericaPaymentStatus::AuthorizedPendingReview
@@ -1827,9 +1546,7 @@ pub fn map_boa_void_pc_status(
         | BankofamericaPaymentStatus::Succeeded
         | BankofamericaPaymentStatus::Transmitted
         | BankofamericaPaymentStatus::Pending
-        | BankofamericaPaymentStatus::Challenge
         | BankofamericaPaymentStatus::AuthorizedPendingReview
-        | BankofamericaPaymentStatus::PendingAuthentication
         | BankofamericaPaymentStatus::PendingReview
         | BankofamericaPaymentStatus::Accepted
         | BankofamericaPaymentStatus::StatusNotReceived
@@ -1897,21 +1614,15 @@ where
 
 pub fn convert_to_additional_payment_method_connector_response(
     processor_information: &ClientProcessorInformation,
-    consumer_authentication_information: &ConsumerAuthenticationInformation,
 ) -> domain_types::router_data::AdditionalPaymentMethodConnectorResponse {
     let payment_checks = Some(serde_json::json!({
             "avs_result": processor_information.avs,
             "card_validation_result": processor_information.card_verification,
             "approval_code": processor_information.approval_code,
-            "consumer_authentication_response": processor_information.consumer_authentication_response,
-            "cavv": consumer_authentication_information.cavv,
-            "eci": consumer_authentication_information.eci,
-            "eci_raw": consumer_authentication_information.eci_raw
     }));
 
     let authentication_data = Some(serde_json::json!({
             "retrieval_reference_number": processor_information.retrieval_reference_number,
-            "acs_transaction_id": consumer_authentication_information.acs_transaction_id,
             "system_trace_audit_number": processor_information.system_trace_audit_number
     }));
 
@@ -1964,8 +1675,6 @@ pub struct BankofamericaRepeatPaymentRequest {
     pub(crate) payment_information: RepeatPaymentInformation,
     pub(crate) order_information: OrderInformationWithBill,
     pub(crate) client_reference_information: ClientReferenceInformation,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) consumer_authentication_information: Option<BankOfAmericaConsumerAuthInformation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) merchant_defined_information: Option<Vec<MerchantDefinedInformation>>,
 }
@@ -2155,7 +1864,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             payment_information,
             order_information,
             client_reference_information,
-            consumer_authentication_information: None,
             merchant_defined_information,
         })
     }
@@ -2242,26 +1950,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )
             });
 
-        let consumer_authentication_information = item
-            .router_data
-            .request
-            .authentication_data
-            .as_ref()
-            .map(|authn_data| {
-                build_boa_consumer_auth_information(
-                    authn_data,
-                    ccard.card_network.as_ref(),
-                    card_type.as_deref(),
-                )
-            })
-            .transpose()?;
-
         Ok(Self {
             processing_information,
             payment_information,
             order_information,
             client_reference_information,
-            consumer_authentication_information,
             merchant_defined_information,
         })
     }
@@ -2349,26 +2042,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )
             });
 
-        let consumer_authentication_information = item
-            .router_data
-            .request
-            .authentication_data
-            .as_ref()
-            .map(|authn_data| {
-                build_boa_consumer_auth_information(
-                    authn_data,
-                    token_data.card_network.as_ref(),
-                    card_type.as_deref(),
-                )
-            })
-            .transpose()?;
-
         Ok(Self {
             processing_information,
             payment_information,
             order_information,
             client_reference_information,
-            consumer_authentication_information,
             merchant_defined_information,
         })
     }
@@ -2684,21 +2362,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 }
             };
 
-        let commerce_indicator_for_external_authentication = item
-            .router_data
-            .request
-            .authentication_data
-            .as_ref()
-            .and_then(|authn_data| {
-                authn_data.eci.clone().map(|eci| {
-                    get_commerce_indicator_for_authentication_result(
-                        network,
-                        eci,
-                        authn_data.trans_status.as_ref(),
-                    )
-                })
-            });
-
         Ok(Self {
             capture: Some(matches!(
                 item.router_data.request.capture_method,
@@ -2709,9 +2372,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             action_token_types,
             authorization_options,
             capture_options: None,
-            commerce_indicator: Some(
-                commerce_indicator_for_external_authentication.unwrap_or(commerce_indicator),
-            ),
+            commerce_indicator: Some(commerce_indicator),
             bank_transfer_options: None,
             purchase_level: None,
         })

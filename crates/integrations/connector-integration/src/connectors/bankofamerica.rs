@@ -18,16 +18,14 @@ const UNAUTHORIZED_STATUS_CODE: u16 = 401;
 
 use domain_types::{
     connector_flow::{
-        Authenticate, Authorize, Capture, ClientAuthenticationToken, IncrementalAuthorization,
-        MandateRevoke, PSync, PostAuthenticate, PreAuthenticate, RSync, Refund, RepeatPayment,
-        SetupMandate, Void, VoidPC,
+        Authorize, Capture, ClientAuthenticationToken, IncrementalAuthorization, MandateRevoke,
+        PSync, RSync, Refund, RepeatPayment, SetupMandate, Void, VoidPC,
     },
     connector_types::{
         ClientAuthenticationTokenRequestData, ConnectorWebhookSecrets, EventContext, EventType,
         MandateRevokeRequestData, MandateRevokeResponseData, PaymentFlowData, PaymentVoidData,
-        PaymentWebhookReference, PaymentsAuthenticateData, PaymentsAuthorizeData,
-        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsIncrementalAuthorizationData,
-        PaymentsPostAuthenticateData, PaymentsPreAuthenticateData, PaymentsResponseData,
+        PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
+        PaymentsCaptureData, PaymentsIncrementalAuthorizationData, PaymentsResponseData,
         PaymentsSyncData, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
         RefundWebhookReference, RefundsData, RefundsResponseData, RepeatPaymentData,
         RequestDetails, ResponseId, SetupMandateRequestData, WebhookDetailsResponse,
@@ -60,15 +58,12 @@ use crate::types::ResponseRouterData;
 use domain_types::errors::ConnectorError;
 use domain_types::errors::IntegrationError;
 use transformers::{
-    self as bankofamerica, BankOfAmericaAuthEnrollmentRequest, BankOfAmericaAuthSetupRequest,
-    BankOfAmericaAuthSetupResponse, BankOfAmericaAuthType, BankOfAmericaAuthValidateRequest,
-    BankOfAmericaAuthenticateResponse, BankOfAmericaPaymentsResponseForSetupMandate,
+    self as bankofamerica, BankOfAmericaAuthType, BankOfAmericaPaymentsResponseForSetupMandate,
     BankOfAmericaPaymentsResponseForVoid, BankOfAmericaPaymentsResponseForVoidPC,
-    BankOfAmericaPostAuthenticateResponse, BankOfAmericaRefundRequestForRefund,
-    BankOfAmericaRefundResponseForRefund, BankOfAmericaRsyncResponseForRSync,
-    BankOfAmericaTransactionResponse, BankofamericaCaptureRequest, BankofamericaClientAuthRequest,
-    BankofamericaClientAuthResponse, BankofamericaErrorResponse,
-    BankofamericaPaymentsIncrementalAuthorizationRequest,
+    BankOfAmericaRefundRequestForRefund, BankOfAmericaRefundResponseForRefund,
+    BankOfAmericaRsyncResponseForRSync, BankOfAmericaTransactionResponse,
+    BankofamericaCaptureRequest, BankofamericaClientAuthRequest, BankofamericaClientAuthResponse,
+    BankofamericaErrorResponse, BankofamericaPaymentsIncrementalAuthorizationRequest,
     BankofamericaPaymentsIncrementalAuthorizationResponse, BankofamericaPaymentsRequest,
     BankofamericaPaymentsRequestForSetupMandate, BankofamericaPaymentsResponse,
     BankofamericaPaymentsResponse as BankofamericaRepeatPaymentResponse,
@@ -116,47 +111,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ValidationTrait for Bankofamerica<T>
 {
-    fn next_authentication_step(
-        &self,
-        auth_type: common_enums::AuthenticationType,
-        payment_method: common_enums::PaymentMethod,
-        redirect_state: connector_types::RedirectState,
-        completed_step: Option<connector_types::AuthenticationStep>,
-        _payment_method_data: Option<
-            &domain_types::payment_method_data::PaymentMethodData<
-                domain_types::payment_method_data::DefaultPCIHolder,
-            >,
-        >,
-        _authentication_data: Option<&domain_types::router_request_types::AuthenticationData>,
-    ) -> connector_types::AuthenticationStep {
-        use connector_types::{AuthenticationStep, RedirectState};
-        if auth_type == common_enums::AuthenticationType::ThreeDs
-            && payment_method == common_enums::PaymentMethod::Card
-        {
-            match (redirect_state, completed_step) {
-                (RedirectState::InitialRequest, _) => AuthenticationStep::PreAuthenticate,
-
-                (RedirectState::RedirectWithParams, None) => AuthenticationStep::Authenticate,
-
-                (RedirectState::RedirectWithParams, Some(AuthenticationStep::Authenticate)) => {
-                    AuthenticationStep::Authorize
-                }
-
-                (RedirectState::RedirectWithoutParams, None) => {
-                    AuthenticationStep::PostAuthenticate
-                }
-
-                (
-                    RedirectState::RedirectWithoutParams,
-                    Some(AuthenticationStep::PostAuthenticate),
-                ) => AuthenticationStep::Authorize,
-
-                _ => AuthenticationStep::Authorize,
-            }
-        } else {
-            AuthenticationStep::Authorize
-        }
-    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -177,18 +131,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ClientAuthentication for Bankofamerica<T>
-{
-}
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::PaymentPreAuthenticateV2<T> for Bankofamerica<T>
-{
-}
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::PaymentAuthenticateV2<T> for Bankofamerica<T>
-{
-}
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::PaymentPostAuthenticateV2<T> for Bankofamerica<T>
 {
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -570,24 +512,6 @@ macros::create_all_prerequisites!(
             router_data: RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ),
         (
-            flow: PreAuthenticate,
-            request_body: BankOfAmericaAuthSetupRequest<T>,
-            response_body: BankOfAmericaAuthSetupResponse,
-            router_data: RouterDataV2<PreAuthenticate, PaymentFlowData, PaymentsPreAuthenticateData<T>, PaymentsResponseData>,
-        ),
-        (
-            flow: Authenticate,
-            request_body: BankOfAmericaAuthEnrollmentRequest<T>,
-            response_body: BankOfAmericaAuthenticateResponse,
-            router_data: RouterDataV2<Authenticate, PaymentFlowData, PaymentsAuthenticateData<T>, PaymentsResponseData>,
-        ),
-        (
-            flow: PostAuthenticate,
-            request_body: BankOfAmericaAuthValidateRequest<T>,
-            response_body: BankOfAmericaPostAuthenticateResponse,
-            router_data: RouterDataV2<PostAuthenticate, PaymentFlowData, PaymentsPostAuthenticateData<T>, PaymentsResponseData>,
-        ),
-        (
             flow: Capture,
             request_body: BankofamericaCaptureRequest,
             response_body: BankofamericaPaymentsResponseForCapture,
@@ -834,99 +758,6 @@ macros::macro_connector_implementation!(
             self.connector_base_url_payments(req)
         ))
     }
-    }
-);
-
-macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: Bankofamerica,
-    curl_request: Json(BankOfAmericaAuthSetupRequest<T>),
-    curl_response: BankOfAmericaAuthSetupResponse,
-    flow_name: PreAuthenticate,
-    resource_common_data: PaymentFlowData,
-    flow_request: PaymentsPreAuthenticateData<T>,
-    flow_response: PaymentsResponseData,
-    http_method: Post,
-    generic_type: T,
-    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
-    other_functions: {
-        fn get_headers(
-            &self,
-            req: &RouterDataV2<PreAuthenticate, PaymentFlowData, PaymentsPreAuthenticateData<T>, PaymentsResponseData>,
-        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            self.build_headers(req)
-        }
-        fn get_url(
-            &self,
-            req: &RouterDataV2<PreAuthenticate, PaymentFlowData, PaymentsPreAuthenticateData<T>, PaymentsResponseData>,
-        ) -> CustomResult<String, IntegrationError> {
-            Ok(format!(
-                "{}risk/v1/authentication-setups",
-                self.connector_base_url_payments(req)
-            ))
-        }
-    }
-);
-
-macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: Bankofamerica,
-    curl_request: Json(BankOfAmericaAuthEnrollmentRequest<T>),
-    curl_response: BankOfAmericaAuthenticateResponse,
-    flow_name: Authenticate,
-    resource_common_data: PaymentFlowData,
-    flow_request: PaymentsAuthenticateData<T>,
-    flow_response: PaymentsResponseData,
-    http_method: Post,
-    generic_type: T,
-    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
-    other_functions: {
-        fn get_headers(
-            &self,
-            req: &RouterDataV2<Authenticate, PaymentFlowData, PaymentsAuthenticateData<T>, PaymentsResponseData>,
-        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            self.build_headers(req)
-        }
-        fn get_url(
-            &self,
-            req: &RouterDataV2<Authenticate, PaymentFlowData, PaymentsAuthenticateData<T>, PaymentsResponseData>,
-        ) -> CustomResult<String, IntegrationError> {
-            Ok(format!(
-                "{}risk/v1/authentications",
-                self.connector_base_url_payments(req)
-            ))
-        }
-    }
-);
-
-macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
-    connector: Bankofamerica,
-    curl_request: Json(BankOfAmericaAuthValidateRequest<T>),
-    curl_response: BankOfAmericaPostAuthenticateResponse,
-    flow_name: PostAuthenticate,
-    resource_common_data: PaymentFlowData,
-    flow_request: PaymentsPostAuthenticateData<T>,
-    flow_response: PaymentsResponseData,
-    http_method: Post,
-    generic_type: T,
-    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
-    other_functions: {
-        fn get_headers(
-            &self,
-            req: &RouterDataV2<PostAuthenticate, PaymentFlowData, PaymentsPostAuthenticateData<T>, PaymentsResponseData>,
-        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            self.build_headers(req)
-        }
-        fn get_url(
-            &self,
-            req: &RouterDataV2<PostAuthenticate, PaymentFlowData, PaymentsPostAuthenticateData<T>, PaymentsResponseData>,
-        ) -> CustomResult<String, IntegrationError> {
-            Ok(format!(
-                "{}risk/v1/authentication-results",
-                self.connector_base_url_payments(req)
-            ))
-        }
     }
 );
 
@@ -1602,5 +1433,8 @@ macros::macro_connector_flow_status_impls!(
         SubmitEvidence,
         DefendDispute,
         Accept,
+        PreAuthenticate,
+        Authenticate,
+        PostAuthenticate,
     ],
 );

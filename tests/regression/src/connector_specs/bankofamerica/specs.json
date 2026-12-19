@@ -1,14 +1,11 @@
 {
   "connector": "bankofamerica",
   "supported_suites": [
-    "PaymentMethodAuthenticationService/Authenticate",
     "PaymentService/Authorize",
     "PaymentService/Get",
     "PaymentService/Capture",
     "MerchantAuthenticationService/CreateClientAuthenticationToken",
     "PaymentService/IncrementalAuthorization",
-    "PaymentMethodAuthenticationService/PostAuthenticate",
-    "PaymentMethodAuthenticationService/PreAuthenticate",
     "RecurringPaymentService/Charge",
     "PaymentService/Refund",
     "RefundService/Get",

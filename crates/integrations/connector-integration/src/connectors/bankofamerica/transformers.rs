@@ -12,7 +12,6 @@ mod incremental_authorization;
 mod psync;
 mod refund;
 mod rsync;
-mod three_ds;
 mod void;
 
 pub use client_authentication_token::*;
@@ -21,7 +20,6 @@ pub use incremental_authorization::*;
 pub use psync::*;
 pub use refund::*;
 pub use rsync::*;
-pub use three_ds::*;
 pub use void::*;
 pub const BASE64_ENGINE: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
@@ -148,15 +146,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                         item.router_data.request.merchant_order_id.clone(),
                                     )
                                 });
-                            let ucaf_collection_indicator = match apple_pay_data
-                                .payment_method
-                                .network
-                                .to_lowercase()
-                                .as_str()
-                            {
-                                "mastercard" => Some("2".to_string()),
-                                _ => None,
-                            };
                             Ok(Self {
                                 processing_information,
                                 payment_information,
@@ -170,21 +159,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                     ),
                                 },
                                 merchant_defined_information,
-                                consumer_authentication_information: Some(
-                                    BankOfAmericaConsumerAuthInformation {
-                                        ucaf_collection_indicator: ucaf_collection_indicator
-                                            .map(Secret::new),
-                                        cavv: None,
-                                        ucaf_authentication_data: None,
-                                        xid: None,
-                                        directory_server_transaction_id: None,
-                                        specification_version: None,
-                                        pa_specification_version: None,
-                                        pares_status: None,
-                                        veres_enrolled: None,
-                                        eci_raw: None,
-                                    },
-                                ),
                                 merchant_information: build_merchant_information(
                                     item.router_data.request.billing_descriptor.as_ref(),
                                 ),
@@ -353,14 +327,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             email,
         )?;
         let order_information = OrderInformationWithBill::try_from((&item, Some(bill_to)))?;
-        let card_network = ccard.card_network.clone();
-        let resolved_card_type = match ccard.card_network.clone().and_then(get_boa_card_type) {
-            Some(card_network) => Some(card_network.to_string()),
-            None => domain_types::utils::get_card_issuer(ccard.card_number.peek())
-                .ok()
-                .map(card_issuer_to_string),
-        };
-        let mut processing_information = ProcessingInformation::try_from((&item, None, None))?;
+        let processing_information = ProcessingInformation::try_from((&item, None, None))?;
         let payment_information = PaymentInformation::try_from((&item, ccard))?;
         let merchant_defined_information = item
             .router_data
@@ -375,44 +342,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )
             });
 
-        // A payer authentication run through Bank of America (Authenticate /
-        // PostAuthenticate) hands its result over in connector_feature_data. When
-        // it is there, the authorization is built from it; otherwise an externally
-        // authenticated card (request.authentication_data) is used.
-        let three_ds_data = get_three_ds_data_for_authorize(
-            item.router_data
-                .resource_common_data
-                .connector_feature_data
-                .as_ref(),
-        )?;
-        let consumer_authentication_information = match three_ds_data {
-            Some(three_ds_data) => {
-                processing_information.commerce_indicator =
-                    Some(get_commerce_indicator_for_three_ds_data(&three_ds_data));
-                Some(build_consumer_auth_information_from_three_ds_data(
-                    three_ds_data,
-                )?)
-            }
-            None => match item.router_data.request.authentication_data.as_ref() {
-                Some(authn_data) => {
-                    if let Some(eci) = authn_data.eci.clone() {
-                        processing_information.commerce_indicator =
-                            Some(get_commerce_indicator_for_authentication_result(
-                                card_network.as_ref().map(ToString::to_string),
-                                eci,
-                                authn_data.trans_status.as_ref(),
-                            ));
-                    }
-                    Some(build_boa_consumer_auth_information(
-                        authn_data,
-                        card_network.as_ref(),
-                        resolved_card_type.as_deref(),
-                    )?)
-                }
-                None => None,
-            },
-        };
-
         Ok(Self {
             processing_information,
             payment_information,
@@ -426,7 +355,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 ),
             },
             merchant_defined_information,
-            consumer_authentication_information,
             merchant_information: build_merchant_information(
                 item.router_data.request.billing_descriptor.as_ref(),
             ),
@@ -524,7 +452,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 ),
             },
             merchant_defined_information,
-            consumer_authentication_information: None,
             merchant_information: build_merchant_information(
                 item.router_data.request.billing_descriptor.as_ref(),
             ),
@@ -620,15 +547,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     item.router_data.request.merchant_order_id.clone(),
                 )
             });
-        let ucaf_collection_indicator = match google_pay_wallet_data
-            .info
-            .card_network
-            .to_lowercase()
-            .as_str()
-        {
-            "mastercard" => Some(MASTERCARD_UCAF_COLLECTION_INDICATOR.to_string()),
-            _ => None,
-        };
         Ok(Self {
             processing_information,
             payment_information,
@@ -642,18 +560,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 ),
             },
             merchant_defined_information,
-            consumer_authentication_information: Some(BankOfAmericaConsumerAuthInformation {
-                ucaf_collection_indicator: ucaf_collection_indicator.map(Secret::new),
-                cavv: None,
-                ucaf_authentication_data: None,
-                xid: None,
-                directory_server_transaction_id: None,
-                specification_version: None,
-                pa_specification_version: None,
-                pares_status: None,
-                veres_enrolled: None,
-                eci_raw: None,
-            }),
             merchant_information: build_merchant_information(
                 item.router_data.request.billing_descriptor.as_ref(),
             ),
@@ -753,7 +659,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             payment_information,
             order_information,
             client_reference_information,
-            consumer_authentication_information: None,
             merchant_defined_information,
             merchant_information: build_merchant_information(
                 item.router_data.request.billing_descriptor.as_ref(),
@@ -844,15 +749,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     item.router_data.request.merchant_order_id.clone(),
                 )
             });
-        let ucaf_collection_indicator = match apple_pay_wallet_data
-            .payment_method
-            .network
-            .to_lowercase()
-            .as_str()
-        {
-            "mastercard" => Some("2".to_string()),
-            _ => None,
-        };
         Ok(Self {
             processing_information,
             payment_information,
@@ -866,18 +762,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 ),
             },
             merchant_defined_information,
-            consumer_authentication_information: Some(BankOfAmericaConsumerAuthInformation {
-                ucaf_collection_indicator: ucaf_collection_indicator.map(Secret::new),
-                cavv: None,
-                ucaf_authentication_data: None,
-                xid: None,
-                directory_server_transaction_id: None,
-                specification_version: None,
-                pa_specification_version: None,
-                pares_status: None,
-                veres_enrolled: None,
-                eci_raw: None,
-            }),
             merchant_information: build_merchant_information(
                 item.router_data.request.billing_descriptor.as_ref(),
             ),
@@ -972,7 +856,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             payment_information,
             order_information,
             client_reference_information,
-            consumer_authentication_information: None,
             merchant_defined_information,
             merchant_information: build_merchant_information(
                 item.router_data.request.billing_descriptor.as_ref(),
@@ -1101,7 +984,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             payment_information,
             order_information,
             client_reference_information,
-            consumer_authentication_information: None,
             merchant_defined_information,
             merchant_information: build_merchant_information(
                 item.router_data.request.billing_descriptor.as_ref(),
@@ -1240,7 +1122,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     payment_information,
                     order_information,
                     client_reference_information,
-                    consumer_authentication_information: None,
                     merchant_defined_information,
                     merchant_information: build_merchant_information(
                         item.router_data.request.billing_descriptor.as_ref(),
@@ -1335,7 +1216,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             )),
             order_information,
             client_reference_information,
-            consumer_authentication_information: None,
             merchant_defined_information,
             merchant_information: build_merchant_information(
                 item.router_data.request.billing_descriptor.as_ref(),
@@ -1517,7 +1397,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let commerce_indicator = get_commerce_indicator_for_wallet_payment(
             solution.as_ref(),
             &item.router_data.request.payment_method_data,
-            item.router_data.resource_common_data.auth_type,
             network.as_deref(),
         );
 
@@ -1749,7 +1628,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 .clone(),
                         ),
                     },
-                    consumer_authentication_information: None,
                     merchant_defined_information,
                     merchant_information: None,
                     token_information: None,
@@ -1827,34 +1705,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     item.router_data.request.merchant_order_id.clone(),
                 )
             });
-        let card_network = ccard.card_network.clone();
-        let resolved_card_type = match ccard.card_network.clone().and_then(get_boa_card_type) {
-            Some(card_network) => Some(card_network.to_string()),
-            None => domain_types::utils::get_card_issuer(ccard.card_number.peek())
-                .ok()
-                .map(card_issuer_to_string),
-        };
         let payment_information = PaymentInformation::try_from(&ccard)?;
-        let mut processing_information = ProcessingInformation::try_from((item, None, None))?;
-        let consumer_authentication_information =
-            match item.router_data.request.authentication_data.as_ref() {
-                Some(authn_data) => {
-                    if let Some(eci) = authn_data.eci.clone() {
-                        processing_information.commerce_indicator =
-                            Some(get_commerce_indicator_for_authentication_result(
-                                card_network.as_ref().map(ToString::to_string),
-                                eci,
-                                authn_data.trans_status.as_ref(),
-                            ));
-                    }
-                    Some(build_boa_consumer_auth_information(
-                        authn_data,
-                        card_network.as_ref(),
-                        resolved_card_type.as_deref(),
-                    )?)
-                }
-                None => None,
-            };
+        let processing_information = ProcessingInformation::try_from((item, None, None))?;
         Ok(Self {
             processing_information,
             payment_information,
@@ -1867,7 +1719,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         .clone(),
                 ),
             },
-            consumer_authentication_information,
             merchant_defined_information,
             merchant_information: None,
             token_information: None,
@@ -2024,7 +1875,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let commerce_indicator = get_commerce_indicator_for_wallet_payment(
             solution.as_ref(),
             &item.router_data.request.payment_method_data,
-            item.router_data.resource_common_data.auth_type,
             network.as_deref(),
         );
 
@@ -2070,17 +1920,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
                     common_enums::PaymentMethod::Card => info_response
                         .processor_information
                         .as_ref()
-                        .and_then(|processor_information| {
-                            info_response
-                                .consumer_authentication_information
-                                .as_ref()
-                                .map(|consumer_auth_information| {
-                                    convert_to_additional_payment_method_connector_response(
-                                        processor_information,
-                                        consumer_auth_information,
-                                    )
-                                })
-                        })
+                        .map(convert_to_additional_payment_method_connector_response)
                         .map(domain_types::router_data::ConnectorResponseData::with_additional_payment_method_data),
                     common_enums::PaymentMethod::CardRedirect
                     | common_enums::PaymentMethod::PayLater

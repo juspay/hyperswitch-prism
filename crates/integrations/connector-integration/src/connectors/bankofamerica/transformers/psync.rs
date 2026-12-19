@@ -62,7 +62,6 @@ pub struct BankOfAmericaTransactionResponse {
     risk_information: Option<ClientRiskInformation>,
     token_information: Option<BankOfAmericaTokenInformation>,
     reconciliation_id: Option<String>,
-    consumer_authentication_information: Option<ConsumerAuthenticationInformation>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
