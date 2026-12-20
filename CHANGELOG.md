@@ -19,6 +19,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.20.0
+
+### Features
+
+- **connector:** [AsiaPay] add card and LINE Pay integration ([#2907](https://github.com/juspay/connector-service/pull/2907)) ([`b4f44e7`](https://github.com/juspay/connector-service/commit/b4f44e72b9a6b62e1ef862d776ccb31b6da5acd2))
+
+### Bug Fixes
+
+- Accept blank optional 3DS message versions ([#3096](https://github.com/juspay/connector-service/pull/3096)) ([`70c0130`](https://github.com/juspay/connector-service/commit/70c0130d86a3e0d7486da8e0c9c4964e787ea754))
+
+**Full Changelog:** [`2026.12.19.0...2026.12.20.0`](https://github.com/juspay/connector-service/compare/2026.12.19.0...2026.12.20.0)
+
+- - -
+
 ## 2026.12.19.0
 
 ### Features
