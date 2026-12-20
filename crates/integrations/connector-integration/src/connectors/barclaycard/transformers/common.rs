@@ -76,6 +76,7 @@ fn wallet_data_label(wallet_data: &WalletData) -> &'static str {
         WalletData::AliPayQr(_) => "alipay_qr",
         WalletData::AliPayRedirect(_) => "alipay_redirect",
         WalletData::AliPayHkRedirect(_) => "alipay_hk_redirect",
+        WalletData::AliPayHkQr(_) => "alipay_hk_qr",
         WalletData::BluecodeRedirect {} => "bluecode_redirect",
         WalletData::AmazonPayRedirect(_) => "amazon_pay_redirect",
         WalletData::MomoRedirect(_) => "momo_redirect",
@@ -86,6 +87,7 @@ fn wallet_data_label(wallet_data: &WalletData) -> &'static str {
         WalletData::ApplePayRedirect(_) => "apple_pay_redirect",
         WalletData::ApplePayThirdPartySdk(_) => "apple_pay_third_party_sdk",
         WalletData::DanaRedirect {} => "dana_redirect",
+        WalletData::LinePayRedirect {} => "line_pay_redirect",
         WalletData::GrabpayRedirect {} => "grabpay_redirect",
         WalletData::GooglePay(_) => "google_pay",
         WalletData::GooglePayRedirect(_) => "google_pay_redirect",
@@ -119,6 +121,12 @@ fn wallet_data_label(wallet_data: &WalletData) -> &'static str {
         WalletData::QwikcilverWalletDirect(_) => "qwikcilver_wallet_direct",
         WalletData::Skrill(_) => "skrill",
         WalletData::Neteller(_) => "neteller",
+        WalletData::PaypayRedirect(_) => "paypay",
+        WalletData::NaverpayRedirect(_) => "naverpay",
+        WalletData::TruemoneyWalletRedirect(_) | WalletData::TruemoneyWalletQr(_) => {
+            "truemoney_wallet"
+        }
+        WalletData::RabbitLinePayRedirect(_) | WalletData::RabbitLinePayQr(_) => "rabbit_line_pay",
         WalletData::PaymayaRedirect(_) => "paymaya_redirect",
         WalletData::PayhereRedirect {} => "payhere_redirect",
         WalletData::BoostRedirect {} => "boost_redirect",

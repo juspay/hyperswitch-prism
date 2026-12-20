@@ -130,7 +130,7 @@
       },
       "DuitNow": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: Eron only supports PaymentMethodData::CardRedirect(Webpay {}) or the generic CardRedirect {} (both sent as WebPay), and PaymentMethodData::BankTransfer(LocalBankTransfer { .. }) — no card data is sent to /v3/deposits"
       },
       "EVoucher": {
         "status": "not_implemented",
@@ -233,8 +233,46 @@
         "error": "This feature is not implemented: Eron only supports PaymentMethodData::CardRedirect(Webpay {}) or the generic CardRedirect {} (both sent as WebPay), and PaymentMethodData::BankTransfer(LocalBankTransfer { .. }) — no card data is sent to /v3/deposits"
       },
       "LocalBankTransfer": {
-        "status": "not_supported",
-        "error": "LocalBankTransfer in billing country CL (Eron bank transfer is offered in MX and BR only) is not supported by eron"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "local_bank_transfer": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "customer": {
+            "email": "test@example.com",
+            "customer_document_details": {
+              "document_type": "OTHER",
+              "document_number": "12345678-5"
+            }
+          },
+          "address": {
+            "billing_address": {
+              "first_name": "John",
+              "last_name": "Doe",
+              "country_alpha2_code": "CL"
+            }
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://api-stg.eroninternational.com/v3/deposits",
+          "method": "Post",
+          "headers": {
+            "authorization": "ERON a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
+            "content-type": "application/json",
+            "via": "HyperSwitch",
+            "x-date": "2020-01-01T00:00:00+00:00",
+            "x-login": "probe_key"
+          },
+          "body": "{\"country\":\"CL\",\"amount\":10.0,\"currency\":\"USD\",\"invoice_id\":\"probe_txn_001\",\"payer\":{\"document\":\"123456785\",\"document_type\":\"RUT\",\"email\":\"test@example.com\",\"first_name\":\"John\",\"last_name\":\"Doe\"},\"payment_method\":\"TR\",\"success_url\":\"https://example.com/return\",\"back_url\":\"https://example.com/return\",\"error_url\":\"https://example.com/return\"}"
+        }
       },
       "MandiriVaBankTransfer": {
         "status": "not_implemented",
@@ -591,7 +629,22 @@
     },
     "handle_event": {
       "default": {
-        "status": "not_implemented"
+        "status": "supported",
+        "proto_request": {
+          "merchant_event_id": "probe_event_001",
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{}"
+        }
       }
     },
     "incremental_authorization": {
@@ -602,7 +655,21 @@
     },
     "parse_event": {
       "default": {
-        "status": "not_implemented"
+        "status": "supported",
+        "proto_request": {
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{}"
+        }
       }
     },
     "payment_method_eligibility": {
