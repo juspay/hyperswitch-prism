@@ -62,6 +62,14 @@ payment_methods: Blik, Card, GooglePay, Ideal, Klarna, PaypalRedirect, Skrill, T
 flows: authorize, capture, create_order, create_server_authentication_token, get, proxy_authorize, refund, refund_get, void
 examples_python: examples/airwallex/airwallex.py
 
+## Asiapay
+connector_id: asiapay
+doc: docs/connectors/asiapay.md
+scenarios: none
+payment_methods: none
+flows: get, handle_event, parse_event, refund, verify_redirect
+examples_python: none
+
 ## Authipay
 connector_id: authipay
 doc: docs/connectors/authipay.md

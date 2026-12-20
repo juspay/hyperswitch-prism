@@ -109,13 +109,14 @@ message PaymentMethod {
     PaymayaRedirectWallet paymaya_redirect = 186;      // Paymaya Redirect
     GrabpayRedirectWallet grabpay_redirect = 187;          // GrabPay one-time-charge redirect wallet
     NetellerRedirectWallet neteller_redirect = 188;      // Neteller
+    LinePayRedirectWallet line_pay_redirect = 197;           // LINE Pay
     PayhereRedirectWallet payhere_redirect = 189;        // PayHere redirect wallet
     BoostRedirectWallet boost_redirect = 194;            // Axiata Boost
     AliPayPlusRedirectWallet ali_pay_plus_redirect = 195; // Alipay+ hosted checkout
-    PaypayRedirectWallet paypay_redirect = 197;          // PayPay
-    NaverpayRedirectWallet naverpay_redirect = 198;      // Naver Pay
-    TruemoneyRedirectWallet truemoney_wallet_redirect = 199; // TrueMoney Wallet
-    RabbitLinePayRedirectWallet rabbit_line_pay_redirect = 200;    // Rabbit LINE Pay
+    PaypayRedirectWallet paypay_redirect = 198;          // PayPay
+    NaverpayRedirectWallet naverpay_redirect = 199;      // Naver Pay
+    TruemoneyRedirectWallet truemoney_wallet_redirect = 200; // TrueMoney Wallet
+    RabbitLinePayRedirectWallet rabbit_line_pay_redirect = 201;    // Rabbit LINE Pay
 
     // --- DIRECT WALLETS --- (server-to-server; wallet id rides on the payment_method itself)
     QwikcilverDirectWallet qwikcilver_wallet_direct = 185; // Qwikcilver / Pine Labs stored-value wallet
@@ -132,9 +133,9 @@ message PaymentMethod {
     WeChatPayQrWallet we_chat_pay_qr = 179;               // WeChat Pay QR
     SwishQrWallet swish_qr = 180;                         // Swish QR
     SatispayQr satispay_qr = 191;                         // Satispay QR (scan-to-pay)
-    TruemoneyQrWallet truemoney_wallet_qr = 201;         // TrueMoney Wallet merchant-displayed QR
-    RabbitLinePayQrWallet rabbit_line_pay_qr = 202;     // Rabbit LINE Pay merchant-displayed QR
-    AliPayHKQrWallet ali_pay_hk_qr = 203;                 // AliPay HK QR
+    TruemoneyQrWallet truemoney_wallet_qr = 202;         // TrueMoney Wallet merchant-displayed QR
+    RabbitLinePayQrWallet rabbit_line_pay_qr = 203;     // Rabbit LINE Pay merchant-displayed QR
+    AliPayHKQrWallet ali_pay_hk_qr = 204;                 // AliPay HK QR
 
     // --- DEEPLINK / INTENT WALLETS ---
     // User redirects to wallet's app to complete payment
@@ -249,6 +250,7 @@ message PaymentMethod {
 
 message GrabpayRedirectWallet {}
 message PayhereRedirectWallet {}
+message LinePayRedirectWallet {}
 
 // ============================================================================
 // PAYMENT METHOD CATEGORIES

@@ -891,7 +891,8 @@ enum Connector {
   KGP = 159;
   FIRE = 160;
   IPAY = 161;
-  PINGPONG = 162;
+  ASIAPAY = 162;
+  PINGPONG = 163;
 }
 
 // Payment method types
@@ -1051,10 +1052,11 @@ enum PaymentMethodType {
   BOOST_WALLET = 144; // BOOST is already the connector enum value.
   ALI_PAY_PLUS_WALLET = 145; // Alipay+ cross-border wallet payment method.
   TES = 146; // Chilean electronic bank transfer payout.
-  PAYPAY_WALLET = 147; // PayPay
-  NAVERPAY_WALLET = 148; // Naver Pay
-  TRUEMONEY_WALLET = 149; // TrueMoney Wallet
-  RABBIT_LINE_PAY_WALLET = 150; // Rabbit LINE Pay
+  LINE_PAY_WALLET = 147; // LINE Pay wallet redirect payment method.
+  PAYPAY_WALLET = 148; // PayPay
+  NAVERPAY_WALLET = 149; // Naver Pay
+  TRUEMONEY_WALLET = 150; // TrueMoney Wallet
+  RABBIT_LINE_PAY_WALLET = 151; // Rabbit LINE Pay
 }
 
 // Product type enumeration
@@ -6376,6 +6378,30 @@ message RevpayConfig {
   optional string base_url = 50;
 }
 
+enum AsiapaySecureHashAlgorithm {
+  ASIAPAY_SECURE_HASH_ALGORITHM_UNSPECIFIED = 0;
+  SHA1 = 1;
+  SHA256 = 2;
+}
+
+message AsiapayConfig {
+  // AsiaPay merchant ID; sent as the `merchantId` request parameter on every
+  // payment and merchant-API call.
+  SecretString merchant_id = 1;
+  // Merchant API login ID (Capture / Void / Refund / Query calls).
+  SecretString login_id = 2;
+  // Merchant API password.
+  SecretString password = 3;
+  // Secure Hash secret: signs the payment request (`secureHash`) and verifies
+  // the data-feed (webhook) hash. Never sent on the wire.
+  SecretString secure_hash_secret = 4;
+  // Secure Hash algorithm of the merchant account (AsiaPay panel setting).
+  // Required explicitly: missing or UNSPECIFIED values are rejected instead
+  // of inferring the gateway's SHA-1 default.
+  optional AsiapaySecureHashAlgorithm secure_hash_algorithm = 5;
+  optional string base_url = 50;
+}
+
 message KgpConfig {
   // KGP/OMISE secret key (`skey_...`) used for charges, captures, reversals, and refunds.
   SecretString api_key = 1;
@@ -6800,10 +6826,12 @@ message ConnectorSpecificConfig {
     KgpConfig kgp = 171;
     // FIRE = 160
     FireConfig fire = 172;
-    // IPAY = 159
+    // IPAY = 161
     IpayConfig ipay = 173;
-    // PINGPONG = 162
-    PingpongConfig pingpong = 174;
+    // ASIAPAY = 162
+    AsiapayConfig asiapay = 174;
+    // PINGPONG = 163
+    PingpongConfig pingpong = 175;
   }
 }
 
