@@ -33,18 +33,6 @@ const threeDsCard = {
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
   card: { card_number: "4242424242424242" },
-  sandboxCardFixtures: {
-    billingDescriptor: {
-      descriptor: {
-        name: "Juspay",
-        city: "San Francisco",
-      },
-      auditNameField: "billing_descriptor.name",
-      auditNameValue: "Juspay",
-      auditSuffixField: "billing_descriptor.city",
-      auditSuffixValue: "San Francisco",
-    },
-  },
   // https://www.checkout.com/docs/testing/test-cards — 3DS challenge card
   threeDsChallenge: {
     kind: "submit-form",
@@ -134,62 +122,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
           reason: "Checkout.com accepts partial capture asynchronously before webhook completion",
           patch: { status: "processing", amount_received: null },
         },
-        "refund-submission-fields": {
-          reason: "Checkout.com accepts refunds asynchronously before webhook completion",
-          patch: { status: "pending" },
-        },
-        "refund-recorded-outcome": {
-          reason: "The accepted Checkout.com refund remains pending until asynchronous completion",
-          patch: { status: "pending" },
-        },
-      },
-    },
-    "refunds/create/full-refund-after-manual-capture": {
-      expectations: {
-        "capture-fields": {
-          reason: "Checkout.com accepts capture asynchronously before webhook completion",
-          patch: { status: "processing", amount_received: null, amount_capturable: 6000 },
-        },
-        "refund-submission-fields": {
-          reason: "Checkout.com accepts refunds asynchronously before webhook completion",
-          patch: { status: "pending" },
-        },
-        "refund-recorded-outcome": {
-          reason: "The accepted Checkout.com refund remains pending until asynchronous completion",
-          patch: { status: "pending" },
-        },
-      },
-    },
-    "refunds/create/full-refund-captured-payment": {
-      expectations: {
-        "refund-submission-fields": {
-          reason:
-            "Checkout.com accepts refunds asynchronously before webhook completion",
-          patch: { status: "pending" },
-        },
-        "refund-recorded-outcome": {
-          reason:
-            "The accepted Checkout.com refund remains pending until asynchronous webhook completion",
-          patch: { status: "pending" },
-        },
-      },
-    },
-    "refunds/create/partial-refund-after-capture": {
-      expectations: {
-        "partial-refund-submission-fields": {
-          reason:
-            "Checkout.com accepts partial refunds asynchronously before webhook completion",
-          patch: { status: "pending" },
-        },
-        "remaining-refund-status": {
-          reason: "Checkout.com accepts a refund asynchronously before webhook completion.",
-          patch: { status: "pending" },
-        },
-        "partial-refund-recorded-outcome": {
-          reason:
-            "The accepted Checkout.com partial refund remains pending until asynchronous completion",
-          patch: { status: "pending" },
-        },
       },
     },
     "payments/01-create-confirm/card/recurring/connector-mandate/no3ds/nonzero-amount-manual-capture-setup-mandate-then-recurring":
@@ -231,8 +163,11 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     "payments/05-incremental-authorization/increase-authorized-amount": {
       reason: "Incremental authorization is not supported by the Checkout.com sandbox in this configuration.",
     },
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-billing-descriptor": {
+      reason: "Checkout.com maps billing descriptor to name and city; the shared spec checks statement_descriptor and statement_descriptor_suffix.",
+    },
     "payments/01-create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm": {
-      reason: "Checkout.com sandbox returns HTTP 400 for the saved-card repeat CIT journey.",
+      reason: "The sandbox returns HTTP 400 when confirming with a saved payment token; the failing operation and HS error need investigation.",
     },
     "refunds/reverse/reverse-successful-refund-before-settlement": {
       reason: "Refund reversal is not supported by Checkout.com in this sandbox configuration.",

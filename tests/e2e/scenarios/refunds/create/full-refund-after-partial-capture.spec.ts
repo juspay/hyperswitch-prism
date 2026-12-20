@@ -95,6 +95,21 @@ test(scenario.title, async ({ connector, customer, merchant, payments, refunds, 
     }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
     return response;
   });
+
+  // Connectors with asynchronous refunds (e.g. Checkout.com) return
+  // "pending" immediately. Poll until the refund reaches terminal status.
+  if (refunded.status !== "succeeded") {
+    await report.step("Wait for the refund to reach terminal status", async () => {
+      await expect.poll(
+        async () => {
+          const r = await refunds.retrieveRefund(refunded.refund_id, { force_sync: true });
+          return r.status;
+        },
+        { message: "Refund did not reach terminal status within the timeout", timeout: 30_000, intervals: [2_000] },
+      ).toBe("succeeded");
+    });
+  }
+
   await report.checkUcs("UCS submitted the refund", { method: "POST", path: "/refunds", flow: "Refund" },
     { found: true }, ({ actual, expected }) => expect(actual).toEqual(expected));
   await report.check("Recorded full refund", {

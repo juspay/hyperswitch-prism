@@ -20,7 +20,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-payment-account-reference": { reason: "No validated sandbox card with a Payment Account Reference is configured." },
     "payments/02-capture/manual-capture-after-redirect-challenge": { reason: "Terminal manual capture after a browser challenge is not certified in this sandbox." },
     "refunds/create/full-refund-after-partial-capture": { reason: "A completed full refund following partial capture is not certified in this sandbox." },
-    "refunds/create/full-refund-after-manual-capture": { reason: "Sandbox certification for this connector is deferred to its follow-up coverage change." },
     "refunds/sync/force-sync-card-refund": { reason: "The processor-backed card refund sync is not certified in this sandbox." },
     "payments/01-create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm": {
       reason: "External 3DS validation is owned by Stripe using documented sandbox data.",
@@ -30,9 +29,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     },
     "payments/01-create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm": {
       reason: "Saved-card repeat CIT validation is owned by Adyen in this coverage change.",
-    },
-    "payments/01-create-confirm/card/repeat-cit/no3ds/saved-card-resubmit-create-confirm": {
-      reason: "Sandbox certification for this connector is deferred to its follow-up coverage change.",
     },
     "refunds/create/partial-refund-after-capture": {
       reason: "Partial-refund validation is owned by Adyen in this coverage change.",
@@ -70,10 +66,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     "payments/04-retrieve/force-sync-payment": {
       reason:
         "3DS PSync sandbox certification for this connector is deferred to its follow-up coverage change.",
-    },
-    "payments/04-retrieve/force-sync-captured-payment": {
-      reason:
-        "Sandbox certification for this connector is deferred to its follow-up coverage change.",
     },
     "refunds/create/full-refund-captured-payment": {
       reason:

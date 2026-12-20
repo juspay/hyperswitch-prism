@@ -139,6 +139,20 @@ test(
       return response;
     });
 
+    // Connectors with asynchronous refunds (e.g. Checkout.com) return
+    // "pending" immediately. Poll until the refund reaches terminal status.
+    if (refund.status !== "succeeded") {
+      await report.step("Wait for the refund to reach terminal status", async () => {
+        await expect.poll(
+          async () => {
+            const r = await refunds.retrieveRefund(refund.refund_id, { force_sync: true });
+            return r.status;
+          },
+          { message: "Refund did not reach terminal status within the timeout", timeout: 30_000, intervals: [2_000] },
+        ).toBe("succeeded");
+      });
+    }
+
     await report.step("Verify recorded refund", async () => {
       const recorded = await databaseEvidence.readRefund(
         refund.refund_id,

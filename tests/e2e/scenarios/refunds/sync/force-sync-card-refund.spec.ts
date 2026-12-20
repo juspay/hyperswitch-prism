@@ -6,7 +6,7 @@ import { scenarioFromFile } from "../../catalog.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
   title: "Force-sync a card refund through UCS",
-  description: "Capture a card payment, submit a partial refund, and request a processor read of the refund.",
+  description: "Capture a card payment, submit a partial refund, and request a processor read of the completed refund.",
   verifies: "Verify the retrieved refund and check for a correlated UCS refund-sync connector call when evidence is available.",
   requirements: {
     connectorAccount: {
@@ -20,7 +20,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 
 test(scenario.title, async ({
-  connector, customer, merchant, payments, refunds, databaseEvidence, report, expected,
+  connector, customer, merchant, payments, refunds, databaseEvidence, report,
 }) => {
   const payment = await report.step("Capture a card payment", async () => {
     const response = await payments.createPayment("refund-payment", request("payments/card-payment.json", {
@@ -40,6 +40,22 @@ test(scenario.title, async ({
   const refund = await report.step("Submit a partial refund", () =>
     refunds.createRefund("refund-to-sync", request("refunds/create.json", { payment_id: payment.payment_id, amount: 2000 })),
   );
+
+  // Connectors with asynchronous refunds (e.g. Checkout.com) return
+  // "pending" immediately. Poll until the refund reaches terminal status
+  // before exercising the force-sync GET.
+  if (refund.status !== "succeeded") {
+    await report.step("Wait for the refund to reach terminal status", async () => {
+      await expect.poll(
+        async () => {
+          const r = await refunds.retrieveRefund(refund.refund_id, { force_sync: true });
+          return r.status;
+        },
+        { message: "Refund did not reach terminal status within the timeout", timeout: 30_000, intervals: [2_000] },
+      ).toBe("succeeded");
+    });
+  }
+
   await report.step("Force-sync the refund", async () => {
     // HS normally serves terminal refunds from storage. This flag requests
     // a connector read even when the connector has already returned success.
@@ -52,10 +68,10 @@ test(scenario.title, async ({
         refund_id: response.refund_id, payment_id: response.payment_id,
         amount: response.amount, status: response.status,
       },
-      expected: expected("refund-sync-fields", {
+      expected: {
         refund_id: refund.refund_id, payment_id: payment.payment_id,
         amount: 2000, status: "succeeded",
-      }),
+      },
     }, ({ actual, expected }) => expect(actual).toEqual(expected));
   });
   await report.checkUcs(
@@ -66,8 +82,8 @@ test(scenario.title, async ({
   );
   await report.check("Recorded refund outcome", {
     actual: await databaseEvidence.readRefund(refund.refund_id, payment.payment_id),
-    expected: expected("refund-sync-recorded-outcome", {
+    expected: {
       status: "success", connectorRefundIdPresent: true, paymentIdMatches: true,
-    }),
+    },
   }, ({ actual, expected }) => expect(actual).toEqual(expected));
 });

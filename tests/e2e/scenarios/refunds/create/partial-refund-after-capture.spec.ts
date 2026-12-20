@@ -115,7 +115,21 @@ test(
       return response;
     });
 
-    await report.step("Refund the remaining captured balance", async () => {
+    // Connectors with asynchronous refunds (e.g. Checkout.com) return
+    // "pending" immediately. Poll until the refund reaches terminal status.
+    if (refund.status !== "succeeded") {
+      await report.step("Wait for the partial refund to reach terminal status", async () => {
+        await expect.poll(
+          async () => {
+            const r = await refunds.retrieveRefund(refund.refund_id, { force_sync: true });
+            return r.status;
+          },
+          { message: "Partial refund did not reach terminal status within the timeout", timeout: 30_000, intervals: [2_000] },
+        ).toBe("succeeded");
+      });
+    }
+
+    const remainingRefund = await report.step("Refund the remaining captured balance", async () => {
       const balance = 6000 - 2500;
       const response = await refunds.createRefund("remaining-refund", request("refunds/create.json", {
         payment_id: payment.payment_id,
@@ -128,7 +142,20 @@ test(
         ...expected("remaining-refund-status", { status: "succeeded" }),
       });
       expect(response.refund_id === refund.refund_id, "A second refund was created").toBe(false);
+      return response;
     });
+
+    if (remainingRefund.status !== "succeeded") {
+      await report.step("Wait for the remaining refund to reach terminal status", async () => {
+        await expect.poll(
+          async () => {
+            const r = await refunds.retrieveRefund(remainingRefund.refund_id, { force_sync: true });
+            return r.status;
+          },
+          { message: "Remaining refund did not reach terminal status within the timeout", timeout: 30_000, intervals: [2_000] },
+        ).toBe("succeeded");
+      });
+    }
 
     const recorded = await databaseEvidence.readRefund(
       refund.refund_id,

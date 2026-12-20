@@ -22,9 +22,12 @@ test.use({ scenario });
 test("Capture a card payment with a billing descriptor", async ({
   connector, customer, merchant, payments, databaseEvidence, report,
 }) => {
-  const config = connector.sandboxCardFixtures?.billingDescriptor;
-  if (!config) throw new Error("Configure the connector's billing descriptor fixture");
-  const billingDescriptor = config.descriptor;
+  const auditFields = connector.sandboxCardFixtures?.billingDescriptor;
+  if (!auditFields) throw new Error("Configure the connector's descriptor field mapping");
+  const billingDescriptor = {
+    statement_descriptor: "QA-BillingDesc",
+    statement_descriptor_suffix: "SUFFIX1",
+  };
   const created = await report.step("Create the payment with a billing descriptor", () =>
     payments.createPayment("descriptor-payment", request("payments/card-payment.json", {
       profile_id: merchant.profileId,
@@ -59,13 +62,13 @@ test("Capture a card payment with a billing descriptor", async ({
       method: "POST",
       path: `/payments/${created.payment_id}/confirm`,
       flow: "Authorize",
-      requestFields: [config.auditNameField, config.auditSuffixField],
+      requestFields: [auditFields.auditNameField, auditFields.auditSuffixField],
     },
     {
       found: true,
       requestFields: {
-        [config.auditNameField]: config.auditNameValue,
-        [config.auditSuffixField]: config.auditSuffixValue,
+        [auditFields.auditNameField]: billingDescriptor.statement_descriptor,
+        [auditFields.auditSuffixField]: billingDescriptor.statement_descriptor_suffix,
       },
     },
     ({ actual, expected }) => expect(actual).toEqual(expected),
