@@ -14,48 +14,48 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     card_cvc: "123",
   },
   exclude: {
+    "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
+      reason: "The current HS/UCS sandbox rejects native 3DS confirmation with IR_07 during authentication validation.",
+    },
+    "payments/04-retrieve/force-sync-payment": {
+      reason: "Native 3DS confirmation returns IR_07 before an unfinished payment is available to synchronize.",
+    },
     "payments/01-create-confirm/card/recurring/connector-mandate/no3ds/zero-amount-setup-mandate-then-recurring": {
       reason: "Commerce Hub rejects automatic zero-amount inline confirmation without explicit setup_mandate; the payment-method-ID journey exercises account verification.",
     },
-    "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
-      reason:
-        "No sandbox card has been validated for frictionless 3DS on this connector.",
-    },
     "webhooks/payments/payment-status-update": {
       reason:
-        "No signed sandbox payment webhook replay profile has been validated for this connector.",
+        "UCS parses Commerce Hub notifications, but its webhook source verification does not validate them.",
     },
-    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-declined-card": { reason: "No validated sandbox refusal trigger and processor error code are configured." },
-    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-billing-descriptor": { reason: "No validated billing descriptor mapping is configured for this sandbox." },
-    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-payment-account-reference": { reason: "No validated sandbox card with a Payment Account Reference is configured." },
-    "payments/02-capture/manual-capture-after-redirect-challenge": { reason: "Terminal manual capture after a browser challenge is not certified in this sandbox." },
-    "refunds/create/full-refund-after-partial-capture": { reason: "A completed full refund following partial capture is not certified in this sandbox." },
-    "payments/01-create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm": {
-      reason: "External 3DS validation is owned by Stripe using documented sandbox data.",
-    },
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-billing-descriptor": { reason: "The UCS Commerce Hub charge request does not forward the HS billing descriptor fields." },
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-payment-account-reference": { reason: "The UCS Commerce Hub authorization mapping leaves Payment Account Reference unset." },
+    "payments/02-capture/manual-capture-after-redirect-challenge": { reason: "This capture requires a completed native 3DS challenge. The current sandbox rejects native confirmation." },
     "refunds/reverse/reverse-successful-refund-before-settlement": {
-      reason: "Refund-reversal validation is owned by TSYS Transit in this coverage change.",
+      reason: "UCS marks Commerce Hub VoidPostRefund as unimplemented.",
     },
-    "payments/05-incremental-authorization/increase-authorized-amount": {
-      reason: "Incremental-authorization validation is owned by Adyen in this coverage change.",
-    },
-    "payments/02-capture/overcapture-authorized-payment": { reason: "Overcapture validation is owned by Adyen in this coverage change." },
     "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-redirect-challenge":
       {
         reason:
-          "The Cypress certification cases have no verified issuer challenge or return to the merchant.",
+          "Native 3DS confirmation is rejected in the current sandbox before an issuer challenge can be exercised.",
       },
-    "payments/01-create-confirm/card/recurring/network-transaction-id/no3ds/setup-mandate-then-recurring":
-      {
-        reason:
-          "Card-with-NTI recurring sandbox certification is deferred to its follow-up coverage change.",
-      },
-    "payments/04-retrieve/force-sync-payment": {
-      reason:
-        "No unfinished 3DS payment with a verified redirect is available for this sync journey.",
-    },
   },
   overrides: {
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-declined-card": {
+      requests: {
+        createPayment: {
+          "declined-payment": {
+            reason: "Fiserv's published Visa test card triggers a refusal in Commerce Hub certification.",
+            patch: { payment_method_data: { card: { card_number: "4867094332104873" } } },
+          },
+        },
+      },
+      expectations: {
+        "decline-error-code": {
+          reason: "Commerce Hub certification returns response code 041 for this card.",
+          patch: { error_code: "041" },
+        },
+      },
+    },
     "payments/01-create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm": {
       requests: {
         createPayment: {
