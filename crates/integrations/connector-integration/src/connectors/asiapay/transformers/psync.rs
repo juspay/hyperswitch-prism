@@ -272,20 +272,9 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
         }
 
         // ---- success / pending ----
-        // Integrity: prefer the connector-echoed Amt/Cur (major-unit string →
-        // MinorUnit via the connector's own converter, same as Authorize). If
-        // `cur` is a code outside the supported table, fall back to the
-        // request currency so a new market does not hard-fail bookkeeping; if
-        // `amt` is absent (contract violation), mirror the request amount.
-        let currency = response
-            .cur
-            .as_deref()
-            .and_then(crate::utils::currency_from_iso_4217_numeric)
-            .unwrap_or(router_data.request.money.currency());
-        let amount = match response.amt.as_ref() {
-            Some(amt) => parse_echoed_amount(amt, currency, http_code)?,
-            None => router_data.request.money.amount(),
-        };
+        // Query reports the current adjusted amount after refunds, not
+        // necessarily the original payment amount. PSync therefore does not
+        // construct a money integrity object from this response.
 
         // Identifier carrier chain: re-publish the connector feature data the
         // Authorize response handed back (None on this connector today, but do
@@ -324,7 +313,7 @@ impl TryFrom<ResponseRouterData<AsiapayPSyncResponse, Self>>
                 payment_account_reference: None,
             }),
             request: PaymentsSyncData {
-                integrity_object: Some(PaymentSynIntegrityObject { amount, currency }),
+                integrity_object: None,
                 ..router_data.request.clone()
             },
             ..router_data
