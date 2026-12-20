@@ -1912,7 +1912,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::GrabpayRedirect { .. }
             | WalletData::Skrill(_)
-            | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::Neteller(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
+            | WalletData::AliPayHkQr(_)
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePayRedirect(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 ("payment_method").into(),
                 Default::default(),
             )

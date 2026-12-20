@@ -479,6 +479,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<&WalletData> for PaymentDetails<T> {
             | WalletData::AliPayQr(_)
             | WalletData::AliPayRedirect(_)
             | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::BluecodeRedirect {}
             | WalletData::AmazonPayRedirect(_)
             | WalletData::MomoRedirect(_)
@@ -523,7 +524,13 @@ impl<T: PaymentMethodDataTypes> TryFrom<&WalletData> for PaymentDetails<T> {
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
-            | WalletData::Neteller(_) => {
+            | WalletData::Neteller(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePayRedirect(_)
+            | WalletData::RabbitLinePayQr(_) => {
                 Err(error_stack::report!(IntegrationError::NotImplemented(
                     get_unimplemented_payment_method_error_message("authorizedotnet"),
                     Default::default(),
@@ -596,6 +603,7 @@ fn get_decrypted_wallet_card(
         | WalletData::AliPayQr(_)
         | WalletData::AliPayRedirect(_)
         | WalletData::AliPayHkRedirect(_)
+        | WalletData::AliPayHkQr(_)
         | WalletData::BluecodeRedirect {}
         | WalletData::AmazonPayRedirect(_)
         | WalletData::MomoRedirect(_)
@@ -640,7 +648,13 @@ fn get_decrypted_wallet_card(
         | WalletData::PayhereRedirect {}
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
-        | WalletData::Neteller(_) => Ok(None),
+        | WalletData::Neteller(_)
+        | WalletData::PaypayRedirect(_)
+        | WalletData::NaverpayRedirect(_)
+        | WalletData::TruemoneyWalletRedirect(_)
+        | WalletData::TruemoneyWalletQr(_)
+        | WalletData::RabbitLinePayRedirect(_)
+        | WalletData::RabbitLinePayQr(_) => Ok(None),
     }
 }
 

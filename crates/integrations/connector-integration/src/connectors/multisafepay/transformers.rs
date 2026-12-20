@@ -122,6 +122,7 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
             WalletData::MbWayRedirect(_) => Type::Redirect,
             WalletData::AliPayQr(_)
             | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::AmazonPayRedirect(_)
             | WalletData::BluecodeRedirect {}
             | WalletData::MomoRedirect(_)
@@ -165,7 +166,13 @@ fn get_order_type_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
-            | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::Neteller(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePayRedirect(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
             ))
@@ -342,6 +349,7 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
             WalletData::MbWayRedirect(_) => Gateway::MbWay,
             WalletData::AliPayQr(_)
             | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::AmazonPayRedirect(_)
             | WalletData::BluecodeRedirect {}
             | WalletData::MomoRedirect(_)
@@ -385,7 +393,13 @@ fn get_gateway_from_payment_method<T: PaymentMethodDataTypes>(
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
-            | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::Neteller(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePayRedirect(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("multisafepay"),
                 Default::default(),
             ))

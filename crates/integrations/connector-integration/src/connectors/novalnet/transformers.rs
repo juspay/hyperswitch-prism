@@ -326,6 +326,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletDataPaymentMethod::BluecodeRedirect {}
                 | WalletDataPaymentMethod::AliPayRedirect(_)
                 | WalletDataPaymentMethod::AliPayHkRedirect(_)
+                | WalletDataPaymentMethod::AliPayHkQr(_)
                 | WalletDataPaymentMethod::AmazonPayRedirect(_)
                 | WalletDataPaymentMethod::MomoRedirect(_)
                 | WalletDataPaymentMethod::KakaoPayRedirect(_)
@@ -369,11 +370,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletDataPaymentMethod::PayhereRedirect {}
                 | WalletDataPaymentMethod::QwikcilverWalletDirect(_)
                 | WalletDataPaymentMethod::Skrill(_)
-                | WalletDataPaymentMethod::Neteller(_) => Err(IntegrationError::NotImplemented(
-                    utils::get_unimplemented_payment_method_error_message("novalnet"),
-                    Default::default(),
-                )
-                .into()),
+                | WalletDataPaymentMethod::Neteller(_)
+                | WalletDataPaymentMethod::PaypayRedirect(_)
+                | WalletDataPaymentMethod::NaverpayRedirect(_)
+                | WalletDataPaymentMethod::TruemoneyWalletRedirect(_)
+                | WalletDataPaymentMethod::TruemoneyWalletQr(_)
+                | WalletDataPaymentMethod::RabbitLinePayRedirect(_)
+                | WalletDataPaymentMethod::RabbitLinePayQr(_) => {
+                    Err(IntegrationError::NotImplemented(
+                        utils::get_unimplemented_payment_method_error_message("novalnet"),
+                        Default::default(),
+                    )
+                    .into())
+                }
             },
             PaymentMethodData::BankDebit(ref bank_debit_data) => {
                 let payment_type = NovalNetPaymentTypes::try_from(
@@ -1015,6 +1024,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletDataPaymentMethod::BluecodeRedirect { .. }
                 | WalletDataPaymentMethod::AliPayRedirect(_)
                 | WalletDataPaymentMethod::AliPayHkRedirect(_)
+                | WalletDataPaymentMethod::AliPayHkQr(_)
                 | WalletDataPaymentMethod::AmazonPayRedirect(_)
                 | WalletDataPaymentMethod::MomoRedirect(_)
                 | WalletDataPaymentMethod::KakaoPayRedirect(_)
@@ -1087,10 +1097,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletDataPaymentMethod::PayhereRedirect {}
                 | WalletDataPaymentMethod::QwikcilverWalletDirect(_)
                 | WalletDataPaymentMethod::Skrill(_)
-                | WalletDataPaymentMethod::Neteller(_) => Err(IntegrationError::NotImplemented(
-                    utils::get_unimplemented_payment_method_error_message("novalnet"),
-                    Default::default(),
-                ))?,
+                | WalletDataPaymentMethod::Neteller(_)
+                | WalletDataPaymentMethod::PaypayRedirect(_)
+                | WalletDataPaymentMethod::NaverpayRedirect(_)
+                | WalletDataPaymentMethod::TruemoneyWalletRedirect(_)
+                | WalletDataPaymentMethod::TruemoneyWalletQr(_)
+                | WalletDataPaymentMethod::RabbitLinePayRedirect(_)
+                | WalletDataPaymentMethod::RabbitLinePayQr(_) => {
+                    Err(IntegrationError::NotImplemented(
+                        utils::get_unimplemented_payment_method_error_message("novalnet"),
+                        Default::default(),
+                    ))?
+                }
             },
             _ => Err(IntegrationError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("novalnet"),
