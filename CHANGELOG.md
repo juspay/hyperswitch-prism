@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.21.0
+
+### Features
+
+- **connector:** Add Pingpong integration ([#3067](https://github.com/juspay/connector-service/pull/3067)) ([`c8dd83d`](https://github.com/juspay/connector-service/commit/c8dd83d96856d4b4664301b6874465bed774535c))
+
+**Full Changelog:** [`2026.12.20.0...2026.12.21.0`](https://github.com/juspay/connector-service/compare/2026.12.20.0...2026.12.21.0)
+
+- - -
+
 ## 2026.12.20.0
 
 ### Features
