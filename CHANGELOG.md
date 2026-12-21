@@ -19,6 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.21.1
+
+### Bug Fixes
+
+- **connector:**
+  - [Rapyd] Sign vault card authorizations after substitution ([#3061](https://github.com/juspay/connector-service/pull/3061)) ([`af4bb4e`](https://github.com/juspay/connector-service/commit/af4bb4e8258f800171a8611b3b04eeddcffd1621))
+  - [AsiaPay] remove refund sync money checks ([#3099](https://github.com/juspay/connector-service/pull/3099)) ([`45edd19`](https://github.com/juspay/connector-service/commit/45edd197c9ef972555fb3ba1dc3947bb713df733))
+- **tamara:** Locale support for tamara ([#3090](https://github.com/juspay/connector-service/pull/3090)) ([`5289f12`](https://github.com/juspay/connector-service/commit/5289f12bf37b43c432c6a0678cad493a87ed2776))
+
+**Full Changelog:** [`2026.12.21.0...2026.12.21.1`](https://github.com/juspay/connector-service/compare/2026.12.21.0...2026.12.21.1)
+
+- - -
+
 ## 2026.12.21.0
 
 ### Features
