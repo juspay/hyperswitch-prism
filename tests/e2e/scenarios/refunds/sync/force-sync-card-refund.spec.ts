@@ -20,7 +20,7 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 
 test(scenario.title, async ({
-  connector, customer, merchant, payments, refunds, databaseEvidence, report,
+  connector, customer, merchant, payments, refunds, databaseEvidence, report, expected,
 }) => {
   const payment = await report.step("Capture a card payment", async () => {
     const response = await payments.createPayment("refund-payment", request("payments/card-payment.json", {
@@ -37,42 +37,41 @@ test(scenario.title, async ({
     });
     return response;
   });
-  const refund = await report.step("Submit a partial refund", () =>
-    refunds.createRefund("refund-to-sync", request("refunds/create.json", { payment_id: payment.payment_id, amount: 2000 })),
-  );
-
-  // Connectors with asynchronous refunds (e.g. Checkout.com) return
-  // "pending" immediately. Poll until the refund reaches terminal status
-  // before exercising the force-sync GET.
-  if (refund.status !== "succeeded") {
-    await report.step("Wait for the refund to reach terminal status", async () => {
-      await expect.poll(
-        async () => {
-          const r = await refunds.retrieveRefund(refund.refund_id, { force_sync: true });
-          return r.status;
-        },
-        { message: "Refund did not reach terminal status within the timeout", timeout: 30_000, intervals: [2_000] },
-      ).toBe("succeeded");
+  const refund = await report.step("Submit a partial refund", async () => {
+    const response = await refunds.createRefund("refund-to-sync", request("refunds/create.json", {
+      payment_id: payment.payment_id,
+      amount: 2000,
+    }));
+    expect(response).toMatchObject({
+      payment_id: payment.payment_id,
+      amount: 2000,
+      ...expected("refund-submission-fields", { status: "succeeded" }),
     });
-  }
+    return response;
+  });
 
-  await report.step("Force-sync the refund", async () => {
-    // HS normally serves terminal refunds from storage. This flag requests
-    // a connector read even when the connector has already returned success.
-    const response = await refunds.retrieveRefund(refund.refund_id, {
-      force_sync: true,
-      all_keys_required: true,
-    });
-    await report.check("Refund sync outcome", {
-      actual: {
-        refund_id: response.refund_id, payment_id: response.payment_id,
-        amount: response.amount, status: response.status,
-      },
-      expected: {
-        refund_id: refund.refund_id, payment_id: payment.payment_id,
-        amount: 2000, status: "succeeded",
-      },
-    }, ({ actual, expected }) => expect(actual).toEqual(expected));
+  await report.step("Force-sync the refund to terminal success", async () => {
+    const readRefund = async () => {
+      const response = await refunds.retrieveRefund(refund.refund_id, {
+        force_sync: true,
+        all_keys_required: true,
+      });
+      return {
+        sameRefund: response.refund_id === refund.refund_id,
+        samePayment: response.payment_id === payment.payment_id,
+        amount: response.amount,
+        status: response.status,
+      };
+    };
+    const terminal = { sameRefund: true, samePayment: true, amount: 2000, status: "succeeded" };
+    if (refund.status === "pending") {
+      await expect.poll(readRefund, { timeout: 30_000, intervals: [2_000] }).toEqual(terminal);
+    } else {
+      await report.check("Refund sync outcome", {
+        actual: await readRefund(),
+        expected: terminal,
+      }, ({ actual, expected }) => expect(actual).toEqual(expected));
+    }
   });
   await report.checkUcs(
     "UCS read the refund from the connector",

@@ -115,19 +115,37 @@ test(
       return response;
     });
 
-    // Connectors with asynchronous refunds (e.g. Checkout.com) return
-    // "pending" immediately. Poll until the refund reaches terminal status.
-    if (refund.status !== "succeeded") {
-      await report.step("Wait for the partial refund to reach terminal status", async () => {
-        await expect.poll(
-          async () => {
-            const r = await refunds.retrieveRefund(refund.refund_id, { force_sync: true });
-            return r.status;
-          },
-          { message: "Partial refund did not reach terminal status within the timeout", timeout: 30_000, intervals: [2_000] },
-        ).toBe("succeeded");
-      });
+    const recordedOutcome = expected("partial-refund-recorded-outcome", {
+      status: "success",
+      connectorRefundIdPresent: true,
+      paymentIdMatches: true,
+    });
+
+    async function verifyRefund(submitted: typeof refund, amount: number) {
+      if (submitted.status === "pending" && recordedOutcome.status === "success") {
+        await report.step(`Verify the ${amount}-unit refund completes`, async () => {
+          await expect.poll(
+            async () => {
+              const response = await refunds.retrieveRefund(submitted.refund_id, { force_sync: true });
+              return {
+                status: response.status,
+                sameRefund: response.refund_id === submitted.refund_id,
+                samePayment: response.payment_id === payment.payment_id,
+                amount: response.amount,
+              };
+            },
+            { timeout: 30_000, intervals: [2_000] },
+          ).toEqual({ status: "succeeded", sameRefund: true, samePayment: true, amount });
+        });
+      }
+
+      await report.check(`Recorded ${amount}-unit refund outcome`, {
+        actual: await databaseEvidence.readRefund(submitted.refund_id, payment.payment_id),
+        expected: recordedOutcome,
+      }, ({ actual, expected }) => expect(actual).toEqual(expected));
     }
+
+    await verifyRefund(refund, 2500);
 
     const remainingRefund = await report.step("Refund the remaining captured balance", async () => {
       const balance = 6000 - 2500;
@@ -145,34 +163,9 @@ test(
       return response;
     });
 
-    if (remainingRefund.status !== "succeeded") {
-      await report.step("Wait for the remaining refund to reach terminal status", async () => {
-        await expect.poll(
-          async () => {
-            const r = await refunds.retrieveRefund(remainingRefund.refund_id, { force_sync: true });
-            return r.status;
-          },
-          { message: "Remaining refund did not reach terminal status within the timeout", timeout: 30_000, intervals: [2_000] },
-        ).toBe("succeeded");
-      });
+    if (recordedOutcome.status === "success") {
+      await verifyRefund(remainingRefund, 3500);
     }
-
-    const recorded = await databaseEvidence.readRefund(
-      refund.refund_id,
-      payment.payment_id,
-    );
-    await report.check(
-      "Recorded partial-refund outcome",
-      {
-        actual: recorded,
-        expected: expected("partial-refund-recorded-outcome", {
-          status: "success",
-          connectorRefundIdPresent: true,
-          paymentIdMatches: true,
-        }),
-      },
-      ({ actual, expected }) => expect(actual).toEqual(expected),
-    );
   },
 );
 

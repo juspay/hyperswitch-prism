@@ -55,7 +55,7 @@ test(scenario.title, async ({ connector, customer, merchant, payments, refunds, 
   // Connectors with asynchronous capture (e.g. Checkout.com) return
   // "processing" immediately. Poll until the capture settles so the
   // refund is accepted by HS.
-  if (captureResponse.status !== "partially_captured") {
+  if (captureResponse.status === "processing") {
     await report.step("Wait for the partial capture to settle", async () => {
       await expect.poll(
         async () => {
@@ -65,6 +65,12 @@ test(scenario.title, async ({ connector, customer, merchant, payments, refunds, 
         { message: "Partial capture did not settle within the timeout", timeout: 30_000, intervals: [2_000] },
       ).toBe("partially_captured");
     });
+    await report.checkUcs(
+      "UCS synchronized the partial capture",
+      { method: "GET", path: `/payments/${payment.payment_id}`, flow: "Psync" },
+      { found: true },
+      ({ actual, expected }) => expect(actual).toEqual(expected),
+    );
   }
 
   await report.step("Retrieve the partially captured payment", async () => {
@@ -96,17 +102,20 @@ test(scenario.title, async ({ connector, customer, merchant, payments, refunds, 
     return response;
   });
 
-  // Connectors with asynchronous refunds (e.g. Checkout.com) return
-  // "pending" immediately. Poll until the refund reaches terminal status.
-  if (refunded.status !== "succeeded") {
-    await report.step("Wait for the refund to reach terminal status", async () => {
+  if (refunded.status === "pending") {
+    await report.step("Verify the refund completes", async () => {
       await expect.poll(
         async () => {
-          const r = await refunds.retrieveRefund(refunded.refund_id, { force_sync: true });
-          return r.status;
+          const response = await refunds.retrieveRefund(refunded.refund_id, { force_sync: true });
+          return {
+            status: response.status,
+            sameRefund: response.refund_id === refunded.refund_id,
+            samePayment: response.payment_id === payment.payment_id,
+            amount: response.amount,
+          };
         },
-        { message: "Refund did not reach terminal status within the timeout", timeout: 30_000, intervals: [2_000] },
-      ).toBe("succeeded");
+        { timeout: 30_000, intervals: [2_000] },
+      ).toEqual({ status: "succeeded", sameRefund: true, samePayment: true, amount: 2000 });
     });
   }
 
@@ -114,8 +123,6 @@ test(scenario.title, async ({ connector, customer, merchant, payments, refunds, 
     { found: true }, ({ actual, expected }) => expect(actual).toEqual(expected));
   await report.check("Recorded full refund", {
     actual: await databaseEvidence.readRefund(refunded.refund_id, payment.payment_id),
-    expected: expected("refund-recorded-outcome", {
-      status: "success", connectorRefundIdPresent: true, paymentIdMatches: true,
-    }),
+    expected: { status: "success", connectorRefundIdPresent: true, paymentIdMatches: true },
   }, ({ actual, expected }) => expect(actual).toEqual(expected));
 });

@@ -139,17 +139,25 @@ test(
       return response;
     });
 
-    // Connectors with asynchronous refunds (e.g. Checkout.com) return
-    // "pending" immediately. Poll until the refund reaches terminal status.
-    if (refund.status !== "succeeded") {
-      await report.step("Wait for the refund to reach terminal status", async () => {
+    const recordedOutcome = expected("refund-recorded-outcome", {
+      status: "success",
+      connectorRefundIdPresent: true,
+      paymentIdMatches: true,
+    });
+    if (refund.status === "pending" && recordedOutcome.status === "success") {
+      await report.step("Verify the refund completes", async () => {
         await expect.poll(
           async () => {
-            const r = await refunds.retrieveRefund(refund.refund_id, { force_sync: true });
-            return r.status;
+            const response = await refunds.retrieveRefund(refund.refund_id, { force_sync: true });
+            return {
+              status: response.status,
+              sameRefund: response.refund_id === refund.refund_id,
+              samePayment: response.payment_id === payment.payment_id,
+              amount: response.amount,
+            };
           },
-          { message: "Refund did not reach terminal status within the timeout", timeout: 30_000, intervals: [2_000] },
-        ).toBe("succeeded");
+          { timeout: 30_000, intervals: [2_000] },
+        ).toEqual({ status: "succeeded", sameRefund: true, samePayment: true, amount: 6000 });
       });
     }
 
@@ -162,11 +170,7 @@ test(
         "Recorded refund outcome",
         {
           actual: recorded,
-          expected: expected("refund-recorded-outcome", {
-            status: "success",
-            connectorRefundIdPresent: true,
-            paymentIdMatches: true,
-          }),
+          expected: recordedOutcome,
         },
         ({ actual, expected }) => expect(actual).toEqual(expected),
       );

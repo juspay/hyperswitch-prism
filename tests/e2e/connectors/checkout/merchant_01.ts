@@ -30,6 +30,13 @@ const threeDsCard = {
   card_cvc: "1000",
 } as const;
 
+const billingDescriptor = { name: "Juspay", city: "San Francisco" };
+
+const pendingRefundSubmission = {
+  reason: "Checkout acknowledges refund submission before the refund action is approved.",
+  patch: { status: "pending" },
+} as const;
+
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
   card: { card_number: "4242424242424242" },
@@ -42,7 +49,44 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     fields: [{ selector: 'input[id="password"]', value: "Checkout1!" }],
     submitSelector: "#txtButton",
   },
+  sandboxCardFixtures: {
+    billingDescriptor: {
+      auditFields: {
+        name: { path: ["billing_descriptor", "name"], presenceOnly: true },
+        city: { path: ["billing_descriptor", "city"], presenceOnly: true },
+      },
+    },
+  },
   overrides: {
+    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-billing-descriptor": {
+      requests: {
+        createPayment: {
+          "descriptor-payment": {
+            reason: "Checkout expects the descriptor name and city instead of a statement suffix.",
+            omit: [["billing_descriptor"]],
+            patch: { billing_descriptor: billingDescriptor },
+          },
+        },
+      },
+      expectations: {
+        "billing-descriptor-fields": {
+          reason: "Checkout preserves the supplied name and city in the billing descriptor.",
+          patch: { fields: Object.entries(billingDescriptor) },
+        },
+      },
+    },
+    "refunds/sync/force-sync-card-refund": {
+      expectations: { "refund-submission-fields": pendingRefundSubmission },
+    },
+    "refunds/create/full-refund-captured-payment": {
+      expectations: { "refund-submission-fields": pendingRefundSubmission },
+    },
+    "refunds/create/partial-refund-after-capture": {
+      expectations: {
+        "partial-refund-submission-fields": pendingRefundSubmission,
+        "remaining-refund-status": pendingRefundSubmission,
+      },
+    },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-declined-card": {
       requests: {
         createPayment: {
@@ -118,6 +162,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     },
     "refunds/create/full-refund-after-partial-capture": {
       expectations: {
+        "refund-submission-fields": pendingRefundSubmission,
         "partial-capture-fields": {
           reason: "Checkout.com accepts partial capture asynchronously before webhook completion",
           patch: { status: "processing", amount_received: null },
@@ -152,7 +197,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       reason: "No validated frictionless 3DS sandbox card is configured for Checkout.com.",
     },
     "payments/01-create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm": {
-      reason: "External 3DS validation is owned by Stripe using documented sandbox data.",
+      reason: "The shared external 3DS proof is Stripe sandbox data. This Checkout sandbox has no validated external authentication result, including an ECI and cryptogram, for this journey.",
     },
     "payments/02-capture/manual-capture-after-redirect-challenge": {
       reason: "Checkout.com capture is asynchronous and returns processing; the shared spec expects terminal succeeded without an overridable check.",
@@ -162,12 +207,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     },
     "payments/05-incremental-authorization/increase-authorized-amount": {
       reason: "Incremental authorization is not supported by the Checkout.com sandbox in this configuration.",
-    },
-    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-billing-descriptor": {
-      reason: "Checkout.com maps billing descriptor to name and city; the shared spec checks statement_descriptor and statement_descriptor_suffix.",
-    },
-    "payments/01-create-confirm/card/repeat-cit/no3ds/saved-card-create-confirm": {
-      reason: "The sandbox returns HTTP 400 when confirming with a saved payment token; the failing operation and HS error need investigation.",
     },
     "refunds/reverse/reverse-successful-refund-before-settlement": {
       reason: "Refund reversal is not supported by Checkout.com in this sandbox configuration.",
