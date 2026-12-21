@@ -775,6 +775,11 @@ jobs:
         run: |
           SCHEMA_EXCLUDE='not test(=all_supported_scenarios_match_proto_schema_for_all_connectors)'
 
+          # Leave more memory available during the full merge-queue test build.
+          if [[ "$EVENT_NAME" == "merge_group" ]]; then
+            export CARGO_BUILD_JOBS=2
+          fi
+
           # Scoped tests only on pull_request for connector-only changes.
           # push (main) and merge_group always run the full suite as a safety net.
 
