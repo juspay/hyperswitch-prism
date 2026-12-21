@@ -14,8 +14,11 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     card_cvc: "123",
   },
   exclude: {
+    "payments/01-create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm": {
+      reason: "Commerce Hub certification approved the shared synthetic payload. Acceptance of authentication from an external provider remains unverified.",
+    },
     "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
-      reason: "The current HS/UCS sandbox rejects native 3DS confirmation with IR_07 during authentication validation.",
+      reason: "The deployed HS router sends the authorization before running Commerce Hub pre-authentication. UCS rejects the missing authentication_data with IR_07.",
     },
     "payments/04-retrieve/force-sync-payment": {
       reason: "Native 3DS confirmation returns IR_07 before an unfinished payment is available to synchronize.",
