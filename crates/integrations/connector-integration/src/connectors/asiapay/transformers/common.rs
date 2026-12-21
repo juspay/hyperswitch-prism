@@ -178,6 +178,33 @@ impl AsiapaySuccessCode {
     }
 }
 
+/// Parse AsiaPay's echoed `Amt` (major-unit string, e.g. `"80.00"`) back into
+/// `Money` via the connector's own StringMajorUnit converter (inverse
+/// direction).
+pub(super) fn parse_echoed_money(
+    amt: &StringMajorUnit,
+    currency: Currency,
+    http_code: u16,
+) -> Result<Money, error_stack::Report<ConnectorError>> {
+    let amt_string = amt.get_amount_as_string();
+    AsiapayAmountConvertor::convert_back(amt.clone(), currency).map_err(|conversion_error| {
+        error_stack::report!(ConnectorError::response_handling_failed_with_context(
+            http_code,
+            Some(format!(
+                "asiapay: could not convert echoed Amt `{amt_string}` ({conversion_error:?})"
+            )),
+        ))
+    })
+}
+
+pub(super) fn parse_echoed_amount(
+    amt: &StringMajorUnit,
+    currency: Currency,
+    http_code: u16,
+) -> Result<MinorUnit, error_stack::Report<ConnectorError>> {
+    parse_echoed_money(amt, currency, http_code).map(|money| money.amount())
+}
+
 /// AsiaPay `actionType`: Query calls use `orderApi.jsp`, while OnlineReversal
 /// refunds use `onlineApi.jsp`. serde renames match the wire values exactly.
 #[derive(Debug, Clone, Copy, Serialize)]

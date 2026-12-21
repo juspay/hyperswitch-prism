@@ -23,7 +23,9 @@ use domain_types::{
     payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, RawCardNumber},
     router_data::{AsiapaySecureHashAlgorithm, ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
-    router_request_types::{AuthoriseIntegrityObject, RefundSyncIntegrityObject},
+    router_request_types::{
+        AuthoriseIntegrityObject, PaymentSynIntegrityObject, RefundSyncIntegrityObject,
+    },
     router_response_types::RedirectForm,
     utils::CardIssuer,
 };

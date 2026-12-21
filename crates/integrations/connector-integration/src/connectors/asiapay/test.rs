@@ -677,7 +677,7 @@ fn psync_request_rejects_an_empty_lookup_identity() {
 }
 
 #[test]
-fn psync_response_unpacks_record_envelope_without_amount_integrity() {
+fn psync_response_unpacks_record_envelope() {
     let response: AsiapayPSyncResponse =
         quick_xml::de::from_str(QUERY_XML).expect("query XML must parse");
     let record = response
@@ -708,7 +708,13 @@ fn psync_response_unpacks_record_envelope_without_amount_integrity() {
     })
     .expect("query response must transform");
     assert_eq!(result.resource_common_data.status, AttemptStatus::Charged);
-    assert!(result.request.integrity_object.is_none());
+    let integrity = result
+        .request
+        .integrity_object
+        .as_ref()
+        .expect("PSync must preserve response money");
+    assert_eq!(integrity.amount, MinorUnit::new(1000));
+    assert_eq!(integrity.currency, Currency::USD);
     match result.response.as_ref().expect("Accepted query succeeds") {
         PaymentsResponseData::TransactionResponse {
             resource_id,
