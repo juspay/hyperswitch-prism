@@ -1,7 +1,7 @@
 use std::{fmt::Debug, ops::RangeInclusive};
 
 use common_enums::{
-    AttemptStatus, CaptureMethod, CardNetwork, ClientPlatform, Currency, FutureUsage, MitCategory,
+    AttemptStatus, CaptureMethod, CardNetwork, ClientPlatform, Currency, MitCategory,
     PaymentChannel, PostCaptureVoidStatus, RefundStatus,
 };
 use common_utils::pii::SecretSerdeValue;
@@ -13,13 +13,12 @@ use common_utils::{
 use domain_types::{
     connector_flow::{Authorize, Capture, Refund, RepeatPayment, SetupMandate, Void, VoidPC},
     connector_types::{
-        MandateReferenceId, NetworkMandateIdRef, PaymentFlowData, PaymentVoidData,
-        PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
+        is_customer_initiated_mandate, MandateReferenceId, NetworkMandateIdRef, PaymentFlowData,
+        PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
         PaymentsResponseData, RefundFlowData, RefundsData, RefundsResponseData, RepeatPaymentData,
         ResponseId, SetupMandateRequestData,
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
-    mandates::CustomerAcceptance,
     payment_method_data::{
         AdditionalCardInfo, AdditionalPaymentData, ApplePayPaymentData,
         DecryptedWalletTokenDetailsForNetworkTransactionId, DefaultPCIHolder, GpayTokenizationData,
@@ -1126,14 +1125,6 @@ impl StoredCredentialUse {
     }
 }
 
-/// The customer saves the card for later charges; customer acceptance is always given (setup_mandate_details is deprecated).
-fn is_customer_initiated_setup(
-    customer_acceptance: Option<&CustomerAcceptance>,
-    setup_future_usage: Option<FutureUsage>,
-) -> bool {
-    customer_acceptance.is_some() && setup_future_usage == Some(FutureUsage::OffSession)
-}
-
 /// The original payment a follow-up settles or reverses, as the request carries it.
 struct OriginalPayment<'a> {
     network_transaction_id: Option<&'a String>,
@@ -1153,8 +1144,10 @@ macro_rules! original_payment_from {
                     network_transaction_link_id: request.original_payment_network_transaction_link_id.as_ref(),
                     additional_payment_data: request.original_payment_additional_payment_data.as_ref(),
                     off_session: request.original_payment_off_session.unwrap_or(false),
-                    customer_initiated_mandate: is_customer_initiated_setup(
+                    // Follow-up requests carry no setup_mandate_details.
+                    customer_initiated_mandate: is_customer_initiated_mandate(
                         request.original_payment_customer_acceptance.as_ref(),
+                        None,
                         request.original_payment_setup_future_usage,
                     ),
                     mit_category: request.original_payment_mit_category.clone(),
@@ -1612,11 +1605,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let source = PaymentSource::try_from(&request.payment_method_data)?
             .with_channel(WalletChannel::from(request.client_platform));
         let authorization_kind = AuthorizationKind::try_from(request.capture_method)?;
-        let stored_credential = is_customer_initiated_setup(
-            request.customer_acceptance.as_ref(),
-            request.setup_future_usage,
-        )
-        .then(|| {
+        let stored_credential = request.is_customer_initiated_mandate_payment().then(|| {
             StoredCredentialUse::CustomerInitiatedSetup(CardOnFileSchedule::from(
                 request.mit_category.clone(),
             ))
@@ -1632,7 +1621,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             credit_request: CreditRequest {
                 common: CommonGroup {
                     payment_type: PaymentType::Credit,
-                    reversal_indicator: None,
+                    reversal_indicator: None, //  belongs on a reversal
                     transaction_type: authorization_kind.into(),
                     local_date_time: timestamps.local,
                     transmission_date_time: timestamps.transmission,
@@ -1646,6 +1635,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     pos_entry_mode: source.pos_entry_mode(),
                     pos_condition_code: PosConditionCode::Ecommerce,
                     terminal_category: source.terminal_category(),
+                    // E-commerce has no terminal, so UMF allows only these values for TermEntryCapablt, TermLocInd and CardCaptCap.
                     terminal_entry_capability: TerminalEntryCapability::TerminalNotUsed,
                     amount,
                     currency: request.money.currency(),
@@ -2480,20 +2470,32 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectAuthorize
         let authorization_kind = AuthorizationKind::try_from(router_data.request.capture_method)
             .map_err(request_failed)?;
 
-        let failed = match gmf_message(&item.response, http_code)? {
-            Err(not_answered) => not_answered,
+        // A declined or unanswered Authorize: Failure, or Pending when the outcome is unknown.
+        let failed_router_data = |mut router_data: Self, failed: FailedOutcome| {
+            let status = failed.kind.status(AttemptStatus::Failure);
+            router_data.resource_common_data.status = status;
+            router_data.response =
+                Err(failed.into_error_response(http_code, &reference_id, status));
+            router_data
+        };
+
+        match gmf_message(&item.response, http_code)? {
+            Err(not_answered) => Ok(failed_router_data(item.router_data, not_answered)),
             Ok(GmfMessage::Reversal(_)) => {
-                return Err(error_stack::report!(utils::response_deserialization_fail(
+                Err(error_stack::report!(utils::response_deserialization_fail(
                     http_code,
                     "rapidconnect: ReversalResponse to an Authorize",
                 )))
             }
-            Ok(GmfMessage::Reject(reject)) => declined(
-                FailureKind::Failed,
-                reject.response.as_ref(),
-                None,
-                "RejectResponse without RespGrp",
-            ),
+            Ok(GmfMessage::Reject(reject)) => Ok(failed_router_data(
+                item.router_data,
+                declined(
+                    FailureKind::Failed,
+                    reject.response.as_ref(),
+                    None,
+                    "RejectResponse without RespGrp",
+                ),
+            )),
             Ok(GmfMessage::Credit(credit)) => {
                 let response_code = credit
                     .response
@@ -2513,7 +2515,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectAuthorize
                                 .with_channel(WalletChannel::from(
                                     router_data.request.client_platform,
                                 ));
-                        return ApprovedAuthorize {
+                        ApprovedAuthorize {
                             credit,
                             response_code,
                             status,
@@ -2523,23 +2525,20 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectAuthorize
                             router_data: item.router_data,
                             http_code,
                         }
-                        .into_router_data();
+                        .into_router_data()
                     }
-                    None => declined(
-                        failure_kind(response_code),
-                        credit.response.as_ref(),
-                        credit.merchant_advice_code(),
-                        "CreditResponse without RespGrp",
-                    ),
+                    None => Ok(failed_router_data(
+                        item.router_data,
+                        declined(
+                            failure_kind(response_code),
+                            credit.response.as_ref(),
+                            credit.merchant_advice_code(),
+                            "CreditResponse without RespGrp",
+                        ),
+                    )),
                 }
             }
-        };
-
-        let status = failed.kind.status(AttemptStatus::Failure);
-        let mut router_data = item.router_data;
-        router_data.resource_common_data.status = status;
-        router_data.response = Err(failed.into_error_response(http_code, &reference_id, status));
-        Ok(router_data)
+        }
     }
 }
 
@@ -2703,6 +2702,7 @@ impl TryFrom<VoidInput<'_>> for RapidconnectReversalRequest {
                     pos_entry_mode: profile.pos_entry_mode(),
                     pos_condition_code: profile.pos_condition_code(),
                     terminal_category: profile.terminal_category(),
+                    // E-commerce has no terminal, so UMF allows only these values for TermEntryCapablt, TermLocInd and CardCaptCap.
                     terminal_entry_capability: TerminalEntryCapability::TerminalNotUsed,
                     amount: amount.clone(),
                     currency: money.currency(),
@@ -3180,6 +3180,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     pos_entry_mode: profile.pos_entry_mode(),
                     pos_condition_code: profile.pos_condition_code(),
                     terminal_category: profile.terminal_category(),
+                    // E-commerce has no terminal, so UMF allows only these values for TermEntryCapablt, TermLocInd and CardCaptCap.
                     terminal_entry_capability: TerminalEntryCapability::TerminalNotUsed,
                     amount,
                     currency: request.capture_money.currency(),
@@ -3320,20 +3321,32 @@ impl TryFrom<ResponseRouterData<RapidconnectCaptureResponse, Self>>
                 CONNECTOR_NAME,
             ))?;
 
-        let failed = match gmf_message(&item.response, http_code)? {
-            Err(not_answered) => not_answered,
+        // A declined Completion is CaptureFailed; an unknown outcome is Pending.
+        let failed_router_data = |mut router_data: Self, failed: FailedOutcome| {
+            let status = failed.kind.status(AttemptStatus::CaptureFailed);
+            router_data.resource_common_data.status = status;
+            router_data.response =
+                Err(failed.into_error_response(http_code, &reference_id, status));
+            router_data
+        };
+
+        match gmf_message(&item.response, http_code)? {
+            Err(not_answered) => Ok(failed_router_data(item.router_data, not_answered)),
             Ok(GmfMessage::Reversal(_)) => {
-                return Err(error_stack::report!(utils::response_deserialization_fail(
+                Err(error_stack::report!(utils::response_deserialization_fail(
                     http_code,
                     "rapidconnect: ReversalResponse to a Completion",
                 )))
             }
-            Ok(GmfMessage::Reject(reject)) => declined(
-                FailureKind::Failed,
-                reject.response.as_ref(),
-                None,
-                "RejectResponse without RespGrp",
-            ),
+            Ok(GmfMessage::Reject(reject)) => Ok(failed_router_data(
+                item.router_data,
+                declined(
+                    FailureKind::Failed,
+                    reject.response.as_ref(),
+                    None,
+                    "RejectResponse without RespGrp",
+                ),
+            )),
             Ok(GmfMessage::Credit(credit)) => {
                 let response_code = credit
                     .response
@@ -3362,7 +3375,7 @@ impl TryFrom<ResponseRouterData<RapidconnectCaptureResponse, Self>>
                             utils::response_handling_fail_for_connector(http_code, CONNECTOR_NAME),
                         )?;
                         let captured = approved_money(credit, http_code)?;
-                        return Ok(Self {
+                        Ok(Self {
                             resource_common_data: PaymentFlowData {
                                 status,
                                 captured_money: Some(captured.clone()),
@@ -3389,28 +3402,20 @@ impl TryFrom<ResponseRouterData<RapidconnectCaptureResponse, Self>>
                                 payment_account_reference: None,
                             }),
                             ..item.router_data
-                        });
+                        })
                     }
-                    None => declined(
-                        failure_kind(response_code),
-                        credit.response.as_ref(),
-                        credit.merchant_advice_code(),
-                        "CreditResponse without RespGrp",
-                    ),
+                    None => Ok(failed_router_data(
+                        item.router_data,
+                        declined(
+                            failure_kind(response_code),
+                            credit.response.as_ref(),
+                            credit.merchant_advice_code(),
+                            "CreditResponse without RespGrp",
+                        ),
+                    )),
                 }
             }
-        };
-
-        // A declined Completion is CaptureFailed; an unknown outcome is Pending.
-        let status = failed.kind.status(AttemptStatus::CaptureFailed);
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status,
-                ..router_data.resource_common_data.clone()
-            },
-            response: Err(failed.into_error_response(http_code, &reference_id, status)),
-            ..item.router_data
-        })
+        }
     }
 }
 
@@ -3568,6 +3573,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     pos_entry_mode: source.pos_entry_mode(),
                     pos_condition_code: PosConditionCode::Ecommerce,
                     terminal_category: source.terminal_category(),
+                    // E-commerce has no terminal, so UMF allows only these values for TermEntryCapablt, TermLocInd and CardCaptCap.
                     terminal_entry_capability: TerminalEntryCapability::TerminalNotUsed,
                     amount,
                     currency: money.currency(),
@@ -3585,7 +3591,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 card: source.card_group(),
                 additional_amounts: Vec::new(),
                 token: source.token_group()?,
-                // Staging: EcommURL and CustSvcPhoneNumber on a Verification are RE008 Field Not Allowed.
+                // EcommURL and CustSvcPhoneNumber are only allowed on a Verification, otherwise they return a RE008 Field Not Allowed error.
                 ecommerce: EcommerceGroup {
                     transaction_indicator: Some(WireValue::Sent(source.ecommerce_indicator())),
                     customer_service_phone_number: None,
@@ -3635,20 +3641,32 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectSetupMand
             .connector_request_reference_id
             .clone();
 
-        let failed = match gmf_message(&item.response, http_code)? {
-            Err(not_answered) => not_answered,
+        // 911 is Pending, since a Verification cannot be reversed (UMF 25.2).
+        let failed_router_data = |mut router_data: Self, failed: FailedOutcome| {
+            let status = failed.kind.status(AttemptStatus::Failure);
+            router_data.resource_common_data.status = status;
+            router_data.response =
+                Err(failed.into_error_response(http_code, &reference_id, status));
+            router_data
+        };
+
+        match gmf_message(&item.response, http_code)? {
+            Err(not_answered) => Ok(failed_router_data(item.router_data, not_answered)),
             Ok(GmfMessage::Reversal(_)) => {
-                return Err(error_stack::report!(utils::response_deserialization_fail(
+                Err(error_stack::report!(utils::response_deserialization_fail(
                     http_code,
                     "rapidconnect: ReversalResponse to a Verification",
                 )))
             }
-            Ok(GmfMessage::Reject(reject)) => declined(
-                FailureKind::Failed,
-                reject.response.as_ref(),
-                None,
-                "RejectResponse without RespGrp",
-            ),
+            Ok(GmfMessage::Reject(reject)) => Ok(failed_router_data(
+                item.router_data,
+                declined(
+                    FailureKind::Failed,
+                    reject.response.as_ref(),
+                    None,
+                    "RejectResponse without RespGrp",
+                ),
+            )),
             Ok(GmfMessage::Credit(credit)) => {
                 let response_code = credit
                     .response
@@ -3669,7 +3687,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectSetupMand
                                 http_code,
                                 CONNECTOR_NAME,
                             ))?;
-                        return Ok(Self {
+                        Ok(Self {
                             resource_common_data: PaymentFlowData {
                                 status,
                                 connector_response: Some(connector_response),
@@ -3697,28 +3715,20 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectSetupMand
                                 payment_account_reference: None,
                             }),
                             ..item.router_data
-                        });
+                        })
                     }
-                    None => declined(
-                        failure_kind(response_code),
-                        credit.response.as_ref(),
-                        credit.merchant_advice_code(),
-                        "CreditResponse without RespGrp",
-                    ),
+                    None => Ok(failed_router_data(
+                        item.router_data,
+                        declined(
+                            failure_kind(response_code),
+                            credit.response.as_ref(),
+                            credit.merchant_advice_code(),
+                            "CreditResponse without RespGrp",
+                        ),
+                    )),
                 }
             }
-        };
-
-        // 911 is Pending, since a Verification cannot be reversed (UMF 25.2).
-        let status = failed.kind.status(AttemptStatus::Failure);
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status,
-                ..router_data.resource_common_data.clone()
-            },
-            response: Err(failed.into_error_response(http_code, &reference_id, status)),
-            ..item.router_data
-        })
+        }
     }
 }
 
@@ -3854,6 +3864,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     pos_entry_mode: source.refund_pos_entry_mode(),
                     pos_condition_code: PosConditionCode::Ecommerce,
                     terminal_category: source.terminal_category(),
+                    // E-commerce has no terminal, so UMF allows only these values for TermEntryCapablt, TermLocInd and CardCaptCap.
                     terminal_entry_capability: TerminalEntryCapability::TerminalNotUsed,
                     amount,
                     currency: request.refund_money.currency(),
@@ -3933,20 +3944,35 @@ impl TryFrom<ResponseRouterData<RapidconnectRefundResponse, Self>>
             .connector_request_reference_id
             .clone();
 
-        let failed = match gmf_message(&item.response, http_code)? {
-            Err(not_answered) => not_answered,
+        // 911 and Datawire timeouts leave the refund Pending (UMF 25.2).
+        let failed_router_data = |mut router_data: Self, failed: FailedOutcome| {
+            let refund_status = failed.kind.refund_status();
+            router_data.resource_common_data.status = refund_status;
+            router_data.response = Err(failed.into_flow_error_response(
+                http_code,
+                &reference_id,
+                FlowStatus::Refund(refund_status),
+            ));
+            router_data
+        };
+
+        match gmf_message(&item.response, http_code)? {
+            Err(not_answered) => Ok(failed_router_data(item.router_data, not_answered)),
             Ok(GmfMessage::Reversal(_)) => {
-                return Err(error_stack::report!(utils::response_deserialization_fail(
+                Err(error_stack::report!(utils::response_deserialization_fail(
                     http_code,
                     "rapidconnect: ReversalResponse to a Refund",
                 )))
             }
-            Ok(GmfMessage::Reject(reject)) => declined(
-                FailureKind::Failed,
-                reject.response.as_ref(),
-                None,
-                "RejectResponse without RespGrp",
-            ),
+            Ok(GmfMessage::Reject(reject)) => Ok(failed_router_data(
+                item.router_data,
+                declined(
+                    FailureKind::Failed,
+                    reject.response.as_ref(),
+                    None,
+                    "RejectResponse without RespGrp",
+                ),
+            )),
             Ok(GmfMessage::Credit(credit)) => {
                 let response_code = credit
                     .response
@@ -3961,7 +3987,7 @@ impl TryFrom<ResponseRouterData<RapidconnectRefundResponse, Self>>
                 match approved_refund_status(response_code) {
                     Some(refund_status) => {
                         let refunded = approved_money(credit, http_code)?;
-                        return Ok(Self {
+                        Ok(Self {
                             resource_common_data: RefundFlowData {
                                 status: refund_status,
                                 ..router_data.resource_common_data.clone()
@@ -3980,32 +4006,20 @@ impl TryFrom<ResponseRouterData<RapidconnectRefundResponse, Self>>
                                 acquirer_reference_number: None,
                             }),
                             ..item.router_data
-                        });
+                        })
                     }
-                    None => declined(
-                        failure_kind(response_code),
-                        credit.response.as_ref(),
-                        credit.merchant_advice_code(),
-                        "CreditResponse without RespGrp",
-                    ),
+                    None => Ok(failed_router_data(
+                        item.router_data,
+                        declined(
+                            failure_kind(response_code),
+                            credit.response.as_ref(),
+                            credit.merchant_advice_code(),
+                            "CreditResponse without RespGrp",
+                        ),
+                    )),
                 }
             }
-        };
-
-        // 911 and Datawire timeouts leave the refund Pending (UMF 25.2).
-        let refund_status = failed.kind.refund_status();
-        Ok(Self {
-            resource_common_data: RefundFlowData {
-                status: refund_status,
-                ..router_data.resource_common_data.clone()
-            },
-            response: Err(failed.into_flow_error_response(
-                http_code,
-                &reference_id,
-                FlowStatus::Refund(refund_status),
-            )),
-            ..item.router_data
-        })
+        }
     }
 }
 
@@ -4262,6 +4276,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     pos_entry_mode: profile.pos_entry_mode(),
                     pos_condition_code: profile.pos_condition_code(),
                     terminal_category: profile.terminal_category(),
+                    // E-commerce has no terminal, so UMF allows only these values for TermEntryCapablt, TermLocInd and CardCaptCap.
                     terminal_entry_capability: TerminalEntryCapability::TerminalNotUsed,
                     amount,
                     currency: request.money.currency(),
@@ -4347,20 +4362,31 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectRepeatPay
         let authorization_kind =
             AuthorizationKind::try_from(request.capture_method).map_err(request_failed)?;
 
-        let failed = match gmf_message(&item.response, http_code)? {
-            Err(not_answered) => not_answered,
+        let failed_router_data = |mut router_data: Self, failed: FailedOutcome| {
+            let status = failed.kind.status(AttemptStatus::Failure);
+            router_data.resource_common_data.status = status;
+            router_data.response =
+                Err(failed.into_error_response(http_code, &reference_id, status));
+            router_data
+        };
+
+        match gmf_message(&item.response, http_code)? {
+            Err(not_answered) => Ok(failed_router_data(item.router_data, not_answered)),
             Ok(GmfMessage::Reversal(_)) => {
-                return Err(error_stack::report!(utils::response_deserialization_fail(
+                Err(error_stack::report!(utils::response_deserialization_fail(
                     http_code,
                     "rapidconnect: ReversalResponse to a RepeatPayment",
                 )))
             }
-            Ok(GmfMessage::Reject(reject)) => declined(
-                FailureKind::Failed,
-                reject.response.as_ref(),
-                None,
-                "RejectResponse without RespGrp",
-            ),
+            Ok(GmfMessage::Reject(reject)) => Ok(failed_router_data(
+                item.router_data,
+                declined(
+                    FailureKind::Failed,
+                    reject.response.as_ref(),
+                    None,
+                    "RejectResponse without RespGrp",
+                ),
+            )),
             Ok(GmfMessage::Credit(credit)) => {
                 let response_code = credit
                     .response
@@ -4402,7 +4428,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectRepeatPay
                             AuthorizationKind::Authorization => (None, Some(approved.clone())),
                             AuthorizationKind::Verification => (None, None),
                         };
-                        return Ok(Self {
+                        Ok(Self {
                             resource_common_data: PaymentFlowData {
                                 status,
                                 captured_money,
@@ -4432,26 +4458,19 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectRepeatPay
                                 payment_account_reference: None,
                             }),
                             ..item.router_data
-                        });
+                        })
                     }
-                    None => declined(
-                        failure_kind(response_code),
-                        credit.response.as_ref(),
-                        credit.merchant_advice_code(),
-                        "CreditResponse without RespGrp",
-                    ),
+                    None => Ok(failed_router_data(
+                        item.router_data,
+                        declined(
+                            failure_kind(response_code),
+                            credit.response.as_ref(),
+                            credit.merchant_advice_code(),
+                            "CreditResponse without RespGrp",
+                        ),
+                    )),
                 }
             }
-        };
-
-        let status = failed.kind.status(AttemptStatus::Failure);
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status,
-                ..router_data.resource_common_data.clone()
-            },
-            response: Err(failed.into_error_response(http_code, &reference_id, status)),
-            ..item.router_data
-        })
+        }
     }
 }
