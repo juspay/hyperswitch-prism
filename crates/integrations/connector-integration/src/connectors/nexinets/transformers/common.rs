@@ -228,6 +228,21 @@ pub struct NexinetsPreAuthOrDebitResponse {
     pub(super) redirect_url: Option<Url>,
 }
 
+impl NexinetsPreAuthOrDebitResponse {
+    pub fn status(&self, http_status_code: u16) -> Result<NexinetsPaymentStatus, ConnectorError> {
+        self.transactions
+            .first()
+            .map(|transaction| transaction.status.clone())
+            .ok_or_else(|| {
+                crate::utils::response_handling_fail_for_connector(http_status_code, "nexinets")
+            })
+    }
+
+    pub fn transaction_type(&self) -> NexinetsTransactionType {
+        self.transaction_type.clone()
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NexinetsTransaction {
