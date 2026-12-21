@@ -237,63 +237,6 @@ pub struct AsiapayRSyncRecord {
     pub alert_code: Option<String>,
 }
 
-/// Verify a matched refund's money only when the caller supplies refund_money
-/// on RSync. The generic RefundSyncIntegrityObject contains identities, not
-/// money, so this comparison belongs here before a successful refund is emitted.
-/// Never use a payment/system/other-refund record for this check.
-///
-/// Query results report a successful partial refund with a negative amount;
-/// compare its positive magnitude using checked arithmetic. Missing or unusable
-/// money on a matched target cannot be silently treated as verified money.
-fn validate_matched_refund_money(
-    record: &AsiapayRSyncRecord,
-    request_money: Option<&Money>,
-    http_code: u16,
-) -> Option<(&'static str, String)> {
-    let expected_money = request_money?;
-
-    let unverified = || {
-        (
-            "ASIAPAY_REFUND_MONEY_UNVERIFIED",
-            "AsiaPay matched the expected refundRef, but refund_amount was supplied and the \
-             target record's amount/currency is missing, empty, or unsupported. Exact-refund \
-             money verification could not be completed; manual review is required."
-                .to_string(),
-        )
-    };
-
-    let Some(amount) = record.amt.as_ref() else {
-        return Some(unverified());
-    };
-    let Some(response_currency) = record.cur.as_deref() else {
-        return Some(unverified());
-    };
-    let Some(currency) = crate::utils::currency_from_iso_4217_numeric(response_currency.trim())
-    else {
-        return Some(unverified());
-    };
-
-    let amount = match parse_echoed_amount(amount, currency, http_code) {
-        Ok(amount) => amount,
-        Err(_) => return Some(unverified()),
-    };
-    let Some(magnitude) = amount.get_amount_as_i64().checked_abs() else {
-        return Some(unverified());
-    };
-
-    if MinorUnit::new(magnitude) != expected_money.amount() || currency != expected_money.currency()
-    {
-        return Some((
-            "ASIAPAY_REFUND_MONEY_MISMATCH",
-            "AsiaPay matched the expected refundRef, but the target record's amount or currency \
-             differs from the supplied refund_amount. Manual review is required."
-                .to_string(),
-        ));
-    }
-
-    None
-}
-
 impl TryFrom<ResponseRouterData<AsiapayRSyncResponse, Self>>
     for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
 {
@@ -438,46 +381,8 @@ impl TryFrom<ResponseRouterData<AsiapayRSyncResponse, Self>>
             reason: response.err_msg.clone(),
         };
 
-        // Validate actual refund money only for a genuine matched, non-errored,
-        // nonterminal-failure target. Rejected/query-error paths keep their
-        // original diagnostic priority. Missing request refund_money means no
-        // comparison is claimed; selection still depends solely on refundRef.
-        let money_validation_error = if target_matched
-            && !query_errored
-            && !crate::utils::is_refund_failure(refund_status)
-        {
-            validate_matched_refund_money(
-                response,
-                router_data.request.refund_money.as_ref(),
-                http_code,
-            )
-        } else {
-            None
-        };
-
-        if let Some((code, message)) = money_validation_error {
-            return Ok(Self {
-                resource_common_data: RefundFlowData {
-                    status: RefundStatus::ManualReview,
-                    raw_connector_status: Some(raw_connector_status),
-                    ..router_data.resource_common_data.clone()
-                },
-                response: Err(ErrorResponse {
-                    code: code.to_string(),
-                    message,
-                    reason: Some(
-                        "Verify the exact refundRef record and its amount/currency with AsiaPay \
-                         before retrying Refund. Do not substitute another refund's record."
-                            .to_string(),
-                    ),
-                    status_code: http_code,
-                    attempt_status: Some(FlowStatus::Refund(RefundStatus::ManualReview)),
-                    connector_transaction_id: Some(payment_pay_ref.clone()),
-                    ..Default::default()
-                }),
-                ..router_data
-            });
-        }
+        // RSync status and outcome come only from the exact refundRef match.
+        // Amounts and currencies are not compared with request or other records.
 
         // IN-BAND FAILURE: Query answers HTTP 200 for Query errors and rejected
         // refunds. Preserve existing error handling, scoped to this selection.
