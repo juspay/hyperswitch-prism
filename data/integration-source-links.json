@@ -256,7 +256,14 @@
     "https://docs.travel.worldline-solutions.com/travelHub/API-reference/tpaOpenApi_49.json",
     "https://docs.travel.worldline-solutions.com/TravelHub/api-overview",
     "https://docs.travel.worldline-solutions.com/TravelHub/get-the-basics",
-    "https://docs.travel.worldline-solutions.com/TravelHub/Integration-options"
+    "https://docs.travel.worldline-solutions.com/TravelHub/Integration-options",
+    "https://docs.travel.worldline-solutions.com/travelHub/API-reference/apis/overview.html",
+    "https://docs.travel.worldline-solutions.com/travelHub/API-reference/apis/example5/asynchConfirmation.json",
+    "https://docs.travel.worldline-solutions.com/travelHub/API-reference/apis/flowsOverview.html",
+    "https://docs.travel.worldline-solutions.com/travelHub/API-reference/apis/authorize.html",
+    "https://docs.travel.worldline-solutions.com/travelHub/API-reference/apis/example1/authorizationRequest.json",
+    "https://docs.travel.worldline-solutions.com/travelHub/API-reference/apis/example1/authorizationResponse.json",
+    "https://docs.travel.worldline-solutions.com/travelHub/API-reference/apis/example1/401Response.json"
   ],
   "Paynearme": [
     "https://apidocs.paynearme.com/devdocs/reference/api-overview",

@@ -1,15 +1,18 @@
 use crate::types::ResponseRouterData;
 use base64::Engine;
 use common_enums::{AttemptStatus, Currency, RefundStatus};
-use common_utils::MinorUnit;
+use common_utils::{
+    types::{MinorUnitForConnector, Money},
+    MinorUnit,
+};
 use domain_types::{
     connector_flow::{Authorize, Capture, PSync, RSync, Refund, Void},
     connector_types::{
-        PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCaptureData,
+        EventType, PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCaptureData,
         PaymentsResponseData, PaymentsSyncData, RawConnectorStatus, RefundFlowData, RefundSyncData,
         RefundsData, RefundsResponseData, ResponseId,
     },
-    errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
+    errors::{ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError},
     payment_method_data::{
         ApplePayPaymentData, ApplePayWalletData, GooglePayWalletData, GpayTokenizationData,
         PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, WalletData,
@@ -1101,6 +1104,247 @@ pub type TravelhubPSyncResponse = TravelhubPaymentsResponse;
 pub type TravelhubVoidResponse = TravelhubPaymentsResponse;
 pub type TravelhubRefundResponse = TravelhubPaymentsResponse;
 pub type TravelhubRSyncResponse = TravelhubPaymentsResponse;
+
+// Incoming Confirmation webhooks are a distinct schema from the operation responses above.
+// The OpenAPI schema declares no required properties; `result` is required explicitly by
+// event processing rather than by deserialization so all other fields remain optional.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, strum::Display)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
+pub enum TravelhubWebhookResult {
+    Approved,
+    Declined,
+    Redirected,
+    Error,
+    Cancelled,
+    Captured,
+    Refunded,
+    Pending,
+    Invalid,
+    Settled,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TravelhubConfirmation {
+    #[serde(rename = "merchantId", default)]
+    pub merchant_id: Option<String>,
+    #[serde(rename = "orderId", default)]
+    pub order_id: Option<String>,
+    #[serde(rename = "transactionId", default)]
+    pub transaction_id: Option<String>,
+    #[serde(rename = "authorizationCode", default)]
+    pub authorization_code: Option<String>,
+    #[serde(default)]
+    pub result: Option<TravelhubWebhookResult>,
+    #[serde(default)]
+    pub messages: Option<TravelhubConfirmationMessages>,
+    #[serde(default)]
+    pub amount: Option<MinorUnit>,
+    #[serde(default)]
+    pub currency: Option<Currency>,
+    #[serde(rename = "paymentMethodCode", default)]
+    pub payment_method_code: Option<String>,
+    #[serde(default)]
+    pub timestamp: Option<String>,
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(rename = "paymentReference", default)]
+    pub payment_reference: Option<String>,
+    #[serde(rename = "response3DS", default)]
+    pub response3ds: Option<TravelhubConfirmationResponse3DS>,
+    #[serde(rename = "cardInfo", default)]
+    pub card_info: Option<TravelhubConfirmationCardInfo>,
+    #[serde(rename = "schemeTransactionId", default)]
+    pub scheme_transaction_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TravelhubConfirmationMessages {
+    #[serde(default)]
+    pub message: Option<Vec<TravelhubConfirmationMessage>>,
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TravelhubConfirmationMessage {
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub detail: Option<String>,
+    #[serde(default)]
+    pub level: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TravelhubConfirmationResponse3DS {
+    #[serde(rename = "acsURL", default)]
+    pub acs_url: Option<String>,
+    #[serde(default)]
+    pub pa_req: Option<Secret<String>>,
+    #[serde(default)]
+    pub md: Option<Secret<String>>,
+    #[serde(default)]
+    pub cavv: Option<Secret<String>>,
+    #[serde(default)]
+    pub eci: Option<String>,
+    #[serde(default)]
+    pub xid: Option<String>,
+    #[serde(rename = "threeDSecureVersion", default)]
+    pub three_ds_secure_version: Option<String>,
+    #[serde(default)]
+    pub directory_server_transaction_id: Option<String>,
+    #[serde(default)]
+    pub three_d_server_transaction_id: Option<String>,
+    #[serde(default)]
+    pub exemption_output: Option<TravelhubConfirmationExemptionOutput>,
+    #[serde(rename = "threeDSecureData", default)]
+    pub three_ds_secure_data: Option<TravelhubConfirmationThreeDSData>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TravelhubConfirmationExemptionOutput {
+    #[serde(default)]
+    pub exemption_raised: Option<String>,
+    #[serde(default)]
+    pub exemption_request: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TravelhubConfirmationThreeDSData {
+    #[serde(default)]
+    pub acs_transaction_id: Option<String>,
+    #[serde(default)]
+    pub method: Option<String>,
+    #[serde(default)]
+    pub utc_timestamp: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TravelhubConfirmationCardInfo {
+    #[serde(default)]
+    pub card_number: Option<String>,
+    #[serde(default)]
+    pub expiry_date: Option<String>,
+}
+
+impl From<TravelhubWebhookResult> for EventType {
+    fn from(result: TravelhubWebhookResult) -> Self {
+        match result {
+            TravelhubWebhookResult::Approved => Self::PaymentIntentAuthorizationSuccess,
+            TravelhubWebhookResult::Declined => Self::PaymentIntentFailure,
+            TravelhubWebhookResult::Redirected => Self::PaymentActionRequired,
+            TravelhubWebhookResult::Cancelled => Self::PaymentIntentCancelled,
+            TravelhubWebhookResult::Captured => Self::PaymentIntentProcessing,
+            // Refund notifications lack a documented unique refund reference.
+            TravelhubWebhookResult::Refunded => Self::IncomingWebhookEventUnspecified,
+            TravelhubWebhookResult::Pending => Self::PaymentIntentProcessing,
+            TravelhubWebhookResult::Settled => Self::PaymentIntentSuccess,
+            TravelhubWebhookResult::Error
+            | TravelhubWebhookResult::Invalid
+            | TravelhubWebhookResult::Unknown => Self::IncomingWebhookEventUnspecified,
+        }
+    }
+}
+
+impl From<TravelhubWebhookResult> for AttemptStatus {
+    fn from(result: TravelhubWebhookResult) -> Self {
+        match result {
+            TravelhubWebhookResult::Approved => Self::Authorized,
+            TravelhubWebhookResult::Declined => Self::Failure,
+            TravelhubWebhookResult::Redirected => Self::AuthenticationPending,
+            TravelhubWebhookResult::Cancelled => Self::Voided,
+            // CAPTURED means capture requested; SETTLED confirms payment.
+            TravelhubWebhookResult::Captured => Self::CaptureInitiated,
+            TravelhubWebhookResult::Settled => Self::Charged,
+            TravelhubWebhookResult::Pending => Self::Pending,
+            TravelhubWebhookResult::Refunded
+            | TravelhubWebhookResult::Error
+            | TravelhubWebhookResult::Invalid
+            | TravelhubWebhookResult::Unknown => Self::Unspecified,
+        }
+    }
+}
+
+impl TravelhubConfirmation {
+    pub fn result(&self) -> Result<TravelhubWebhookResult, error_stack::Report<WebhookError>> {
+        self.result.ok_or_else(|| {
+            error_stack::report!(WebhookError::WebhookMissingRequiredField { field: "result" })
+        })
+    }
+
+    pub fn webhook_amount(&self) -> Result<Option<Money>, error_stack::Report<WebhookError>> {
+        match (self.amount, self.currency) {
+            (Some(amount), Some(currency)) => {
+                domain_types::utils::convert_back_amount_to_money_for_webhook(
+                    &MinorUnitForConnector,
+                    amount,
+                    currency,
+                )
+                .map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub fn message_details(&self) -> Option<String> {
+        let details: Vec<String> = self
+            .messages
+            .as_ref()
+            .and_then(|messages| messages.message.as_ref())
+            .into_iter()
+            .flatten()
+            .filter_map(|message| {
+                let detail = match (&message.code, &message.description, &message.detail) {
+                    (Some(code), Some(description), _) => Some(format!("{code}: {description}")),
+                    (Some(code), None, _) => Some(code.clone()),
+                    (None, Some(description), _) => Some(description.clone()),
+                    (None, None, detail) => detail.clone(),
+                };
+                detail
+            })
+            .collect();
+        if details.is_empty() {
+            None
+        } else {
+            Some(details.join("; "))
+        }
+    }
+
+    pub fn raw_connector_status(&self, result: TravelhubWebhookResult) -> RawConnectorStatus {
+        RawConnectorStatus {
+            code: Some(
+                self.messages
+                    .as_ref()
+                    .and_then(|messages| messages.code.clone())
+                    .unwrap_or_else(|| result.to_string()),
+            ),
+            message: Some(
+                self.messages
+                    .as_ref()
+                    .and_then(|messages| messages.description.clone())
+                    .unwrap_or_else(|| result.to_string()),
+            ),
+            reason: self.message_details(),
+        }
+    }
+}
+
+pub const TRAVELHUB_WEBHOOK_SAMPLE: &[u8] =
+    br#"{"merchantId":"99999999","orderId":"TP8_1W91203239","transactionId":"PAZLAS8UQGDN1K6","authorizationCode":"654321","result":"APPROVED","amount":10100,"currency":"EUR","paymentMethodCode":"108","timestamp":"20220811104114","token":"TE:A:gcconnect:T:cd09f380-dd95-41cc-ac8c-44fb4ae6835d:P:108","response3DS":{"cavv":"AAABBEg0VhI0VniQEjRWAAAAAAA=","eci":"5","xid":"31363630323037323633","exemptionOutput":{"exemptionRaised":"none","exemptionRequest":"none"}},"cardInfo":{"cardNumber":"************0002","expiryDate":"1223"}}"#;
 
 fn map_travelhub_status(result: &TravelhubResult) -> AttemptStatus {
     match result {
