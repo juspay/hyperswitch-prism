@@ -107,7 +107,8 @@ use grpc_api_types::payments::{
     PaymentServiceVerifyRedirectResponseRequest, PaymentServiceVerifyRedirectResponseResponse,
     PaymentServiceVoidRequest, PaymentServiceVoidResponse, RecurringPaymentServiceChargeRequest,
     RecurringPaymentServiceChargeResponse, RecurringPaymentServiceRevokeRequest,
-    RecurringPaymentServiceRevokeResponse, RefundResponse,
+    RecurringPaymentServiceRevokeRequestTyped, RecurringPaymentServiceRevokeResponse,
+    RefundResponse,
 };
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use injector::TokenData;
@@ -293,7 +294,7 @@ trait PaymentMethodAuthOperational {
 trait RecurringPaymentOperational {
     async fn internal_mandate_revoke(
         &self,
-        request: RequestData<RecurringPaymentServiceRevokeRequest>,
+        request: RequestData<RecurringPaymentServiceRevokeRequestTyped>,
     ) -> Result<
         tonic::Response<RecurringPaymentServiceRevokeResponse>,
         error_stack::Report<ucs_env::error::GrpcError>,
@@ -3568,7 +3569,7 @@ impl RecurringPaymentOperational for RecurringPayments {
     implement_connector_operation!(
         fn_name: internal_mandate_revoke,
         log_prefix: "MANDATE_REVOKE",
-        request_type: RecurringPaymentServiceRevokeRequest,
+        request_type: RecurringPaymentServiceRevokeRequestTyped,
         response_type: RecurringPaymentServiceRevokeResponse,
         flow_marker: MandateRevoke,
         resource_common_data_type: PaymentFlowData,
@@ -4018,7 +4019,7 @@ impl RecurringPaymentService for RecurringPayments {
             .unwrap_or_else(|| "PaymentService".to_string());
         let config = get_config_from_request(&request).into_grpc_status()?;
         grpc_logging_wrapper(
-            request,
+            request.map(RecurringPaymentServiceRevokeRequestTyped::from),
             &service_name,
             config.clone(),
             FlowName::Authenticate,
