@@ -203,6 +203,7 @@ fn fetch_payment_instrument<
             WalletDataPaymentMethod::AliPayQr(_)
             | WalletDataPaymentMethod::AliPayRedirect(_)
             | WalletDataPaymentMethod::AliPayHkRedirect(_)
+            | WalletDataPaymentMethod::AliPayHkQr(_)
             | WalletDataPaymentMethod::AmazonPayRedirect(_)
             | WalletDataPaymentMethod::MomoRedirect(_)
             | WalletDataPaymentMethod::KakaoPayRedirect(_)
@@ -211,6 +212,7 @@ fn fetch_payment_instrument<
             | WalletDataPaymentMethod::ApplePayRedirect(_)
             | WalletDataPaymentMethod::ApplePayThirdPartySdk(_)
             | WalletDataPaymentMethod::DanaRedirect {} | WalletDataPaymentMethod::GrabpayRedirect {}
+            | WalletDataPaymentMethod::LinePayRedirect {}
             | WalletDataPaymentMethod::GooglePayRedirect(_)
             | WalletDataPaymentMethod::GooglePayThirdPartySdk(_)
             | WalletDataPaymentMethod::MbWayRedirect(_)
@@ -245,7 +247,11 @@ fn fetch_payment_instrument<
             | WalletDataPaymentMethod::BoostRedirect {}
             | WalletDataPaymentMethod::QwikcilverWalletDirect(_)
             | WalletDataPaymentMethod::Skrill(_)
-            | WalletDataPaymentMethod::Neteller(_) => {
+            | WalletDataPaymentMethod::Neteller(_)
+            | WalletDataPaymentMethod::PaypayRedirect(_)
+            | WalletDataPaymentMethod::NaverpayRedirect(_)
+            | WalletDataPaymentMethod::TruemoneyWalletRedirect(_) | WalletDataPaymentMethod::TruemoneyWalletQr(_)
+            | WalletDataPaymentMethod::RabbitLinePayRedirect(_) | WalletDataPaymentMethod::RabbitLinePayQr(_) => {
                 Err(error_stack::report!(IntegrationError::NotSupported {
                     message: utils::get_unimplemented_payment_method_error_message("worldpay"),
                     connector: "Worldpay",

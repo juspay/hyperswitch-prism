@@ -349,6 +349,10 @@ pub use self::reddot::Reddot;
 
 pub mod ecommpay;
 pub use self::ecommpay::Ecommpay;
+
+pub mod asiapay;
+pub use self::asiapay::Asiapay;
+
 pub mod payhound;
 pub use self::payhound::Payhound;
 
@@ -359,5 +363,9 @@ pub use self::kgp::Kgp;
 
 pub mod ipay;
 pub use self::ipay::Ipay;
+
+pub mod pingpong;
+pub use self::pingpong::Pingpong;
+
 pub mod dodopayments;
 pub use self::dodopayments::Dodopayments;

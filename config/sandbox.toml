@@ -35,6 +35,7 @@ bypass_hosts = ["localhost", "local"]
 bypass_urls = ["localhost", "local"]
 
 [connectors]
+pingpong.base_url = "https://sandbox-acquirer-payment.pingpongx.com"
 # fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host
 fire.base_url = "https://api-preprod.fire.com"
 fire.secondary_base_url = "https://preprod.securebankpay.com"
@@ -42,6 +43,7 @@ ipay.base_url = "https://ecclients-sandbox.btrl.ro"
 dodopayments.base_url = "https://test.dodopayments.com"
 dodopayments.secondary_base_url = "https://api.custom.hs.dodopayments.com"
 revpay.base_url = "https://stg-mpg.revpay-sandbox.com.my"
+asiapay.base_url = "https://test.paydollar.com/b2cDemo"
 betterpayment.base_url = "https://testapi.betterpayment.de"
 ecommpay.base_url = "https://api.ecommpay.com/"
 kgp.base_url = "https://api.omise.co/"

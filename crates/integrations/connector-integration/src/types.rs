@@ -166,10 +166,12 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Betterpayment => Box::new(connectors::Betterpayment::<T>::new()),
             ConnectorEnum::Reddot => Box::new(connectors::Reddot::<T>::new()),
             ConnectorEnum::Ecommpay => Box::new(connectors::Ecommpay::<T>::new()),
+            ConnectorEnum::Asiapay => Box::new(connectors::Asiapay::<T>::new()),
             ConnectorEnum::Payhound => Box::new(connectors::Payhound::<T>::new()),
             ConnectorEnum::Fire => Box::new(connectors::Fire::<T>::new()),
             ConnectorEnum::Kgp => Box::new(connectors::Kgp::<T>::new()),
             ConnectorEnum::Ipay => Box::new(connectors::Ipay::<T>::new()),
+            ConnectorEnum::Pingpong => Box::new(connectors::Pingpong::<T>::new()),
             ConnectorEnum::Dodopayments => Box::new(connectors::Dodopayments::<T>::new()),
         }
     }

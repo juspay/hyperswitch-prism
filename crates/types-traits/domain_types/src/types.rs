@@ -485,9 +485,11 @@ pub struct Connectors {
     pub ecommpay: ConnectorParams,
     pub payhound: ConnectorParams,
     pub revpay: ConnectorParams,
+    pub asiapay: ConnectorParams,
     pub fire: ConnectorParams,
     pub kgp: ConnectorParams,
     pub ipay: ConnectorParams,
+    pub pingpong: ConnectorParams,
     pub dodopayments: ConnectorParams,
 }
 
@@ -1019,6 +1021,9 @@ impl Connectors {
             ConnectorEnum::Xendit => {
                 patched.xendit.apply(params_patch);
             }
+            ConnectorEnum::Asiapay => {
+                patched.asiapay.apply(params_patch);
+            }
             ConnectorEnum::Fire => {
                 patched.fire.apply(params_patch);
             }
@@ -1026,6 +1031,7 @@ impl Connectors {
                 patched.kgp.apply(params_patch);
             }
             ConnectorEnum::Ipay => patched.ipay.apply(params_patch),
+            ConnectorEnum::Pingpong => patched.pingpong.apply(params_patch),
         }
 
         Ok(patched)
@@ -2224,6 +2230,11 @@ impl<
                         payment_method_data::AliPayHkRedirection {},
                     )),
                 ),
+                grpc_api_types::payments::payment_method::PaymentMethod::AliPayHkQr(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::AliPayHkQr(Box::new(
+                        payment_method_data::AliPayHkQr {},
+                    ))),
+                ),
                 grpc_api_types::payments::payment_method::PaymentMethod::GcashRedirect(_) => Ok(
                     Self::Wallet(payment_method_data::WalletData::GcashRedirect(
                         payment_method_data::GcashRedirection {},
@@ -2234,6 +2245,9 @@ impl<
                 ),
                 grpc_api_types::payments::payment_method::PaymentMethod::DanaRedirect(_) => Ok(
                     Self::Wallet(payment_method_data::WalletData::DanaRedirect {}),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::LinePayRedirect(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::LinePayRedirect {}),
                 ),
                 grpc_api_types::payments::payment_method::PaymentMethod::GoPayRedirect(_) => Ok(
                     Self::Wallet(payment_method_data::WalletData::GoPayRedirect(
@@ -2547,6 +2561,36 @@ impl<
                 grpc_api_types::payments::payment_method::PaymentMethod::NetellerRedirect(_) => Ok(
                     Self::Wallet(payment_method_data::WalletData::Neteller(
                         payment_method_data::NetellerData {},
+                    )),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::PaypayRedirect(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::PaypayRedirect(
+                        payment_method_data::PaypayData {},
+                    )),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::NaverpayRedirect(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::NaverpayRedirect(
+                        payment_method_data::NaverpayData {},
+                    )),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::TruemoneyWalletRedirect(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::TruemoneyWalletRedirect(
+                        payment_method_data::TruemoneyWalletData {},
+                    )),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayRedirect(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::RabbitLinePayRedirect(
+                        payment_method_data::RabbitLinePayData {},
+                    )),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::TruemoneyWalletQr(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::TruemoneyWalletQr(
+                        payment_method_data::TruemoneyWalletQrData {},
+                    )),
+                ),
+                grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayQr(_) => Ok(
+                    Self::Wallet(payment_method_data::WalletData::RabbitLinePayQr(
+                        payment_method_data::RabbitLinePayQrData {},
                     )),
                 ),
                 grpc_api_types::payments::payment_method::PaymentMethod::PazeSdk(paze_wallet) => {
@@ -3532,6 +3576,18 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::Neteller => {
                 Ok(PaymentMethodType::Neteller)
             }
+            grpc_api_types::payments::PaymentMethodType::PaypayWallet => {
+                Ok(PaymentMethodType::Paypay)
+            }
+            grpc_api_types::payments::PaymentMethodType::NaverpayWallet => {
+                Ok(PaymentMethodType::Naverpay)
+            }
+            grpc_api_types::payments::PaymentMethodType::TruemoneyWallet => {
+                Ok(PaymentMethodType::TruemoneyWallet)
+            }
+            grpc_api_types::payments::PaymentMethodType::RabbitLinePayWallet => {
+                Ok(PaymentMethodType::RabbitLinePay)
+            }
             grpc_api_types::payments::PaymentMethodType::Interac => Ok(PaymentMethodType::Interac),
             grpc_api_types::payments::PaymentMethodType::Netbanking => {
                 Ok(PaymentMethodType::Netbanking)
@@ -3595,6 +3651,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             }
             grpc_api_types::payments::PaymentMethodType::KakaoPay => {
                 Ok(PaymentMethodType::KakaoPay)
+            }
+            grpc_api_types::payments::PaymentMethodType::LinePayWallet => {
+                Ok(PaymentMethodType::LinePay)
             }
             grpc_api_types::payments::PaymentMethodType::LocalBankRedirect => {
                 Ok(PaymentMethodType::LocalBankRedirect)
@@ -3852,7 +3911,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::BluecodeRedirect(_) => Ok(Some(PaymentMethodType::Bluecode)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PazeSdk(_) => Ok(Some(PaymentMethodType::Paze)),
                 grpc_api_types::payments::payment_method::PaymentMethod::AliPayHkRedirect(_) => Ok(Some(PaymentMethodType::AliPayHk)),
+                grpc_api_types::payments::payment_method::PaymentMethod::AliPayHkQr(_) => Ok(Some(PaymentMethodType::AliPayHk)),
                 grpc_api_types::payments::payment_method::PaymentMethod::DanaRedirect(_) => Ok(Some(PaymentMethodType::Dana)),
+                grpc_api_types::payments::payment_method::PaymentMethod::LinePayRedirect(_) => Ok(Some(PaymentMethodType::LinePay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::GcashRedirect(_) => Ok(Some(PaymentMethodType::Gcash)),
                 grpc_api_types::payments::payment_method::PaymentMethod::GrabpayRedirect(_) => Ok(Some(PaymentMethodType::Grabpay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::GoPayRedirect(_) => Ok(Some(PaymentMethodType::GoPay)),
@@ -3879,6 +3940,12 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for Option<PaymentM
                 grpc_api_types::payments::payment_method::PaymentMethod::VenmoRedirect(_) => Ok(Some(PaymentMethodType::Venmo)),
                 grpc_api_types::payments::payment_method::PaymentMethod::SkrillRedirect(_) => Ok(Some(PaymentMethodType::Skrill)),
                 grpc_api_types::payments::payment_method::PaymentMethod::NetellerRedirect(_) => Ok(Some(PaymentMethodType::Neteller)),
+                grpc_api_types::payments::payment_method::PaymentMethod::PaypayRedirect(_) => Ok(Some(PaymentMethodType::Paypay)),
+                grpc_api_types::payments::payment_method::PaymentMethod::NaverpayRedirect(_) => Ok(Some(PaymentMethodType::Naverpay)),
+                grpc_api_types::payments::payment_method::PaymentMethod::TruemoneyWalletRedirect(_) => Ok(Some(PaymentMethodType::TruemoneyWallet)),
+                grpc_api_types::payments::payment_method::PaymentMethod::TruemoneyWalletQr(_) => Ok(Some(PaymentMethodType::TruemoneyWallet)),
+                grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayRedirect(_) => Ok(Some(PaymentMethodType::RabbitLinePay)),
+                grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayQr(_) => Ok(Some(PaymentMethodType::RabbitLinePay)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PayseraRedirect(_) => Ok(Some(PaymentMethodType::Paysera)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PaymayaRedirect(_) => Ok(Some(PaymentMethodType::Paymaya)),
                 grpc_api_types::payments::payment_method::PaymentMethod::PayhereRedirect(_) => Ok(Some(PaymentMethodType::Payhere)),
@@ -9035,6 +9102,30 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::PaypayRedirect(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::NaverpayRedirect(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::TruemoneyWalletRedirect(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::TruemoneyWalletQr(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayRedirect(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::RabbitLinePayQr(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::RevolutPay(_)),
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
@@ -9071,6 +9162,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::AliPayHkQr(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::GcashRedirect(_)),
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
@@ -9088,6 +9183,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::KakaoPayRedirect(_)),
+            } => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::LinePayRedirect(_)),
             } => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethod {
                 payment_method:
@@ -11040,6 +11139,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::QwikcilverWallet => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::Skrill => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::Neteller => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethodType::PaypayWallet => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethodType::NaverpayWallet => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethodType::TruemoneyWallet => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethodType::RabbitLinePayWallet => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::GrabPay
             | grpc_api_types::payments::PaymentMethodType::GrabpayWallet => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::PayHere
@@ -15981,6 +16084,7 @@ pub enum PaymentMethodDataType {
     AliPayQr,
     AliPayRedirect,
     AliPayHkRedirect,
+    AliPayHkQr,
     AmazonPayRedirect,
     MomoRedirect,
     KakaoPayRedirect,
@@ -15990,6 +16094,7 @@ pub enum PaymentMethodDataType {
     ApplePayRedirect,
     ApplePayThirdPartySdk,
     DanaRedirect,
+    LinePayRedirect,
     GrabpayRedirect,
     DuitNow,
     GooglePay,
@@ -16108,6 +16213,12 @@ pub enum PaymentMethodDataType {
     QwikcilverWalletDirect,
     Skrill,
     Neteller,
+    PaypayRedirect,
+    NaverpayRedirect,
+    TruemoneyWalletRedirect,
+    RabbitLinePayRedirect,
+    TruemoneyWalletQr,
+    RabbitLinePayQr,
     CardWithNoCvc,
 }
 
