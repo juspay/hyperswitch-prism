@@ -5,9 +5,9 @@ use common_utils::metadata::{HeaderMaskingConfig, MaskedMetadata};
 use domain_types::{
     connector_types::ConnectorEnum,
     router_data::{
-        ConnectorSpecificConfig, PaysafeAchAccountId, PaysafeApplePayAccountId,
-        PaysafeCardAccountId, PaysafeInteracAccountId, PaysafePaymentMethodDetails,
-        PaysafeRedirectAccountId, RapidconnectPaymentChannel,
+        AsiapaySecureHashAlgorithm, ConnectorSpecificConfig, PaysafeAchAccountId,
+        PaysafeApplePayAccountId, PaysafeCardAccountId, PaysafeInteracAccountId,
+        PaysafePaymentMethodDetails, PaysafeRedirectAccountId, RapidconnectPaymentChannel,
     },
 };
 use hyperswitch_masking::Secret;
@@ -941,6 +941,14 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             secret_key: k(),
             base_url: None,
         },
+        ConnectorEnum::Asiapay => ConnectorSpecificConfig::Asiapay {
+            merchant_id: k(),
+            login_id: k(),
+            password: k(),
+            secure_hash_secret: k(),
+            secure_hash_algorithm: Some(AsiapaySecureHashAlgorithm::Sha1),
+            base_url: None,
+        },
         ConnectorEnum::Fire => ConnectorSpecificConfig::Fire {
             client_id: k(),
             client_key: k(),
@@ -977,5 +985,12 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             merchant_postal_code: None,
             base_url: None,
         },
+        ConnectorEnum::Pingpong => ConnectorSpecificConfig::Pingpong {
+            acc_id: id(),
+            client_id: k(),
+            secret_salt: s(),
+            base_url: None,
+        },
+
     }
 }

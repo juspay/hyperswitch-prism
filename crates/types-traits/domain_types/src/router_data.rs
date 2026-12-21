@@ -322,6 +322,55 @@ impl PaysafePaymentMethodDetails {
     }
 }
 
+/// Validated AsiaPay Secure Hash function for the domain connector config.
+/// Protobuf-specific missing and unknown values are handled during config conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+pub enum AsiapaySecureHashAlgorithm {
+    Sha1,
+    Sha256,
+}
+
+impl ForeignTryFrom<i32> for AsiapaySecureHashAlgorithm {
+    type Error = errors::IntegrationError;
+
+    fn foreign_try_from(value: i32) -> Result<Self, error_stack::Report<Self::Error>> {
+        use grpc_api_types::payments::AsiapaySecureHashAlgorithm as ProtoAlgorithm;
+
+        match ProtoAlgorithm::try_from(value) {
+            Ok(ProtoAlgorithm::Sha1) => Ok(Self::Sha1),
+            Ok(ProtoAlgorithm::Sha256) => Ok(Self::Sha256),
+            Ok(ProtoAlgorithm::Unspecified) => {
+                Err(errors::IntegrationError::MissingRequiredField {
+                    field_name: "secure_hash_algorithm",
+                    context: errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "asiapay: secure_hash_algorithm must match the merchant panel setting; \
+                             missing or UNSPECIFIED values are not inferred"
+                                .to_string(),
+                        ),
+                        suggested_action: Some(
+                            "Set secure_hash_algorithm explicitly to SHA1 or SHA256.".to_string(),
+                        ),
+                        doc_url: None,
+                    },
+                }
+                .into())
+            }
+            Err(_) => Err(errors::IntegrationError::InvalidDataFormat {
+                field_name: "secure_hash_algorithm",
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(format!(
+                        "asiapay: unsupported secure hash algorithm value `{value}` \
+                         (expected SHA1 or SHA256)"
+                    )),
+                    ..Default::default()
+                },
+            }
+            .into()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, serde::Deserialize)]
 pub enum ConnectorSpecificConfig {
     /// No credentials required.
@@ -1235,6 +1284,19 @@ pub enum ConnectorSpecificConfig {
         key_index: Secret<String>,
         base_url: Option<String>,
     },
+    /// AsiaPay (PayDollar) DPC integration.
+    /// `merchant_id` = `merchantId`, sent on every payment and merchant-API call.
+    /// `login_id` / `password` = Merchant API credentials (Capture/Void/Refund/Query).
+    /// `secure_hash_secret` = Secure Hash key for request signing and data-feed
+    /// verification; never transmitted.
+    Asiapay {
+        merchant_id: Secret<String>,
+        login_id: Secret<String>,
+        password: Secret<String>,
+        secure_hash_secret: Secret<String>,
+        secure_hash_algorithm: Option<AsiapaySecureHashAlgorithm>,
+        base_url: Option<String>,
+    },
     Fire {
         client_id: Secret<String>,
         client_key: Secret<String>,
@@ -1273,6 +1335,12 @@ pub enum ConnectorSpecificConfig {
         merchant_state: Option<String>,
         /// Sent as MerchPostalCode: 1-9 letters, digits or spaces.
         merchant_postal_code: Option<String>,
+        base_url: Option<String>,
+    },
+    Pingpong {
+        acc_id: Secret<String>,
+        client_id: Secret<String>,
+        secret_salt: Secret<String>,
         base_url: Option<String>,
     },
 }
@@ -1746,6 +1814,12 @@ impl ConnectorSpecificConfig {
                 merchant_key,
                 key_index
             },
+            Asiapay {
+                merchant_id,
+                login_id,
+                password,
+                secure_hash_secret
+            },
             Fire {
                 client_id,
                 client_key,
@@ -1760,6 +1834,11 @@ impl ConnectorSpecificConfig {
                 terminal_id,
                 tpp_id,
                 payment_channel
+            },
+            Pingpong {
+                acc_id,
+                client_id,
+                secret_salt
             },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
@@ -2331,6 +2410,12 @@ impl ConnectorSpecificConfig {
                     merchant_key,
                     key_index
                 },
+                Asiapay {
+                    merchant_id,
+                    login_id,
+                    password,
+                    secure_hash_secret
+                },
                 Fire {
                     client_id,
                     client_key,
@@ -2345,6 +2430,11 @@ impl ConnectorSpecificConfig {
                     terminal_id,
                     tpp_id,
                     payment_channel
+                },
+                Pingpong {
+                    acc_id,
+                    client_id,
+                    secret_salt
                 },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
@@ -3212,6 +3302,17 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                     .unwrap_or_else(|| Secret::new("1".to_string())),
                 base_url: revpay.base_url,
             }),
+            AuthType::Asiapay(asiapay) => Ok(Self::Asiapay {
+                merchant_id: asiapay.merchant_id.ok_or_else(err)?,
+                login_id: asiapay.login_id.ok_or_else(err)?,
+                password: asiapay.password.ok_or_else(err)?,
+                secure_hash_secret: asiapay.secure_hash_secret.ok_or_else(err)?,
+                secure_hash_algorithm: match asiapay.secure_hash_algorithm {
+                    None | Some(0) => None,
+                    Some(value) => Some(AsiapaySecureHashAlgorithm::foreign_try_from(value)?),
+                },
+                base_url: asiapay.base_url,
+            }),
             AuthType::Fire(fire) => Ok(Self::Fire {
                 client_id: fire.client_id.ok_or_else(err)?,
                 client_key: fire.client_key.ok_or_else(err)?,
@@ -3254,6 +3355,12 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 merchant_state: rapidconnect.merchant_state,
                 merchant_postal_code: rapidconnect.merchant_postal_code,
                 base_url: rapidconnect.base_url,
+            }),
+            AuthType::Pingpong(pingpong) => Ok(Self::Pingpong {
+                acc_id: pingpong.acc_id.ok_or_else(err)?,
+                client_id: pingpong.client_id.ok_or_else(err)?,
+                secret_salt: pingpong.secret_salt.ok_or_else(err)?,
+                base_url: pingpong.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4771,6 +4878,22 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
+                ConnectorEnum::Asiapay => match auth {
+                    ConnectorAuthType::MultiAuthKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                        key2,
+                    } => Ok(Self::Asiapay {
+                        merchant_id: api_key.clone(),
+                        login_id: key1.clone(),
+                        password: api_secret.clone(),
+                        secure_hash_secret: key2.clone(),
+                        secure_hash_algorithm: None,
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
                 ConnectorEnum::Fire => match auth {
                     ConnectorAuthType::MultiAuthKey {
                         api_key,
@@ -4814,6 +4937,19 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                 // The legacy creds path cannot carry the payment channel,
                 // so Rapidconnect is configured only via RapidconnectConfig.
                 ConnectorEnum::Rapidconnect => Err(err().into()),
+                ConnectorEnum::Pingpong => match auth {
+                    ConnectorAuthType::SignatureKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                    } => Ok(Self::Pingpong {
+                        acc_id: api_key.clone(),
+                        client_id: key1.clone(),
+                        secret_salt: api_secret.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
                 ConnectorEnum::PinelabsOnline => match auth {
                     ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::PinelabsOnline {
                         client_id: api_key.clone(),

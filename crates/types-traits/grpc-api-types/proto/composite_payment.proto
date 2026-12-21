@@ -344,6 +344,8 @@ message CompositeGetRequest {
   // Indicates if partial authorization is enabled. When true, a connector-reported
   // amount lower than the requested amount is not treated as an integrity failure.
   optional bool enable_partial_authorization = 23;
+
+  optional AdditionalConnectorDetails additional_connector_details = 24;
 }
 
 // Response message for composite get flow.
