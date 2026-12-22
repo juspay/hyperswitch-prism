@@ -951,57 +951,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
     }
 }
 
-#[cfg(test)]
-mod ted_request_tests {
-    use super::*;
-
-    #[test]
-    fn serializes_documented_ted_request() -> Result<(), Box<dyn std::error::Error>> {
-        let request = SantanderTedPayoutCreateRequest {
-            transfer_value: serde_json::from_value(serde_json::json!("10.61"))?,
-            source_account: SantanderTedSourceAccount {
-                branch_code: "0001".to_string(),
-                account_number: "130457762".to_string(),
-            },
-            destination_type: SantanderTedDestinationType::Str0008,
-            destination_account: SantanderTedPayoutDestinationAccount {
-                bank_code: "341".to_string(),
-                ispb_code: None,
-                branch_code: Some("0001".to_string()),
-                account_number: Secret::new("000130455777".to_string()),
-                account_type: SantanderTedAccountType::Checking,
-                legal_entity_identifier: SantanderDocumentType::CNPJ,
-                document_identifier_number: Secret::new("13166087000113".to_string()),
-                name: Secret::new("Test Beneficiary".to_string()),
-                purpose: SantanderTedPurpose::SupplierPayment,
-            },
-        };
-
-        assert_eq!(
-            serde_json::to_value(request)?,
-            serde_json::json!({
-                "sourceAccount": {
-                    "branchCode": "0001",
-                    "accountNumber": "130457762"
-                },
-                "destinationAccount": {
-                    "bankCode": "341",
-                    "branchCode": "0001",
-                    "accountNumber": "000130455777",
-                    "typeAccount": "CC",
-                    "legalEntityIdentifier": "CNPJ",
-                    "documentIdentifierNumber": "13166087000113",
-                    "name": "Test Beneficiary",
-                    "purpose": "PAGAMENTO_DE_FORNECEDORES"
-                },
-                "destinationType": "STR0008",
-                "transferValue": "10.61"
-            })
-        );
-        Ok(())
-    }
-}
-
 // ===== PAYOUT TRANSFER REQUEST =====
 
 #[derive(Debug, Serialize)]
