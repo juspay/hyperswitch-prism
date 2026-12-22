@@ -12095,9 +12095,8 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
             .flatten();
         let currency = amount.as_ref().map(|amount| amount.currency());
         Ok(Self {
-            original_payment_network_transaction_id: value.original_payment_network_transaction_id,
-            original_payment_network_transaction_link_id: value
-                .original_payment_network_transaction_link_id,
+            network_transaction_id: value.network_transaction_id,
+            network_transaction_link_id: value.network_transaction_link_id,
             original_payment_additional_payment_data: value
                 .original_payment_additional_payment_data
                 .and_then(Option::<AdditionalPaymentData>::foreign_from),
@@ -12153,9 +12152,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceReverseRequest>
             optional_mit_category(value.original_payment_mit_category());
         let capture_method = Some(CaptureMethod::foreign_try_from(value.capture_method())?);
         Ok(Self {
-            original_payment_network_transaction_id: value.original_payment_network_transaction_id,
-            original_payment_network_transaction_link_id: value
-                .original_payment_network_transaction_link_id,
+            network_transaction_id: value.network_transaction_id,
+            network_transaction_link_id: value.network_transaction_link_id,
             original_payment_additional_payment_data: value
                 .original_payment_additional_payment_data
                 .and_then(Option::<AdditionalPaymentData>::foreign_from),
@@ -13951,9 +13949,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
         }?;
 
         Ok(Self {
-            original_payment_network_transaction_id: value.original_payment_network_transaction_id,
-            original_payment_network_transaction_link_id: value
-                .original_payment_network_transaction_link_id,
+            network_transaction_id: value.network_transaction_id,
+            network_transaction_link_id: value.network_transaction_link_id,
             original_payment_additional_payment_data: value
                 .original_payment_additional_payment_data
                 .and_then(Option::<AdditionalPaymentData>::foreign_from),

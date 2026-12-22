@@ -1140,8 +1140,8 @@ macro_rules! original_payment_from {
         impl<'a> From<&'a $request> for OriginalPayment<'a> {
             fn from(request: &'a $request) -> Self {
                 Self {
-                    network_transaction_id: request.original_payment_network_transaction_id.as_ref(),
-                    network_transaction_link_id: request.original_payment_network_transaction_link_id.as_ref(),
+                    network_transaction_id: request.network_transaction_id.as_ref(),
+                    network_transaction_link_id: request.network_transaction_link_id.as_ref(),
                     additional_payment_data: request.original_payment_additional_payment_data.as_ref(),
                     off_session: request.original_payment_off_session.unwrap_or(false),
                     // Follow-up requests carry no setup_mandate_details.

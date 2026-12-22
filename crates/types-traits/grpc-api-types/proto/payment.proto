@@ -3172,9 +3172,9 @@ message PaymentServiceVoidRequest {
   optional PaymentMethod payment_method = 14;
 
   // Network transaction id returned on the original authorization.
-  optional string original_payment_network_transaction_id = 15;
+  optional string network_transaction_id = 15;
   // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
-  optional string original_payment_network_transaction_link_id = 16;
+  optional string network_transaction_link_id = 16;
   // Payment method details saved from the original authorization (auth code, payment checks).
   optional AdditionalPaymentData original_payment_additional_payment_data = 17;
   // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
@@ -3279,9 +3279,9 @@ message PaymentServiceReverseRequest {
   optional ConnectorState state = 13;
 
   // Network transaction id returned on the original authorization.
-  optional string original_payment_network_transaction_id = 14;
+  optional string network_transaction_id = 14;
   // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
-  optional string original_payment_network_transaction_link_id = 15;
+  optional string network_transaction_link_id = 15;
   // Payment method details saved from the original authorization (auth code, payment checks).
   optional AdditionalPaymentData original_payment_additional_payment_data = 16;
   // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
@@ -3539,9 +3539,9 @@ message PaymentServiceCaptureRequest {
   optional Money payment_amount = 21;
 
   // Network transaction id returned on the original authorization.
-  optional string original_payment_network_transaction_id = 22;
+  optional string network_transaction_id = 22;
   // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
-  optional string original_payment_network_transaction_link_id = 23;
+  optional string network_transaction_link_id = 23;
   // Payment method details saved from the original authorization (auth code, payment checks).
   optional AdditionalPaymentData original_payment_additional_payment_data = 24;
   // Future usage of the original payment, to tell whether it was a customer-initiated mandate.

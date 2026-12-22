@@ -516,9 +516,9 @@ message CompositeVoidRequest {
 
   // Original payment details, forwarded to the connector request.
   // Network transaction id the original payment returned.
-  optional string original_payment_network_transaction_id = 16;
+  optional string network_transaction_id = 16;
   // Network transaction link id the original payment returned.
-  optional string original_payment_network_transaction_link_id = 17;
+  optional string network_transaction_link_id = 17;
   // Payment method details saved from the original authorization.
   optional AdditionalPaymentData original_payment_additional_payment_data = 18;
   // Future usage the original payment set up.
@@ -606,9 +606,9 @@ message CompositeCaptureRequest {
 
   // Original payment details, forwarded to the connector request.
   // Network transaction id the original payment returned.
-  optional string original_payment_network_transaction_id = 23;
+  optional string network_transaction_id = 23;
   // Network transaction link id the original payment returned.
-  optional string original_payment_network_transaction_link_id = 24;
+  optional string network_transaction_link_id = 24;
   // Payment method details saved from the original authorization.
   optional AdditionalPaymentData original_payment_additional_payment_data = 25;
   // Future usage the original payment set up.

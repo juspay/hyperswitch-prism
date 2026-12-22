@@ -659,12 +659,8 @@ impl
             merchant_order_id: item.merchant_order_id.clone(),
             merchant_request_id: item.merchant_request_id.clone(),
             split_payments: item.split_payments.clone(),
-            original_payment_network_transaction_id: item
-                .original_payment_network_transaction_id
-                .clone(),
-            original_payment_network_transaction_link_id: item
-                .original_payment_network_transaction_link_id
-                .clone(),
+            network_transaction_id: item.network_transaction_id.clone(),
+            network_transaction_link_id: item.network_transaction_link_id.clone(),
             original_payment_additional_payment_data: item
                 .original_payment_additional_payment_data
                 .clone(),
@@ -910,12 +906,8 @@ impl
             split_payments: item.split_payments.clone(),
             currency_conversion_data: item.currency_conversion_data.clone(),
             payment_amount: item.payment_amount,
-            original_payment_network_transaction_id: item
-                .original_payment_network_transaction_id
-                .clone(),
-            original_payment_network_transaction_link_id: item
-                .original_payment_network_transaction_link_id
-                .clone(),
+            network_transaction_id: item.network_transaction_id.clone(),
+            network_transaction_link_id: item.network_transaction_link_id.clone(),
             original_payment_additional_payment_data: item
                 .original_payment_additional_payment_data
                 .clone(),
