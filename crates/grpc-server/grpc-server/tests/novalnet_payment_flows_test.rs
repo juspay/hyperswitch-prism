@@ -126,9 +126,10 @@ fn create_authorize_request(capture_method: CaptureMethod) -> PaymentServiceAuth
             date_of_birth: None,
         }),
         address: Some(address),
-        auth_type: i32::from(AuthenticationType::NoThreeDs),
+        auth_type: i32::from(AuthenticationType::ThreeDs),
         merchant_transaction_id: Some(generate_unique_id("novalnet_test")),
-        enrolled_for_3ds: Some(false),
+        enrolled_for_3ds: Some(true),
+        test_mode: Some(true),
         request_incremental_authorization: Some(false),
         capture_method: Some(i32::from(capture_method)),
         // payment_method_type: Some(i32::from(PaymentMethodType::Card)),
@@ -172,9 +173,10 @@ async fn test_payment_authorization_auto_capture() {
             .expect("gRPC authorize call failed")
             .into_inner();
 
-        assert!(
-            response.status == i32::from(PaymentStatus::AuthenticationPending),
-            "Payment should be in AuthenticationPending state"
+        assert_eq!(
+            response.status(),
+            PaymentStatus::AuthenticationPending,
+            "Novalnet should start 3DS authentication for the automatic-capture payment"
         );
     });
 }
