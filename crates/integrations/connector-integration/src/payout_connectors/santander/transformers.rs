@@ -679,8 +679,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
 
 #[derive(Debug, Serialize)]
 pub enum SantanderTedPurpose {
-    #[serde(rename = "PAGAMENTO_DE_FORNECEDORES")]
-    SupplierPayment,
+    #[serde(rename = "OTHERS-99999")]
+    Others,
 }
 
 #[derive(Debug, Serialize)]
@@ -944,7 +944,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                     legal_entity_identifier,
                     document_identifier_number,
                     name,
-                    purpose: SantanderTedPurpose::SupplierPayment,
+                    purpose: SantanderTedPurpose::Others,
                 },
             })
         }
