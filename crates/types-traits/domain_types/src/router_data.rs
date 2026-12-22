@@ -1187,7 +1187,7 @@ pub enum ConnectorSpecificConfig {
     Reddot {
         mid: Secret<String>,
         secret: Secret<String>,
-        acquirer_cybersource: String,
+        acquirer: Option<String>,
         base_url: Option<String>,
     },
     /// Ecommpay Gate API v2.
@@ -1691,7 +1691,7 @@ impl ConnectorSpecificConfig {
             Reddot {
                 mid,
                 secret,
-                acquirer_cybersource,
+                acquirer,
                 base_url
             },
             Ecommpay {
@@ -2270,7 +2270,7 @@ impl ConnectorSpecificConfig {
                 Reddot {
                     mid,
                     secret,
-                    acquirer_cybersource,
+                    acquirer,
                     base_url
                 },
                 Ecommpay {
@@ -3104,7 +3104,7 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
             AuthType::Reddot(reddot) => Ok(Self::Reddot {
                 mid: reddot.mid.ok_or_else(err)?,
                 secret: reddot.secret.ok_or_else(err)?,
-                acquirer_cybersource: reddot.acquirer_cybersource,
+                acquirer: reddot.acquirer,
                 base_url: reddot.base_url,
             }),
             AuthType::Ecommpay(ecommpay) => Ok(Self::Ecommpay {
@@ -4636,10 +4636,10 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                 ConnectorEnum::Reddot => Err(errors::IntegrationError::FailedToObtainAuthType {
                     context: crate::errors::IntegrationErrorContext {
                         additional_context: Some(
-                            "Legacy RedDot auth cannot specify acquirer_cybersource".to_string(),
+                            "Legacy RedDot auth cannot specify acquirer".to_string(),
                         ),
                         suggested_action: Some(
-                            "Use typed RedDot config with mid, secret, and acquirer_cybersource"
+                            "Use typed RedDot config with mid, secret, and acquirer"
                                 .to_string(),
                         ),
                         ..Default::default()

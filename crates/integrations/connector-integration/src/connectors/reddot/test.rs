@@ -78,7 +78,7 @@ fn config() -> ConnectorSpecificConfig {
     ConnectorSpecificConfig::Reddot {
         mid: Secret::new("test-mid".to_string()),
         secret: Secret::new("test-secret".to_string()),
-        acquirer_cybersource: "false".to_string(),
+        acquirer: Some("OTHERS".to_string()),
         base_url: None,
     }
 }
@@ -257,8 +257,8 @@ fn refund_omitting_its_optional_id_retains_the_sent_enquiry_key() {
 }
 
 use super::transformers::{
-    ReddotAuthType, ReddotAuthorizeRequest, ReddotAuthorizeResponse, ReddotPSyncRequest,
-    ReddotRefundRequest, ReddotRefundSyncResponse,
+    ReddotAcquirer, ReddotAuthType, ReddotAuthorizeRequest, ReddotAuthorizeResponse,
+    ReddotPSyncRequest, ReddotRefundRequest, ReddotRefundSyncResponse,
 };
 use super::{Reddot, ReddotAmountConvertor, ReddotRouterData};
 use common_enums::{CaptureMethod, Currency, RefundStatus};
@@ -641,26 +641,22 @@ fn payment_sync_success_and_pending_preserve_money_and_reference() {
 }
 
 #[test]
-fn cybersource_flag_is_strictly_validated() {
+fn acquirer_enum_is_optional_and_strictly_validated() {
     for (value, expected) in [
-        ("TRUE", Some(true)),
-        ("false", Some(false)),
-        ("true!", None),
-        ("", None),
+        (None, Some(None)),
+        (Some(""), Some(None)),
+        (Some("CYBERSOURCE"), Some(Some(ReddotAcquirer::Cybersource))),
+        (Some("others"), Some(Some(ReddotAcquirer::Others))),
+        (Some("CYBERSOURCE!"), None),
+        (Some("typo"), None),
     ] {
         let mut config = config();
-        if let ConnectorSpecificConfig::Reddot {
-            acquirer_cybersource,
-            ..
-        } = &mut config
-        {
-            *acquirer_cybersource = value.to_string();
+        if let ConnectorSpecificConfig::Reddot { acquirer, .. } = &mut config {
+            *acquirer = value.map(str::to_string);
         }
         match expected {
             Some(expected) => assert_eq!(
-                ReddotAuthType::try_from(&config)
-                    .unwrap()
-                    .acquirer_cybersource,
+                ReddotAuthType::try_from(&config).unwrap().acquirer,
                 expected
             ),
             None => assert!(ReddotAuthType::try_from(&config).is_err()),

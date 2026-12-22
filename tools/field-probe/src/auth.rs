@@ -929,7 +929,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
         ConnectorEnum::Reddot => ConnectorSpecificConfig::Reddot {
             mid: k(),
             secret: k(),
-            acquirer_cybersource: "false".to_string(),
+            acquirer: Some("OTHERS".to_string()),
             base_url: None,
         },
         // `project_id` must be numeric: the connector parses it into the integer
