@@ -2,7 +2,10 @@
 
 use common_utils::{
     events,
-    request::{ConnectorRequestData, KafkaRecord, Method, Request, RequestBuilder, TransportType},
+    request::{
+        ConnectorRequestData, KafkaRecord, Method, ProxyTransformation, Request, RequestBuilder,
+        TransportType,
+    },
     CustomResult,
 };
 use domain_types::{
@@ -69,6 +72,13 @@ pub trait ConnectorIntegrationV2<Flow, ResourceCommonData, Req, Resp>:
         _req: &RouterDataV2<Flow, ResourceCommonData, Req, Resp>,
     ) -> CustomResult<String, IntegrationError>;
 
+    /// Returns the url to record in logs. Defaults to the real url — this base
+    /// implementation deliberately masks nothing. Override it in connectors whose url
+    /// carries a secret (e.g. a token in the query string) that must not be logged.
+    fn sanitize_url_for_logs<'a>(&self, url: &'a str) -> std::borrow::Cow<'a, str> {
+        std::borrow::Cow::Borrowed(url)
+    }
+
     /// returns request body
     fn get_request_body(
         &self,
@@ -82,6 +92,16 @@ pub trait ConnectorIntegrationV2<Flow, ResourceCommonData, Req, Resp>:
         &self,
         _req: &RouterDataV2<Flow, ResourceCommonData, Req, Resp>,
     ) -> CustomResult<Option<reqwest::multipart::Form>, IntegrationError> {
+        Ok(None)
+    }
+
+    /// Steps the Hyperswitch vault proxy runs on the request body after substituting vault data,
+    /// such as encrypting a field or signing the body it sends. A connector returns them when its
+    /// request needs work on the real card data, which only the proxy holds. `None` by default.
+    fn get_vault_proxy_transformation(
+        &self,
+        _req: &RouterDataV2<Flow, ResourceCommonData, Req, Resp>,
+    ) -> CustomResult<Option<ProxyTransformation>, IntegrationError> {
         Ok(None)
     }
 
@@ -154,6 +174,7 @@ pub trait ConnectorIntegrationV2<Flow, ResourceCommonData, Req, Resp>:
                 .add_certificate(self.get_certificate(req)?)
                 .add_certificate_key(self.get_certificate_key(req)?)
                 .add_ca_certificate_pem(self.get_ca_certificate(req)?)
+                .set_transformation(self.get_vault_proxy_transformation(req)?)
                 .build(),
         ))
     }

@@ -129,8 +129,8 @@
         "error": "Selected payment method is not supported by tsysTransit"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Selected payment method is not supported by tsysTransit"
       },
       "EVoucher": {
         "status": "not_supported",
@@ -701,6 +701,32 @@
       "default": {
         "status": "not_supported",
         "error": "Off-session e-commerce payments is not supported by tsysTransit"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for tsysTransit"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for tsysTransit"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for tsysTransit"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for tsysTransit"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for tsysTransit"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for tsysTransit"
       }
     },
     "verify_redirect": {

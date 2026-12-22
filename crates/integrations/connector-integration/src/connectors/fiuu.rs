@@ -69,6 +69,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for Fiuu<T>
 {
+    fn validate_psync_reference_id(
+        &self,
+        data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), IntegrationError> {
+        connector_types::validate_psync_connector_transaction_id(data)
+    }
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentVoidV2 for Fiuu<T>
@@ -703,7 +710,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for Fiuu<T>
+    interfaces::webhooks::IncomingWebhook for Fiuu<T>
 {
     fn get_webhook_source_verification_signature(
         &self,
@@ -926,6 +933,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     connector_transaction_id: Some(p.tran_id),
                     // order_id is the merchant-assigned order reference echoed back by Fiuu.
                     merchant_transaction_id: Some(p.order_id),
+                    connector_preprocessing_id: None,
                 })
             }
             FiuuWebhooksResponse::FiuuWebhookRefundResponse(r) => {
@@ -1005,6 +1013,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let error_code = webhook_payment.error_code.clone();
         let error_message = webhook_payment.error_desc.clone();
         Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
             connector_returned_payment_method_details: None,
             resource_id: Some(
                 domain_types::connector_types::ResponseId::ConnectorTransactionId(
@@ -1035,8 +1045,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             })
                         })
                 }),
-            minor_amount_captured: None,
-            amount_captured: None,
+            captured_money: None,
             error_reason: error_message,
             network_txn_id: None,
             payment_method_update: None,
@@ -1134,12 +1143,66 @@ where
 
     let response: T = serde_json::from_value(Value::Object(json)).map_err(|e| {
         error!("Error in Deserializing Response Data: {:?}", e);
+        log_unparsable_plain_text_response::<T>(&response_str);
         error_stack::Report::from(
             crate::utils::response_deserialization_fail(http_status, "fiuu: response body did not match the expected format; confirm API version and connector documentation."),
         )
     })?;
 
     Ok(response)
+}
+
+fn log_unparsable_plain_text_response<T>(response_str: &str) {
+    const LOGGABLE_KEYS: [&str; 8] = [
+        "StatCode",
+        "StatName",
+        "TranID",
+        "Amount",
+        "Currency",
+        "Channel",
+        "ErrorCode",
+        "ErrorDesc",
+    ];
+    // Both apply only to lines without `=` (e.g. a bare error message or an HTML page).
+    // Cap on how much of such a line is logged.
+    const MAX_UNSTRUCTURED_LINE_LEN: usize = 200;
+    // Purely alphanumeric tokens at least this long are redacted: catches 32-char hex
+    // hashes like `skey`/`VrfKey` echoed in an error, while keeping a 10-digit `TranID`.
+    const MIN_REDACTED_TOKEN_LEN: usize = 16;
+
+    let redact_tokens = |line: &str| {
+        line.chars()
+            .take(MAX_UNSTRUCTURED_LINE_LEN)
+            .collect::<String>()
+            .split(' ')
+            .map(|token| {
+                if token.len() >= MIN_REDACTED_TOKEN_LEN
+                    && token.chars().all(|c| c.is_ascii_alphanumeric())
+                {
+                    "<redacted>"
+                } else {
+                    token
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    let lines: Vec<String> = response_str
+        .lines()
+        .map(|line| match line.split_once('=') {
+            Some((key, value)) if LOGGABLE_KEYS.contains(&key) => format!("{key:?}={value:?}"),
+            Some((key, _)) => format!("{key:?}=SECRET"),
+            None => format!("<no '='> {:?}", redact_tokens(line)),
+        })
+        .collect();
+    error!(
+        "Unparsable {} response: {} bytes, {} lines\n{:?}",
+        type_name::<T>(),
+        response_str.len(),
+        lines.len(),
+        lines
+    );
 }
 
 pub fn parse_and_log_keys_in_url_encoded_response<T>(data: &[u8]) {

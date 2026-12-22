@@ -469,7 +469,8 @@ The real `get_headers` does not hand-roll the base64 itself — it calls
 
 ### Pattern 4: Stub Implementation
 
-Only 15 connectors register the flow (roster below); every other connector in the payment, FRM and
+Only 15 connectors register the flow in the current snapshot (verify the roster with
+`rg -n 'ServerAuthenticationToken' crates/integrations/connector-integration/src/{connectors,frm_connectors,payout_connectors}`); every other connector in the payment, FRM and
 payout registries carries the empty marker impl so the service-trait bound is satisfied. The
 `ValidationTrait` default already returns `false`, so an override is only needed to turn the flow ON:
 
@@ -636,58 +637,7 @@ fn get_headers(
 
 ## Testing Patterns
 
-### Unit Test Example
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_auth_update_request_conversion() {
-        let auth_type = ConnectorSpecificConfig::Volt {
-            username: Secret::new("username".to_string()),
-            password: Secret::new("password".to_string()),
-            client_id: Secret::new("client_id".to_string()),
-            client_secret: Secret::new("client_secret".to_string()),
-            base_url: None,
-            secondary_base_url: None,
-        };
-
-        let request = VoltAuthUpdateRequest::try_from(&auth_type).unwrap();
-
-        assert_eq!(request.grant_type, "password");
-        assert_eq!(request.client_id.expose(), "client_id");
-        assert_eq!(request.username.expose(), "username");
-    }
-
-    #[test]
-    fn test_auth_update_response_conversion() {
-        let response = VoltAuthUpdateResponse {
-            access_token: Secret::new("test_token".to_string()),
-            token_type: "Bearer".to_string(),
-            expires_in: 3600,
-        };
-
-        // NOTE: there is no `From<VoltAuthUpdateResponse> for ServerAuthenticationTokenResponseData`
-        // in the tree (`rg "for ServerAuthenticationTokenResponseData" crates/` finds only the
-        // gRPC `ForeignTryFrom<&grpc_api_types::payments::AccessToken>` impl). `.into()` here does
-        // NOT compile. The real conversion is
-        // `impl<F, T> TryFrom<ResponseRouterData<VoltAuthUpdateResponse, Self>> for
-        //     RouterDataV2<F, MerchantAuthenticationFlowData, T, ServerAuthenticationTokenResponseData>`
-        // — build a `ResponseRouterData` and assert on `router_data.response`:
-        let converted = RouterDataV2::try_from(ResponseRouterData {
-            response,
-            router_data: make_test_router_data(),   // every field named; nothing derives Default
-            http_code: 200,
-        })
-        .expect("conversion should succeed");
-        let domain_response = converted.response.expect("expected Ok response");
-        assert_eq!(domain_response.token_type, Some("Bearer".to_string()));
-        assert_eq!(domain_response.expires_in, Some(3600));
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Guidelines
 
@@ -772,7 +722,7 @@ pub access_token: String,
 - [OAuth 2.0 Specification](https://tools.ietf.org/html/rfc6749)
 - [Pattern: Authorize Flow](./pattern_authorize.md)
 - [Pattern: PSync Flow](./pattern_psync.md)
-- [Grace-UCS Architecture](./ucs-architecture.md)
+- Grace-UCS Architecture
 
 ## Full Implementation Examples
 
@@ -851,10 +801,11 @@ rg -l "flow: ClientAuthenticationToken,"        crates/integrations/connector-in
 
 At HEAD:
 
-- **`ServerAuthenticationToken`: 15 registrations** — `airwallex`, `fiservcommercehub`, `getnet`,
+- **`ServerAuthenticationToken`: 15 registrations in the current snapshot** — `airwallex`, `fiservcommercehub`, `getnet`,
   `globalpay`, `iatapay`, `jpmorgan`, `kount`, `moneris`, `paypal`, `pinelabs_online`, `qwikcilver`,
   `tesouro`, `truelayer`, `trustpay`, `volt` (all under
-  `crates/integrations/connector-integration/src/connectors/`). Note `kount` is the FRM connector —
+  `crates/integrations/connector-integration/src/connectors/`, except `kount`, which now lives in
+  `src/frm_connectors/`). Note `kount` is an FRM connector —
   `ServerAuthentication` is a supertrait of `FrmServiceTrait` as well as `ConnectorServiceTrait` and
   `PayoutServiceTrait`.
 - **`ServerSessionAuthenticationToken`: 5 registrations** — `authorizedotnet`, `grabpay`, `nuvei`,

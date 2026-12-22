@@ -14,12 +14,15 @@ pub mod id_type;
 pub mod lineage;
 pub mod macros;
 pub mod metadata;
+pub mod money;
 pub mod new_types;
 pub mod pii;
 pub mod request;
 pub mod request_metrics;
 #[cfg(feature = "superposition")]
 pub mod superposition_config;
+#[cfg(feature = "deja")]
+pub mod synth_shape;
 pub mod types;
 // Re-export commonly used items
 pub use errors::{CustomResult, EventPublisherError, ParsingError, ValidationError};
@@ -39,8 +42,10 @@ pub use superposition_config::{
     get_optional_nonempty_string, get_string, SuperpositionConfig, SuperpositionConfigError,
 };
 pub use types::{
-    AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector, MinorUnit, MinorUnitForConnector,
-    StringMajorUnit, StringMajorUnitForConnector, StringMinorUnit, StringTwoDecimalUnit,
+    AmountConvertor, ConnectorMinorUnit, ConnectorMinorUnitForConnector, FloatMajorUnit,
+    FloatMajorUnitForConnector, MinorUnit, MinorUnitForConnector, Money, StringMajorUnit,
+    StringMajorUnitForConnector, StringMajorUnitWithTwoDecimals,
+    StringMajorUnitWithTwoDecimalsForConnector, StringMinorUnit, StringTwoDecimalUnit,
     StringTwoDecimalUnitForConnector,
 };
 pub mod connector_request_kafka;
@@ -66,6 +71,7 @@ fn generate_ref_id_with_default_length<const MAX_LENGTH: u8, const MIN_LENGTH: u
         component = "common_utils",
         operation = "generate_time_ordered_id",
         codec = SerdeCodec,
+        on_miss = format!("{prefix}_{}", synth_shape::uuid(&__deja_miss).replace('-', "")),
     )
 )]
 pub fn generate_time_ordered_id(prefix: &str) -> String {
@@ -105,7 +111,15 @@ pub mod date_time {
     #[cfg_attr(feature = "deja", track_caller)]
     #[cfg_attr(
         feature = "deja",
-        deja::time(component = "common_utils", operation = "date_time::now", codec = SerdeCodec,)
+        deja::time(
+            component = "common_utils",
+            operation = "date_time::now",
+            codec = SerdeCodec,
+            on_miss = {
+                let synthetic = crate::synth_shape::instant(&__deja_miss);
+                PrimitiveDateTime::new(synthetic.date(), synthetic.time())
+            },
+        )
     )]
     pub fn now() -> PrimitiveDateTime {
         let utc_date_time = OffsetDateTime::now_utc();
@@ -125,6 +139,7 @@ pub mod date_time {
             component = "common_utils",
             operation = "date_time::now_unix_timestamp",
             codec = SerdeCodec,
+            on_miss = deja::synth::monotonic(&__deja_miss, 0, 1),
         )
     )]
     pub fn now_unix_timestamp() -> i64 {
@@ -138,6 +153,14 @@ pub mod date_time {
     /// no second one to drift from it.
     pub fn now_unix_millis() -> i64 {
         i64::try_from(now().assume_utc().unix_timestamp_nanos() / 1_000_000).unwrap_or(i64::MAX)
+    }
+
+    /// Return the UNIX timestamp of the current date and time in UTC, in microseconds.
+    ///
+    /// Derived from [`now`] like [`now_unix_millis`]. Returned unsaturated so a caller that
+    /// needs a narrower integer decides how an out-of-range value fails.
+    pub fn now_unix_micros() -> i128 {
+        now().assume_utc().unix_timestamp_nanos() / 1_000
     }
 
     /// Calculate execution time for a async block in milliseconds

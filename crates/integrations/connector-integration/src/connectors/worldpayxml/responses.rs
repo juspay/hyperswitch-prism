@@ -57,6 +57,7 @@ pub struct WorldpayxmlToken {
     #[serde(rename = "authenticatedShopperID")]
     pub authenticated_shopper_id: Option<String>,
     pub token_details: WorldpayxmlTokenDetails,
+    pub payment_instrument: Option<WorldpayxmlTokenPaymentInstrument>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -69,6 +70,24 @@ pub struct WorldpayxmlTokenDetails {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WorldpayxmlTokenPaymentInstrument {
+    pub emvco_token_details: Option<WorldpayxmlEmvcoTokenDetails>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldpayxmlEmvcoTokenDetails {
+    pub derived: Option<WorldpayxmlEmvcoTokenDerived>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldpayxmlEmvcoTokenDerived {
+    pub card_sub_brand: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorldpayxmlPayment {
     pub payment_method: Option<String>,
     pub amount: Option<WorldpayxmlAmountResponse>,
@@ -77,6 +96,8 @@ pub struct WorldpayxmlPayment {
     pub authorisation_id: Option<WorldpayxmlAuthorisationId>,
     #[serde(rename = "ISO8583ReturnCode")]
     pub iso8583_return_code: Option<WorldpayxmlISO8583ReturnCode>,
+    #[serde(rename = "IssuerResponseCode")]
+    pub issuer_response_code: Option<WorldpayxmlISO8583ReturnCode>,
     // Additional fields from XML response (optional, not used in processing)
     #[serde(rename = "CVCResultCode")]
     pub cvc_result_code: Option<WorldpayxmlResultCode>,
@@ -95,16 +116,31 @@ pub struct WorldpayxmlPayment {
     pub card_holder_name: Option<String>,
     pub issuer_country_code: Option<String>,
     pub issuer_name: Option<String>,
+    pub card_bin: Option<WorldpayxmlCardBin>,
     pub payment_method_detail: Option<WorldpayxmlPaymentMethodDetail>,
     pub balance: Option<Vec<WorldpayxmlBalance>>,
     pub scheme_response: Option<WorldpayxmlSchemeResponse>,
     pub card_p_a_r: Option<String>,
 }
 
+/// Extended BIN metadata is optional and unknown attribute values must not reject payments.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct WorldpayxmlCardBin {
+    #[serde(rename = "@cardClass")]
+    pub card_class: Option<String>,
+    #[serde(rename = "@productType")]
+    pub product_type: Option<String>,
+    #[serde(rename = "@issuerCountryCode")]
+    pub issuer_country_code: Option<String>,
+    #[serde(rename = "@issuerName")]
+    pub issuer_name: Option<String>,
+}
+
 /// `lastEvent`/`PaymentStatus` values Worldpay reports for an order. Unmodelled values
 /// deserialize to [`WorldpayxmlLastEvent::Unknown`] rather than failing the response.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, strum::AsRefStr)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum WorldpayxmlLastEvent {
     Authorised,
     Refused,
@@ -128,8 +164,34 @@ pub enum WorldpayxmlLastEvent {
     PushApproved,
     PushRefused,
     SettledByMerchant,
+    ChargedBack,
+    ChargebackReversed,
     #[serde(other)]
     Unknown,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename = "paymentService")]
+pub struct WorldpayxmlWebhookBody {
+    #[serde(rename = "@version")]
+    pub version: String,
+    #[serde(rename = "@merchantCode")]
+    pub merchant_code: Secret<String>,
+    pub notify: WorldpayxmlNotify,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldpayxmlNotify {
+    pub order_status_event: WorldpayxmlOrderStatusEvent,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldpayxmlOrderStatusEvent {
+    #[serde(rename = "@orderCode")]
+    pub order_code: String,
+    pub payment: WorldpayxmlPayment,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -201,9 +263,9 @@ pub struct WorldpayxmlAuthorisationId {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct WorldpayxmlISO8583ReturnCode {
     #[serde(rename = "@code")]
-    pub code: String,
+    pub code: Option<String>,
     #[serde(rename = "@description")]
-    pub description: String,
+    pub description: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

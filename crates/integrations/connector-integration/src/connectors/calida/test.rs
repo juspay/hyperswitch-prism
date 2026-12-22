@@ -8,7 +8,7 @@ mod tests {
     pub mod authorize {
         use std::{borrow::Cow, marker::PhantomData};
 
-        use common_utils::{pii::Email, request::RequestContent, types::MinorUnit};
+        use common_utils::{pii::Email, request::RequestContent};
         use domain_types::{
             self,
             connector_flow::Authorize,
@@ -18,7 +18,8 @@ mod tests {
             payment_method_data::{DefaultPCIHolder, PaymentMethodData, WalletData},
             router_data::{ConnectorSpecificConfig, ErrorResponse},
             router_data_v2::RouterDataV2,
-            types::{ConnectorParams, Connectors},
+            types::{AuthorizationRequest, ConnectorParams, Connectors},
+            utils::ForeignTryFrom,
         };
         use hyperswitch_masking::Secret;
         use interfaces::{
@@ -27,6 +28,29 @@ mod tests {
         use serde_json::json;
 
         use crate::{connectors::Calida, types::ConnectorData};
+
+        fn authorization_data() -> PaymentsAuthorizeData<DefaultPCIHolder> {
+            PaymentsAuthorizeData::foreign_try_from((
+                AuthorizationRequest::from(
+                    grpc_api_types::payments::PaymentServiceAuthorizeRequest {
+                        amount: Some(grpc_api_types::payments::Money {
+                            minor_amount: 1000,
+                            currency: grpc_api_types::payments::Currency::Usd.into(),
+                        }),
+                        payment_method: Some(grpc_api_types::payments::PaymentMethod {
+                            payment_method: Some(
+                                grpc_api_types::payments::payment_method::PaymentMethod::BluecodeRedirect(
+                                    Default::default(),
+                                ),
+                            ),
+                        }),
+                        ..Default::default()
+                    },
+                ),
+                PaymentMethodData::Wallet(WalletData::BluecodeRedirect {}),
+            ))
+            .expect("valid authorization fixture")
+        }
 
         #[test]
         fn test_build_request_valid() {
@@ -72,9 +96,8 @@ mod tests {
                     ),
                     auth_type: common_enums::AuthenticationType::NoThreeDs,
                     connector_feature_data: None,
-                    amount_captured: None,
-                    minor_amount_captured: None,
-                    minor_amount_authorized: None,
+                    captured_money: None,
+                    authorized_money: None,
                     access_token: None,
                     session_token: None,
                     reference_id: None,
@@ -99,8 +122,8 @@ mod tests {
                     typed_connector_response: None,
                     raw_connector_request: None,
                     typed_connector_request: None,
-                    minor_amount_capturable: None,
-                    amount: None,
+                    capturable_money: None,
+                    money: None,
                     connector_response: None,
                     recurring_mandate_payment_data: None,
                     l2_l3_data: None,
@@ -115,6 +138,8 @@ mod tests {
                     shop_name: Some(Secret::new("test_shop".to_string())),
                 },
                 request: PaymentsAuthorizeData {
+                    purpose_of_payment: None,
+                    risk_assessment_data: None,
                     split_settlement: None,
                     customer_document_details: None,
                     customer_date_of_birth: None,
@@ -123,9 +148,9 @@ mod tests {
                     currency_conversion_data: None,
                     access_token: None,
                     payment_method_data: PaymentMethodData::Wallet(WalletData::BluecodeRedirect {}),
-                    amount: MinorUnit::new(1000),
+                    money: authorization_data().money,
                     order_tax_amount: None,
-                    surcharge_amount: None,
+                    surcharge_money: None,
                     email: Some(
                         Email::try_from("test@example.com".to_string())
                             .expect("Failed to parse email"),
@@ -141,6 +166,7 @@ mod tests {
                     mandate_id: None,
                     setup_future_usage: None,
                     off_session: None,
+                    is_stored_credential: None,
                     browser_info: None,
                     order_category: None,
                     session_token: None,
@@ -156,7 +182,6 @@ mod tests {
                     ),
                     request_incremental_authorization: Some(false),
                     metadata: None,
-                    minor_amount: MinorUnit::new(1000),
                     merchant_order_id: None,
                     shipping_cost: None,
                     merchant_account_id: None,
@@ -167,6 +192,7 @@ mod tests {
                     request_extended_authorization: None,
                     setup_mandate_details: None,
                     enable_overcapture: None,
+                    integrity_specifications: None,
                     connector_feature_data: None,
                     billing_descriptor: None,
                     enable_partial_authorization: None,
@@ -177,7 +203,12 @@ mod tests {
                     tokenization: None,
                     is_account_funding_transaction: None,
                     recipient_details: None,
+                    sender_details: None,
                     business_country: None,
+                    merchant_details: None,
+                    enable_avs_check: None,
+                    enable_account_name_verification: None,
+                    payment_expiry: None,
                     additional_connector_details: None,
                     customer: None,
                     mit_category: None,
@@ -269,9 +300,8 @@ mod tests {
                     ),
                     auth_type: common_enums::AuthenticationType::NoThreeDs,
                     connector_feature_data: None,
-                    amount_captured: None,
-                    minor_amount_captured: None,
-                    minor_amount_authorized: None,
+                    captured_money: None,
+                    authorized_money: None,
                     access_token: None,
                     session_token: None,
                     reference_id: None,
@@ -296,8 +326,8 @@ mod tests {
                     typed_connector_response: None,
                     raw_connector_request: None,
                     typed_connector_request: None,
-                    minor_amount_capturable: None,
-                    amount: None,
+                    capturable_money: None,
+                    money: None,
                     connector_response: None,
                     recurring_mandate_payment_data: None,
                     l2_l3_data: None,
@@ -312,6 +342,8 @@ mod tests {
                     shop_name: Some(Secret::new("test_shop".to_string())),
                 },
                 request: PaymentsAuthorizeData {
+                    purpose_of_payment: None,
+                    risk_assessment_data: None,
                     split_settlement: None,
                     customer_document_details: None,
                     customer_date_of_birth: None,
@@ -320,9 +352,9 @@ mod tests {
                     currency_conversion_data: None,
                     access_token: None,
                     payment_method_data: PaymentMethodData::Wallet(WalletData::BluecodeRedirect {}),
-                    amount: MinorUnit::new(1000),
+                    money: authorization_data().money,
                     order_tax_amount: None,
-                    surcharge_amount: None,
+                    surcharge_money: None,
                     email: Some(
                         Email::try_from("test@example.com".to_string())
                             .expect("Failed to parse email"),
@@ -338,6 +370,7 @@ mod tests {
                     mandate_id: None,
                     setup_future_usage: None,
                     off_session: None,
+                    is_stored_credential: None,
                     browser_info: None,
                     order_category: None,
                     session_token: None,
@@ -353,7 +386,6 @@ mod tests {
                     ),
                     request_incremental_authorization: Some(false),
                     metadata: None,
-                    minor_amount: MinorUnit::new(1000),
                     merchant_order_id: None,
                     shipping_cost: None,
                     merchant_account_id: None,
@@ -364,6 +396,7 @@ mod tests {
                     request_extended_authorization: None,
                     setup_mandate_details: None,
                     enable_overcapture: None,
+                    integrity_specifications: None,
                     connector_feature_data: None,
                     billing_descriptor: None,
                     enable_partial_authorization: None,
@@ -374,7 +407,12 @@ mod tests {
                     tokenization: None,
                     is_account_funding_transaction: None,
                     recipient_details: None,
+                    sender_details: None,
                     business_country: None,
+                    merchant_details: None,
+                    enable_avs_check: None,
+                    enable_account_name_verification: None,
+                    payment_expiry: None,
                     additional_connector_details: None,
                     customer: None,
                     mit_category: None,
@@ -452,9 +490,8 @@ mod tests {
                     ),
                     auth_type: common_enums::AuthenticationType::NoThreeDs,
                     connector_feature_data: None,
-                    amount_captured: None,
-                    minor_amount_captured: None,
-                    minor_amount_authorized: None,
+                    captured_money: None,
+                    authorized_money: None,
                     access_token: None,
                     session_token: None,
                     reference_id: None,
@@ -479,8 +516,8 @@ mod tests {
                     typed_connector_response: None,
                     raw_connector_request: None,
                     typed_connector_request: None,
-                    minor_amount_capturable: None,
-                    amount: None,
+                    capturable_money: None,
+                    money: None,
                     connector_response: None,
                     recurring_mandate_payment_data: None,
                     l2_l3_data: None,
@@ -495,6 +532,8 @@ mod tests {
                     shop_name: None,
                 },
                 request: PaymentsAuthorizeData {
+                    purpose_of_payment: None,
+                    risk_assessment_data: None,
                     split_settlement: None,
                     customer_document_details: None,
                     customer_date_of_birth: None,
@@ -503,9 +542,9 @@ mod tests {
                     connector_testing_data: None,
                     currency_conversion_data: None,
                     access_token: None,
-                    amount: MinorUnit::new(1000),
+                    money: authorization_data().money,
                     order_tax_amount: None,
-                    surcharge_amount: None,
+                    surcharge_money: None,
                     email: None,
                     customer_name: None,
                     currency: common_enums::Currency::USD,
@@ -517,6 +556,7 @@ mod tests {
                     mandate_id: None,
                     setup_future_usage: None,
                     off_session: None,
+                    is_stored_credential: None,
                     browser_info: None,
                     integrity_object: None,
                     order_category: None,
@@ -528,7 +568,6 @@ mod tests {
                     customer_id: None,
                     request_incremental_authorization: Some(false),
                     metadata: None,
-                    minor_amount: MinorUnit::new(0),
                     merchant_order_id: None,
                     shipping_cost: None,
                     merchant_account_id: None,
@@ -539,6 +578,7 @@ mod tests {
                     request_extended_authorization: None,
                     setup_mandate_details: None,
                     enable_overcapture: None,
+                    integrity_specifications: None,
                     connector_feature_data: None,
                     billing_descriptor: None,
                     enable_partial_authorization: None,
@@ -549,7 +589,12 @@ mod tests {
                     tokenization: None,
                     is_account_funding_transaction: None,
                     recipient_details: None,
+                    sender_details: None,
                     business_country: None,
+                    merchant_details: None,
+                    enable_avs_check: None,
+                    enable_account_name_verification: None,
+                    payment_expiry: None,
                     additional_connector_details: None,
                     customer: None,
                     mit_category: None,

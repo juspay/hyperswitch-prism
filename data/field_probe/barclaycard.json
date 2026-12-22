@@ -340,7 +340,7 @@
       },
       "DuitNow": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: Payment method `real_time_payment` is not supported for Barclaycard Authorize. Barclaycard Authorize: unsupported payment method `real_time_payment`"
       },
       "EVoucher": {
         "status": "not_implemented",
@@ -1231,6 +1231,32 @@
       "default": {
         "status": "not_implemented",
         "error": "This feature is not implemented: Only card payments are supported for mandate setup"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for barclaycard"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for barclaycard"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for barclaycard"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for barclaycard"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for barclaycard"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for barclaycard"
       }
     },
     "verify_redirect": {

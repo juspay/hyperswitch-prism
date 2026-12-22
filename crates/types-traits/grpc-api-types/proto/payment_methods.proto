@@ -29,6 +29,12 @@ enum CardNetwork {
   PROP = 16;
   PRIVATE_LABEL = 17;
   DINACARD = 18;
+  AIR_PLUS = 19;
+  AURORE = 20;
+  EFTPOS_AUSTRALIA = 21;
+  GE_CAPITAL = 22;
+  UATP = 23;
+  MYDEBIT = 24; // Malaysian domestic debit card network.
 }
 
 // Paysafecard - Prepaid payment method
@@ -49,6 +55,7 @@ message PaymentMethod {
     CardRedirect card_redirect = 4;                     // Card redirect flow
     CardDetailsWithNoCvc card_with_no_cvc = 5;          // Card payment where CVC is not required
     ProxyCardDetails card_proxy = 7;                         // Generic card proxy payment
+    WalletProxyDetails wallet_proxy = 196;                   // Apple Pay / Google Pay vaulted by the external vault (proxy-filled network token)
     TokenPaymentMethodType token = 8;                   // Payment tokens
     
     // ============================================================================
@@ -100,14 +107,19 @@ message PaymentMethod {
     SkrillRedirectWallet skrill_redirect = 174;          // Skrill
     PayseraRedirectWallet paysera_redirect = 175;        // Paysera
     PaymayaRedirectWallet paymaya_redirect = 186;      // Paymaya Redirect
+    GrabpayRedirectWallet grabpay_redirect = 187;          // GrabPay one-time-charge redirect wallet
+    NetellerRedirectWallet neteller_redirect = 188;      // Neteller
+    LinePayRedirectWallet line_pay_redirect = 197;           // LINE Pay
+    PayhereRedirectWallet payhere_redirect = 189;        // PayHere redirect wallet
+    BoostRedirectWallet boost_redirect = 194;            // Axiata Boost
+    AliPayPlusRedirectWallet ali_pay_plus_redirect = 195; // Alipay+ hosted checkout
+    PaypayRedirectWallet paypay_redirect = 198;          // PayPay
+    NaverpayRedirectWallet naverpay_redirect = 199;      // Naver Pay
+    TruemoneyRedirectWallet truemoney_wallet_redirect = 200; // TrueMoney Wallet
+    RabbitLinePayRedirectWallet rabbit_line_pay_redirect = 201;    // Rabbit LINE Pay
 
     // --- DIRECT WALLETS --- (server-to-server; wallet id rides on the payment_method itself)
     QwikcilverDirectWallet qwikcilver_wallet_direct = 185; // Qwikcilver / Pine Labs stored-value wallet
-
-    // --- GRABPAY WALLET ---
-    GrabpayRedirectWallet grabpay_redirect = 187;          // GrabPay one-time-charge redirect wallet
-    NetellerRedirectWallet neteller_redirect = 188;      // Neteller
-    PayhereRedirectWallet payhere_redirect = 189;        // PayHere redirect wallet
 
     // --- DEPRECATED REDIRECT WALLETS ---
     RevolutPayWallet revolut_pay = 181;                   // Revolut Pay
@@ -120,6 +132,14 @@ message PaymentMethod {
     CashappQrWallet cashapp_qr = 178;                     // Cash App
     WeChatPayQrWallet we_chat_pay_qr = 179;               // WeChat Pay QR
     SwishQrWallet swish_qr = 180;                         // Swish QR
+    SatispayQr satispay_qr = 191;                         // Satispay QR (scan-to-pay)
+    TruemoneyQrWallet truemoney_wallet_qr = 202;         // TrueMoney Wallet merchant-displayed QR
+    RabbitLinePayQrWallet rabbit_line_pay_qr = 203;     // Rabbit LINE Pay merchant-displayed QR
+    AliPayHKQrWallet ali_pay_hk_qr = 204;                 // AliPay HK QR
+
+    // --- DEEPLINK / INTENT WALLETS ---
+    // User redirects to wallet's app to complete payment
+    SatispayIntent satispay_intent = 190;                 // Satispay Intent (app-to-app)
 
     // UPI METHODS (30-39) - Direct variants
     UpiCollect upi_collect = 30;                        // UPI Collect
@@ -144,6 +164,8 @@ message PaymentMethod {
     Przelewy24 przelewy24 = 54;
     Pse pse = 55;
     BancontactCard bancontact_card = 56;
+    BancontactIntent bancontact_intent = 192;             // Bancontact app-to-app flow
+    BancontactQr bancontact_qr = 193;                     // Bancontact scan-to-pay flow
     Blik blik = 57;
     OpenBanking open_banking = 58;
     Interac interac = 59;                                     // Interac - Canadian bank redirect payment method
@@ -199,6 +221,7 @@ message PaymentMethod {
     CardDetailsForNetworkTransactionId card_details_for_network_transaction_id = 120; // Card details with network transaction ID
     NetworkTokenData network_token = 121; // Network token data
     DecryptedWalletTokenDetailsForNetworkTransactionId decrypted_wallet_token_details_for_network_transaction_id = 122; // Network Transaction ID and Decrypted Wallet Token Details
+    ProxyCardDetailsForNetworkTransactionId proxy_card_details_for_network_transaction_id = 123; // Vault-aliased card details with network transaction ID (MIT against a card held in an external vault)
     
     // GIFT CARDS (130-139)
     Givex givex = 137;                                         // Givex gift card
@@ -227,6 +250,7 @@ message PaymentMethod {
 
 message GrabpayRedirectWallet {}
 message PayhereRedirectWallet {}
+message LinePayRedirectWallet {}
 
 // ============================================================================
 // PAYMENT METHOD CATEGORIES
@@ -261,6 +285,7 @@ message TokenPaymentMethodType {
     TOKEN_PAYMENT_METHOD_UNSPECIFIED = 0;
     APPLE_PAY = 1;
     GOOGLE_PAY = 2;
+    KLARNA = 3;
   }
   optional TokenPaymentMethod token_payment_method_type = 2;
 }
@@ -322,6 +347,47 @@ message ProxyCardDetails {
   optional string card_issuing_country_alpha2 = 9;
   optional string bank_code = 10;
   optional string nick_name = 11;
+}
+
+// Apple Pay / Google Pay held in an external vault. The token fields are vault tokens (the
+// Hyperswitch vault retrieval token, or per-field aliases for a proxy vault such as VGS) that the
+// vault fills into the connector request.
+message WalletProxyDetails {
+  oneof wallet {
+    WalletProxyApplePayDetails apple_pay = 1;
+    WalletProxyGooglePayDetails google_pay = 2;
+  }
+}
+
+// Apple Pay held in an external vault; mirrors the decrypted Apple Pay payment data.
+message WalletProxyApplePayDetails {
+  SecretString application_primary_account_number = 1;      // Required. Vault token for the DPAN
+  SecretString application_expiration_month = 2;            // Required. Vault token for the expiry month (MM)
+  SecretString application_expiration_year = 3;             // Required. Vault token for the expiry year (YYYY)
+  SecretString online_payment_cryptogram = 4;               // Required. Vault token for the one-time cryptogram
+  optional SecretString eci_indicator = 5;                  // Vault token for the ECI; absent when the wallet has none
+  optional SecretString device_manufacturer_identifier = 6; // Vault token for the device manufacturer identifier; absent when not sent
+  optional string transaction_identifier = 7;               // Apple Pay transaction identifier (plain, not a vault token)
+  // Plain display values, not vault tokens. Hyperswitch sets them from the token's unencrypted
+  // `paymentMethod` (network, and the last 4 characters of displayName) so a connector that needs the
+  // card brand or last digits can send them; no connector reads them yet.
+  optional CardNetwork card_network = 8;
+  optional string last4 = 9;
+}
+
+// Google Pay held in an external vault; mirrors the decrypted Google Pay payment data.
+message WalletProxyGooglePayDetails {
+  SecretString application_primary_account_number = 1;  // Required. Vault token for the DPAN
+  SecretString card_exp_month = 2;                       // Required. Vault token for the expiry month (MM)
+  SecretString card_exp_year = 3;                        // Required. Vault token for the expiry year (YYYY)
+  SecretString cryptogram = 4;                           // Required. Vault token for the one-time cryptogram
+  optional SecretString eci_indicator = 5;               // Vault token for the ECI; absent when the wallet has none
+  optional SecretString auth_method = 6;                 // Vault token for the auth method (PAN_ONLY or CRYPTOGRAM_3DS); absent when not sent
+  // Plain display values, not vault tokens. Hyperswitch sets them from the token's unencrypted `info`
+  // (card_network and card_details) so a connector that needs the card brand or last digits can send
+  // them; no connector reads them yet.
+  optional CardNetwork card_network = 7;
+  optional string last4 = 8;
 }
 
 message CardNumberType {
@@ -513,6 +579,11 @@ message AliPayHKRedirectWallet {
   // Fields will be added as needed for Alipay HK integration
 }
 
+// Alipay Hong Kong QR - merchant-displayed QR code payment
+message AliPayHKQrWallet {
+  // Fields will be added as needed for Alipay HK QR integration
+}
+
 // WeChat Pay - Chinese digital wallet service by Tencent
 message WeChatPayWallet {
   // Fields will be added as needed for WeChat Pay integration
@@ -644,6 +715,14 @@ message Satispay {
   // Fields will be added as needed for Satispay integration
 }
 
+// Satispay Intent - native app-to-app handoff flow
+message SatispayIntent {
+}
+
+// Satispay QR - scan-to-pay flow
+message SatispayQr {
+}
+
 // Wero - European digital wallet payment solution
 message Wero {
   // Fields will be added as needed for Wero integration
@@ -711,6 +790,12 @@ message MomoRedirectWallet {
   // Fields will be added as needed for MoMo redirect integration
 }
 
+// Axiata Boost hosted wallet authorization.
+message BoostRedirectWallet {}
+
+// Alipay+ is distinct from Alipay Online (Web).
+message AliPayPlusRedirectWallet {}
+
 // Touch n Go Redirect - Malaysian e-wallet Touch 'n Go redirect payment
 message TouchNGoRedirectWallet {
   // Fields will be added as needed for Touch 'n Go redirect integration
@@ -745,6 +830,32 @@ message SkrillRedirectWallet {
 message NetellerRedirectWallet {
   // Consumer email is sourced from billing details.
 }
+
+// PayPay Redirect - Japanese QR/redirect wallet
+message PaypayRedirectWallet {
+  // Fields will be added as needed for PayPay integration
+}
+
+// Naver Pay Redirect - South Korean wallet
+message NaverpayRedirectWallet {
+  // Fields will be added as needed for Naver Pay integration
+}
+
+// TrueMoney Wallet Redirect - Thai wallet
+message TruemoneyRedirectWallet {
+  // Fields will be added as needed for TrueMoney Wallet integration
+}
+
+// Rabbit LINE Pay Redirect - Thai wallet
+message RabbitLinePayRedirectWallet {
+  // Fields will be added as needed for Rabbit LINE Pay integration
+}
+
+// TrueMoney Wallet QR - merchant displays the gateway QR payload.
+message TruemoneyQrWallet {}
+
+// Rabbit LINE Pay QR - merchant displays the gateway QR payload.
+message RabbitLinePayQrWallet {}
 
 // Paysera Redirect - European digital wallet and payment service
 message PayseraRedirectWallet {
@@ -1124,6 +1235,13 @@ message BancontactCard {
   // The card holder's name
   SecretString card_holder_name = 4;
 }
+
+// Bancontact native app handoff. The merchant app return URI is supplied in
+// the authorize request's router_return_url.
+message BancontactIntent {}
+
+// Bancontact QR flow; the payment charge response supplies the code payload.
+message BancontactQr {}
 
 // ============================================================================
 // BUY NOW, PAY LATER PAYMENT METHODS - TODO: Not yet supported
@@ -2096,11 +2214,60 @@ enum BankNames {
   VestjyskBank = 684;
   VossSparebank = 685;
   YorkshireBuildingSociety = 686;
+  SpareBank1Gudbrandsdal = 687;
+  SpareBank1HallingdalValdres = 688;
+  SpareBank1LomOgSkjak = 689;
+  SpareBank1Modum = 690;
+  SpareBank1Nordmore = 691;
+  SpareBank1RingerikeHadeland = 692;
+  SpareBank1Smn = 693;
+  SpareBank1SrBank = 694;
+  SpareBank1SoreSunnmore = 695;
+  SpareBank1SorostNorgeBv = 696;
+  SpareBank1SorostNorgeTelemark = 697;
+  SpareBank1OstfoldAkershus = 698;
+  SpareBank1Ostlandet = 699;
+  CitiHandlowy = 700;
+  DeutscheBankPolska = 701;
+  IngBankSlaski = 702;
+  IngDiba = 703;
+  NordeaDirect = 704;
+  SantanderUk = 705;
+  SwedbankSparbankerna = 706;
+  BankOfIrelandUkBusiness = 707;
+  AlliedIrishBankNi = 708;
+  AlliedIrishBankNiCorporate = 709;
+  FireBusiness = 710;
+  FirePersonal = 711;
 }
 
 // ============================================================================
 // NETWORK TRANSACTION PAYMENT METHODS
 // ============================================================================
+
+// The vault-aliased counterpart of `CardDetailsForNetworkTransactionId`.
+//
+// `card_number` is an external vault's alias for the card, not a PAN, so it is a plain
+// SecretString rather than a validated CardNumberType and is substituted at the proxy by the
+// injector. Like the PAN variant it carries no CVC: a merchant initiated transaction has no
+// cardholder present and authorizes on the network transaction ID instead.
+message ProxyCardDetailsForNetworkTransactionId {
+    // Card Identification
+    SecretString card_number = 1;     // Required. External vault alias for the card, not a PAN; the injector substitutes the real number at the vault proxy
+    SecretString card_exp_month = 2;  // Required. Sent in plaintext, not aliased: connectors derive expiry formats from it before the injector runs
+    SecretString card_exp_year = 3;   // Required. Sent in plaintext, not aliased: connectors derive expiry formats from it before the injector runs
+
+    // Card Metadata
+    optional string card_issuer = 4;
+    optional CardNetwork card_network = 5;  // Cannot be derived from an alias (no BIN); populate it when the connector needs the network
+    optional string card_type = 6;
+    optional string card_issuing_country_alpha2 = 7;
+    optional string bank_code = 8;
+    optional SecretString nick_name = 9;
+
+    // Cardholder Information
+    optional SecretString card_holder_name = 10;
+}
 
 // Card details with network transaction ID for recurring payments
 message CardDetailsForNetworkTransactionId {
@@ -2125,6 +2292,7 @@ message DecryptedWalletTokenDetailsForNetworkTransactionId {
     optional string eci = 5;
     optional TokenSource token_source = 6;
     optional CardNetwork card_network = 7;
+    optional SecretString device_manufacturer_identifier = 8;
 }
 
 /// Source of the token
@@ -2147,6 +2315,7 @@ message NetworkTokenData {
     optional string bank_code = 9;
     optional SecretString nick_name = 11;
     optional string eci = 12;
+    optional SecretString card_holder_name = 13; // Name of the cardholder the token belongs to
 }
 
 // Country Alpha-2 code enumeration.

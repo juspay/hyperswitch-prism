@@ -129,8 +129,8 @@
         "error": "Invalid data format: paco_kid. paco_kid must be exactly 32 hexadecimal characters."
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "error",
+        "error": "Invalid data format: paco_kid. paco_kid must be exactly 32 hexadecimal characters."
       },
       "EVoucher": {
         "status": "error",
@@ -626,6 +626,32 @@
       "default": {
         "status": "not_implemented",
         "error": "This feature is not implemented: setup_mandate flow for twoc_twop_paco"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by twoc_twop_paco connector"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by twoc_twop_paco connector"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by twoc_twop_paco connector"
+      },
+      "Card": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by twoc_twop_paco connector"
+      },
+      "GooglePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by twoc_twop_paco connector"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by twoc_twop_paco connector"
       }
     },
     "verify_redirect": {

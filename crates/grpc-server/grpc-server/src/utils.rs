@@ -33,6 +33,8 @@ use ucs_env::{
 
 use crate::request::RequestData;
 
+use common_utils::request_metrics::InternalCompositeCall;
+
 /// Record the header's fields in request's trace
 pub fn record_fields_from_header<B: hyper::body::Body>(request: &Request<B>) -> tracing::Span {
     let url_path = request.uri().path();
@@ -46,6 +48,7 @@ pub fn record_fields_from_header<B: hyper::body::Body>(request: &Request<B>) -> 
         action = %request.method(),
         tenant_id = tracing::field::Empty,
         request_id = tracing::field::Empty,
+        reference_id = tracing::field::Empty,
         execution_mode = tracing::field::Empty,
     );
     request
@@ -59,6 +62,13 @@ pub fn record_fields_from_header<B: hyper::body::Body>(request: &Request<B>) -> 
         .get(consts::X_REQUEST_ID)
         .and_then(|value| value.to_str().ok())
         .map(|request_id| span.record("request_id", request_id));
+
+    // The caller's reconciliation id, on the request span so every log line carries it.
+    request
+        .headers()
+        .get(consts::X_REFERENCE_ID)
+        .and_then(|value| value.to_str().ok())
+        .map(|reference_id| span.record("reference_id", reference_id));
 
     // On the request span so every log line of the request carries primary/shadow.
     let shadow = request
@@ -99,6 +109,15 @@ pub fn validate_environment(environment: &str) -> Result<Env, String> {
 /// This is the **single entry point** for connector URL resolution. All flows must call this
 /// instead of `connectors_with_connector_config_overrides` directly so that both override
 /// sources are always applied consistently.
+///
+/// # Design notes
+///
+/// - **Behaviour:** caller-supplied URL fields in `connector_config` (`base_url`,
+///   `dispute_base_url`, `endpoint_prefix`, …) take precedence over the configured URLs.
+/// - **Intentional:** needed for per-merchant and per-region endpoints and for test or
+///   mock hosts.
+/// - **Invariant:** the caller already provides the connector credentials and payment data
+///   in the same request, so the override exposes nothing the caller does not already hold.
 pub async fn apply_url_overrides(
     config: &configs::Config,
     connector: &connector_types::ConnectorVariant,
@@ -279,6 +298,7 @@ pub fn merge_configs(override_val: &Value, base_val: &Value) -> Value {
 pub fn log_before_initialization<T>(
     request_data: &RequestData<T>,
     service_name: &str,
+    is_internal: bool,
 ) -> CustomResult<(), IntegrationError>
 where
     T: serde::Serialize,
@@ -309,7 +329,11 @@ where
     current_span.record("merchant_id", merchant_id);
     current_span.record("tenant_id", tenant_id);
     current_span.record("request_id", request_id);
-    tracing::info!("Golden Log Line (incoming - request)");
+    if is_internal {
+        tracing::debug!("Internal service call - request");
+    } else {
+        tracing::info!("Golden Log Line (incoming - request)");
+    }
     Ok(())
 }
 
@@ -317,6 +341,7 @@ pub fn log_after_initialization<T>(
     result: &Result<tonic::Response<T>, tonic::Status>,
     log_fields_enabled: bool,
     log_fields: &CompiledLogFields,
+    is_internal: bool,
 ) where
     T: serde::Serialize + std::fmt::Debug,
 {
@@ -364,15 +389,14 @@ pub fn log_after_initialization<T>(
             current_span.record("error_message", status.message());
             // Backward-compatible: keep main's gRPC code-name string on `status_code`.
             current_span.record("status_code", status.code().to_string());
-            // Additive numeric `res_code`: connector-aware HTTP status (e.g. 422) — matches the
-            // HTTP response the caller receives, not the coarse gRPC code.
-            let http_status = crate::http::error::http_status_for_status(status).as_u16();
+            // Use the same tonic-to-HTTP mapping as the HTTP response adapter.
+            let http_status = crate::http::error::http_status_for_tonic_status(status).as_u16();
             record_json_fields_on_span(vec![("res_code", Value::from(i64::from(http_status)))]);
         }
     }
     // Apply unified log fields (transformations + static values) before emitting the golden log line
     #[cfg(feature = "log-transformations")]
-    if log_fields_enabled {
+    if log_fields_enabled && !is_internal {
         apply_log_fields(log_fields, None);
     }
     #[cfg(not(feature = "log-transformations"))]
@@ -380,7 +404,11 @@ pub fn log_after_initialization<T>(
         let _ = log_fields;
         let _ = log_fields_enabled;
     }
-    tracing::info!("Golden Log Line (incoming - response)");
+    if is_internal {
+        tracing::debug!("Internal service call - response");
+    } else {
+        tracing::info!("Golden Log Line (incoming - response)");
+    }
 }
 
 /// Record the additive numeric `latency_ms` on the current span. Shared by the streaming and
@@ -417,7 +445,14 @@ where
     >,
     R: serde::Serialize + std::fmt::Debug + hyperswitch_masking::ErasedMaskSerialize,
 {
+    let is_internal = request
+        .extensions()
+        .get::<InternalCompositeCall>()
+        .is_some();
     let current_span = tracing::Span::current();
+    if is_internal {
+        current_span.record("message_", "Internal service call");
+    }
     let start_time = tokio::time::Instant::now();
     let masked_request_data =
         MaskedSerdeValue::from_masked_optional(request.get_ref(), "grpc_request");
@@ -426,7 +461,7 @@ where
 
     let handler_result = async {
         let request_data = parser(request, config.clone())?;
-        log_before_initialization(&request_data, service_name).to_grpc_error()?;
+        log_before_initialization(&request_data, service_name, is_internal).to_grpc_error()?;
         event_headers = request_data.masked_metadata.get_all_masked();
         event_metadata_payload = Some(request_data.extracted_metadata.clone());
 
@@ -445,6 +480,7 @@ where
         &grpc_response,
         config.log_fields.enabled,
         &config.log_fields.incoming,
+        is_internal,
     );
 
     #[cfg(feature = "otel")]
@@ -487,7 +523,14 @@ where
     Fut: std::future::Future<Output = Result<tonic::Response<R>, Report<GrpcError>>> + Send,
     R: serde::Serialize + std::fmt::Debug + hyperswitch_masking::ErasedMaskSerialize,
 {
+    let is_internal = request
+        .extensions()
+        .get::<InternalCompositeCall>()
+        .is_some();
     let current_span = tracing::Span::current();
+    if is_internal {
+        current_span.record("message_", "Internal service call");
+    }
     let start_time = tokio::time::Instant::now();
     let masked_request_data =
         MaskedSerdeValue::from_masked_optional(request.get_ref(), "grpc_request");
@@ -496,7 +539,7 @@ where
 
     let handler_result = async {
         let request_data = RequestData::from_grpc_request(request, config.clone())?;
-        log_before_initialization(&request_data, service_name).to_grpc_error()?;
+        log_before_initialization(&request_data, service_name, is_internal).to_grpc_error()?;
         event_headers = request_data.masked_metadata.get_all_masked();
         event_metadata_payload = Some(request_data.extracted_metadata.clone());
 
@@ -515,6 +558,7 @@ where
         &grpc_response,
         config.log_fields.enabled,
         &config.log_fields.incoming,
+        is_internal,
     );
 
     #[cfg(feature = "otel")]
@@ -729,8 +773,9 @@ macro_rules! implement_connector_operation {
         // the call site wouldn't resolve to `run_holder_flow`'s own generic
         // parameter). Any further entries are secondary families, tried before it
         // at `DefaultPCIHolder` — write those exactly as they're used (e.g.
-        // `FrmConnectorData`).
-        connector_data_types: [$connector_data:ident $(, $extra_connector_data_type:ty)* $(,)?],
+        // `FrmConnectorData`). Additional generic families use `+` and are
+        // instantiated with the same holder on both direct and injector paths.
+        connector_data_types: [$connector_data:ident $(+ $additional_connector_data:ident)* $(, $extra_connector_data_type:ty)* $(,)?],
         all_keys_required: $all_keys_required:expr,
         has_payment_method_data: option
     ) => {
@@ -830,7 +875,8 @@ macro_rules! implement_connector_operation {
                 tenant_id: &metadata_payload.tenant_id,
                 merchant_id: metadata_payload.merchant_id.as_str(),
                 org_id: metadata_payload.org_id.as_str(),
-                return_raw_and_typed_connector_data: config.common.return_raw_and_typed_connector_data,
+                return_raw_connector_data: config.common.return_raw_connector_data,
+                return_typed_connector_data: config.common.return_typed_connector_data,
                 masking_keys: &config.masking_keys,
                 connector_latency: metadata_payload.connector_latency.clone(),
                 log_fields_enabled: config.log_fields.enabled,
@@ -946,7 +992,7 @@ macro_rules! implement_connector_operation {
 
                     let connector_integration = resolve_or_unsupported($crate::resolve_connector_integration!(
                         &metadata_payload.connector,
-                        [$connector_data<domain_types::payment_method_data::VaultTokenHolder>]
+                        [$($additional_connector_data<domain_types::payment_method_data::VaultTokenHolder>,)* $connector_data<domain_types::payment_method_data::VaultTokenHolder>]
                     ))?;
 
                     run_holder_flow::<domain_types::payment_method_data::VaultTokenHolder>(
@@ -975,7 +1021,7 @@ macro_rules! implement_connector_operation {
 
                     let connector_integration = resolve_or_unsupported($crate::resolve_connector_integration!(
                         &metadata_payload.connector,
-                        [$($extra_connector_data_type,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
+                        [$($extra_connector_data_type,)* $($additional_connector_data<domain_types::payment_method_data::DefaultPCIHolder>,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
                     ))?;
 
                     run_holder_flow::<domain_types::payment_method_data::DefaultPCIHolder>(
@@ -1005,7 +1051,7 @@ macro_rules! implement_connector_operation {
 
                     let connector_integration = resolve_or_unsupported($crate::resolve_connector_integration!(
                         &metadata_payload.connector,
-                        [$($extra_connector_data_type,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
+                        [$($extra_connector_data_type,)* $($additional_connector_data<domain_types::payment_method_data::DefaultPCIHolder>,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
                     ))?;
 
                     run_holder_flow::<domain_types::payment_method_data::DefaultPCIHolder>(
@@ -1037,7 +1083,7 @@ macro_rules! implement_connector_operation {
 
                     let connector_integration = resolve_or_unsupported($crate::resolve_connector_integration!(
                         &metadata_payload.connector,
-                        [$($extra_connector_data_type,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
+                        [$($extra_connector_data_type,)* $($additional_connector_data<domain_types::payment_method_data::DefaultPCIHolder>,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
                     ))?;
 
                     run_holder_flow::<domain_types::payment_method_data::DefaultPCIHolder>(
@@ -1054,6 +1100,42 @@ macro_rules! implement_connector_operation {
                     )
                     .await?
                 }
+                // ── Vault-aliased card + NTI → not an MIT-capable flow ──────────────
+                // This pairing only means anything on the repeat-payment (MIT) flow, which
+                // dispatches it explicitly with injector token data. The flows built from this
+                // macro have no MIT semantics, so reject it rather than silently dropping the
+                // network transaction id.
+                Some(domain_types::types::PaymentMethodDataAction::CardProxyForNti(_)) => {
+                    Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                        domain_types::errors::IntegrationError::NotImplemented(
+                            concat!(
+                                $log_prefix,
+                                " does not support a vault-aliased card with a network transaction id"
+                            )
+                            .to_string(),
+                            Default::default(),
+                        ),
+                    )))?
+                }
+                // ── Vaulted wallet proxy → authorize only ────────────────────────────
+                Some(domain_types::types::PaymentMethodDataAction::WalletProxy(_)) => {
+                    Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                        domain_types::errors::IntegrationError::NotImplemented(
+                            concat!(
+                                $log_prefix,
+                                ": vaulted wallet proxy is only supported on the authorize flow"
+                            )
+                            .to_string(),
+                            domain_types::errors::IntegrationErrorContext {
+                                suggested_action: Some(
+                                    "Send wallet_proxy on the authorize flow only".to_string(),
+                                ),
+                                ..Default::default()
+                            },
+                        ),
+                    )))?
+                }
+
                 // ── No payment method data → try secondary families (e.g. FRM) first,
                 // then the primary family at DefaultPCIHolder, in one resolution. Only
                 // a request with no payment method at all lands here, so a
@@ -1066,7 +1148,7 @@ macro_rules! implement_connector_operation {
 
                     let connector_integration = resolve_or_unsupported($crate::resolve_connector_integration!(
                         &metadata_payload.connector,
-                        [$($extra_connector_data_type,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
+                        [$($extra_connector_data_type,)* $($additional_connector_data<domain_types::payment_method_data::DefaultPCIHolder>,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
                     ))?;
 
                     run_holder_flow::<domain_types::payment_method_data::DefaultPCIHolder>(
@@ -1090,6 +1172,245 @@ macro_rules! implement_connector_operation {
         result
     }
 };
+
+    (
+        fn_name: $fn_name:ident,
+        log_prefix: $log_prefix:literal,
+        request_type: $request_type:ty,
+        response_type: $response_type:ty,
+        flow_marker: $flow_marker:ty,
+        resource_common_data_type: $resource_common_data_type:ty,
+        request_data_type: $request_data_type:ident,
+        response_data_type: $response_data_type:ty,
+        request_data_constructor: $request_data_constructor:path,
+        common_flow_data_constructor: $common_flow_data_constructor:path,
+        generate_response_fn: $generate_response_fn:path,
+        connector_data_types: [$connector_data:ident],
+        all_keys_required: $all_keys_required:expr,
+        // Payouts select the holder from payout_method_data; payments use payment_method.
+        has_payout_method_data: $payout_method_data:ident
+    ) => {
+        async fn $fn_name(
+            &self,
+            request: $crate::request::RequestData<$request_type>,
+        ) -> Result<tonic::Response<$response_type>, error_stack::Report<ucs_env::error::GrpcError>>
+        {
+            use ucs_env::error::ResultExtGrpcError;
+            Box::pin(async {
+                tracing::info!(concat!($log_prefix, "_FLOW: initiated"));
+                let config = request
+                    .extensions
+                    .get::<std::sync::Arc<ucs_env::configs::Config>>()
+                    .cloned()
+                    .ok_or_else(|| {
+                        error_stack::Report::new(ucs_env::error::GrpcError::from(
+                            ucs_env::error::InternalError::ConfigNotFound,
+                        ))
+                    })?;
+                let service_name = request
+                    .extensions
+                    .get::<String>()
+                    .cloned()
+                    .unwrap_or_else(|| "unknown_service".to_owned());
+                let $crate::request::RequestData {
+                    payload,
+                    extracted_metadata: metadata,
+                    masked_metadata,
+                    extensions: _,
+                } = request;
+                let flow_name =
+                    $crate::utils::flow_marker_to_flow_name::<$flow_marker>();
+                let method_action = $crate::server::payouts::proxy::get_payout_method_data_action(
+                    &payload,
+                    &masked_metadata,
+                    &metadata,
+                    flow_name,
+                )
+                .to_grpc_error()?;
+                let connectors = $crate::utils::apply_url_overrides(
+                    &config,
+                    &metadata.connector,
+                    &metadata.connector_config,
+                    metadata.environment.as_deref(),
+                )
+                .await
+                .to_grpc_error()?;
+                let common_data = $common_flow_data_constructor((
+                    payload.clone(),
+                    connectors,
+                    &masked_metadata,
+                ))
+                .to_grpc_error()?;
+                let test_context = config
+                    .test
+                    .create_test_context(&metadata.request_id)
+                    .map_err(|error| {
+                        error_stack::Report::new(ucs_env::error::GrpcError::from(
+                            ucs_env::error::InternalError::TestContextCreationFailed {
+                                reason: error.to_string(),
+                            },
+                        ))
+                    })?;
+                let api_tag = config.api_tags.get_tag(flow_name, None);
+                let event_params = external_services::service::EventProcessingParams {
+                    connector_name: &metadata.connector.get_connector_name(),
+                    service_name: &service_name,
+                    service_type: $crate::utils::service_type_str(&config.server.type_),
+                    flow_name,
+                    event_config: &config.events,
+                    runtime_metadata: &config.runtime_metadata,
+                    request_id: &metadata.request_id,
+                    lineage_ids: &metadata.lineage_ids,
+                    reference_id: &metadata.reference_id,
+                    resource_id: &metadata.resource_id,
+                    shadow_mode: metadata.shadow_mode,
+                    proxy_name: metadata.proxy_name.as_deref(),
+                    tenant_id: &metadata.tenant_id,
+                    merchant_id: metadata.merchant_id.as_str(),
+                    org_id: metadata.org_id.as_str(),
+                    return_raw_connector_data: config.common.return_raw_connector_data,
+                    return_typed_connector_data: config.common.return_typed_connector_data,
+                    masking_keys: &config.masking_keys,
+                    connector_latency: metadata.connector_latency.clone(),
+                    log_fields_enabled: config.log_fields.enabled,
+                    log_fields: &config.log_fields.outgoing,
+                };
+
+                #[allow(clippy::too_many_arguments)]
+                async fn run_holder_flow<
+                    T: domain_types::payment_method_data::PaymentMethodDataTypes
+                        + std::fmt::Debug
+                        + Default
+                        + Send
+                        + Sync
+                        + 'static
+                        + serde::Serialize,
+                >(
+                    payload: $request_type,
+                    common_data: $resource_common_data_type,
+                    metadata: &ucs_interface_common::metadata::MetadataPayload,
+                    token_data: Option<injector::TokenData>,
+                    proxy: &domain_types::types::ProxyConfig,
+                    event_params: external_services::service::EventProcessingParams<'_>,
+                    test_context: Option<external_services::service::TestContext>,
+                    api_tag: Option<String>,
+                ) -> Result<$response_type, error_stack::Report<ucs_env::error::GrpcError>>
+                where
+                    $crate::implement_connector_operation!(
+                        @payout_request_type $payout_method_data, $request_data_type, T
+                    ):
+                        domain_types::utils::ForeignTryFrom<
+                            $request_type,
+                            Error = domain_types::errors::IntegrationError,
+                        >,
+                {
+                    let integration: interfaces::connector_integration_v2::BoxedConnectorIntegrationV2<
+                        'static,
+                        $flow_marker,
+                        $resource_common_data_type,
+                        $crate::implement_connector_operation!(
+                            @payout_request_type $payout_method_data, $request_data_type, T
+                        ),
+                        $response_data_type,
+                    > = $crate::resolve_connector_integration!(
+                        &metadata.connector,
+                        [$connector_data<T>]
+                    )
+                    .ok_or_else(|| {
+                        error_stack::Report::new(ucs_env::error::GrpcError::from(
+                            domain_types::errors::IntegrationError::NotSupported {
+                                message: "Invalid connector type for this flow".to_owned(),
+                                connector: "N/A",
+                                context: domain_types::errors::IntegrationErrorContext {
+                                    additional_context: None,
+                                    suggested_action: Some("Check connector rollout/configuration and call only flows implemented for this connector".to_owned()),
+                                    doc_url: None,
+                                },
+                            },
+                        ))
+                    })?;
+                    let request: $crate::implement_connector_operation!(
+                        @payout_request_type $payout_method_data, $request_data_type, T
+                    ) =
+                        $request_data_constructor(payload).to_grpc_error()?;
+                    let router_data = domain_types::router_data_v2::RouterDataV2::<
+                        $flow_marker,
+                        $resource_common_data_type,
+                        $crate::implement_connector_operation!(
+                            @payout_request_type $payout_method_data, $request_data_type, T
+                        ),
+                        $response_data_type,
+                    > {
+                        flow: std::marker::PhantomData,
+                        resource_common_data: common_data,
+                        connector_config: metadata.connector_config.clone(),
+                        request,
+                        response: Err(domain_types::router_data::ErrorResponse::default()),
+                    };
+                    let action = integration.get_call_connector_action();
+                    let response = Box::pin(
+                        external_services::service::execute_connector_processing_step(
+                            proxy,
+                            integration,
+                            router_data,
+                            $all_keys_required,
+                            event_params,
+                            token_data,
+                            action,
+                            test_context,
+                            api_tag,
+                        ),
+                    )
+                    .await
+                    .to_grpc_error()?;
+                    $generate_response_fn(response).to_grpc_error()
+                }
+
+                let response = match method_action {
+                    $crate::server::payouts::proxy::PayoutMethodDataAction::Normal => {
+                        Box::pin(run_holder_flow::<
+                            domain_types::payment_method_data::DefaultPCIHolder,
+                        >(
+                            payload,
+                            common_data,
+                            &metadata,
+                            None,
+                            &config.proxy,
+                            event_params,
+                            test_context,
+                            api_tag,
+                        ))
+                        .await?
+                    }
+                    $crate::server::payouts::proxy::PayoutMethodDataAction::CardProxy(tokens) => {
+                        Box::pin(run_holder_flow::<
+                            domain_types::payment_method_data::VaultTokenHolder,
+                        >(
+                            payload,
+                            common_data,
+                            &metadata,
+                            Some(tokens),
+                            &config.proxy,
+                            event_params,
+                            test_context,
+                            api_tag,
+                        ))
+                        .await?
+                    }
+                };
+                Ok(tonic::Response::new(response))
+            })
+            .await
+        }
+    };
+
+    (@payout_request_type option, $request_data_type:ident, $holder:ty) => {
+        $request_data_type<$holder>
+    };
+
+    (@payout_request_type none, $request_data_type:ident, $holder:ty) => {
+        $request_data_type
+    };
 
     // Pattern without payment method data processing (original behavior). Resolves
     // via `resolve_connector_integration!` — list one connector family for a flow
@@ -1237,7 +1558,8 @@ macro_rules! implement_connector_operation {
                 tenant_id: &metadata_payload.tenant_id,
                 merchant_id: metadata_payload.merchant_id.as_str(),
                 org_id: metadata_payload.org_id.as_str(),
-                return_raw_and_typed_connector_data: config.common.return_raw_and_typed_connector_data,
+                return_raw_connector_data: config.common.return_raw_connector_data,
+                return_typed_connector_data: config.common.return_typed_connector_data,
                 masking_keys: &config.masking_keys,
                 connector_latency: metadata_payload.connector_latency.clone(),
                 log_fields_enabled: config.log_fields.enabled,

@@ -361,7 +361,7 @@ The UCS Connector Code Quality Feedback Database is a **living knowledge base** 
 **Focus:** Missing or inadequate tests
 
 **Examples:**
-- No unit tests for transformers
+- Implemented flow missing from `supported_suites` in `connector_specs/{connector}/specs.json`
 - Missing integration tests
 - Uncovered error scenarios
 - Missing edge case tests
@@ -1031,7 +1031,8 @@ The charging call is always Authorize, never PostAuthenticate.
 - See: `guides/patterns/pattern_authentication_dispatch.md` (which leg may move money; loop termination)
 - See: `guides/patterns/pattern_authenticate.md` "Pattern C — Skipped" and
   `guides/patterns/pattern_postauthenticate.md` Appendix A (per-connector leg roster)
-- Enforced by: `grace/rulesbook/codegen/tools/threeds_gate.py` checks TDS-01/TDS-02/TDS-03
+- Enforced by: `grace/rulesbook/codegen/tools/threeds_gate.py` checks TDS-01/TDS-02/TDS-03, and
+  TDS-04 for zero-leg 3DS (`Authorize` returns the redirect; no marker declared)
 
 **Lessons Learned:**
 - Even if the connector API has a single "authenticate" endpoint, UCS requires modeling as two flows
@@ -1885,7 +1886,11 @@ let date = date_helpers::parse_iso_date(date_str)?;
 validation::validate_email(&email)?;
 
 // Or for connector-specific conversions
-let minor_amount = MinorUnit::from_major(major_amount, currency)?;
+let money = domain_types::utils::convert_back_amount_to_money(
+    &StringMajorUnitForConnector,
+    major_amount,
+    currency,
+)?;
 ```
 
 **Why This Matters:**

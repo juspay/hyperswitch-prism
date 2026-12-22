@@ -879,11 +879,7 @@ impl TryFrom<ResponseRouterData<{ConnectorName}RevokeMandateResponse, Self>>
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test request transformation
-  - [ ] Test response transformation with successful revocation
-  - [ ] Test status mapping
-  - [ ] Test error handling
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test headers generation

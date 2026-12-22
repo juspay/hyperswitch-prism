@@ -162,8 +162,8 @@
         "error": "This payment method is not supported by jpmorganorbital"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "This payment method is not supported by jpmorganorbital"
       },
       "EVoucher": {
         "status": "not_supported",
@@ -710,6 +710,32 @@
       "default": {
         "status": "not_supported",
         "error": "setup_mandate flow not supported by jpmorganorbital connector"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for jpmorganorbital"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for jpmorganorbital"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for jpmorganorbital"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for jpmorganorbital"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for jpmorganorbital"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for jpmorganorbital"
       }
     },
     "verify_redirect": {

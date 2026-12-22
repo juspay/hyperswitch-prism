@@ -7,12 +7,10 @@ use std::{
 };
 
 use base64::Engine;
-use common_enums::{
-    AttemptStatus, CaptureMethod, CardNetwork, EventClass, PaymentMethod, PaymentMethodType,
-};
+use common_enums::{CaptureMethod, CardNetwork, EventClass, PaymentMethod, PaymentMethodType};
 use common_utils::{
     consts,
-    crypto::{self, SignMessage},
+    crypto::{self, VerifySignature},
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
@@ -84,6 +82,8 @@ pub(crate) mod headers {
 
 // Type alias for non-generic trait implementations
 
+macros::create_amount_converter_wrapper!(connector_name: Adyen, amount_type: MinorUnit);
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ClientAuthentication for Adyen<T>
 {
@@ -105,6 +105,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for Adyen<T>
 {
+    fn validate_psync_reference_id(
+        &self,
+        data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), IntegrationError> {
+        if data.encoded_data.is_some() {
+            return Ok(());
+        }
+        Err(IntegrationError::MissingRequiredField {
+            field_name: "encoded_data",
+            context: Default::default(),
+        }
+        .into())
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -168,12 +182,14 @@ macros::create_all_prerequisites!(
             flow: Authorize,
             request_body: AdyenPaymentRequest<T>,
             response_body: AdyenPaymentResponse,
+            response_router_data: connector,
             router_data: RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ),
         (
             flow: PSync,
             request_body: AdyenRedirectRequest,
             response_body: AdyenPSyncResponse,
+            response_router_data: connector,
             router_data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ),
         (
@@ -198,12 +214,14 @@ macros::create_all_prerequisites!(
             flow: SetupMandate,
             request_body: SetupMandateRequest<T>,
             response_body: SetupMandateResponse,
+            response_router_data: connector,
             router_data: RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
         ),
         (
             flow: RepeatPayment,
             request_body: AdyenRepeatPaymentRequest,
             response_body: AdyenRepeatPaymentResponse,
+            response_router_data: connector,
             router_data: RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
         ),
         (
@@ -423,9 +441,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
     }
 }
 
-const ADYEN_API_VERSION: &str = "v68";
+const ADYEN_API_VERSION: &str = "v72";
 const ADYEN_AMOUNT_UPDATES_DOC_URL: &str =
-    "https://docs.adyen.com/api-explorer/Checkout/68/post/payments/-paymentPspReference-/amountUpdates";
+    "https://docs.adyen.com/api-explorer/Checkout/72/post/payments/_paymentPspReference_/amountUpdates";
 
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
@@ -632,20 +650,6 @@ macros::macro_connector_implementation!(
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ValidationTrait for Adyen<T>
 {
-    fn validate_psync_reference_id(
-        &self,
-        data: &PaymentsSyncData,
-        _payment_flow_data: &PaymentFlowData,
-    ) -> CustomResult<(), IntegrationError> {
-        if data.encoded_data.is_some() {
-            return Ok(());
-        }
-        Err(IntegrationError::MissingRequiredField {
-            field_name: "encoded_data",
-            context: Default::default(),
-        }
-        .into())
-    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -786,7 +790,7 @@ macros::macro_connector_implementation!(
 );
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for Adyen<T>
+    interfaces::webhooks::IncomingWebhook for Adyen<T>
 {
     fn get_webhook_source_verification_signature(
         &self,
@@ -859,21 +863,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .change_context(WebhookError::WebhookSourceVerificationFailed)
             .attach_printable("Failed to decode hex webhook secret for Adyen")?;
 
-        // Compute HMAC-SHA256 signature
-        let computed_signature = algorithm
-            .sign_message(&raw_key, &message)
+        // Adyen sends the HMAC-SHA256 signature as Base64. Decode it and use the
+        // shared constant-time verifier rather than comparing encoded strings.
+        let received_signature = consts::BASE64_ENGINE
+            .decode(signature)
             .change_context(WebhookError::WebhookSourceVerificationFailed)
-            .attach_printable("Failed to compute HMAC signature for Adyen")?;
+            .attach_printable("Failed to decode Adyen webhook signature")?;
 
-        // Base64 encode the computed signature
-        let computed_signature_b64 = consts::BASE64_ENGINE.encode(&computed_signature);
-
-        // Adyen sends base64-encoded signature as string, compare base64 strings
-        let received_signature_str = std::str::from_utf8(&signature)
+        algorithm
+            .verify_signature(&raw_key, &received_signature, &message)
             .change_context(WebhookError::WebhookSourceVerificationFailed)
-            .attach_printable("Failed to parse received signature as UTF-8")?;
-
-        Ok(computed_signature_b64 == received_signature_str)
     }
 
     fn sample_webhook_body(&self) -> &'static [u8] {
@@ -885,15 +884,19 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         request: RequestDetails,
     ) -> Result<domain_types::connector_types::EventType, error_stack::Report<WebhookError>> {
         if request.body.is_empty() {
-            return Ok(domain_types::connector_types::EventType::IncomingWebhookEventUnspecified);
+            return Ok(domain_types::connector_types::EventType::EndpointVerification);
         }
         let notif: AdyenNotificationRequestItemWH =
             transformers::get_webhook_object_from_body(request.body).map_err(|err| {
                 report!(WebhookError::WebhookBodyDecodingFailed)
                     .attach_printable(format!("error while decoding webhook body {err}"))
             })?;
-        transformers::get_adyen_webhook_event_type(notif.event_code, notif.success)
-            .map_err(|e| report!(e))
+        transformers::get_adyen_webhook_event_type(
+            notif.event_code,
+            notif.success,
+            notif.additional_data.dispute_status,
+        )
+        .map_err(|e| report!(e))
     }
 
     fn get_webhook_event_reference(
@@ -918,19 +921,24 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 WebhookResourceReference::Payment(PaymentWebhookReference {
                     connector_transaction_id: notif.original_reference,
                     merchant_transaction_id: Some(notif.merchant_reference),
+                    connector_preprocessing_id: None,
                 })
             }
-            // Authorisation and OfferClosed: psp_reference is the payment PSP ref.
+            // AUTHORISATION-like events carry both the Adyen PSP reference and
+            // the merchant reference. Return both so Prism remains a transparent
+            // parse layer; HS is responsible for choosing the lookup key.
             WebhookEventCode::Authorisation
             | WebhookEventCode::OfferClosed
-            | WebhookEventCode::RecurringContract => {
+            | WebhookEventCode::RecurringContract
+            | WebhookEventCode::Expire => {
                 WebhookResourceReference::Payment(PaymentWebhookReference {
                     connector_transaction_id: Some(notif.psp_reference),
                     merchant_transaction_id: Some(notif.merchant_reference),
+                    connector_preprocessing_id: None,
                 })
             }
-            // Refund events: psp_reference is the refund's own PSP ref;
-            // original_reference is the parent payment's PSP ref.
+            // Refund events carry the refund PSP reference, merchant refund
+            // reference, and parent payment PSP reference. Return all of them.
             WebhookEventCode::Refund
             | WebhookEventCode::CancelOrRefund
             | WebhookEventCode::RefundFailed
@@ -942,17 +950,35 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     merchant_transaction_id: None,
                 })
             }
-            // Dispute events: psp_reference is the dispute ID; original_reference is the parent payment.
+            // Dispute events carry the dispute PSP reference and the parent
+            // payment PSP reference (originalReference). Return both so Prism
+            // stays a transparent parse layer; the HS bridge prefers the
+            // parent payment reference (connector_transaction_id) for the
+            // payment lookup, matching the Direct path.
             WebhookEventCode::NotificationOfChargeback
             | WebhookEventCode::Chargeback
             | WebhookEventCode::ChargebackReversed
             | WebhookEventCode::PrearbitrationWon
             | WebhookEventCode::SecondChargeback
-            | WebhookEventCode::PrearbitrationLost => {
+            | WebhookEventCode::PrearbitrationLost
+            | WebhookEventCode::RequestForInformation
+            | WebhookEventCode::InformationSupplied
+            | WebhookEventCode::PrearbitrationOpen
+            | WebhookEventCode::PrearbitrationAccepted
+            | WebhookEventCode::PrearbitrationDeclined
+            | WebhookEventCode::PrearbitrationIssuerWithdrawn
+            | WebhookEventCode::SchemeArbitration
+            | WebhookEventCode::SchemeArbitrationWon
+            | WebhookEventCode::SchemeArbitrationLost
+            | WebhookEventCode::DisputeDefensePeriodEnded
+            | WebhookEventCode::IssuerResponseTimeframeExpired => {
                 WebhookResourceReference::Dispute(DisputeWebhookReference {
                     connector_dispute_id: Some(notif.psp_reference),
                     connector_transaction_id: notif.original_reference,
                 })
+            }
+            WebhookEventCode::NotificationOfFraud | WebhookEventCode::IssuerComments => {
+                return Ok(None);
             }
             // Unknown: no actionable reference.
             WebhookEventCode::Unknown => return Ok(None),
@@ -975,20 +1001,21 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     .attach_printable(format!("error while decoding webhook body {err}"))
             })?;
 
-        let (error_code, error_message, error_reason) =
-            if transformers::get_adyen_payment_webhook_event(
-                notif.event_code.clone(),
-                notif.success.clone(),
-            )? == AttemptStatus::Failure
-            {
-                (
-                    notif.reason.clone(),
-                    notif.reason.clone(),
-                    notif.reason.clone(),
-                )
-            } else {
-                (None, None, None)
-            };
+        let status = transformers::get_adyen_payment_webhook_event(
+            notif.event_code.clone(),
+            notif.success.clone(),
+        )?;
+        let references = transformers::get_adyen_payment_webhook_references(&notif);
+
+        let (error_code, error_message, error_reason) = if utils::is_payment_failure(status) {
+            (
+                notif.reason.clone(),
+                notif.reason.clone(),
+                notif.reason.clone(),
+            )
+        } else {
+            (None, None, None)
+        };
 
         let mandate_reference = transformers::get_adyen_mandate_reference_from_webhook(&notif);
         let network_txn_id = transformers::get_adyen_network_txn_id_from_webhook(&notif);
@@ -996,21 +1023,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             transformers::get_adyen_payment_method_update_from_webhook(&notif);
 
         Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
             connector_returned_payment_method_details: None,
-            resource_id: Some(ResponseId::ConnectorTransactionId(
-                notif.psp_reference.clone(),
-            )),
-            status: transformers::get_adyen_payment_webhook_event(notif.event_code, notif.success)?,
-            connector_response_reference_id: Some(notif.psp_reference.clone()),
-            connector_request_reference_id: Some(notif.psp_reference),
+            resource_id: Some(ResponseId::ConnectorTransactionId(references.resource_id)),
+            status,
+            connector_response_reference_id: Some(references.connector_response_reference_id),
+            connector_request_reference_id: Some(references.connector_request_reference_id),
             error_code,
             mandate_reference,
             error_message,
             raw_connector_response: Some(String::from_utf8_lossy(&request_body_copy).to_string()),
             status_code: 200,
             response_headers: None,
-            minor_amount_captured: None,
-            amount_captured: None,
+            captured_money: None,
             error_reason,
             network_txn_id,
             payment_method_update,
@@ -1042,6 +1068,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         };
 
         Ok(RefundWebhookDetailsResponse {
+            raw_connector_status: None,
             connector_refund_id: Some(notif.psp_reference.clone()),
             merchant_transaction_id: None,
             status: transformers::get_adyen_refund_webhook_event(notif.event_code, notif.success)?,
@@ -1076,8 +1103,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
         let amount = utils::convert_amount_for_webhook(
             self.amount_converter_webhooks,
-            notif.amount.value,
-            notif.amount.currency,
+            &utils::convert_back_amount_to_money_for_webhook(
+                &common_utils::types::MinorUnitForConnector,
+                notif.amount.value,
+                notif.amount.currency,
+            )?,
         )?;
 
         Ok(
@@ -1090,6 +1120,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 connector_response_reference_id: Some(notif.psp_reference.clone()),
                 dispute_message: notif.reason,
                 connector_reason_code: notif.additional_data.chargeback_reason_code,
+                additional_details: None,
                 raw_connector_response: Some(
                     String::from_utf8_lossy(&request_body_copy).to_string(),
                 ),
@@ -1102,7 +1133,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     fn get_webhook_api_response(
         &self,
         _request: RequestDetails,
-        _error_kind: Option<connector_types::IncomingWebhookFlowError>,
+        _error_kind: Option<interfaces::webhooks::IncomingWebhookFlowError>,
         _connector_account_details: Option<ConnectorSpecificConfig>,
     ) -> Result<interfaces::api::EventAckResponse, error_stack::Report<WebhookError>> {
         Ok(interfaces::api::EventAckResponse {

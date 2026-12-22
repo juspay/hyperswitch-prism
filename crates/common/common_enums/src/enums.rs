@@ -30,6 +30,8 @@ pub enum CurrencyError {
 #[serde(rename_all = "UPPERCASE")]
 #[strum(serialize_all = "UPPERCASE")]
 pub enum Currency {
+    #[default]
+    Unspecified,
     AED,
     AFN,
     ALL,
@@ -175,7 +177,6 @@ pub enum Currency {
     TZS,
     UAH,
     UGX,
-    #[default]
     USD,
     UYU,
     UZS,
@@ -479,6 +480,8 @@ pub enum BankNames {
     AllianzBanque,
     AlliedIrishBank,
     AlliedIrishBankCorporate,
+    AlliedIrishBankNi,
+    AlliedIrishBankNiCorporate,
     AltoAdige,
     AltoAdigeBancaSuedtirolBank,
     Argenta,
@@ -555,6 +558,9 @@ pub enum BankNames {
     BankOfIreland,
     BankOfIrelandBusiness,
     BankOfIrelandUk,
+    BankOfIrelandUkBusiness,
+    FireBusiness,
+    FirePersonal,
     BankOfScotlandBusiness,
     Bankinter,
     BanqueDeSavoie,
@@ -955,6 +961,26 @@ pub enum BankNames {
     VestjyskBank,
     VossSparebank,
     YorkshireBuildingSociety,
+    SpareBank1Gudbrandsdal,
+    SpareBank1HallingdalValdres,
+    SpareBank1LomOgSkjak,
+    SpareBank1Modum,
+    SpareBank1Nordmore,
+    SpareBank1RingerikeHadeland,
+    SpareBank1Smn,
+    SpareBank1SrBank,
+    SpareBank1SoreSunnmore,
+    SpareBank1SorostNorgeBv,
+    SpareBank1SorostNorgeTelemark,
+    SpareBank1OstfoldAkershus,
+    SpareBank1Ostlandet,
+    CitiHandlowy,
+    DeutscheBankPolska,
+    IngBankSlaski,
+    IngDiba,
+    NordeaDirect,
+    SantanderUk,
+    SwedbankSparbankerna,
 }
 
 /// Specifies the regulated name for a card network, primarily used for US debit card routing regulations.
@@ -1023,6 +1049,7 @@ impl Currency {
 
     pub fn iso_4217(self) -> &'static str {
         match self {
+            Self::Unspecified => "000",
             Self::AED => "784",
             Self::AFN => "971",
             Self::ALL => "008",
@@ -1211,7 +1238,7 @@ impl Currency {
     pub fn is_three_decimal_currency(self) -> bool {
         matches!(
             self,
-            Self::BHD | Self::JOD | Self::KWD | Self::OMR | Self::TND
+            Self::BHD | Self::IQD | Self::JOD | Self::KWD | Self::LYD | Self::OMR | Self::TND
         )
     }
 
@@ -1302,7 +1329,6 @@ impl Currency {
                 | Self::IDR
                 | Self::ILS
                 | Self::INR
-                | Self::IQD
                 | Self::IRR
                 | Self::ISK
                 | Self::JMD
@@ -1317,7 +1343,6 @@ impl Currency {
                 | Self::LKR
                 | Self::LRD
                 | Self::LSL
-                | Self::LYD
                 | Self::MAD
                 | Self::MDL
                 | Self::MKD
@@ -1499,6 +1524,7 @@ pub enum PaymentMethodType {
     Alfamart,
     AliPay,
     AliPayHk,
+    AliPayPlus,
     Alma,
     Tamara,
     AmazonPay,
@@ -1507,6 +1533,8 @@ pub enum PaymentMethodType {
     Bluecode,
     Bacs,
     BancontactCard,
+    BancontactIntent,
+    BancontactQr,
     Becs,
     Benefit,
     Bizum,
@@ -1544,6 +1572,7 @@ pub enum PaymentMethodType {
     Indomaret,
     Klarna,
     KakaoPay,
+    LinePay,
     LocalBankRedirect,
     MandiriVa,
     Knet,
@@ -1579,6 +1608,8 @@ pub enum PaymentMethodType {
     RedPagos,
     SamsungPay,
     Satispay,
+    SatispayIntent,
+    SatispayQr,
     Sepa,
     SepaBankTransfer,
     Sofort,
@@ -1594,6 +1625,7 @@ pub enum PaymentMethodType {
     Venmo,
     Walley,
     WeChatPay,
+    WeChatPayQr,
     Wero,
     Netbanking,
     SevenEleven,
@@ -1615,11 +1647,17 @@ pub enum PaymentMethodType {
     IndonesianBankTransfer,
     Skrill,
     Neteller,
+    Paypay,
+    Naverpay,
+    TruemoneyWallet,
+    RabbitLinePay,
+    Boost,
     Paysera,
     Paymaya,
     Payhere,
     QwikcilverWallet,
     Ted,
+    Tes,
 }
 
 impl PaymentMethodType {
@@ -1635,9 +1673,15 @@ impl PaymentMethodType {
             Self::SamsungPay => "Samsung Pay".to_string(),
             Self::AliPay => "AliPay".to_string(),
             Self::WeChatPay => "WeChat Pay".to_string(),
+            Self::WeChatPayQr => "WeChat Pay QR".to_string(),
             Self::KakaoPay => "Kakao Pay".to_string(),
+            Self::LinePay => "LINE Pay".to_string(),
             Self::GoPay => "GoPay".to_string(),
             Self::Gcash => "GCash".to_string(),
+            Self::Paypay => "PayPay".to_string(),
+            Self::Naverpay => "Naver Pay".to_string(),
+            Self::TruemoneyWallet => "TrueMoney Wallet".to_string(),
+            Self::RabbitLinePay => "Rabbit LINE Pay".to_string(),
             _ => format!("{self:?}"),
         }
     }
@@ -1788,6 +1832,9 @@ pub enum PayoutStatus {
     RequiresPayoutMethodData,
     RequiresFulfillment,
     RequiresVendorAccountCreation,
+    /// Non-terminal: payout awaits manual acceptance or rejection. Mirrors
+    /// [`RefundStatus::ManualReview`].
+    ManualReview,
 }
 
 #[derive(
@@ -2114,6 +2161,18 @@ pub enum CardNetwork {
     PrivateLabel,
     #[serde(alias = "DINACARD")]
     Dinacard,
+    #[serde(alias = "MYDEBIT")]
+    MyDebit,
+    #[serde(alias = "AIRPLUS")]
+    AirPlus,
+    #[serde(alias = "AURORE")]
+    Aurore,
+    #[serde(alias = "EFTPOS_AUSTRALIA")]
+    EftposAustralia,
+    #[serde(alias = "GECAPITAL")]
+    GeCapital,
+    #[serde(alias = "UATP")]
+    Uatp,
 }
 
 impl CardNetwork {
@@ -2131,6 +2190,10 @@ impl CardNetwork {
                 | Self::Prop
                 | Self::PrivateLabel
                 | Self::Dinacard
+                | Self::AirPlus
+                | Self::Aurore
+                | Self::GeCapital
+                | Self::Uatp
         )
     }
 
@@ -2296,6 +2359,7 @@ pub enum EventClass {
     Payments,
     Refunds,
     Disputes,
+    Payouts,
 }
 
 #[derive(
@@ -2844,6 +2908,16 @@ pub enum RoutableConnectors {
     Zsl,
 }
 
+/// Server-selected stage of a connector-managed authentication flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthenticationStage {
+    DeviceDataCollectionPending,
+    ChallengePending,
+    ReadyToAuthorize,
+    Failed,
+}
+
 /// Indicates the transaction status
 #[derive(
     Clone,
@@ -2885,6 +2959,9 @@ pub enum TransactionStatus {
     /// Informational Only; 3DS Requestor challenge preference acknowledged.
     #[serde(rename = "I")]
     InformationOnly,
+    /// Challenge using Secure Payment Confirmation (SPC); Available for supporting EMV 3DS 2.3.1 and later versions.
+    #[serde(rename = "S")]
+    SecurePaymentConfirmationRequired,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
@@ -3220,7 +3297,7 @@ impl CanadaStatesAbbreviation {
             "nunavut" => Some(Self::NU),
             "ontario" => Some(Self::ON),
             "princeedwardisland" => Some(Self::PE),
-            "quebec" => Some(Self::QC),
+            "quebec" | "québec" => Some(Self::QC),
             "saskatchewan" => Some(Self::SK),
             "yukon" => Some(Self::YT),
             _ => None,
@@ -3243,10 +3320,12 @@ pub enum MitCategory {
     Installment,
     /// Merchant-initiated transaction using stored credentials, but not tied to a fixed schedule
     Unscheduled,
-    /// Merchant-initiated payments that happen at regular intervals (usually the same amount each time).
+    /// Merchant-initiated payments at regular intervals with a variable amount, such as utility bills (standing orders).
     Recurring,
     /// A retried MIT after a previous transaction failed or was declined.
     Resubmission,
+    /// Merchant-initiated payments of a fixed amount at a fixed interval, such as a subscription or membership.
+    Subscription,
 }
 
 /// Padding schemes used for cryptographic operations
@@ -3343,6 +3422,51 @@ pub enum TicketRefundability {
     NonRefundable,
 }
 
+/// Room category booked.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum RoomClass {
+    Standard,
+    Suite,
+    Deluxe,
+}
+
+/// Kind of accommodation unit booked.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum AccommodationType {
+    Room,
+    Apartment,
+    Villa,
+    Suite,
+}
+
 /// Ticket medium — electronic vs paper.
 #[derive(
     Clone,
@@ -3383,6 +3507,251 @@ pub enum TicketDeliveryType {
 pub enum CardholderTravelStatus {
     Traveling,
     NotTraveling,
+}
+
+/// Trip itinerary shape for airline bookings.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum TripType {
+    OneWay,
+    Return,
+    MultipleDestination,
+}
+
+/// Kind of education product purchased.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum EducationType {
+    Course,
+    Workshop,
+    Tutoring,
+}
+
+/// Whether a product (e.g. education) is delivered online or in person.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum OnlineStatus {
+    Online,
+    Offline,
+}
+
+/// How a purchase was made.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum PurchaseType {
+    Online,
+    Offline,
+}
+
+/// Kind of accommodation host.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum HostType {
+    RentalAgency,
+    Owner,
+    Hotel,
+    Hostel,
+}
+
+/// Mode of ground / sea transport.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum TravelMode {
+    Train,
+    Bus,
+    Ferry,
+}
+
+/// Passenger / customer gender.
+///
+/// Incoming JSON accepts both the canonical `snake_case` names and the
+/// single-letter wire codes `M` / `F` / `X`; serialization stays `snake_case`.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum Gender {
+    #[serde(alias = "M")]
+    Male,
+    #[serde(alias = "F")]
+    Female,
+    #[serde(alias = "X")]
+    Other,
+}
+
+/// How a rental deposit is funded.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum DepositPaymentType {
+    Cash,
+    CreditCard,
+    DebitCard,
+    PrepaidCard,
+}
+
+/// Whether the customer is an individual or a business.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "lowercase")]
+#[strum(serialize_all = "lowercase")]
+pub enum CustomerType {
+    Individual,
+    Business,
+}
+
+/// Whether the customer is a premium / non-premium customer of the merchant.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum PremiumCustomerStatus {
+    PremiumCustomer,
+    NonPremiumCustomer,
+}
+
+/// Unit of distance.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum DistanceUnit {
+    Miles,
+    Kilometers,
 }
 
 #[derive(

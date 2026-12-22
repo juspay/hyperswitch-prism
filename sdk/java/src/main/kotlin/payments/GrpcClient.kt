@@ -13,6 +13,7 @@ import com.sun.jna.ptr.IntByReference
 import java.io.File
 import java.nio.charset.StandardCharsets
 import types.Payment.*
+import types.Dispute.*
 import types.Events.*
 import types.PaymentMethods.*
 import types.Payouts.*
@@ -274,10 +275,15 @@ class GrpcPaymentMethodClient internal constructor(
     suspend fun create(req: PaymentMethodServiceCreateRequest): PaymentMethodServiceCreateResponse =
         callGrpc(config, "payment_method/create", req, PaymentMethodServiceCreateResponse.parser())
     /**
-     * PaymentMethodService.Get — Retrieve payment method details from the payment processor.
+     * PaymentMethodService.Get — Retrieve payment instrument details and credentials from the payment processor.
      */
     suspend fun payment_method_get(req: PaymentMethodServiceGetRequest): PaymentMethodServiceGetResponse =
         callGrpc(config, "payment_method/payment_method_get", req, PaymentMethodServiceGetResponse.parser())
+    /**
+     * PaymentMethodService.GetAccountDetails — Retrieve provider-reported details of the account associated with a payment method, such as registered names and contact details. Does not verify ownership.
+     */
+    suspend fun get_account_details(req: PaymentMethodServiceGetAccountDetailsRequest): PaymentMethodServiceGetAccountDetailsResponse =
+        callGrpc(config, "payment_method/get_account_details", req, PaymentMethodServiceGetAccountDetailsResponse.parser())
     /**
      * PaymentMethodService.Refresh — Refresh a payment method the caller already holds in full. The request carries the instrument itself, not a reference to it: use Refresh when you own the complete payment method details and the provider exposes an endpoint that evaluates them.
      */
@@ -473,6 +479,16 @@ class GrpcSurchargeClient internal constructor(
      */
     suspend fun calculate(req: SurchargeServiceCalculateRequest): SurchargeServiceCalculateResponse =
         callGrpc(config, "surcharge/calculate", req, SurchargeServiceCalculateResponse.parser())
+    /**
+     * SurchargeService.SurchargeRefundInit — Initiate a full or partial surcharge refund.
+     */
+    suspend fun surcharge_refund_init(req: SurchargeServiceSurchargeRefundInitRequest): SurchargeServiceSurchargeRefundInitResponse =
+        callGrpc(config, "surcharge/surcharge_refund_init", req, SurchargeServiceSurchargeRefundInitResponse.parser())
+    /**
+     * SurchargeService.SurchargeRefundComplete — Complete a previously initiated surcharge refund.
+     */
+    suspend fun surcharge_refund_complete(req: SurchargeServiceSurchargeRefundCompleteRequest): SurchargeServiceSurchargeRefundCompleteResponse =
+        callGrpc(config, "surcharge/surcharge_refund_complete", req, SurchargeServiceSurchargeRefundCompleteResponse.parser())
 }
 
 // ── Top-level GrpcClient ──────────────────────────────────────────────────────

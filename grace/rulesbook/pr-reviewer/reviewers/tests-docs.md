@@ -28,13 +28,14 @@ Verify that behavior changes are covered by meaningful tests and that docs stay 
 
 Read as needed:
 
-- `crates/internal/ucs-connector-tests/src/harness/scenario_loader.rs`
-- `crates/internal/ucs-connector-tests/src/global_suites/`
-- `crates/internal/ucs-connector-tests/src/connector_specs/`
+- `tests/regression/src/harness/scenario_loader.rs`
+- `tests/regression/src/global_suites/`
+- `tests/regression/src/connector_specs/`
 - `docs-generated/test-suite/README.md`
 - `docs/rules/rules.md`
 - `scripts/generators/docs/generate.py`
-- `data/field_probe/manifest.json`
+- `data/field_probe/` (per-connector `<connector>.json`)
+- `tools/field-probe/`
 
 ## Checklist
 

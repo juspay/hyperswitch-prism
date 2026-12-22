@@ -48,6 +48,19 @@ from pathlib import Path
 # {message_name: {field_name: proto_type_name}}  — all messages across all protos
 _PROTO_FIELD_TYPES: dict[str, dict[str, str]] = {}
 
+# Deprecated credentials must not appear in generated connector configurations.
+_PROTO_DEPRECATED_FIELDS: dict[str, set[str]] = {}
+
+
+def _config_fields(config_name: str) -> dict[str, str]:
+    deprecated = _PROTO_DEPRECATED_FIELDS.get(config_name, set())
+    return {
+        name: field_type
+        for name, field_type in _PROTO_FIELD_TYPES.get(config_name, {}).items()
+        if name not in deprecated
+    }
+
+
 # Maps message name -> set of field names that are `repeated` in proto.
 # These map to Vec<T> in prost+serde which require the key to be present in
 # JSON (no #[serde(default)] generated), so we must always emit "field": [].
@@ -168,7 +181,7 @@ def _generate_connector_config_rust(connector_name: str) -> str:
     if config_name not in _PROTO_FIELD_TYPES:
         return None
     
-    fields = _PROTO_FIELD_TYPES[config_name]
+    fields = _config_fields(config_name)
     if not fields:
         return None
     
@@ -190,10 +203,20 @@ def _generate_connector_config_rust(connector_name: str) -> str:
                 field_lines.append(f'                {field_name}: vec!["value".to_string()],  // Array field')
         elif field_type == 'SecretString':
             field_lines.append(f'                {field_name}: Some(hyperswitch_masking::Secret::new("YOUR_{field_name.upper()}".to_string())),  // Authentication credential')
+        elif field_type.replace(" ", "") == "map<string,SecretString>":
+            # Match the USD currency used by the generated payment examples.
+            field_lines.append(
+                f'                {field_name}: std::collections::HashMap::from([("USD".to_string(), '
+                f'hyperswitch_masking::Secret::new("YOUR_USD_{field_name.upper()}".to_string()))]),'
+            )
         elif field_type == 'string':
             field_lines.append(f'                {field_name}: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls')
         elif field_type == 'bool':
             field_lines.append(f'                {field_name}: Some(false),  // Feature flag')
+        elif field_type == 'CountryAlpha2':
+            field_lines.append(f'                {field_name}: Some(CountryAlpha2::Is.into()),  // Replace with the country assigned during onboarding')
+        elif field_type == 'AsiapaySecureHashAlgorithm':
+            field_lines.append(f'                {field_name}: Some(AsiapaySecureHashAlgorithm::Sha1.into()),  // SHA1 or SHA256; must match the merchant panel setting')
     
     if not field_lines:
         return None
@@ -218,7 +241,7 @@ def _generate_connector_config_python(connector_name: str) -> str:
     kwargs inside ConnectorConfig(options=..., ...).
     """
     config_name = f"{_conn_display(connector_name)}Config"
-    fields = _PROTO_FIELD_TYPES.get(config_name, {})
+    fields = _config_fields(config_name)
     repeated = _PROTO_REPEATED_FIELDS.get(config_name, set())
 
     field_lines: list[str] = []
@@ -230,10 +253,18 @@ def _generate_connector_config_python(connector_name: str) -> str:
             field_lines.append(
                 f'            {field_name}=payment_methods_pb2.SecretString(value="YOUR_{field_name.upper()}"),'
             )
+        elif field_type.replace(" ", "") == "map<string,SecretString>":
+            field_lines.append(
+                f'            {field_name}={{"USD": payment_methods_pb2.SecretString(value="YOUR_USD_{field_name.upper()}")}},'
+            )
         elif field_type == "string":
             field_lines.append(f'            {field_name}="YOUR_{field_name.upper()}",')
         elif field_type == "bool":
             field_lines.append(f'            {field_name}=False,')
+        elif field_type == "CountryAlpha2":
+            field_lines.append(f'            {field_name}=payment_methods_pb2.CountryAlpha2.Value("IS"),  # Replace with the country assigned during onboarding')
+        elif field_type == "AsiapaySecureHashAlgorithm":
+            field_lines.append(f'            {field_name}=payment_pb2.AsiapaySecureHashAlgorithm.Value("SHA1"),  # SHA1 or SHA256; must match the merchant panel setting')
 
     if field_lines:
         fields_str = "\n".join(field_lines)
@@ -265,7 +296,7 @@ def _generate_connector_config_typescript(
     The returned string uses 4-space indentation so it sits flush with 'options:' etc.
     """
     config_name = f"{_conn_display(connector_name)}Config"
-    fields = _PROTO_FIELD_TYPES.get(config_name, {})
+    fields = _config_fields(config_name)
     repeated = _PROTO_REPEATED_FIELDS.get(config_name, set())
 
     field_lines: list[str] = []
@@ -276,10 +307,18 @@ def _generate_connector_config_typescript(
             field_lines.append(f"            {camel}: ['YOUR_{field_name.upper()}'],")
         elif field_type == "SecretString":
             field_lines.append(f"            {camel}: {{ value: 'YOUR_{field_name.upper()}' }},")
+        elif field_type.replace(" ", "") == "map<string,SecretString>":
+            field_lines.append(
+                f"            {camel}: {{ USD: {{ value: 'YOUR_USD_{field_name.upper()}' }} }},"
+            )
         elif field_type == "string":
             field_lines.append(f"            {camel}: 'YOUR_{field_name.upper()}',")
         elif field_type == "bool":
             field_lines.append(f"            {camel}: false,")
+        elif field_type == "CountryAlpha2":
+            field_lines.append(f"            {camel}: types.CountryAlpha2.IS, // Replace with the country assigned during onboarding")
+        elif field_type == "AsiapaySecureHashAlgorithm":
+            field_lines.append(f"            {camel}: types.AsiapaySecureHashAlgorithm.SHA1, // SHA1 or SHA256; must match the merchant panel setting")
 
     if field_lines:
         fields_str = "\n".join(field_lines)
@@ -305,7 +344,7 @@ def _generate_connector_config_kotlin(connector_name: str, indent: str = "    ")
     """
     config_name = f"{_conn_display(connector_name)}Config"
     conn_display = _conn_display(connector_name)
-    fields = _PROTO_FIELD_TYPES.get(config_name, {})
+    fields = _config_fields(config_name)
     repeated = _PROTO_REPEATED_FIELDS.get(config_name, set())
     i = indent
 
@@ -321,10 +360,18 @@ def _generate_connector_config_kotlin(connector_name: str, indent: str = "    ")
             field_lines.append(
                 f"{i}            .{setter}(SecretString.newBuilder().setValue(\"YOUR_{field_name.upper()}\").build())"
             )
+        elif field_type.replace(" ", "") == "map<string,SecretString>":
+            field_lines.append(
+                f'{i}            .put{pascal}("USD", SecretString.newBuilder().setValue("YOUR_USD_{field_name.upper()}").build())'
+            )
         elif field_type == "string":
             field_lines.append(f"{i}            .{setter}(\"YOUR_{field_name.upper()}\")")
         elif field_type == "bool":
             field_lines.append(f"{i}            .{setter}(false)")
+        elif field_type == "CountryAlpha2":
+            field_lines.append(f"{i}            .{setter}(types.PaymentMethods.CountryAlpha2.IS) // Replace with the country assigned during onboarding")
+        elif field_type == "AsiapaySecureHashAlgorithm":
+            field_lines.append(f"{i}            .{setter}(types.Payment.AsiapaySecureHashAlgorithm.SHA1) // SHA1 or SHA256; must match the merchant panel setting")
 
     if field_lines:
         fields_str = "\n".join(field_lines)
@@ -348,6 +395,7 @@ def load_proto_type_map(proto_dir: Path) -> None:
     global _PROTO_ENUM_PARENT
 
     type_map: dict[str, dict[str, str]] = {}
+    deprecated_map: dict[str, set[str]] = {}
     repeated_map: dict[str, set[str]] = {}
     optional_map: dict[str, set[str]] = {}
     map_map: dict[str, set[str]] = {}
@@ -405,6 +453,7 @@ def load_proto_type_map(proto_dir: Path) -> None:
             # Extract only top-level lines (not inside nested { })
             # Also parse fields inside oneof blocks (inner_depth == 1 after entering oneof).
             fields: dict[str, str] = {}
+            deprecated_fields: set[str] = set()
             repeated_fields: set[str] = set()
             optional_fields: set[str] = set()
             map_fields: set[str] = set()
@@ -435,12 +484,15 @@ def load_proto_type_map(proto_dir: Path) -> None:
                     is_repeated, is_optional, ftype, fname = fm.group(1), fm.group(2), fm.group(3), fm.group(4)
                     if ftype not in _SKIP_KEYWORDS and fname not in _SKIP_KEYWORDS:
                         fields[fname] = ftype
+                        if re.search(r"\bdeprecated\s*=\s*true\b", line):
+                            deprecated_fields.add(fname)
                         if is_repeated:
                             repeated_fields.add(fname)
                         if is_optional:
                             optional_fields.add(fname)
 
             type_map[msg_name] = fields
+            deprecated_map[msg_name] = deprecated_fields
             repeated_map[msg_name] = repeated_fields
             optional_map[msg_name] = optional_fields
             map_map[msg_name] = map_fields
@@ -450,6 +502,8 @@ def load_proto_type_map(proto_dir: Path) -> None:
     # Clear and update the global dicts in-place so existing references see the changes
     _PROTO_FIELD_TYPES.clear()
     _PROTO_FIELD_TYPES.update(type_map)
+    _PROTO_DEPRECATED_FIELDS.clear()
+    _PROTO_DEPRECATED_FIELDS.update(deprecated_map)
     _PROTO_REPEATED_FIELDS.clear()
     _PROTO_REPEATED_FIELDS.update(repeated_map)
     _PROTO_OPTIONAL_FIELDS.clear()
@@ -2155,6 +2209,14 @@ def render_consolidated_python(
     # Add type annotation for empty list to satisfy mypy
     supported_flows_line = f"SUPPORTED_FLOWS: list[str] = {supported_flows_list}" if supported_flows_list == "[]" else f"SUPPORTED_FLOWS = {supported_flows_list}"
 
+    # Import every pb2 module the generated body actually references. Proto types can
+    # live in any file (e.g. Money/Currency/Address/Customer in common_types.proto), so
+    # derive the import list from the rendered code instead of hardcoding it.
+    config_py = _generate_connector_config_python(connector_name)
+    pb2_modules = {"sdk_config_pb2"}
+    pb2_modules.update(re.findall(r"\b(\w+_pb2)\.", builders_section + functions_text + config_py))
+    pb2_import_line = "from payments.generated import " + ", ".join(sorted(pb2_modules))
+
     return f"""\
 # This file is auto-generated. Do not edit manually.
 # Replace YOUR_API_KEY and placeholder values with real data.
@@ -2166,13 +2228,13 @@ def render_consolidated_python(
 import asyncio
 import sys
 {client_imports}
-from payments.generated import sdk_config_pb2, payment_pb2, events_pb2, payment_methods_pb2
+{pb2_import_line}
 
 {supported_flows_line}
 
 _default_config = sdk_config_pb2.ConnectorConfig(
     options=sdk_config_pb2.SdkOptions(environment=sdk_config_pb2.Environment.SANDBOX),
-{_generate_connector_config_python(connector_name)}
+{config_py}
 )
 
 
@@ -2648,29 +2710,6 @@ _KT_FLOW_STATUS_BLOCK: dict[str, str] = {
     # VerifyRedirectResponseResponse has no status field — report source_verified
     "verify_redirect":                      '    println("Source verified: ${response.sourceVerified}")',
 }
-
-
-def _preprocess_kt_payload(flow_key: str, proto_req: dict) -> dict:
-    """Fix probe data encodings that are invalid for Kotlin builder generation.
-
-    Specifically, oneof group names (e.g. mandate_id_type in MandateReference) appear as
-    extra nesting levels in probe JSON but have no corresponding builder in the Kotlin API.
-    """
-    if flow_key == "recurring_charge" and "connector_recurring_payment_id" in proto_req:
-        cri = proto_req["connector_recurring_payment_id"]
-        if isinstance(cri, dict) and "mandate_id_type" in cri:
-            mit = cri["mandate_id_type"]
-            if isinstance(mit, dict) and "connector_mandate_id" in mit:
-                # Rewrite: { mandate_id_type: { connector_mandate_id: val } }
-                # →        { connector_mandate_id: { connector_mandate_id: val } }
-                processed = dict(proto_req)
-                processed["connector_recurring_payment_id"] = {
-                    "connector_mandate_id": {
-                        "connector_mandate_id": mit["connector_mandate_id"],
-                    }
-                }
-                return processed
-    return proto_req
 
 
 # Proto primitive type names — fields of these types use direct Kotlin assignment
@@ -3251,6 +3290,11 @@ def render_consolidated_kotlin(
         grpc_req = flow_metadata.get(flow_key, {}).get("grpc_request", "")
         if grpc_req and grpc_req not in grpc_req_types:
             grpc_req_types.append(grpc_req)
+    dispute_proto_import = (
+        "import types.Dispute.*\n"
+        if any(req.startswith("DisputeService") for req in grpc_req_types)
+        else ""
+    )
 
     # Collect enum types used in payload fields (for Currency.USD, CaptureMethod.MANUAL, etc.)
     enum_types: set[str] = set()
@@ -3468,8 +3512,7 @@ def render_consolidated_kotlin(
                 f"}}"
             )
         else:
-            processed_req = _preprocess_kt_payload(flow_key, proto_req)
-            body_lines = _kotlin_payload_lines(processed_req, grpc_req, message_schemas, indent=2)
+            body_lines = _kotlin_payload_lines(proto_req, grpc_req, message_schemas, indent=2)
             body       = "\n".join(body_lines)
             func_blocks.append(
                 f"// Flow: {svc}.{rpc_name}{pm_part}\n"
@@ -3501,7 +3544,7 @@ def render_consolidated_kotlin(
 package examples.{connector_name}
 
 import types.Payment.*
-import types.Events.*
+{dispute_proto_import}import types.Events.*
 import types.PaymentMethods.*
 {imports}
 import payments.ConnectorConfig
@@ -3541,6 +3584,19 @@ def render_consolidated_rust(
     """Return one Rust file containing all scenario and flow functions for a connector."""
     conn_enum = _conn_enum_rust(connector_name)
 
+    # RAFT matches follow-ups using the original Authorize merchant reference.
+    # Thread the caller's value through builders instead of independent probe IDs.
+    original_reference_fields = {
+        "authorize": "merchant_transaction_id",
+        "get": "merchant_transaction_id",
+        "capture": "merchant_capture_id",
+        "void": "merchant_void_id",
+        "reverse": "merchant_reverse_id",
+        "incremental_authorization": "merchant_authorization_id",
+    } if connector_name == "worldpayraft" else {}
+
+    metadata_flows = {"capture", "get", "refund", "void", "reverse", "incremental_authorization"} if connector_name == "worldpayraft" else set()
+
     # Collect all grpc_req types for use imports (from scenarios and flows)
     grpc_reqs: list[str] = []
     for scenario, flow_payloads in (scenarios_with_payloads or []):
@@ -3560,9 +3616,26 @@ def render_consolidated_rust(
 
     def _make_builder_with_param(flow_key: str, proto_req: dict, grpc_req_b: str,
                                   param_name: str, param_type: str) -> str:
+        reference_field = original_reference_fields.get(flow_key)
+        variable_fields = {param_name}
+        params = f"{param_name}: {param_type}"
+        if reference_field:
+            proto_req = {**proto_req, reference_field: "original_merchant_reference"}
+            variable_fields.add(reference_field)
+            params += f", {reference_field}: &str"
+        if connector_name == "worldpayraft" and flow_key == "get":
+            # The get_payment scenario authorizes with MANUAL; callers can also
+            # pass AUTOMATIC when recovering a purchase.
+            proto_req = {**proto_req, "capture_method": "MANUAL"}
+            variable_fields.add("capture_method")
+            params += ", capture_method: &str"
+        if flow_key in metadata_flows:
+            proto_req = {**proto_req, "connector_feature_data": "{}"}
+            variable_fields.add("connector_feature_data")
+            params += ", connector_feature_data: &str"
         struct_lines = _rust_struct_lines(
             proto_req, grpc_req_b, message_schemas, indent=2,
-            variable_fields=frozenset({param_name}),
+            variable_fields=frozenset(variable_fields),
         )
         struct_body = "\n".join(struct_lines)
         # Check if all proto fields are present - if so, no need for Default::default()
@@ -3576,7 +3649,7 @@ def render_consolidated_rust(
         allow = "#[allow(dead_code)]\n" if flow_key in _UNSUPPORTED_FLOWS else ""
         return (
             f"{allow}"
-            f"pub fn build_{flow_key}_request({param_name}: {param_type}) -> {grpc_req_b} {{\n"
+            f"pub fn build_{flow_key}_request({params}) -> {grpc_req_b} {{\n"
             f"    {grpc_req_b} {{\n"
             f"{struct_body}{default_suffix}\n"
             f"    }}\n"
@@ -3584,7 +3657,19 @@ def render_consolidated_rust(
         )
 
     def _make_builder_no_param(flow_key: str, proto_req: dict, grpc_req_b: str) -> str:
-        struct_lines = _rust_struct_lines(proto_req, grpc_req_b, message_schemas, indent=2)
+        reference_field = original_reference_fields.get(flow_key)
+        params = f"{reference_field}: &str" if reference_field else ""
+        if reference_field:
+            proto_req = {**proto_req, reference_field: "original_merchant_reference"}
+        variable_fields = {reference_field} if reference_field else set()
+        if flow_key in metadata_flows:
+            proto_req = {**proto_req, "connector_feature_data": "{}"}
+            variable_fields.add("connector_feature_data")
+            params += (", " if params else "") + "connector_feature_data: &str"
+        struct_lines = _rust_struct_lines(
+            proto_req, grpc_req_b, message_schemas, indent=2,
+            variable_fields=frozenset(variable_fields),
+        )
         struct_body = "\n".join(struct_lines)
         # Check if all proto fields are present - if so, no need for Default::default()
         proto_fields = _PROTO_FIELD_TYPES.get(grpc_req_b, {})
@@ -3596,7 +3681,7 @@ def render_consolidated_rust(
         allow = "#[allow(dead_code)]\n" if flow_key in _UNSUPPORTED_FLOWS else ""
         return (
             f"{allow}"
-            f"pub fn build_{flow_key}_request() -> {grpc_req_b} {{\n"
+            f"pub fn build_{flow_key}_request({params}) -> {grpc_req_b} {{\n"
             f"    {grpc_req_b} {{\n"
             f"{struct_body}{default_suffix}\n"
             f"    }}\n"
@@ -3665,6 +3750,15 @@ def render_consolidated_rust(
         elif flow_key in ("capture", "void", "get", "refund") and flow_key in has_builder:
             txn = 'authorize_response.connector_transaction_id.as_deref().unwrap_or("")'
             builder_call = f'build_{flow_key}_request({txn})'
+
+        if builder_call is not None and flow_key in original_reference_fields:
+            builder_call = builder_call[:-1] + ", _merchant_transaction_id)"
+            if flow_key == "get":
+                builder_call = builder_call[:-1] + ', "MANUAL")'
+
+        if builder_call is not None and flow_key in metadata_flows:
+            metadata_arg = 'authorize_response.connector_feature_data.as_ref().map(|data| data.peek().as_str()).unwrap_or("{}")'
+            builder_call = builder_call[:-1] + f", {metadata_arg})"
 
         if builder_call is None:
             return _scenario_step_rust(scenario_key, flow_key, step_num, payload, grpc_req, message_schemas)
@@ -3768,6 +3862,13 @@ def render_consolidated_rust(
             else:
                 default_val = proto_req.get(param_name, "probe_connector_txn_001")
             builder_call = f'build_{flow_key}_request("{default_val}")'
+            if flow_key in original_reference_fields:
+                builder_call = builder_call[:-1] + ", _merchant_transaction_id)"
+                if flow_key == "get":
+                    builder_call = builder_call[:-1] + ', "MANUAL")'
+            if flow_key in metadata_flows:
+                metadata_arg = json.dumps(proto_req.get("connector_feature_data", "{}"))
+                builder_call = builder_call[:-1] + f", {metadata_arg})"
             func_blocks.append(
                 f"// Flow: {svc}.{rpc_name}{pm_part}\n"
                 f"#[allow(dead_code)]\n"
@@ -3777,11 +3878,14 @@ def render_consolidated_rust(
                 f"}}"
             )
         elif flow_key in has_no_param_builder:
+            reference_arg = "_merchant_transaction_id" if flow_key in original_reference_fields else ""
+            if flow_key in metadata_flows:
+                reference_arg += (", " if reference_arg else "") + json.dumps(proto_req.get("connector_feature_data", "{}"))
             if svc == "EventService":
                 # EventService client methods are synchronous, single-argument calls.
                 call_line = f"    let response = client.{_get_client_method(flow_key)}(build_{flow_key}_request())?;"
             else:
-                call_line = f"    let response = client.{_get_client_method(flow_key)}(build_{flow_key}_request(), &HashMap::new(), None).await?;"
+                call_line = f"    let response = client.{_get_client_method(flow_key)}(build_{flow_key}_request({reference_arg}), &HashMap::new(), None).await?;"
             func_blocks.append(
                 f"// Flow: {svc}.{rpc_name}{pm_part}\n"
                 f"#[allow(dead_code)]\n"
@@ -3834,7 +3938,7 @@ def render_consolidated_rust(
 
     extra_imports = ""
     if need_secret:
-        extra_imports += "\nuse hyperswitch_masking::Secret;"
+        extra_imports += "\nuse hyperswitch_masking::{PeekInterface, Secret};" if metadata_flows else "\nuse hyperswitch_masking::Secret;"
     if need_payment_method:
         extra_imports += "\nuse grpc_api_types::payments::payment_method;"
     if need_mandate_id:

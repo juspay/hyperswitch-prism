@@ -1008,7 +1008,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = wrapper
             .connector
             .amount_converter
-            .convert(item.request.minor_amount, item.request.currency)
+            .convert(&item.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: IntegrationErrorContext {
                     additional_context: Some(
@@ -1093,7 +1093,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = wrapper
             .connector
             .amount_converter
-            .convert(item.request.minor_amount_to_capture, item.request.currency)
+            .convert(&item.request.capture_money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: IntegrationErrorContext {
                     additional_context: Some(
@@ -1513,7 +1513,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = wrapper
             .connector
             .amount_converter
-            .convert(item.request.minor_refund_amount, item.request.currency)
+            .convert(&item.request.refund_money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: IntegrationErrorContext {
                     additional_context: Some(
@@ -1636,13 +1636,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // Convert amount from MinorUnit to StringMinorUnit if present
         let amount = item
             .request
-            .amount
+            .money
+            .as_ref()
             .zip(item.request.currency)
-            .map(|(amount_value, currency)| {
+            .map(|(amount_value, _)| {
                 wrapper
                     .connector
                     .amount_converter
-                    .convert(amount_value, currency)
+                    .convert(amount_value)
                     .change_context(IntegrationError::AmountConversionFailed {
                         context: IntegrationErrorContext {
                             additional_context: Some(
@@ -2211,7 +2212,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = wrapper
             .connector
             .amount_converter
-            .convert(item.request.minor_amount, item.request.currency)
+            .convert(&item.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: IntegrationErrorContext {
                     additional_context: Some(

@@ -12,7 +12,7 @@ use domain_types::{
     },
     errors,
     frm::frm_types::{
-        FrmFlowData, FrmPaymentOutcomeRequest, FrmPaymentOutcomeResponse,
+        DeviceDataHandling, FrmFlowData, FrmPaymentOutcomeRequest, FrmPaymentOutcomeResponse,
         FrmRefundProcessedRequest, FrmRefundProcessedResponse, MerchantDetails,
         PreRiskCheckRequest, PreRiskCheckResponse,
     },
@@ -1257,7 +1257,7 @@ impl TryFrom<&MandateAmountData> for KountRecurring {
         // independent of the connector's main amount converter. Omit a 0 value so
         // we never emit a bogus "0" to Kount.
         let minor_unit_amount = |money: &common_utils::types::Money| {
-            let amount = money.amount.get_amount_as_i64();
+            let amount = money.amount().get_amount_as_i64();
             (amount != 0).then(|| amount.to_string())
         };
         // Shared MandateAmountData carries dates as PrimitiveDateTime; Kount's
@@ -1266,10 +1266,10 @@ impl TryFrom<&MandateAmountData> for KountRecurring {
             start_date: mandate.start_date.map(format_kount_date).transpose()?,
             end_date: mandate.end_date.map(format_kount_date).transpose()?,
             initial_billing_amount: mandate
-                .initial_billing_amount
+                .initial_billing_money
                 .as_ref()
-                .and_then(&minor_unit_amount),
-            period_billing_amount: minor_unit_amount(&mandate.amount),
+                .and_then(minor_unit_amount),
+            period_billing_amount: minor_unit_amount(&mandate.money),
             period: mandate.frequency.clone(),
             external_subscription_id: mandate.external_subscription_id.clone(),
             status: mandate.status.as_ref().map(kount_recurring_status),
@@ -1405,6 +1405,7 @@ fn kount_person_from_address(addr: &Address) -> Option<KountPerson> {
         region: details
             .state
             .as_ref()
+            .and_then(|state| state.code_or_name())
             .map(|state| Secret::new(state.peek().to_string())),
         country_code: details.country.map(|country| country.to_string()),
         postal_code: details
@@ -1915,17 +1916,32 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .as_deref()
             .and_then(normalize_kount_timestamp);
 
-        // Device / IP from browser info.
-        let browser = req.browser_info.as_ref();
-        let user_ip = browser.and_then(|info| info.ip_address.map(|ip| ip.to_string()));
-        let device = browser.and_then(|info| {
-            let ip_address = info.ip_address.map(|ip| ip.to_string());
-            let user_agent = info.user_agent.clone();
-            (ip_address.is_some() || user_agent.is_some()).then_some(KountDevice {
-                ip_address,
-                user_agent,
-            })
-        });
+        // Device-dependent fields: IP, device block and session id.
+        // `Exclude` (MOTO / call-center entry) omits all device signal from the
+        // body — the enforcement half of the `?excludeDevice=true` query param,
+        // which only declares that device collection is not expected. Such an
+        // order has no DDC session, so the session id uses the stable
+        // order-derived form instead of the merchant-provided one.
+        let (user_ip, device, session_id) = match req.device_data_handling.unwrap_or_default() {
+            DeviceDataHandling::Exclude => (None, None, resolve_session_id(None, &order_id)),
+            DeviceDataHandling::Include => {
+                let browser = req.browser_info.as_ref();
+                let ip_address = browser.and_then(|info| info.ip_address.map(|ip| ip.to_string()));
+                let user_agent = browser.and_then(|info| info.user_agent.clone());
+                let device = (ip_address.is_some() || user_agent.is_some()).then(|| KountDevice {
+                    ip_address: ip_address.clone(),
+                    user_agent,
+                });
+                // Merchant-provided `sessionId` (the DDC-collected
+                // reference) wins; otherwise hash the merchant transaction
+                // id — the same value the DDC script derives.
+                let session_id = resolve_session_id(
+                    session_id_from_metadata_str(req.metadata.as_ref()),
+                    &order_id,
+                );
+                (ip_address, device, session_id)
+            }
+        };
 
         // Account context from customer info.
         let account = req.customer_info.as_ref().map(|customer| KountAccount {
@@ -1943,7 +1959,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             creation_date_time: account_created_at,
         });
 
-        let currency = req.amount.currency;
+        let currency = req.money.currency();
 
         // Subscription / recurring context, applied to every line item when the
         // order carries mandate info.
@@ -1959,7 +1975,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .iter()
                 .map(|detail| {
                     Ok::<_, Self::Error>(KountItem {
-                        price: super::KountAmountConvertor::convert(detail.amount, currency)?,
+                        price: super::KountAmountConvertor::convert(
+                            &detail.get_unit_money(&req.money),
+                        )?,
                         name: detail.product_name.clone(),
                         quantity: detail.quantity,
                         description: detail.description.clone(),
@@ -2099,7 +2117,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             })
         });
 
-        let amount = super::KountAmountConvertor::convert(req.amount.amount, currency)?;
+        let amount = super::KountAmountConvertor::convert(&req.money)?;
         let transactions = vec![KountTransaction {
             subtotal: amount.clone(),
             order_total: amount,
@@ -2122,13 +2140,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         Ok(Self {
             order_id: order_id.clone(),
-            // Merchant-provided `sessionId` from the request metadata (the
-            // DDC-collected reference) wins; otherwise hash the merchant
-            // transaction id — the same value the DDC script derives.
-            session_id: resolve_session_id(
-                session_id_from_metadata_str(req.metadata.as_ref()),
-                &order_id,
-            ),
+            session_id,
             channel: KountChannel::Web,
             creation_date_time,
             user_ip,
@@ -2153,7 +2165,7 @@ impl TryFrom<ResponseRouterData<KountPreRiskCheckResponse, Self>>
         item: ResponseRouterData<KountPreRiskCheckResponse, Self>,
     ) -> Result<Self, Self::Error> {
         // Always surface the *verbatim* Kount body (independent of the global
-        // `return_raw_and_typed_connector_data` flag). Serialising the captured raw JSON —
+        // `return_raw_connector_data` flag). Serialising the captured raw JSON —
         // not the typed struct — keeps every field Kount sent, including any we
         // don't model. Wrapped whole in `Secret` so it masks in the event log.
         // `None` on serialization failure (degrades the audit trail rather than
@@ -2528,11 +2540,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             payment_status: req
                 .payment_status
                 .and_then(KountPaymentStatus::from_attempt_status),
-            order_total: super::KountAmountConvertor::convert(
-                req.amount.amount,
-                req.amount.currency,
-            )?,
-            currency: req.amount.currency.to_string(),
+            order_total: super::KountAmountConvertor::convert(&req.money)?,
+            currency: req.money.currency().to_string(),
             frm_disposition: req.frm_decision.and_then(KountDisposition::from_decision),
             merchant_category_code,
             merchant,
@@ -2666,11 +2675,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .clone()
                 .or_else(|| req.merchant_refund_id.clone()),
             refund_reason: req.refund_reason.clone(),
-            refund_amount: super::KountAmountConvertor::convert(
-                req.amount.amount,
-                req.amount.currency,
-            )?,
-            currency: req.amount.currency.to_string(),
+            refund_amount: super::KountAmountConvertor::convert(&req.money)?,
+            currency: req.money.currency().to_string(),
             frm_disposition: req.frm_decision.and_then(KountDisposition::from_decision),
             merchant_category_code,
             merchant,

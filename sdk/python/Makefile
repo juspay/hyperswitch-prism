@@ -52,7 +52,7 @@ install-codegen-deps:
 # ---------------------------------------------------------------------------
 # generate-bindings
 # Builds the uniffi-bindgen binary then runs uniffi-bindgen generate.
-# uniffi-bindgen lives in its own crate (crates/internal/uniffi-bindgen) so the ffi
+# uniffi-bindgen lives in its own crate (sdk/codegen/uniffi-bindgen) so the ffi
 # library never pulls in the uniffi/cli codegen deps. The output binary lands
 # in the same target/<PLATFORM>/release/ directory as before.
 # ---------------------------------------------------------------------------
@@ -89,7 +89,8 @@ generate-proto: install-deps
 	@python3 -m grpc_tools.protoc \
 		-I $(PROTO_DIR) \
 		--python_out=$(GENERATED_OUT) \
-		$(PROTO_DIR)/payment.proto $(PROTO_DIR)/events.proto $(PROTO_DIR)/payouts.proto \
+		$(PROTO_DIR)/common_types.proto $(PROTO_DIR)/domain.proto \
+		$(PROTO_DIR)/payment.proto $(PROTO_DIR)/dispute.proto $(PROTO_DIR)/events.proto $(PROTO_DIR)/payouts.proto \
 		$(PROTO_DIR)/frm.proto $(PROTO_DIR)/surcharge.proto \
 		$(PROTO_DIR)/payment_methods.proto $(PROTO_DIR)/sdk_config.proto
 	@# TODO: protoc --python_out generates bare imports (e.g. "import payment_methods_pb2")

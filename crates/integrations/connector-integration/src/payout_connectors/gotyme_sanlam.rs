@@ -1,5 +1,8 @@
 pub mod transformers;
 
+#[cfg(test)]
+mod test;
+
 use std::fmt::Debug;
 
 use common_enums::CurrencyUnit;
@@ -42,7 +45,6 @@ use transformers::{
 pub(crate) mod headers {
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
     pub(crate) const X_API_KEY: &str = "X-Api-Key";
-    pub(crate) const PROFILE_ID: &str = "Profile-Id";
 }
 
 macros::create_all_prerequisites!(
@@ -53,7 +55,7 @@ macros::create_all_prerequisites!(
             flow: PayoutTransfer,
             request_body: GotymeSanlamPayoutTransferRequest,
             response_body: GotymeSanlamPayoutResponse,
-            router_data: RouterDataV2<PayoutTransfer, PayoutFlowData, PayoutTransferRequest, PayoutTransferResponse>,
+            router_data: RouterDataV2<PayoutTransfer, PayoutFlowData, PayoutTransferRequest<T>, PayoutTransferResponse>,
         ),
         (
             flow: PayoutGet,
@@ -111,16 +113,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
     ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
         let auth = GotymeSanlamAuthType::try_from(auth_type)?;
 
-        Ok(vec![
-            (
-                headers::X_API_KEY.to_string(),
-                auth.api_key.peek().to_owned().into_masked(),
-            ),
-            (
-                headers::PROFILE_ID.to_string(),
-                auth.profile_id.peek().to_owned().into(),
-            ),
-        ])
+        Ok(vec![(
+            headers::X_API_KEY.to_string(),
+            auth.api_key.peek().to_owned().into_masked(),
+        )])
     }
 
     fn build_error_response(
@@ -165,12 +161,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
     }
 }
 
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> PayoutServiceTrait
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> PayoutServiceTrait<T>
     for GotymeSanlamPayouts<T>
 {
 }
 
-impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> PayoutTransferV2
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> PayoutTransferV2<T>
     for GotymeSanlamPayouts<T>
 {
 }
@@ -187,7 +183,7 @@ macros::macro_connector_implementation!(
     curl_response: GotymeSanlamPayoutResponse,
     flow_name: PayoutTransfer,
     resource_common_data: PayoutFlowData,
-    flow_request: PayoutTransferRequest,
+    flow_request: PayoutTransferRequest<T>,
     flow_response: PayoutTransferResponse,
     http_method: Post,
     generic_type: T,
@@ -195,17 +191,19 @@ macros::macro_connector_implementation!(
     other_functions: {
         fn get_headers(
             &self,
-            req: &RouterDataV2<PayoutTransfer, PayoutFlowData, PayoutTransferRequest, PayoutTransferResponse>,
+            req: &RouterDataV2<PayoutTransfer, PayoutFlowData, PayoutTransferRequest<T>, PayoutTransferResponse>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
             self.build_headers(req)
         }
         fn get_url(
             &self,
-            req: &RouterDataV2<PayoutTransfer, PayoutFlowData, PayoutTransferRequest, PayoutTransferResponse>,
+            req: &RouterDataV2<PayoutTransfer, PayoutFlowData, PayoutTransferRequest<T>, PayoutTransferResponse>,
         ) -> CustomResult<String, IntegrationError> {
+            let identifiers = GotymeSanlamAuthType::try_from(&req.connector_config)?;
             Ok(format!(
-                "{}/invoke",
-                self.base_url(&req.resource_common_data.connectors)
+                "{}/invoke/{}",
+                self.base_url(&req.resource_common_data.connectors),
+                identifiers.merchant_id
             ))
         }
     }
@@ -234,9 +232,11 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<PayoutGet, PayoutFlowData, PayoutGetRequest, PayoutGetResponse>,
         ) -> CustomResult<String, IntegrationError> {
+            let identifiers = GotymeSanlamAuthType::try_from(&req.connector_config)?;
             Ok(format!(
-                "{}/invoke",
-                self.base_url(&req.resource_common_data.connectors)
+                "{}/invoke/{}",
+                self.base_url(&req.resource_common_data.connectors),
+                identifiers.merchant_id
             ))
         }
     }

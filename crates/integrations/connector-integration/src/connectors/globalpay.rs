@@ -4,7 +4,11 @@ use std::fmt::Debug;
 
 use common_enums::{AttemptStatus, CurrencyUnit, RefundStatus};
 use common_utils::{
-    errors::CustomResult, events, ext_traits::ByteSliceExt, types::StringMinorUnit,
+    crypto::{constant_time_equal, GenerateDigest},
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
+    types::StringMinorUnit,
 };
 use domain_types::{
     connector_flow::{
@@ -36,7 +40,6 @@ use interfaces::{
     decode::BodyDecoding, verification::SourceVerification,
 };
 use serde::Serialize;
-use sha2::{Digest, Sha512};
 use transformers as globalpay;
 use transformers::{
     GlobalpayAccessTokenErrorResponse, GlobalpayAccessTokenRequest, GlobalpayAccessTokenResponse,
@@ -227,6 +230,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for Globalpay<T>
 {
+    fn validate_psync_reference_id(
+        &self,
+        data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), IntegrationError> {
+        connector_types::validate_psync_connector_transaction_id(data)
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -283,7 +293,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
 // ===== WEBHOOK TRAIT IMPLEMENTATIONS =====
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for Globalpay<T>
+    interfaces::webhooks::IncomingWebhook for Globalpay<T>
 {
     fn get_webhook_source_verification_signature(
         &self,
@@ -338,17 +348,22 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             )
         })?;
 
+        if secrets.secret.is_empty() {
+            return Err(WebhookError::WebhookVerificationSecretInvalid.into());
+        }
+
         let received_signature =
             self.get_webhook_source_verification_signature(&request, &secrets)?;
         let message = self.get_webhook_source_verification_message(&request, &secrets)?;
 
-        let computed_hex = hex::encode(Sha512::digest(&message));
-
-        let received_signature_str = std::str::from_utf8(&received_signature)
+        let expected_digest = common_utils::crypto::Sha512
+            .generate_digest(&message)
             .change_context(WebhookError::WebhookSourceVerificationFailed)
-            .attach_printable("GlobalPay x-gp-signature header value is not valid UTF-8")?;
-
-        Ok(computed_hex == received_signature_str)
+            .attach_printable("Failed to verify the GlobalPay webhook signature")?;
+        Ok(constant_time_equal(
+            hex::encode(expected_digest).as_bytes(),
+            &received_signature,
+        ))
     }
 
     fn sample_webhook_body(&self) -> &'static [u8] {
@@ -419,6 +434,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 WebhookResourceReference::Payment(PaymentWebhookReference {
                     connector_transaction_id: Some(body.id),
                     merchant_transaction_id: body.reference,
+                    connector_preprocessing_id: None,
                 })
             };
 
@@ -445,6 +461,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let status = AttemptStatus::from(&body.status);
 
         Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
             resource_id: Some(ResponseId::ConnectorTransactionId(body.id)),
             status,
             connector_response_reference_id: body.reference.clone(),
@@ -456,8 +474,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             raw_connector_response: Some(raw_body),
             status_code: 200,
             response_headers: None,
-            amount_captured: None,
-            minor_amount_captured: None,
+            captured_money: None,
             network_txn_id: None,
             payment_method_update: None,
             sender_payment_instrument_id: None,
@@ -482,6 +499,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let refund_status = RefundStatus::from(&body.status);
 
         Ok(RefundWebhookDetailsResponse {
+            raw_connector_status: None,
             connector_refund_id: Some(body.id),
             merchant_transaction_id: body.reference.clone(),
             status: refund_status,

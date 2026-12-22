@@ -261,6 +261,18 @@ pub fn connector_from_metadata(
         })
     })
 }
+
+/// Extracts the merchant ID from request metadata, falling back to a default when absent.
+///
+/// # Design notes
+///
+/// - **Behaviour:** the `merchant_id` / `tenant_id` / `org_id` / `request_id` extractors do
+///   not fail on a missing header; they fall back to `"DefaultMerchantId"` / `"public"` /
+///   `""` / a generated UUID.
+/// - **Intentional:** these values are used for logging, tracing and pass-through to
+///   connector requests, not for authorization.
+/// - **Invariant:** callers are authenticated upstream and credentials come with each
+///   request, so a default ID does not give access to another merchant's data.
 pub fn merchant_id_from_metadata(
     metadata: &metadata::MetadataMap,
 ) -> CustomResult<String, IntegrationError> {
@@ -436,5 +448,23 @@ mod tests {
         metadata.insert(consts::X_CONNECTOR_NAME, "stripe".parse().unwrap());
         let connector = connector_from_metadata(&metadata).expect("should resolve");
         assert_eq!(connector, connector_types::ConnectorEnum::Stripe);
+    }
+
+    #[test]
+    fn netcetera_uses_the_authenticator_header() {
+        let mut metadata = MetadataMap::new();
+        metadata.insert(
+            consts::X_AUTHENTICATOR_CONNECTOR_NAME,
+            "netcetera".parse().unwrap(),
+        );
+        assert_eq!(
+            connector_variant_from_metadata(&metadata).expect("authenticator should resolve"),
+            connector_types::ConnectorVariant::Authenticator(
+                connector_types::AuthenticatorConnectorEnum::Netcetera
+            )
+        );
+        metadata.remove(consts::X_AUTHENTICATOR_CONNECTOR_NAME);
+        metadata.insert(consts::X_CONNECTOR_NAME, "netcetera".parse().unwrap());
+        assert!(connector_variant_from_metadata(&metadata).is_err());
     }
 }

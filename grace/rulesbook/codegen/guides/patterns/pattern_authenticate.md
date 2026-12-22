@@ -362,8 +362,8 @@ pub struct DomainData {
 ```
 
 Two verticals at HEAD. `EducationData` holds `student_details: Option<StudentDetails>`, and
-`StudentDetails` holds `student_id`, `student_first_name`, `student_last_name` (all
-`Option<String>`) plus `student_email: Option<Secret<String>>`.
+`StudentDetails` holds `student_id` (`Option<String>`) plus `student_first_name`,
+`student_last_name` and `student_email` (all `Option<Secret<String>>`).
 
 Flywire is the consumer: its `TryFrom<..> for FlywireCheckoutSessionRequest`
 (`connectors/flywire/transformers.rs`) treats `domain_data` as **mandatory**, raising
@@ -621,12 +621,7 @@ certification tooling reads these lists.
 
 ## Testing Notes
 
-### Unit tests
-
-- `TryFrom` for the connector's Authenticate request: assert return URL, card fields, and any `threeds_server_transaction_id` from the upstream `authentication_data` round-trip.
-- `TryFrom` for the success response with challenge: assert `redirection_data.is_some()`, `authentication_data.is_none()`, and `resource_common_data.status == AuthenticationPending`.
-- `TryFrom` for the frictionless response: assert `authentication_data.is_some()` with non-empty CAVV and ECI.
-- Error-response path.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration scenarios
 
@@ -639,7 +634,7 @@ certification tooling reads these lists.
 
 ## Appendix A — `TransactionStatus` discriminator
 
-The `trans_status` field threaded through all three flows is a `common_enums::TransactionStatus` — `pub enum TransactionStatus` in `crates/common/common_enums/src/enums.rs`, eight variants, each carrying its EMV 3DS letter as a `#[serde(rename = ..)]`. Read the variant list there, never from a markdown copy. The mapping onto UCS status handling (cross-checked against `impl From<CybersourceParesStatus> for common_enums::TransactionStatus` in `connectors/cybersource/transformers.rs`):
+The `trans_status` field threaded through all three flows is a `common_enums::TransactionStatus` — `pub enum TransactionStatus` in `crates/common/common_enums/src/enums.rs`, nine variants, each carrying its EMV 3DS letter as a `#[serde(rename = ..)]`. Read the variant list there, never from a markdown copy. The mapping onto UCS status handling (cross-checked against `impl From<CybersourceParesStatus> for common_enums::TransactionStatus` in `connectors/cybersource/transformers.rs`):
 
 | `trans_status` | Meaning | `AttemptStatus` after Authenticate |
 | --- | --- | --- |
@@ -649,6 +644,7 @@ The `trans_status` field threaded through all three flows is a `common_enums::Tr
 | `VerificationNotPerformed` (`U`) | ACS unavailable. | `AuthenticationPending`, caller decides whether to fallback. |
 | `ChallengeRequired` (`C`) | Issuer demands a challenge. | `AuthenticationPending` with `redirection_data = Some(..)`. |
 | `ChallengeRequiredDecoupledAuthentication` (`D`) | Decoupled auth. | `AuthenticationPending` with decoupled redirect form. |
+| `SecurePaymentConfirmationRequired` (`S`) | Challenge via Secure Payment Confirmation (EMV 3DS 2.3.1+). | `AuthenticationPending` — challenge-type and non-terminal, like `C`. |
 | `InformationOnly` (`I`) | Info-only, no liability shift. | `AuthenticationSuccessful` (no CAVV). |
 | `Rejected` (`R`) | Issuer rejected the authentication. | `AuthenticationFailed`. |
 

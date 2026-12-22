@@ -675,7 +675,7 @@ Variant declared at `crates/types-traits/domain_types/src/payment_method_data.rs
 **PayPal** (`crates/integrations/connector-integration/src/connectors/paypal/transformers.rs`) matches `WalletData::GooglePay(gpay_data)` at `crates/integrations/connector-integration/src/connectors/paypal/transformers.rs:1373`, then splits on `gpay_data.tokenization_data`:
 
 - `GpayTokenizationData::Decrypted(decrypted_data)` at `crates/integrations/connector-integration/src/connectors/paypal/transformers.rs:1374` builds a `GooglePayRequest` (struct at `crates/integrations/connector-integration/src/connectors/paypal/transformers.rs:569`) wrapping a `GooglePayDecryptedToken` (struct at `crates/integrations/connector-integration/src/connectors/paypal/transformers.rs:580`). The decrypted-token payload includes:
-  - `message_id` generated per-request via `uuid::Uuid::new_v4()` at `crates/integrations/connector-integration/src/connectors/paypal/transformers.rs:1388`.
+  - `message_id` generated per-request via `common_utils::fp_utils::generate_uuid_v4()` (raw `uuid::Uuid::new_v4` is disallowed by connector-integration `clippy.toml`), see `crates/integrations/connector-integration/src/connectors/paypal/transformers.rs` (`message_id:`).
   - `message_expiration` hardcoded to `"9999999999999"` at `crates/integrations/connector-integration/src/connectors/paypal/transformers.rs:1392` because the decrypted GPay payload's expiration is not yet forwarded through the gRPC interface (tracking issue noted inline).
   - `payment_method: GooglePayPaymentMethod::Card` at `crates/integrations/connector-integration/src/connectors/paypal/transformers.rs:1393` (the `GooglePayPaymentMethod` enum at `crates/integrations/connector-integration/src/connectors/paypal/transformers.rs:575` only has a `Card` variant, serialized `SCREAMING_SNAKE_CASE`).
   - `authentication_method` chosen dynamically at `crates/integrations/connector-integration/src/connectors/paypal/transformers.rs:1381`: `GooglePayAuthMethod::Cryptogram` when `decrypted_data.cryptogram.is_some()`, else `GooglePayAuthMethod::PanOnly`.
@@ -869,7 +869,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     type Error = error_stack::Report<IntegrationError>;
 
     fn try_from(item: ...) -> Result<Self, Self::Error> {
-        let amount = item.amount;
+        let amount = item
+            .connector
+            .amount_converter
+            .convert(&item.router_data.request.money)
+            .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?;
         let currency = item.router_data.request.currency.to_string();
 
         let wallet_data = match &item.router_data.request.payment_method_data {
@@ -1082,131 +1086,7 @@ WalletData::LazyPayRedirect(_)
 
 ## Testing Patterns
 
-### Unit Test Template
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_apple_pay_request_transformation() {
-        let router_data = create_test_router_data_with_wallet(
-            WalletData::ApplePay(ApplePayWalletData {
-                payment_data: ApplePayPaymentData::Encrypted(
-                    "test_token".to_string()
-                ),
-                payment_method: ApplepayPaymentMethod {
-                    display_name: "Visa".to_string(),
-                    network: "Visa".to_string(),
-                    pm_type: "debit".to_string(),
-                },
-                transaction_identifier: "txn_123".to_string(),
-            })
-        );
-
-        let request = ConnectorWalletRequest::try_from(router_data);
-        assert!(request.is_ok());
-
-        let req = request.unwrap();
-        assert_eq!(req.currency, "USD");
-        assert!(matches!(req.wallet_data, WalletRequestData::ApplePay { .. }));
-    }
-
-    #[test]
-    fn test_google_pay_request_transformation() {
-        let gpay_wallet_data = GooglePayWalletData {
-            pm_type: "CARD".to_string(),
-            description: "Visa •••• 1234".to_string(),
-            info: GooglePayPaymentMethodInfo {
-                card_network: "VISA".to_string(),
-                card_details: "1234".to_string(),
-                assurance_details: None,
-            },
-            tokenization_data: GpayTokenizationData::Encrypted(
-                GpayEcryptedTokenizationData {
-                    token_type: "PAYMENT_GATEWAY".to_string(),
-                    token: "encrypted_token".to_string(),
-                }
-            ),
-        };
-
-        let request = ConnectorWalletRequest::try_from(
-            create_test_router_data_with_wallet(WalletData::GooglePay(gpay_wallet_data))
-        );
-        assert!(request.is_ok());
-    }
-
-    #[test]
-    fn test_wallet_status_mapping() {
-        assert_eq!(
-            map_wallet_status("succeeded").unwrap(),
-            AttemptStatus::Charged
-        );
-        assert_eq!(
-            map_wallet_status("pending").unwrap(),
-            AttemptStatus::Pending
-        );
-        assert_eq!(
-            map_wallet_status("failed").unwrap(),
-            AttemptStatus::Failure
-        );
-    }
-}
-```
-
-### Integration Test Template
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_apple_pay_authorize_flow() {
-        let connector = TestConnector::new();
-        let authorize_data = create_apple_pay_authorize_data();
-
-        // Test headers
-        let headers = connector.get_headers(&authorize_data).unwrap();
-        assert!(headers.iter().any(|(k, _)| k == "Content-Type"));
-
-        // Test URL
-        let url = connector.get_url(&authorize_data).unwrap();
-        assert!(url.contains("/payments"));
-
-        // Test request body
-        let body = connector.get_request_body(&authorize_data).unwrap();
-        assert!(body.is_some());
-    }
-
-    #[tokio::test]
-    async fn test_redirect_wallet_response_handling() {
-        let response = RedirectWalletResponse {
-            id: "order_123".to_string(),
-            status: "PAYER_ACTION_REQUIRED".to_string(),
-            links: vec![
-                WalletLink {
-                    href: Some("https://wallet.com/pay".parse().unwrap()),
-                    rel: "payer-action".to_string(),
-                }
-            ],
-        };
-
-        let router_data = create_test_router_data();
-        let result = RouterDataV2::try_from(ResponseRouterData {
-            response,
-            router_data,
-            http_code: 200,
-        });
-
-        assert!(result.is_ok());
-        let data = result.unwrap();
-        assert_eq!(data.resource_common_data.status, AttemptStatus::AuthenticationPending);
-        assert!(data.response.unwrap().redirection_data.is_some());
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ---
 
@@ -1238,7 +1118,7 @@ mod integration_tests {
 
 ### Testing
 
-- [ ] Unit tests for each wallet type
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] Test token extraction methods
 - [ ] Test status mapping
 - [ ] Test error handling
@@ -1258,9 +1138,9 @@ mod integration_tests {
 
 ## Cross-References
 
-- [pattern_authorize.md](./pattern_authorize.md) - Base authorize flow patterns
-- [payment_method_data.rs](../../../../crates/types-traits/domain_types/src/payment_method_data.rs) - Wallet data structures
-- [utility_functions_reference.md](./utility_functions_reference.md) - Common utility functions
+- [pattern_authorize.md](../../pattern_authorize.md) - Base authorize flow patterns
+- [payment_method_data.rs](../../../../../../../crates/types-traits/domain_types/src/payment_method_data.rs) - Wallet data structures
+- [utility_functions_reference.md](../../../utility_functions_reference.md) - Common utility functions
 
 ---
 

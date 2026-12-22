@@ -273,7 +273,11 @@ match &router_data.request.payment_method_data {
             payment_method_reference: token_secret,
             token_source: source_wallet,
             card_holder: card_holder_name,
-            amount: item.amount,
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&router_data.request.money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: router_data.request.currency,
             // ... other flow-common fields
         };

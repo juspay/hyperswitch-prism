@@ -1,7 +1,10 @@
 use std::fmt::Debug;
 
 use base64::Engine;
-use common_enums::{CardNetwork, CountryAlpha2, RegulatedName, SamsungPayCardBrand};
+use common_enums::{
+    CardNetwork, CardSegmentType, CardType as CommonCardType, CountryAlpha2, FundingSource,
+    RegulatedName, SamsungPayCardBrand,
+};
 use common_utils::{
     ext_traits::OptionExt, new_types::MaskedBankAccount, pii::UpiVpaMaskingStrategy, Email,
     ValidationError,
@@ -92,6 +95,12 @@ impl CardWithNoCvc {
         expand_expiry_year_to_four_digits(&self.card_exp_year)
     }
 
+    pub fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, IntegrationError> {
+        let year = self.get_card_expiry_year_2_digit()?;
+        let month = self.get_card_expiry_month_2_digit()?;
+        Ok(Secret::new(format!("{}{}", year.peek(), month.peek())))
+    }
+
     pub fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, IntegrationError> {
         let year = self.get_card_expiry_year_2_digit()?;
         let month = self.get_card_expiry_month_2_digit()?;
@@ -138,8 +147,27 @@ pub struct Card<T: PaymentMethodDataTypes> {
 pub trait PaymentMethodDataTypes: Clone {
     type Inner: Default + Debug + Send + Eq + PartialEq + Serialize + DeserializeOwned + Clone;
 
+    /// Whether the card number is a vault alias rather than a validated PAN.
+    /// Describes the data representation, not the vault's transport capabilities.
+    const IS_VAULT_TOKEN: bool;
+
     fn peek_inner(inner: &Self::Inner) -> &str;
     fn is_cobadged_inner(inner: &Self::Inner) -> Result<bool, IntegrationError>;
+
+    /// Builds the holder's inner representation from a validated card number, so conversions
+    /// that are generic over the holder can populate a [`RawCardNumber`].
+    fn inner_from_card_number(card_number: cards::CardNumber) -> Self::Inner;
+
+    /// The raw PAN behind this value, for connectors that can only send real card numbers.
+    ///
+    /// Errors for a vault-aliased holder: those connectors have no injector wiring, so an alias
+    /// would reach them unsubstituted. Connectors that do support vault aliases should hold a
+    /// [`RawCardNumber`] instead of calling this. `connector` names the connector in the
+    /// rejection.
+    fn try_card_number(
+        inner: &Self::Inner,
+        connector: &'static str,
+    ) -> Result<cards::CardNumber, IntegrationError>;
 }
 
 /// PCI holder implementation for handling raw PCI data
@@ -161,13 +189,34 @@ impl<T: PaymentMethodDataTypes> RawCardNumber<T> {
     pub fn is_cobadged_card(&self) -> Result<bool, IntegrationError> {
         T::is_cobadged_inner(&self.0)
     }
+
+    /// See [`PaymentMethodDataTypes::try_card_number`].
+    pub fn try_card_number(
+        &self,
+        connector: &'static str,
+    ) -> Result<cards::CardNumber, IntegrationError> {
+        T::try_card_number(&self.0, connector)
+    }
 }
 
 impl PaymentMethodDataTypes for DefaultPCIHolder {
     type Inner = cards::CardNumber;
 
+    const IS_VAULT_TOKEN: bool = false;
+
     fn peek_inner(inner: &Self::Inner) -> &str {
         inner.peek()
+    }
+
+    fn inner_from_card_number(card_number: cards::CardNumber) -> Self::Inner {
+        card_number
+    }
+
+    fn try_card_number(
+        inner: &Self::Inner,
+        _connector: &'static str,
+    ) -> Result<cards::CardNumber, IntegrationError> {
+        Ok(inner.clone())
     }
 
     fn is_cobadged_inner(inner: &Self::Inner) -> Result<bool, IntegrationError> {
@@ -186,8 +235,34 @@ impl PaymentMethodDataTypes for DefaultPCIHolder {
 impl PaymentMethodDataTypes for VaultTokenHolder {
     type Inner = Secret<String>; //Token
 
+    const IS_VAULT_TOKEN: bool = true;
+
     fn peek_inner(inner: &Self::Inner) -> &str {
         inner.peek()
+    }
+
+    /// A vault token is an opaque string, so a card number narrows to its string form. Reached
+    /// only by holder-generic conversions; the vault-aliased paths build their inner value from
+    /// the alias (or the injector placeholder) directly.
+    fn inner_from_card_number(card_number: cards::CardNumber) -> Self::Inner {
+        Secret::new(card_number.peek().to_string())
+    }
+
+    fn try_card_number(
+        _inner: &Self::Inner,
+        connector: &'static str,
+    ) -> Result<cards::CardNumber, IntegrationError> {
+        Err(IntegrationError::NotSupported {
+            message: "A vault-aliased card number".to_string(),
+            connector,
+            context: IntegrationErrorContext {
+                suggested_action: Some(
+                    "Use a connector with external vault proxy support for vault-aliased cards"
+                        .to_string(),
+                ),
+                ..Default::default()
+            },
+        })
     }
 
     fn is_cobadged_inner(_inner: &Self::Inner) -> Result<bool, IntegrationError> {
@@ -429,10 +504,11 @@ impl Card<DefaultPCIHolder> {
 pub enum PaymentMethodData<T: PaymentMethodDataTypes> {
     Card(Card<T>),
     CardWithNoCvc(CardWithNoCvc),
-    CardDetailsForNetworkTransactionId(CardDetailsForNetworkTransactionId),
+    CardDetailsForNetworkTransactionId(CardDetailsForNetworkTransactionId<T>),
     DecryptedWalletTokenDetailsForNetworkTransactionId(
         DecryptedWalletTokenDetailsForNetworkTransactionId,
     ),
+    WalletProxy(WalletProxyData),
     CardRedirect(CardRedirectData),
     Wallet(WalletData),
     PayLater(PayLaterData),
@@ -478,7 +554,7 @@ pub enum OpenBankingData {
 pub enum MobilePaymentData {
     DirectCarrierBilling {
         /// The phone number of the user
-        msisdn: String,
+        msisdn: Secret<String>,
         /// Unique user identifier
         client_uid: Option<String>,
     },
@@ -497,6 +573,7 @@ pub struct NetworkTokenData {
     pub bank_code: Option<String>,
     pub nick_name: Option<Secret<String>>,
     pub eci: Option<String>,
+    pub card_holder_name: Option<Secret<String>>,
 }
 
 impl NetworkTokenData {
@@ -529,6 +606,24 @@ impl NetworkTokenData {
 
     pub fn get_network_token_expiry_month(&self) -> Secret<String> {
         self.token_exp_month.clone()
+    }
+
+    pub fn get_token_expiry_month_2_digit(&self) -> Result<Secret<String>, IntegrationError> {
+        let invalid_month = || IntegrationError::InvalidDataFormat {
+            field_name: "payment_method_data.network_token.token_exp_month",
+            context: IntegrationErrorContext {
+                additional_context: Some("Expected format: MM".to_owned()),
+                ..Default::default()
+            },
+        };
+        let exp_month = self
+            .token_exp_month
+            .peek()
+            .parse::<u8>()
+            .map_err(|_| invalid_month())?;
+        let month = cards::validate::CardExpirationMonth::try_from(exp_month)
+            .map_err(|_| invalid_month())?;
+        Ok(Secret::new(month.two_digits()))
     }
 
     pub fn get_network_token_expiry_year(&self) -> Secret<String> {
@@ -569,6 +664,25 @@ pub struct PaymentMethodToken {
 pub enum TokenPaymentMethod {
     ApplePay,
     GooglePay,
+    Klarna,
+}
+
+impl TokenPaymentMethod {
+    pub fn payment_method_type(self) -> Option<common_enums::PaymentMethodType> {
+        match self {
+            Self::Klarna => Some(common_enums::PaymentMethodType::Klarna),
+            // Kept `None`: to ensure backward compatibility. As it was sent none and   reporting ApplePay / GooglePay here changes how connectors that branch on it
+            Self::ApplePay | Self::GooglePay => None,
+        }
+    }
+
+    /// The payment method category a token of this kind belongs to.
+    pub fn payment_method(self) -> common_enums::PaymentMethod {
+        match self {
+            Self::Klarna => common_enums::PaymentMethod::PayLater,
+            Self::ApplePay | Self::GooglePay => common_enums::PaymentMethod::Wallet,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -802,9 +916,12 @@ pub enum BankRedirectData {
         card_exp_year: Option<Secret<String>>,
         card_holder_name: Option<Secret<String>>,
     },
+    BancontactIntent {},
+    BancontactQr {},
     Bizum {},
     Blik {
-        blik_code: Option<String>,
+        /// One-time payment code (sensitive)
+        blik_code: Option<Secret<String>>,
     },
     Eps {
         bank_name: Option<common_enums::BankNames>,
@@ -879,7 +996,7 @@ pub enum BankRedirectData {
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub enum PayLaterData {
     KlarnaRedirect {},
-    KlarnaSdk { token: String },
+    KlarnaSdk { token: Secret<String> },
     AffirmRedirect {},
     AfterpayClearpayRedirect {},
     PayBrightRedirect {},
@@ -894,18 +1011,20 @@ pub enum WalletData {
     AliPayQr(Box<AliPayQr>),
     AliPayRedirect(AliPayRedirection),
     AliPayHkRedirect(AliPayHkRedirection),
+    AliPayHkQr(Box<AliPayHkQr>),
     BluecodeRedirect {},
     AmazonPayRedirect(Box<AmazonPayRedirectData>),
     MomoRedirect(MomoRedirection),
     KakaoPayRedirect(KakaoPayRedirection),
     GoPayRedirect(GoPayRedirection),
     GcashRedirect(GcashRedirection),
-    ApplePay(ApplePayWalletData),
+    ApplePay(Box<ApplePayWalletData>),
     ApplePayRedirect(Box<ApplePayRedirectData>),
     ApplePayThirdPartySdk(Box<ApplePayThirdPartySdkData>),
     DanaRedirect {},
+    LinePayRedirect {},
     GrabpayRedirect {},
-    GooglePay(GooglePayWalletData),
+    GooglePay(Box<GooglePayWalletData>),
     GooglePayRedirect(Box<GooglePayRedirectData>),
     GooglePayThirdPartySdk(Box<GooglePayThirdPartySdkData>),
     MbWayRedirect(Box<MbWayRedirection>),
@@ -925,6 +1044,8 @@ pub enum WalletData {
     RevolutPay(RevolutPayData),
     MbWay(MbWayData),
     Satispay(SatispayData),
+    SatispayIntent(SatispayIntentData),
+    SatispayQr(SatispayQrData),
     Wero(WeroData),
     LazyPayRedirect(LazyPayRedirection),
     PhonePeRedirect(PhonePeRedirection),
@@ -934,20 +1055,53 @@ pub enum WalletData {
     EaseBuzzRedirect(EaseBuzzRedirection),
     PaymayaRedirect(PaymayaRedirection),
     PayhereRedirect {},
+    BoostRedirect {},
+    AliPayPlusRedirect {},
     /// Qwikcilver / Pine Labs stored-value wallet — caller supplies the wallet number directly.
     QwikcilverWalletDirect(Box<QwikcilverWalletDirectData>),
     /// Skrill redirect wallet — consumer email is sourced from billing details.
     Skrill(SkrillData),
     /// Neteller redirect wallet — consumer email is sourced from billing details.
     Neteller(NetellerData),
+    /// PayPay redirect wallet — Japanese QR/redirect wallet.
+    PaypayRedirect(PaypayData),
+    /// Naver Pay redirect wallet — Korean wallet.
+    NaverpayRedirect(NaverpayData),
+    /// TrueMoney Wallet redirect wallet — Thai wallet.
+    TruemoneyWalletRedirect(TruemoneyWalletData),
+    /// Rabbit LINE Pay redirect wallet — Thai wallet.
+    RabbitLinePayRedirect(RabbitLinePayData),
+    /// TrueMoney Wallet merchant-displayed QR wallet — Thai wallet.
+    TruemoneyWalletQr(TruemoneyWalletQrData),
+    /// Rabbit LINE Pay merchant-displayed QR wallet — Thai wallet.
+    RabbitLinePayQr(RabbitLinePayQrData),
 }
 
 impl WalletData {
+    /// Reports authentication evidence present in supported decrypted wallet payloads.
+    /// Connectors decide whether that evidence permits skipping additional authentication.
+    pub fn is_authenticated(&self) -> bool {
+        match self {
+            Self::GooglePay(data) => {
+                matches!(&data.tokenization_data, GpayTokenizationData::Decrypted(token) if token.cryptogram.as_ref().is_some_and(|value| !value.peek().is_empty()))
+                    && data
+                        .info
+                        .assurance_details
+                        .as_ref()
+                        .is_some_and(|details| details.card_holder_authenticated)
+            }
+            Self::ApplePay(data) => {
+                matches!(&data.payment_data, ApplePayPaymentData::Decrypted(token) if !token.payment_data.online_payment_cryptogram.peek().is_empty())
+            }
+            _ => false,
+        }
+    }
+
     pub fn get_wallet_token(&self) -> Result<Secret<String>, Error> {
         match self {
             Self::GooglePay(data) => Ok(data.get_googlepay_encrypted_payment_data()?),
             Self::ApplePay(data) => Ok(data.get_applepay_decoded_payment_data()?),
-            Self::PaypalSdk(data) => Ok(Secret::new(data.token.clone())),
+            Self::PaypalSdk(data) => Ok(data.token.clone()),
             _ => Err(IntegrationError::InvalidWallet {
                 context: Default::default(),
             }
@@ -996,6 +1150,24 @@ pub struct SkrillData {}
 pub struct NetellerData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct PaypayData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct NaverpayData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct TruemoneyWalletData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct RabbitLinePayData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct TruemoneyWalletQrData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct RabbitLinePayQrData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct RevolutPayData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
@@ -1003,6 +1175,12 @@ pub struct MbWayData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct SatispayData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct SatispayIntentData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct SatispayQrData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct WeroData {}
@@ -1088,8 +1266,8 @@ pub enum PazeWalletData {
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct PayPalWalletData {
-    /// Token generated for the Apple pay
-    pub token: String,
+    /// PayPal SDK token generated for the wallet
+    pub token: Secret<String>,
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
@@ -1349,6 +1527,20 @@ pub struct ApplepayPaymentMethod {
     /// The type of the payment method
     #[serde(rename = "type")]
     pub pm_type: String,
+}
+
+/// Charge-result data returned by the connector after an Apple Pay payment.
+/// Carried in [`WalletAdditionalData::ApplePay`] for subsequent MIT charges.
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct ApplePayAdditionalData {
+    /// The name to be displayed on Apple Pay button (from PKPaymentMethod.displayName)
+    pub display_name: String,
+    /// Common card metadata (expiry, BIN, type, issuer, network, auth_code, etc.)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card_info: Option<AdditionalCardInfo>,
+    /// Bin of the DPAN (device PAN) from Apple Pay wallet payment data.
+    /// Distinct from card_bin in card_info, which is the underlying physical card BIN.
+    pub device_pan_bin: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
@@ -1629,6 +1821,9 @@ pub struct MomoRedirection {}
 pub struct AliPayHkRedirection {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct AliPayHkQr {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct AliPayRedirection {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -1652,12 +1847,176 @@ pub struct DecryptedWalletTokenDetailsForNetworkTransactionId {
     pub eci: Option<String>,
     pub token_source: Option<TokenSource>,
     pub card_network: Option<CardNetwork>,
+    pub device_manufacturer_identifier: Option<Secret<String>>,
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]
 pub enum TokenSource {
     GooglePay,
     ApplePay,
+}
+
+/// Apple Pay / Google Pay held in an external vault. The token fields are vault placeholders (the
+/// field names `/v2/proxy` fills; a proxy vault swaps them for its aliases). The Hyperswitch vault
+/// holds the expiry as MM and YYYY.
+#[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub enum WalletProxyData {
+    ApplePay(WalletProxyApplePay),
+    GooglePay(WalletProxyGooglePay),
+}
+
+impl WalletProxyData {
+    pub const DPAN_PLACEHOLDER: &'static str = "{{$application_primary_account_number}}";
+    pub const EXPIRY_MONTH_PLACEHOLDER: &'static str = "{{$expiry_month}}";
+    pub const EXPIRY_YEAR_PLACEHOLDER: &'static str = "{{$expiry_year}}";
+    pub const CRYPTOGRAM_PLACEHOLDER: &'static str = "{{$cryptogram}}";
+    pub const ECI_PLACEHOLDER: &'static str = "{{$eci}}";
+    pub const DEVICE_MANUFACTURER_IDENTIFIER_PLACEHOLDER: &'static str =
+        "{{$device_manufacturer_identifier}}";
+    /// Filled as Google Pay's value, `PAN_ONLY` or `CRYPTOGRAM_3DS`.
+    pub const AUTH_METHOD_PLACEHOLDER: &'static str = "{{$auth_method}}";
+
+    fn placeholder(placeholder: &str) -> Secret<String> {
+        Secret::new(placeholder.to_string())
+    }
+
+    pub fn get_application_primary_account_number(&self) -> &Secret<String> {
+        match self {
+            Self::ApplePay(apple_pay) => &apple_pay.application_primary_account_number,
+            Self::GooglePay(google_pay) => &google_pay.application_primary_account_number,
+        }
+    }
+
+    pub fn get_expiry_month(&self) -> &Secret<String> {
+        match self {
+            Self::ApplePay(apple_pay) => &apple_pay.application_expiration_month,
+            Self::GooglePay(google_pay) => &google_pay.card_exp_month,
+        }
+    }
+
+    pub fn get_expiry_year(&self) -> &Secret<String> {
+        match self {
+            Self::ApplePay(apple_pay) => &apple_pay.application_expiration_year,
+            Self::GooglePay(google_pay) => &google_pay.card_exp_year,
+        }
+    }
+
+    pub fn get_cryptogram(&self) -> &Secret<String> {
+        match self {
+            Self::ApplePay(apple_pay) => &apple_pay.online_payment_cryptogram,
+            Self::GooglePay(google_pay) => &google_pay.cryptogram,
+        }
+    }
+
+    /// `None` when the wallet carries no ECI token; the request then carries no ECI.
+    pub fn get_eci_indicator(&self) -> Option<&Secret<String>> {
+        match self {
+            Self::ApplePay(apple_pay) => apple_pay.eci_indicator.as_ref(),
+            Self::GooglePay(google_pay) => google_pay.eci_indicator.as_ref(),
+        }
+    }
+
+    /// The ECI placeholder with a vault proxy modifier, e.g. `{{$eci | map(05:SECURE_ECOM)}}`, for
+    /// a connector that takes its own code for the ECI only the vault holds. `None` when the
+    /// wallet carries no ECI token.
+    pub fn get_eci_indicator_with_modifier(&self, modifier: &str) -> Option<Secret<String>> {
+        self.get_eci_indicator().and_then(|eci| {
+            eci.peek()
+                .strip_suffix("}}")
+                .map(|placeholder| Secret::new(format!("{placeholder} | {modifier}}}}}")))
+        })
+    }
+}
+
+/// Apple Pay held in an external vault; mirrors the decrypted Apple Pay payment data.
+#[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub struct WalletProxyApplePay {
+    pub application_primary_account_number: Secret<String>,
+    pub application_expiration_month: Secret<String>,
+    pub application_expiration_year: Secret<String>,
+    pub online_payment_cryptogram: Secret<String>,
+    /// `None` when the wallet carries no ECI token
+    pub eci_indicator: Option<Secret<String>>,
+    /// `None` when no device manufacturer identifier token was sent
+    pub device_manufacturer_identifier: Option<Secret<String>>,
+    /// A plain value, not a vault placeholder
+    pub transaction_identifier: Option<String>,
+    pub card_network: Option<CardNetwork>,
+    pub last4: Option<String>,
+}
+
+impl WalletProxyApplePay {
+    pub fn new(
+        has_eci_indicator: bool,
+        has_device_manufacturer_identifier: bool,
+        transaction_identifier: Option<String>,
+        card_network: Option<CardNetwork>,
+        last4: Option<String>,
+    ) -> Self {
+        Self {
+            application_primary_account_number: WalletProxyData::placeholder(
+                WalletProxyData::DPAN_PLACEHOLDER,
+            ),
+            application_expiration_month: WalletProxyData::placeholder(
+                WalletProxyData::EXPIRY_MONTH_PLACEHOLDER,
+            ),
+            application_expiration_year: WalletProxyData::placeholder(
+                WalletProxyData::EXPIRY_YEAR_PLACEHOLDER,
+            ),
+            online_payment_cryptogram: WalletProxyData::placeholder(
+                WalletProxyData::CRYPTOGRAM_PLACEHOLDER,
+            ),
+            eci_indicator: has_eci_indicator
+                .then(|| WalletProxyData::placeholder(WalletProxyData::ECI_PLACEHOLDER)),
+            device_manufacturer_identifier: has_device_manufacturer_identifier.then(|| {
+                WalletProxyData::placeholder(
+                    WalletProxyData::DEVICE_MANUFACTURER_IDENTIFIER_PLACEHOLDER,
+                )
+            }),
+            transaction_identifier,
+            card_network,
+            last4,
+        }
+    }
+}
+
+/// Google Pay held in an external vault; mirrors the decrypted Google Pay payment data.
+#[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]
+pub struct WalletProxyGooglePay {
+    pub application_primary_account_number: Secret<String>,
+    pub card_exp_month: Secret<String>,
+    pub card_exp_year: Secret<String>,
+    pub cryptogram: Secret<String>,
+    /// `None` when the wallet carries no ECI token
+    pub eci_indicator: Option<Secret<String>>,
+    /// `None` when no auth method token was sent
+    pub auth_method: Option<Secret<String>>,
+    pub card_network: Option<CardNetwork>,
+    pub last4: Option<String>,
+}
+
+impl WalletProxyGooglePay {
+    pub fn new(
+        has_eci_indicator: bool,
+        has_auth_method: bool,
+        card_network: Option<CardNetwork>,
+        last4: Option<String>,
+    ) -> Self {
+        Self {
+            application_primary_account_number: WalletProxyData::placeholder(
+                WalletProxyData::DPAN_PLACEHOLDER,
+            ),
+            card_exp_month: WalletProxyData::placeholder(WalletProxyData::EXPIRY_MONTH_PLACEHOLDER),
+            card_exp_year: WalletProxyData::placeholder(WalletProxyData::EXPIRY_YEAR_PLACEHOLDER),
+            cryptogram: WalletProxyData::placeholder(WalletProxyData::CRYPTOGRAM_PLACEHOLDER),
+            eci_indicator: has_eci_indicator
+                .then(|| WalletProxyData::placeholder(WalletProxyData::ECI_PLACEHOLDER)),
+            auth_method: has_auth_method
+                .then(|| WalletProxyData::placeholder(WalletProxyData::AUTH_METHOD_PLACEHOLDER)),
+            card_network,
+            last4,
+        }
+    }
 }
 
 impl DecryptedWalletTokenDetailsForNetworkTransactionId {
@@ -1739,8 +2098,11 @@ impl DecryptedWalletTokenDetailsForNetworkTransactionId {
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, Serialize, Deserialize, Default)]
-pub struct CardDetailsForNetworkTransactionId {
-    pub card_number: cards::CardNumber,
+pub struct CardDetailsForNetworkTransactionId<T: PaymentMethodDataTypes> {
+    /// Either a PAN (`DefaultPCIHolder`) or an external vault's alias for the card
+    /// (`VaultTokenHolder`); in the latter case this carries the injector's substitution
+    /// placeholder and the real alias travels in the token data.
+    pub card_number: RawCardNumber<T>,
     pub card_exp_month: Secret<String>,
     pub card_exp_year: Secret<String>,
     pub card_issuer: Option<String>,
@@ -1752,7 +2114,7 @@ pub struct CardDetailsForNetworkTransactionId {
     pub card_holder_name: Option<Secret<String>>,
 }
 
-impl CardDetailsForNetworkTransactionId {
+impl<T: PaymentMethodDataTypes> CardDetailsForNetworkTransactionId<T> {
     pub fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, IntegrationError> {
         let year = self.card_exp_year.peek();
         // If the value is a vault template token (e.g. {{$card_exp_year}}), pass it through as-is
@@ -1946,13 +2308,17 @@ pub struct ReceiverDetails {
 #[serde(rename_all = "snake_case")]
 pub enum DocumentKind {
     /// Cadastro de Pessoas Físicas - the Brazilian individual taxpayer identifier.
+    #[serde(alias = "CPF", alias = "Cpf")]
     Cpf,
     /// Cadastro Nacional da Pessoa Jurídica - the Brazilian business identifier.
+    #[serde(alias = "CNPJ", alias = "Cnpj")]
     Cnpj,
     /// Philippine PhilSys Number (PSN) — a 12-digit national ID required by dLocal for GCash.
+    #[serde(alias = "PSN", alias = "Psn")]
     Psn,
     /// Generic / other non-Brazilian national document. Carried through as-is; the
     /// connector validates it per country. Kept last as the catch-all.
+    #[serde(alias = "OTHER", alias = "Other")]
     Other,
 }
 
@@ -2083,10 +2449,14 @@ pub struct BankAccount {
     pub account_id: Secret<String>,
     pub bank_type: Option<common_enums::BankType>,
     pub bank_holder_type: Option<common_enums::BankHolderType>,
-    pub balance: Option<common_utils::types::Money>,
-    pub available_balance: Option<common_utils::types::Money>,
+    #[serde(rename = "balance")]
+    pub balance_money: Option<common_utils::types::Money>,
+    #[serde(rename = "available_balance")]
+    pub available_balance_money: Option<common_utils::types::Money>,
     pub account_details: Option<BankAccountRoutingDetails>,
     pub bank_name: Option<String>,
+    #[serde(default)]
+    pub account_holder_names: Vec<Secret<String>>,
 }
 
 /// A collection of bank accounts returned by a bank-linking flow (matches proto `BankAccountDetails`)
@@ -2104,8 +2474,9 @@ pub struct WalletItem {
     pub product_id: String,
     /// Current status of this wallet item
     pub status: common_enums::WalletItemStatus,
+    #[serde(rename = "available_balance")]
     /// Available balance for this item (if applicable)
-    pub available_balance: Option<common_utils::types::Money>,
+    pub available_balance_money: Option<common_utils::types::Money>,
     /// Expiry date of this item (ISO 8601 format)
     pub expiry_date: Option<String>,
 }
@@ -2127,4 +2498,72 @@ pub struct WalletDetails {
     pub product_id: Option<String>,
     /// Payment method items stored in this wallet (for container/hybrid wallets)
     pub items: Vec<WalletItem>,
+}
+
+/// Google Pay additional data for recurring payments
+#[derive(Debug, Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct GooglePayAdditionalData {
+    /// Payment method data type (PAN_ONLY or CRYPTOGRAM_3DS for Google Pay)
+    pub payment_method_data_type: Option<String>,
+    /// Email address associated with the wallet account (e.g. Google Pay account email)
+    pub email: Option<Email>,
+    /// Common card metadata (expiry, BIN, last4, type, network, issuer, auth_code, etc.)
+    pub card_info: Option<AdditionalCardInfo>,
+    /// Bin of the DPAN (device PAN) from Google Pay wallet payment data.
+    /// Distinct from card_bin in card_info, which is the underlying physical card BIN.
+    pub device_pan_bin: Option<String>,
+}
+
+/// Additional card information shared across card, Apple Pay, and Google Pay / Samsung Pay.
+#[derive(Debug, Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct AdditionalCardInfo {
+    /// The name of issuer of the card
+    pub card_issuer: Option<String>,
+    /// Last 4 digits of the card number
+    pub last4: Option<String>,
+    /// The ISIN of the card
+    pub card_isin: Option<String>,
+    /// Extended bin of card, contains the first 8 digits of card number
+    pub card_extended_bin: Option<String>,
+    /// Card expiry month (sensitive)
+    pub card_exp_month: Option<Secret<String>>,
+    /// Card expiry year (sensitive)
+    pub card_exp_year: Option<Secret<String>>,
+    /// Card holder name (sensitive)
+    pub card_holder_name: Option<Secret<String>>,
+    /// Bin of the underlying card resolved by the connector from the DPAN
+    pub card_bin: Option<String>,
+    /// Card type (e.g. Credit, Debit)
+    pub card_type: Option<CommonCardType>,
+    /// Unique authorisation code generated for the payment
+    pub auth_code: Option<String>,
+    /// Card product or subtype
+    pub card_subtype: Option<String>,
+    /// Card segment (e.g. consumer, commercial)
+    pub card_segment_type: Option<CardSegmentType>,
+    /// Card funding source (e.g. credit, debit)
+    pub funding_source: Option<FundingSource>,
+    /// Card issuer country
+    pub issuer_country: Option<CountryAlpha2>,
+    /// Card network (e.g. Visa, Mastercard)
+    pub card_network: Option<String>,
+}
+
+/// Discriminated wallet variant carried by [`AdditionalPaymentData::Wallet`].
+/// Exactly one wallet provider is present, matching the `oneof wallet_data` in the proto.
+#[derive(Debug, Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "type")]
+pub enum WalletAdditionalData {
+    ApplePay(Box<ApplePayAdditionalData>),
+    GooglePay(Box<GooglePayAdditionalData>),
+}
+
+/// Additional payment data for recurring payments, carrying the original payment method details
+#[derive(Debug, Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "type")]
+pub enum AdditionalPaymentData {
+    /// Card-specific additional payment data
+    Card(Box<AdditionalCardInfo>),
+    /// Wallet-specific additional payment data (Apple Pay or Google Pay — exactly one)
+    Wallet(WalletAdditionalData),
 }

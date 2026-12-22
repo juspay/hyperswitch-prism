@@ -4,25 +4,27 @@ use error_stack::Report;
 use hyperswitch_masking::Secret;
 
 use crate::errors::IntegrationError;
+use crate::payment_method_data::{DefaultPCIHolder, PaymentMethodDataTypes};
 
 /// The payout method information required for carrying out a payout
 #[derive(Debug, Clone)]
-pub enum PayoutMethodData {
-    Card(CardPayout),
+pub enum PayoutMethodData<T: PaymentMethodDataTypes = DefaultPCIHolder> {
+    Card(CardPayout<T>),
     Bank(Bank),
     Wallet(Wallet),
     BankRedirect(BankRedirect),
     Passthrough(Passthrough),
+    GiftCard(GiftCardPayout),
 }
 
-impl Default for PayoutMethodData {
+impl<T: PaymentMethodDataTypes + Default> Default for PayoutMethodData<T> {
     fn default() -> Self {
         Self::Card(CardPayout::default())
     }
 }
 
-impl PayoutMethodData {
-    pub fn get_card(&self) -> Result<&CardPayout, Report<IntegrationError>> {
+impl<T: PaymentMethodDataTypes> PayoutMethodData<T> {
+    pub fn get_card(&self) -> Result<&CardPayout<T>, Report<IntegrationError>> {
         match self {
             Self::Card(card) => Ok(card),
             _ => Err(IntegrationError::MismatchedPaymentData {
@@ -49,14 +51,28 @@ impl PayoutMethodData {
             Self::Wallet(_) => "Wallet",
             Self::BankRedirect(_) => "BankRedirect",
             Self::Passthrough(_) => "Passthrough",
+            Self::GiftCard(_) => "GiftCard",
         }
     }
 }
 
+/// The brand of gift card being paid out, mirroring the payment-side
+/// `GiftCardData` enumeration so each issuer can carry its own payout fields.
+#[derive(Eq, PartialEq, Clone, Debug)]
+pub enum GiftCardPayout {
+    PaySafeCard(PaysafeCardPayout),
+}
+
 #[derive(Default, Eq, PartialEq, Clone, Debug)]
-pub struct CardPayout {
+pub struct PaysafeCardPayout {
+    /// Paysafecard account ID, used to identify the consumer's account for payout.
+    pub paysafecard_account_id: Option<Secret<String>>,
+}
+
+#[derive(Default, Eq, PartialEq, Clone, Debug)]
+pub struct CardPayout<T: PaymentMethodDataTypes = DefaultPCIHolder> {
     /// The card number
-    pub card_number: CardNumber,
+    pub card_number: T::Inner,
 
     /// The card's expiry month
     pub expiry_month: Secret<String>,
@@ -80,6 +96,7 @@ pub enum Bank {
     PixKey(PixKeyBankTransfer),
     PixEmv(PixEmvBankTransfer),
     Ted(TedBankTransfer),
+    Tes(TesBankTransfer),
     OpenBanking(OpenBanking),
     Trustly(TrustlyBankTransfer),
     Payshap(PayshapBankTransfer),
@@ -177,6 +194,18 @@ pub struct PixKeyBankTransfer {
     pub pix_key: Secret<String>,
 }
 
+/// Chilean electronic bank transfer. Kept distinct from Brazil's TED and PIX.
+#[derive(Default, Eq, PartialEq, Clone, Debug)]
+pub struct TesBankTransfer {
+    pub bank_account_number: Secret<String>,
+    /// Local bank identifier; preserve leading zeros.
+    pub bank_code: Option<String>,
+    pub bank_account_type: Option<common_enums::BankType>,
+    pub account_holder_name: Option<Secret<String>>,
+    /// Beneficiary identity document (Chilean ID / RUN / RUT).
+    pub tax_id: Option<Secret<String>>,
+}
+
 #[derive(Default, Eq, PartialEq, Clone, Debug)]
 pub struct PixEmvBankTransfer {
     /// EMV data for pix
@@ -253,8 +282,10 @@ pub struct PayshapProxyBankTransfer {
 #[derive(Eq, PartialEq, Clone, Debug)]
 pub enum Wallet {
     ApplePayDecrypt(ApplePayDecrypt),
+    GooglePayDecrypt(GooglePayDecrypt),
     Paypal(Paypal),
     Venmo(Venmo),
+    Mifinity(Mifinity),
 }
 
 #[derive(Eq, PartialEq, Clone, Debug)]
@@ -316,9 +347,34 @@ pub struct Venmo {
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug)]
+pub struct Mifinity {
+    /// The recipient's MiFinity wallet identifier: an email address or a
+    /// MiFinity account number that will receive the funds.
+    pub destination_account: Secret<String>,
+}
+
+#[derive(Default, Eq, PartialEq, Clone, Debug)]
 pub struct ApplePayDecrypt {
     /// The dpan number associated with card number
     pub dpan: CardNumber,
+
+    /// The card's expiry month
+    pub expiry_month: Secret<String>,
+
+    /// The card's expiry year
+    pub expiry_year: Secret<String>,
+
+    /// The card holder's name
+    pub card_holder_name: Option<Secret<String>>,
+
+    /// The card's network
+    pub card_network: Option<common_enums::CardNetwork>,
+}
+
+#[derive(Default, Eq, PartialEq, Clone, Debug)]
+pub struct GooglePayDecrypt {
+    /// The application primary account number associated with the card
+    pub application_primary_account_number: CardNumber,
 
     /// The card's expiry month
     pub expiry_month: Secret<String>,

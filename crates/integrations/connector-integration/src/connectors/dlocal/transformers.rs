@@ -101,7 +101,7 @@ fn build_payer_phone_and_address(
         let country = ad.country?;
         Some(DlocalAddress {
             country,
-            state: ad.state.clone().unwrap_or_default(),
+            state: ad.get_optional_state().unwrap_or_default(),
             city: ad.city.clone().unwrap_or_default(),
             zip_code: ad.zip.clone().unwrap_or_default(),
             street: ad.line1.clone().unwrap_or_default(),
@@ -221,8 +221,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .document_number;
         let amount = utils::convert_amount(
             item.connector.amount_converter,
-            item.router_data.request.minor_amount,
-            item.router_data.request.currency,
+            &item.router_data.request.money,
         )?;
         let order_id = item
             .router_data
@@ -453,6 +452,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | PaymentMethodData::OpenBanking(_)
             | PaymentMethodData::PaymentMethodToken(_)
             | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
                 Err(IntegrationError::NotImplemented(
@@ -499,8 +499,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         let amount = utils::convert_amount(
             item.connector.amount_converter,
-            item.router_data.request.minor_amount_to_capture,
-            item.router_data.request.currency,
+            &item.router_data.request.capture_money,
         )?;
 
         Ok(Self {
@@ -537,7 +536,9 @@ pub enum StoredCredentialType {
 impl From<Option<common_enums::MitCategory>> for StoredCredentialType {
     fn from(category: Option<common_enums::MitCategory>) -> Self {
         match category {
-            Some(common_enums::MitCategory::Recurring) => Self::Subscription,
+            Some(
+                common_enums::MitCategory::Recurring | common_enums::MitCategory::Subscription,
+            ) => Self::Subscription,
             Some(common_enums::MitCategory::Installment) => Self::Installments,
             Some(common_enums::MitCategory::Unscheduled) => Self::UnscheduledCardOnFile,
             Some(common_enums::MitCategory::Resubmission) => Self::UnscheduledCardOnFile,
@@ -633,11 +634,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let email = router_data.request.get_email()?;
 
-        let amount = utils::convert_amount(
-            item.connector.amount_converter,
-            router_data.request.minor_amount,
-            router_data.request.currency,
-        )?;
+        let amount =
+            utils::convert_amount(item.connector.amount_converter, &router_data.request.money)?;
 
         let order_id = router_data
             .resource_common_data
@@ -811,17 +809,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 // For card SetupMandate (CIT), dLocal requires a non-zero
                 // authorization amount alongside `card.save = true` to tokenize
                 // the card. The request runs with `capture: false`.
-                let minor_amount = router_data.request.minor_amount.ok_or(
+                let money = router_data.request.money.as_ref().ok_or(
                     IntegrationError::MissingRequiredField {
-                        field_name: "minor_amount",
+                        field_name: "amount",
                         context: Default::default(),
                     },
                 )?;
-                let amount = utils::convert_amount(
-                    item.connector.amount_converter,
-                    minor_amount,
-                    router_data.request.currency,
-                )?;
+                let amount = utils::convert_amount(item.connector.amount_converter, money)?;
 
                 Ok(Self {
                     amount: Some(amount),
@@ -1001,7 +995,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         }
 
         let mandate_reference = if is_gcash_enrollment {
-            matches!(&item.response.status, DlocalPaymentStatus::Active).then(|| MandateReference {
+            Some(MandateReference {
                 connector_mandate_id: Some(item.response.id.clone()),
                 payment_method_id: None,
                 connector_mandate_request_reference_id: None,
@@ -1441,8 +1435,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
     ) -> Result<Self, Self::Error> {
         let amount_to_refund = utils::convert_amount(
             item.connector.amount_converter,
-            item.router_data.request.minor_refund_amount,
-            item.router_data.request.currency,
+            &item.router_data.request.refund_money,
         )?;
 
         Ok(Self {

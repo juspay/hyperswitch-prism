@@ -80,7 +80,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
 Where `TraitName` is:
 - `PaymentAuthorizeV2` for Authorize
-- `PaymentSyncV2` for PSync
+- `PaymentSyncV2` for PSync (not generic over `T`, and NOT an empty impl: it must define `fn validate_psync_reference_id(&self, data: &PaymentsSyncData, payment_flow_data: &PaymentFlowData) -> CustomResult<(), IntegrationError>`; the usual body is `connector_types::validate_psync_connector_transaction_id(data)`)
 - `PaymentCapture` for Capture
 - `PaymentVoidV2` for Void
 - `RefundV2` for Refund
@@ -406,8 +406,12 @@ impl{{if flow.needs_generic}}<T: PaymentMethodDataTypes + Debug + Sync + Send + 
         let router_data = item.router_data;
         let connector = item.connector;
 
-        // Convert amount
-        let amount = item.amount;
+        // Convert amount with the connector's declared converter (noon/transformers.rs:627-630).
+        // The Money field is per flow: `money` (Authorize/PSync/...), `capture_money`, `refund_money`.
+        let amount = connector
+            .amount_converter
+            .convert(&router_data.request.money)
+            .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?;
 
         // Extract payment method if needed
         {{if flow.needs_payment_method}}

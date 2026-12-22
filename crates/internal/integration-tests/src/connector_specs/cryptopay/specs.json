@@ -1,7 +1,0 @@
-{
-  "connector": "cryptopay",
-  "supported_suites": [
-    "PaymentService/Authorize",
-    "PaymentService/Get"
-  ]
-}

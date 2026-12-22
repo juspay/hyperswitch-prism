@@ -1,3 +1,4 @@
+use domain_types::payment_method_data::PaymentMethodDataTypes;
 use domain_types::{
     connector_flow::{PayoutGet, PayoutTransfer, PayoutVoid},
     errors::{
@@ -12,7 +13,7 @@ use domain_types::{
     router_data_v2::RouterDataV2,
 };
 use error_stack::Report;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{
     connectors::worldpayxml::{requests, responses, WorldpayxmlAmountConvertor},
@@ -111,12 +112,12 @@ fn worldpayxml_amount_exponent(
 }
 
 // ----- PayoutTransfer (PoFulfill) request -----
-impl
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + serde::Serialize>
     TryFrom<
         &RouterDataV2<
             PayoutTransfer,
             PayoutFlowData,
-            PayoutTransferRequest,
+            PayoutTransferRequest<T>,
             PayoutTransferResponse,
         >,
     > for requests::WorldpayxmlPayoutTransferRequest
@@ -127,7 +128,7 @@ impl
         router_data: &RouterDataV2<
             PayoutTransfer,
             PayoutFlowData,
-            PayoutTransferRequest,
+            PayoutTransferRequest<T>,
             PayoutTransferResponse,
         >,
     ) -> Result<Self, Self::Error> {
@@ -179,7 +180,7 @@ impl
                 recipient: requests::WorldpayxmlPayoutRecipient {
                     payment_instrument: requests::WorldpayxmlPayoutPaymentInstrument {
                         card_details: requests::WorldpayxmlPayoutCardDetails {
-                            card_number: Secret::new(card.card_number.peek().to_string()),
+                            card_number: Secret::new(T::peek_inner(&card.card_number).to_owned()),
                             expiry_date: requests::WorldpayxmlExpiryDate {
                                 date: requests::WorldpayxmlDate {
                                     month: card.expiry_month.clone(),
@@ -195,18 +196,30 @@ impl
             },
         );
 
-        let converted_amount =
-            WorldpayxmlAmountConvertor::convert(request.amount, request.destination_currency)?;
+        let converted_amount = WorldpayxmlAmountConvertor::convert(&{
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Temporary payout currency contract: worldpayxml-transfer; see PR #2642"
+            )]
+            let legacy_money = common_utils::types::Money::from_minor_unit(
+                request.money.amount(),
+                request.destination_currency,
+            );
+            legacy_money
+        })?;
 
         Ok(Self {
             version: API_VERSION.to_string(),
             merchant_code: auth.merchant_code,
             submit: requests::WorldpayxmlPayoutSubmit {
                 order: requests::WorldpayxmlPayoutOrder {
-                    order_code: router_data
-                        .resource_common_data
-                        .connector_request_reference_id
-                        .clone(),
+                    order_code: crate::utils::get_payout_reference_id(
+                        request.merchant_payout_id.as_deref(),
+                        &router_data
+                            .resource_common_data
+                            .connector_request_reference_id,
+                    )
+                    .to_owned(),
                     description: router_data
                         .resource_common_data
                         .description
@@ -225,8 +238,14 @@ impl
 }
 
 // ----- PayoutTransfer response -----
-impl TryFrom<ResponseRouterData<responses::WorldpayxmlPayoutTransferResponse, Self>>
-    for RouterDataV2<PayoutTransfer, PayoutFlowData, PayoutTransferRequest, PayoutTransferResponse>
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + serde::Serialize>
+    TryFrom<ResponseRouterData<responses::WorldpayxmlPayoutTransferResponse, Self>>
+    for RouterDataV2<
+        PayoutTransfer,
+        PayoutFlowData,
+        PayoutTransferRequest<T>,
+        PayoutTransferResponse,
+    >
 {
     type Error = Report<ConnectorError>;
 
@@ -299,12 +318,20 @@ impl TryFrom<&RouterDataV2<PayoutGet, PayoutFlowData, PayoutGetRequest, PayoutGe
     ) -> Result<Self, Self::Error> {
         let auth = WorldpayxmlAuthType::try_from(&router_data.connector_config)?;
 
-        let order_code = router_data.request.connector_payout_id.clone().ok_or(
-            IntegrationError::MissingRequiredField {
-                field_name: "connector_payout_id",
-                context: Default::default(),
-            },
-        )?;
+        // Order inquiries can use the original order code when no payout ID is stored.
+        let order_code = router_data
+            .request
+            .connector_payout_id
+            .clone()
+            .unwrap_or_else(|| {
+                crate::utils::get_payout_reference_id(
+                    router_data.request.merchant_payout_id.as_deref(),
+                    &router_data
+                        .resource_common_data
+                        .connector_request_reference_id,
+                )
+                .to_owned()
+            });
 
         Ok(Self {
             version: API_VERSION.to_string(),

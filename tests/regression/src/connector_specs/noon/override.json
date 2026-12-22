@@ -1,0 +1,588 @@
+{
+  "PaymentService/Authorize": {
+    "no3ds_auto_capture_credit_card": {
+      "grpc_req": {
+        "order_category": "pay",
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "address": {
+          "billing_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          },
+          "shipping_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          }
+        }
+      }
+    },
+    "no3ds_auto_capture_debit_card": {
+      "grpc_req": {
+        "order_category": "pay",
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "address": {
+          "billing_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          },
+          "shipping_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          }
+        },
+        "setup_future_usage": "OFF_SESSION",
+        "customer_acceptance": {
+          "acceptance_type": "OFFLINE"
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "CHARGED",
+            "AUTHORIZED"
+          ]
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "no3ds_manual_capture_credit_card": {
+      "grpc_req": {
+        "order_category": "pay",
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "address": {
+          "billing_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          },
+          "shipping_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          }
+        }
+      }
+    },
+    "no3ds_manual_capture_debit_card": {
+      "grpc_req": {
+        "order_category": "pay",
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "address": {
+          "billing_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          },
+          "shipping_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          }
+        }
+      }
+    },
+    "threeds_manual_capture_credit_card": {
+      "grpc_req": {
+        "order_category": "pay",
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "address": {
+          "billing_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          },
+          "shipping_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          }
+        },
+        "payment_method": {
+          "card": {
+            "card_number": {
+              "value": "4000000000001091"
+            }
+          }
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "redirection_data": {
+          "must_exist": true
+        },
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "no3ds_auto_capture_google_pay_encrypted": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_fail_payment": {
+      "grpc_req": {
+        "order_category": "pay",
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "address": {
+          "billing_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          },
+          "shipping_address": {
+            "country_alpha2_code": "AE",
+            "state": {
+              "value": "Dubai"
+            },
+            "zip_code": {
+              "value": "00000"
+            },
+            "phone_country_code": "+971"
+          }
+        }
+      }
+    },
+    "no3ds_auto_capture_ideal": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_giropay": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_bancontact": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_klarna": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_affirm": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_afterpay_clearpay": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_przelewy24": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_alipay": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_eps": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_sepa_bank_transfer": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_ach_bank_transfer": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_bacs_bank_transfer": {
+      "grpc_req": {
+        "order_category": "pay"
+      }
+    },
+    "no3ds_auto_capture_credit_card_without_optional_address": {
+      "extends": "no3ds_auto_capture_credit_card",
+      "grpc_req": {
+        "address": {
+          "shipping_address": null,
+          "billing_address": null
+        }
+      }
+    },
+    "no3ds_auto_capture_credit_card_four_digit_expiry": {
+      "extends": "no3ds_auto_capture_credit_card",
+      "grpc_req": {
+        "payment_method": {
+          "card": {
+            "card_exp_year": {
+              "value": "2030"
+            }
+          }
+        }
+      }
+    },
+    "no3ds_auto_capture_credit_card_two_digit_expiry": {
+      "extends": "no3ds_auto_capture_credit_card"
+    },
+    "no3ds_manual_capture_credit_card_without_optional_address": {
+      "extends": "no3ds_manual_capture_credit_card",
+      "grpc_req": {
+        "address": {
+          "shipping_address": null,
+          "billing_address": null
+        }
+      }
+    },
+    "no3ds_auto_capture_credit_card_with_setup_future_usage": {
+      "extends": "no3ds_auto_capture_credit_card",
+      "grpc_req": {
+        "setup_future_usage": "OFF_SESSION"
+      }
+    }
+  },
+  "PaymentService/Refund": {
+    "refund_full_amount": {
+      "grpc_req": {
+        "payment_amount": 100,
+        "refund_amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        }
+      }
+    },
+    "refund_partial_amount": {
+      "grpc_req": {
+        "payment_amount": 100,
+        "refund_amount": {
+          "minor_amount": 50,
+          "currency": "AED"
+        }
+      }
+    },
+    "refund_with_reason": {
+      "grpc_req": {
+        "payment_amount": 100,
+        "refund_amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        }
+      }
+    }
+  },
+  "PaymentService/Get": {
+    "sync_payment": {
+      "grpc_req": {
+        "merchant_transaction_id": "auto_generate"
+      }
+    },
+    "sync_payment_with_handle_response": {
+      "grpc_req": {
+        "merchant_transaction_id": "auto_generate"
+      }
+    },
+    "sync_upi_collect": {
+      "grpc_req": {
+        "merchant_transaction_id": "auto_generate"
+      }
+    },
+    "sync_upi_intent": {
+      "grpc_req": {
+        "merchant_transaction_id": "auto_generate"
+      }
+    },
+    "sync_upi_qr": {
+      "grpc_req": {
+        "merchant_transaction_id": "auto_generate"
+      }
+    }
+  },
+  "PaymentService/SetupRecurring": {
+    "setup_recurring": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "order_category": "pay",
+        "metadata": {
+          "value": "{\"description\":\"Noon mandate setup\"}"
+        },
+        "setup_mandate_details": {
+          "mandate_type": {
+            "mandate_type": {
+              "MultiUse": {
+                "amount": 10000,
+                "currency": "AED"
+              }
+            }
+          }
+        }
+      },
+      "assert": {
+        "mandate_reference.connector_mandate_id.connector_mandate_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "setup_recurring_with_order_context": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "order_category": "pay",
+        "metadata": {
+          "value": "{\"description\":\"Noon mandate setup\"}"
+        },
+        "setup_mandate_details": {
+          "mandate_type": {
+            "mandate_type": {
+              "MultiUse": {
+                "amount": 10000,
+                "currency": "AED"
+              }
+            }
+          }
+        }
+      },
+      "assert": {
+        "mandate_reference.connector_mandate_id.connector_mandate_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "setup_recurring_with_webhook": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "order_category": "pay",
+        "metadata": {
+          "value": "{\"description\":\"Noon mandate setup\"}"
+        },
+        "setup_mandate_details": {
+          "mandate_type": {
+            "mandate_type": {
+              "MultiUse": {
+                "amount": 10000,
+                "currency": "AED"
+              }
+            }
+          }
+        }
+      },
+      "assert": {
+        "mandate_reference.connector_mandate_id.connector_mandate_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "PaymentService/SetupRecurring": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "order_category": "pay",
+        "metadata": {
+          "value": "{\"description\":\"Noon mandate setup\"}"
+        },
+        "setup_mandate_details": {
+          "mandate_type": {
+            "mandate_type": {
+              "MultiUse": {
+                "amount": 10000,
+                "currency": "AED"
+              }
+            }
+          }
+        }
+      },
+      "assert": {
+        "mandate_reference.connector_mandate_id.connector_mandate_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    }
+  },
+  "RecurringPaymentService/Charge": {
+    "recurring_charge": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "description": "Noon MIT"
+      },
+      "assert": {
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "recurring_charge_low_amount": {
+      "grpc_req": {
+        "amount": {
+          "currency": "AED"
+        },
+        "description": "Noon MIT low amount"
+      },
+      "assert": {
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "recurring_charge_with_order_context": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "description": "Noon MIT"
+      },
+      "assert": {
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    },
+    "RecurringPaymentService/Charge": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 100,
+          "currency": "AED"
+        },
+        "description": "Noon MIT"
+      },
+      "assert": {
+        "connector_transaction_id": {
+          "must_exist": true
+        },
+        "error": {
+          "must_not_exist": true
+        }
+      }
+    }
+  },
+  "EventService/HandleEvent": {
+    "payment_succeeded": {"assert": {"event_status": null, "event_type": {"one_of": ["PAYMENT_INTENT_SUCCESS", "PAYMENT_INTENT_AUTHORIZATION_SUCCESS"]}}},
+    "payment_failed": {"assert": {"event_status": null, "event_type": {"one_of": ["PAYMENT_INTENT_FAILURE"]}}},
+    "refund_succeeded": {"assert": {"event_status": null, "event_type": {"one_of": ["WEBHOOK_REFUND_SUCCESS"]}}},
+    "invalid_signature": {"assert": {"event_status": null, "event_type": {"one_of": ["PAYMENT_INTENT_SUCCESS", "PAYMENT_INTENT_AUTHORIZATION_SUCCESS"]}}}
+  }
+}

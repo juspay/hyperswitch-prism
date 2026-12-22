@@ -8,7 +8,12 @@ use common_utils::events::{apply_log_fields, ConnectorResponseForLogging};
 use common_utils::{
     consts::{X_API_TAG, X_API_URL, X_SESSION_ID},
     events::{maskable_headers_to_json, EventStage, MaskedSerdeValue},
-    request::TransportType,
+    fp_utils::when,
+    request::{
+        ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat,
+        ProxySignEncoding, ProxySignScheme, ProxyTransformInstruction, ProxyTransformation,
+        TransportType,
+    },
 };
 use common_utils::{
     events::{record_json_fields_on_declaring_span, record_on_declaring_span, CompiledLogFields},
@@ -30,10 +35,13 @@ use domain_types::{
     errors::{
         report_common_api_client_to_flow, report_connector_request_to_flow,
         report_connector_response_to_flow, report_kafka_client_to_flow, ConnectorFlowError,
+        IntegrationErrorContext,
     },
     IntegrationError,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+#[cfg(feature = "injector-client")]
+use hyperswitch_masking::ExposeInterface;
+use hyperswitch_masking::{PeekInterface, Secret};
 #[cfg(feature = "injector-client")]
 use injector;
 pub const BASE64_ENGINE: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
@@ -102,6 +110,11 @@ pub struct HyperswitchVaultMetadata {
     pub vault_endpoint: Url,
     /// Authentication data for the vault connector
     pub vault_auth_data: VaultConnectorAuth,
+    /// Optional egress proxy URL (e.g. Squid). Absent for in-cluster deployments. Unlike
+    /// VGS's MITM proxy, this is a plain CONNECT-tunnel proxy, so no CA certificate is
+    /// needed here.
+    #[serde(default)]
+    pub proxy_url: Option<Url>,
 }
 
 pub trait ConnectorRequestReference {
@@ -199,7 +212,7 @@ impl ConnectorRequestReference for domain_types::payouts::payouts_types::PayoutF
 
 impl AdditionalHeaders for domain_types::payouts::payouts_types::PayoutFlowData {
     fn get_vault_headers(&self) -> Option<&HashMap<String, Secret<String>>> {
-        None
+        self.vault_headers.as_ref()
     }
 }
 
@@ -448,7 +461,15 @@ fn capture_connector_reply<E>(
 #[cfg(feature = "injector-client")]
 use common_utils::events::record_json_fields_on_span;
 
-/// Handles the connector response, processing both successful and error responses
+#[derive(Clone, Copy, Debug)]
+pub enum ConnectorHttpErrorHandling {
+    /// SDK/FFI callers expose connector HTTP errors through their error result.
+    ReturnAsError,
+    /// Unified gRPC flows expose a parsed connector HTTP error in the flow response.
+    ReturnInRouterData,
+}
+
+/// Handles connector responses according to the caller's boundary contract.
 // Déjà call-graph skeleton span; inert unless the `deja` feature is on.
 #[cfg_attr(
     feature = "deja",
@@ -474,6 +495,7 @@ pub fn handle_connector_response<F, ResourceCommonData, Req, Resp>(
     method: &str,
     url: String,
     event_params: Option<&EventProcessingParams<'_>>,
+    connector_http_error_handling: ConnectorHttpErrorHandling,
 ) -> CustomResult<RouterDataV2<F, ResourceCommonData, Req, Resp>, ConnectorError>
 where
     F: Clone + 'static,
@@ -482,7 +504,8 @@ where
     ResourceCommonData:
         Clone + RawConnectorRequestResponse + ConnectorResponseHeaders + GetFlowStatus,
 {
-    let return_connector_data = event_params.is_none_or(|p| p.return_raw_and_typed_connector_data);
+    let return_raw_connector_data = event_params.is_none_or(|p| p.return_raw_connector_data);
+    let return_typed_connector_data = event_params.is_none_or(|p| p.return_typed_connector_data);
     match response {
         Ok(body) => {
             let response = match body {
@@ -496,7 +519,7 @@ where
                         .record("status_code", tracing::field::display(status_code));
                     record_on_declaring_span("res_code", &u64::from(status_code));
 
-                    if all_keys_required.unwrap_or(true) && return_connector_data {
+                    if all_keys_required.unwrap_or(true) && return_raw_connector_data {
                         let raw_response_string = strip_bom_and_convert_to_string(&body.response);
                         updated_router_data
                             .resource_common_data
@@ -537,7 +560,7 @@ where
                     // Headers always reach response transformers; they stay on the
                     // response only when the deployment returns raw connector data,
                     // matching the exposure before headers were always captured.
-                    if !(all_keys_required.unwrap_or(true) && return_connector_data) {
+                    if !(all_keys_required.unwrap_or(true) && return_raw_connector_data) {
                         handled_router_data
                             .resource_common_data
                             .set_connector_response_headers(None);
@@ -547,6 +570,8 @@ where
                         handled_router_data
                             .resource_common_data
                             .set_raw_connector_request(None);
+                    }
+                    if !(all_keys_required.unwrap_or(true) && return_typed_connector_data) {
                         handled_router_data
                             .resource_common_data
                             .set_typed_connector_response(None);
@@ -581,7 +606,7 @@ where
                         );
                     }
 
-                    if all_keys_required.unwrap_or(true) && return_connector_data {
+                    if all_keys_required.unwrap_or(true) && return_raw_connector_data {
                         let raw_response_string = strip_bom_and_convert_to_string(&body.response);
                         updated_router_data
                             .resource_common_data
@@ -603,7 +628,9 @@ where
                             &updated_router_data.connector_config,
                         )?,
                     };
-                    if error_response.typed_connector_response.is_none() {
+                    if return_typed_connector_data
+                        && error_response.typed_connector_response.is_none()
+                    {
                         if let Some(params) = event_params {
                             tracing::warn!(
                                 connector = %params.connector_name,
@@ -655,26 +682,35 @@ where
                         );
                     }
                     {
-                        if return_connector_data {
+                        if return_raw_connector_data {
                             error_response.raw_connector_response = updated_router_data
                                 .resource_common_data
                                 .get_raw_connector_response();
                             error_response.raw_connector_request = updated_router_data
                                 .resource_common_data
                                 .get_raw_connector_request();
+                        } else {
+                            error_response.raw_connector_response = None;
+                            error_response.raw_connector_request = None;
+                        }
+                        if return_typed_connector_data {
                             error_response.typed_connector_request = updated_router_data
                                 .resource_common_data
                                 .get_typed_connector_request();
                         } else {
-                            error_response.raw_connector_response = None;
-                            error_response.raw_connector_request = None;
                             error_response.typed_connector_response = None;
                             error_response.typed_connector_request = None;
                         }
                     }
-                    Err(error_stack::report!(
-                        ConnectorError::ConnectorErrorResponse(Box::new(error_response))
-                    ))?
+                    match connector_http_error_handling {
+                        ConnectorHttpErrorHandling::ReturnAsError => Err(error_stack::report!(
+                            ConnectorError::ConnectorErrorResponse(Box::new(error_response))
+                        ))?,
+                        ConnectorHttpErrorHandling::ReturnInRouterData => {
+                            updated_router_data.response = Err(error_response);
+                            updated_router_data
+                        }
+                    }
                 }
             };
             // Centralised success-path payment outcome: every connector flow returns
@@ -698,7 +734,10 @@ where
             Ok(response)
         }
         Err(err) => {
-            tracing::Span::current().record("url", tracing::field::display(url));
+            tracing::Span::current().record(
+                "url",
+                tracing::field::display(connector.sanitize_url_for_logs(&url)),
+            );
             Err(err)
         }
     }
@@ -741,7 +780,8 @@ pub struct EventProcessingParams<'a> {
     pub tenant_id: &'a str,
     pub merchant_id: &'a str,
     pub org_id: &'a str,
-    pub return_raw_and_typed_connector_data: bool,
+    pub return_raw_connector_data: bool,
+    pub return_typed_connector_data: bool,
     pub masking_keys: &'a common_utils::connector_response_masking::CompiledMaskingKeys,
     pub connector_latency: ConnectorLatencyTracker,
     /// Runtime kill-switch for log field application.
@@ -800,6 +840,7 @@ where
         + SetIntegrityFailureStatus,
 {
     let start = tokio::time::Instant::now();
+    let mut external_call_attempted = false;
     tracing::Span::current().record(
         "api_tag",
         api_tag
@@ -853,41 +894,51 @@ where
 
             let mut updated_router_data = router_data.clone();
             updated_router_data = match &connector_request {
-                Some(request) if event_params.return_raw_and_typed_connector_data => {
-                    updated_router_data
-                        .resource_common_data
-                        .set_raw_connector_request(Some(
-                            extract_raw_connector_request(request).into(),
-                        ));
-                    if request.typed_connector_request_value.is_none()
-                        && request.body.as_ref().is_some_and(|b| {
-                            !matches!(b, RequestContent::FormData(_) | RequestContent::RawBytes(_))
-                        })
-                    {
-                        tracing::warn!(
-                            connector = %event_params.connector_name,
-                            flow = %event_params.flow_name,
-                            "typed_connector_request is missing — connector's build_request_v2 did not produce a typed request value"
-                        );
+                Some(request)
+                    if event_params.return_raw_connector_data
+                        || event_params.return_typed_connector_data =>
+                {
+                    if event_params.return_raw_connector_data {
+                        updated_router_data
+                            .resource_common_data
+                            .set_raw_connector_request(Some(
+                                extract_raw_connector_request(request).into(),
+                            ));
                     }
-                    updated_router_data
-                        .resource_common_data
-                        .set_typed_connector_request(
-                            request
-                                .typed_connector_request_value
-                                .as_ref()
-                                .and_then(|v| serde_json::to_string(v).ok()),
-                        );
+                    if event_params.return_typed_connector_data {
+                        if request.typed_connector_request_value.is_none()
+                            && request.body.as_ref().is_some_and(|b| {
+                                !matches!(
+                                    b,
+                                    RequestContent::FormData(_) | RequestContent::RawBytes(_)
+                                )
+                            })
+                        {
+                            tracing::warn!(
+                                connector = %event_params.connector_name,
+                                flow = %event_params.flow_name,
+                                "typed_connector_request is missing — connector's build_request_v2 did not produce a typed request value"
+                            );
+                        }
+                        updated_router_data
+                            .resource_common_data
+                            .set_typed_connector_request(
+                                request
+                                    .typed_connector_request_value
+                                    .as_ref()
+                                    .and_then(|v| serde_json::to_string(v).ok()),
+                            );
+                    }
                     updated_router_data
                 }
                 _ => updated_router_data,
             };
             connector_request = connector_request.map(|mut req| {
+                req.add_header(
+                    consts::X_REQUEST_ID,
+                    Maskable::Masked(Secret::new(event_params.request_id.to_string())),
+                );
                 if event_params.shadow_mode {
-                    req.add_header(
-                        consts::X_REQUEST_ID,
-                        Maskable::Masked(Secret::new(event_params.request_id.to_string())),
-                    );
                     req.add_header(
                         consts::X_SOURCE_NAME,
                         Maskable::Masked(Secret::new(consts::X_CONNECTOR_SERVICE.to_string())),
@@ -938,8 +989,12 @@ where
                     // Replace URL with mock server URL
                     req.url = test_ctx.mock_server_url.clone();
 
-                    // Add test headers
-                    req.add_header(X_API_URL, original_url.clone().into());
+                    // Add test headers. Masked values are exposed when the request
+                    // is built, so the mock server still receives the real URL.
+                    req.add_header(
+                        X_API_URL,
+                        Maskable::Masked(Secret::new(original_url.clone())),
+                    );
                     req.add_header(X_SESSION_ID, test_ctx.session_id.clone().into());
 
                     // Add API tag if provided
@@ -949,7 +1004,7 @@ where
 
                     tracing::info!(
                         "Test mode enabled: redirected {} to {}",
-                        original_url,
+                        connector.sanitize_url_for_logs(&original_url),
                         test_ctx.mock_server_url
                     );
                 });
@@ -979,7 +1034,10 @@ where
                         },
                     );
                     let external_service_start_latency = tokio::time::Instant::now();
-                    tracing::Span::current().record("request.url", tracing::field::display(&url));
+                    tracing::Span::current().record(
+                        "request.url",
+                        tracing::field::display(connector.sanitize_url_for_logs(&url)),
+                    );
                     tracing::Span::current()
                         .record("request.method", tracing::field::display(method));
 
@@ -1001,17 +1059,34 @@ where
                         );
 
                         // Extract template and combine headers
-                        let template = request
-                            .body
-                            .as_ref()
-                            .ok_or(ConnectorFlowError::from(
-                                IntegrationError::RequestEncodingFailed {
-                                    context: Default::default(),
-                                },
-                            ))?
-                            .get_inner_value()
-                            .expose()
-                            .to_string();
+                        let body = request.body.as_ref().ok_or(ConnectorFlowError::from(
+                            IntegrationError::RequestEncodingFailed {
+                                context: Default::default(),
+                            },
+                        ))?;
+                        // XML connectors serialize to the complete XML string, which
+                        // `get_inner_value` (quick-xml, no root tag) cannot serialize; take the
+                        // string as the direct HTTP path does.
+                        let template = match body {
+                            RequestContent::Xml(payload) => match serde_json::to_value(payload) {
+                                Ok(serde_json::Value::String(xml)) => xml,
+                                other => other
+                                    .change_context(ConnectorFlowError::from(
+                                        IntegrationError::RequestEncodingFailed {
+                                            context: Default::default(),
+                                        },
+                                    ))?
+                                    .to_string(),
+                            },
+                            _ => body.get_inner_value().expose().to_string(),
+                        };
+
+                        // The direct HTTP path sends XML bodies as `text/xml`; the vault needs the
+                        // same Content-Type to treat the template as XML.
+                        let default_xml_content_type = matches!(body, RequestContent::Xml(_))
+                            && !request.headers.iter().any(|(key, _)| {
+                                key.eq_ignore_ascii_case(reqwest::header::CONTENT_TYPE.as_str())
+                            });
 
                         // Collect connector request headers (excluding vault metadata)
                         let headers: HashMap<String, Secret<String>> = request
@@ -1026,6 +1101,12 @@ where
                                     }),
                                 )
                             })
+                            .chain(default_xml_content_type.then(|| {
+                                (
+                                    reqwest::header::CONTENT_TYPE.to_string(),
+                                    Secret::new(mime::TEXT_XML.to_string()),
+                                )
+                            }))
                             .collect();
 
                         // Parse vault metadata and build injector request
@@ -1046,9 +1127,19 @@ where
                                 .or(proxy.effective_http_url(proxy_name))
                                 .map(|url| Secret::new(url.to_string())),
                             vault_headers,
+                            request
+                                .transformation
+                                .clone()
+                                .map(to_injector_transformation),
                         );
 
+                        // The Hyperswitch vault proxy wraps the connector response in an envelope
+                        let wrapped = injector_request
+                            .connection_config
+                            .uses_hyperswitch_vault_proxy();
+
                         // New injector handles HTTP request internally and returns enhanced response
+                        external_call_attempted = true;
                         let injector_response =
                             call_injector_core(injector_request).await.change_context(
                                 ConnectorFlowError::from(IntegrationError::RequestEncodingFailed {
@@ -1056,31 +1147,17 @@ where
                                 }),
                             )?;
 
-                        // Convert injector response to connector service Response format
-                        let actual_response = injector_response
-                            .response
-                            .get("response")
-                            .cloned()
-                            .unwrap_or(injector_response.response.clone());
-
-                        let response_bytes =
-                            serde_json::to_vec(&actual_response).map_err(|_| {
+                        // The actual connector response: a text body (such as XML) is kept as is
+                        let connector_response = injector_response
+                            .into_connector_response(wrapped)
+                            .map_err(|_| {
                                 ConnectorFlowError::from(
                                     ConnectorError::response_handling_failed_http_status_unknown(),
                                 )
                             })?;
 
-                        // Extract the actual connector status_code from the wrapper if present,
-                        // otherwise fall back to the injector-level status_code
-                        let actual_status_code = injector_response
-                            .response
-                            .get("status_code")
-                            .and_then(|v| v.as_u64())
-                            .and_then(|v| u16::try_from(v).ok())
-                            .unwrap_or(injector_response.status_code);
-
-                        // Convert headers from HashMap<String, String> to reqwest::HeaderMap if present
-                        let headers = injector_response.headers.map(|h| {
+                        // Convert headers to reqwest::HeaderMap if present
+                        let headers = connector_response.headers.map(|h| {
                             let mut header_map = reqwest::header::HeaderMap::new();
                             for (key, value) in h {
                                 if let (Ok(header_name), Ok(header_value)) = (
@@ -1095,11 +1172,31 @@ where
 
                         Ok(Ok(Response {
                             headers,
-                            response: response_bytes.into(),
-                            status_code: actual_status_code, // Use actual status code from connector
+                            response: connector_response.body.into(),
+                            status_code: connector_response.status_code, // Use actual status code from connector
                         }))
                     } else {
+                        // Only the Hyperswitch vault proxy runs transformation steps; sent
+                        // directly, the card block would go out unencrypted and unsigned.
+                        when(request.transformation.is_some(), || {
+                            Err(report!(ConnectorFlowError::from(
+                                IntegrationError::RequestEncodingFailed {
+                                    context: IntegrationErrorContext {
+                                        additional_context: Some(
+                                            "This request must be sent through the Hyperswitch vault proxy"
+                                                .to_owned(),
+                                        ),
+                                        suggested_action: Some(
+                                            "Send this payment with the Hyperswitch vault"
+                                                .to_owned(),
+                                        ),
+                                        doc_url: None,
+                                    },
+                                },
+                            )))
+                        })?;
                         let test_mode = test_context.is_some();
+                        external_call_attempted = true;
                         call_connector_api(
                             proxy,
                             request,
@@ -1113,7 +1210,8 @@ where
                             info_log(
                                 "NETWORK_ERROR",
                                 &json!(format!(
-                                    "Failed getting response from connector. Error: {:?}",
+                                    "Failed getting response from connector (url: {}). Error: {:?}",
+                                    connector.sanitize_url_for_logs(&url),
                                     err
                                 )),
                             );
@@ -1159,7 +1257,7 @@ where
                     // Create single event (response_data will be set by connector)
                     let mut event = create_event(
                         &event_params,
-                        Some(url.clone()),
+                        Some(connector.sanitize_url_for_logs(&url).into_owned()),
                         Some(method.to_string()),
                         Some(latency),
                         &masked_headers,
@@ -1177,6 +1275,7 @@ where
                             &method.to_string(),
                             url,
                             Some(&event_params),
+                            ConnectorHttpErrorHandling::ReturnInRouterData,
                         )
                         .map_err(report_connector_response_to_flow),
                         Err(transport_err) => Err(transport_err),
@@ -1227,6 +1326,7 @@ where
                     let masked_request = mask_connector_request(&record.payload);
                     record_json_fields_on_span(vec![("request.body", masked_request.clone())]);
 
+                    external_call_attempted = true;
                     let response = publish_connector_record(record)
                         .await
                         .map_err(report_kafka_client_to_flow)
@@ -1298,6 +1398,7 @@ where
                             "PUBLISH",
                             topic,
                             Some(&event_params),
+                            ConnectorHttpErrorHandling::ReturnInRouterData,
                         )
                         .map_err(report_connector_response_to_flow),
                         Err(publish_err) => Err(publish_err),
@@ -1351,11 +1452,20 @@ where
     let elapsed = start.elapsed().as_millis();
     tracing::Span::current().record("latency", elapsed);
     // Additive numeric latency alongside the existing string `latency`.
-    tracing::Span::current().record("latency_ms", u64::try_from(elapsed).unwrap_or_default());
+    let elapsed_millis = u64::try_from(elapsed).unwrap_or(u64::MAX);
+    tracing::Span::current().record("latency_ms", elapsed_millis);
     #[cfg(feature = "log-transformations")]
-    if event_params.log_fields_enabled || event_params.masking_keys.enabled {
+    if external_call_attempted
+        && (event_params.log_fields_enabled || event_params.masking_keys.enabled)
+    {
+        let empty_fields = CompiledLogFields::default();
         apply_log_fields(
-            event_params.log_fields,
+            // Response masking must not enable transformations disabled by config.
+            if event_params.log_fields_enabled {
+                event_params.log_fields
+            } else {
+                &empty_fields
+            },
             connector_reply
                 .as_ref()
                 .map(|(body, content_type)| ConnectorResponseForLogging {
@@ -1366,7 +1476,11 @@ where
                 }),
         );
     }
-    tracing::info!(tag = ?Tag::OutgoingApi, log_type = "api", "Outgoing Request completed");
+    if external_call_attempted {
+        tracing::info!(tag = ?Tag::OutgoingApi, log_type = "api", "Outgoing Request completed");
+    } else {
+        tracing::debug!("Connector processing completed without an external call");
+    }
     result_with_integrity_check
 }
 
@@ -1461,17 +1575,24 @@ pub async fn call_connector_api(
     let url = Url::parse(&request.url).change_context(ApiClientError::UrlEncodingFailed)?;
     let connector_host = url.host_str().unwrap_or("unknown").to_string();
 
-    let should_bypass_proxy = proxy.bypass_urls.contains(&url.to_string());
+    let should_bypass_proxy = proxy.bypass_urls.contains(&url.to_string())
+        || proxy.bypass_hosts.contains(&connector_host);
 
     let proxy_name = header_proxy_name.unwrap_or("primary");
+
+    // Keep the certificate material on the request so both the initial client
+    // and the lazily-created retry client can borrow it without copying PEMs.
+    let client_certificate = request.certificate.as_ref();
+    let client_certificate_key = request.certificate_key.as_ref();
+    let ca_certificate = request.ca_certificate.as_ref();
 
     let client = create_client(
         proxy,
         should_bypass_proxy,
         proxy_name,
-        request.certificate,
-        request.certificate_key,
-        request.ca_certificate,
+        client_certificate,
+        client_certificate_key,
+        ca_certificate,
         test_mode,
     )?;
 
@@ -1606,13 +1727,28 @@ pub async fn call_connector_api(
         }
         .add_headers(headers)
     };
-    let (response, retried) = crate::http_client::send_request_with_retry(request).await;
+    // On "connection closed before message completed", the retry is sent over
+    // a NEW TCP connection: a fresh client owns a fresh pool, so nothing stale
+    // can be checked out. The fresh client is built lazily, only on the error.
+    let (response, retried) = crate::http_client::send_request_with_retry(request, move || {
+        create_fresh_client(
+            proxy,
+            should_bypass_proxy,
+            proxy_name,
+            client_certificate,
+            client_certificate_key,
+            ca_certificate,
+            test_mode,
+        )
+    })
+    .await;
 
     if retried {
         #[cfg(feature = "otel")]
         crate::otel_metrics::record_auto_retry_connection_closed(&connector_host);
         tracing::info!(
             connector = %connector_host,
+            retry_received_http_response = response.is_ok(),
             "Auto-retried request due to connection closed before message completed"
         );
     }
@@ -1631,12 +1767,61 @@ pub fn create_client(
     proxy_config: &ProxyConfig,
     should_bypass_proxy: bool,
     proxy_name: &str,
-    client_certificate: Option<Secret<String>>,
-    client_certificate_key: Option<Secret<String>>,
-    ca_certificate_pem: Option<Secret<String>>,
+    client_certificate: Option<&Secret<String>>,
+    client_certificate_key: Option<&Secret<String>>,
+    ca_certificate_pem: Option<&Secret<String>>,
     test_mode: bool,
 ) -> CustomResult<Client, ApiClientError> {
-    match (client_certificate.clone(), client_certificate_key.clone()) {
+    create_client_impl(
+        proxy_config,
+        should_bypass_proxy,
+        proxy_name,
+        client_certificate,
+        client_certificate_key,
+        ca_certificate_pem,
+        test_mode,
+        true,
+    )
+}
+
+/// Builds a brand-new client bypassing the shared client caches. The returned
+/// client owns a fresh connection pool, so its first request always dials a
+/// new TCP connection. Used as the retry client after a "connection closed
+/// before message completed" error: retrying through the shared pool risks
+/// checking out another equally stale keep-alive connection.
+pub fn create_fresh_client(
+    proxy_config: &ProxyConfig,
+    should_bypass_proxy: bool,
+    proxy_name: &str,
+    client_certificate: Option<&Secret<String>>,
+    client_certificate_key: Option<&Secret<String>>,
+    ca_certificate_pem: Option<&Secret<String>>,
+    test_mode: bool,
+) -> CustomResult<Client, ApiClientError> {
+    create_client_impl(
+        proxy_config,
+        should_bypass_proxy,
+        proxy_name,
+        client_certificate,
+        client_certificate_key,
+        ca_certificate_pem,
+        test_mode,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_client_impl(
+    proxy_config: &ProxyConfig,
+    should_bypass_proxy: bool,
+    proxy_name: &str,
+    client_certificate: Option<&Secret<String>>,
+    client_certificate_key: Option<&Secret<String>>,
+    ca_certificate_pem: Option<&Secret<String>>,
+    test_mode: bool,
+    use_client_cache: bool,
+) -> CustomResult<Client, ApiClientError> {
+    match (client_certificate, client_certificate_key) {
         (Some(encoded_certificate), Some(encoded_certificate_key)) => {
             let client_builder =
                 get_client_builder(proxy_config, should_bypass_proxy, proxy_name, test_mode)?;
@@ -1661,7 +1846,13 @@ pub fn create_client(
                 .change_context(ApiClientError::ClientConstructionFailed)
                 .attach_printable("Failed to construct client with certificate and certificate key")
         }
-        _ => get_base_client(proxy_config, should_bypass_proxy, proxy_name, test_mode),
+        _ if use_client_cache => {
+            get_base_client(proxy_config, should_bypass_proxy, proxy_name, test_mode)
+        }
+        _ => get_client_builder(proxy_config, should_bypass_proxy, proxy_name, test_mode)?
+            .build()
+            .change_context(ApiClientError::ClientConstructionFailed)
+            .attach_printable("Failed to construct fresh client"),
     }
 }
 
@@ -1851,15 +2042,15 @@ fn get_client_builder(
 }
 
 pub fn create_identity_from_certificate_and_key(
-    encoded_certificate: Secret<String>,
-    encoded_certificate_key: Secret<String>,
+    encoded_certificate: &Secret<String>,
+    encoded_certificate_key: &Secret<String>,
 ) -> Result<reqwest::Identity, error_stack::Report<ApiClientError>> {
     let decoded_certificate = BASE64_ENGINE
-        .decode(encoded_certificate.expose())
+        .decode(encoded_certificate.peek().as_bytes())
         .change_context(ApiClientError::CertificateDecodeFailed)?;
 
     let decoded_certificate_key = BASE64_ENGINE
-        .decode(encoded_certificate_key.expose())
+        .decode(encoded_certificate_key.peek().as_bytes())
         .change_context(ApiClientError::CertificateDecodeFailed)?;
 
     let certificate = String::from_utf8(decoded_certificate)
@@ -1884,10 +2075,10 @@ pub fn parse_ca_pem_bundle(
 }
 
 pub fn create_certificate(
-    encoded_certificate: Secret<String>,
+    encoded_certificate: &Secret<String>,
 ) -> Result<Vec<reqwest::Certificate>, error_stack::Report<ApiClientError>> {
     let decoded_certificate = BASE64_ENGINE
-        .decode(encoded_certificate.expose())
+        .decode(encoded_certificate.peek().as_bytes())
         .change_context(ApiClientError::CertificateDecodeFailed)?;
 
     let certificate = String::from_utf8(decoded_certificate)
@@ -2119,6 +2310,12 @@ fn apply_vault_config_to_injector(
                     api_key: hsv.vault_auth_data.api_key,
                     profile_id: hsv.vault_auth_data.profile_id,
                 });
+            // Thread optional proxy egress (e.g. Squid) through to the injector. Sourced
+            // from the router's own [proxy] config, not per-MCA metadata — HyperswitchVault
+            // is a plain CONNECT-tunnel egress, so no CA certificate is needed here (unlike
+            // VGS's MITM proxy above).
+            injector_request.connection_config.proxy_url =
+                hsv.proxy_url.map(|u| Secret::new(u.to_string()));
         }
     }
 }
@@ -2129,6 +2326,7 @@ fn apply_vault_config_to_injector(
 /// proxy metadata (VGS proxy_url/ca_cert, or HyperswitchVault endpoint/auth) if the
 /// `x-external-vault-metadata` header is present in vault headers.
 #[cfg(feature = "injector-client")]
+#[allow(clippy::too_many_arguments)]
 fn build_injector_request(
     endpoint: Url,
     http_method: HttpMethod,
@@ -2137,6 +2335,7 @@ fn build_injector_request(
     headers: HashMap<String, Secret<String>>,
     backup_proxy_url: Option<Secret<String>>,
     vault_headers: Option<&HashMap<String, Secret<String>>>,
+    transformation: Option<injector::ProxyTransformation>,
 ) -> injector::InjectorRequest {
     let mut injector_request = injector::InjectorRequest::new(
         endpoint,
@@ -2150,11 +2349,91 @@ fn build_injector_request(
         None,
     );
 
+    injector_request.connection_config.transformation = transformation;
+
     if let Some(vault_cfg) = parse_external_vault_config(vault_headers) {
         apply_vault_config_to_injector(&mut injector_request, vault_cfg);
     }
 
     injector_request
+}
+
+/// The connector's transformation as the injector's type, which has the same shape.
+#[cfg(feature = "injector-client")]
+fn to_injector_transformation(
+    transformation: ProxyTransformation,
+) -> injector::ProxyTransformation {
+    let encoding = |encoding| match encoding {
+        ProxyEncoding::Base64 => injector::ProxyEncoding::Base64,
+        ProxyEncoding::LowerHex => injector::ProxyEncoding::LowerHex,
+        ProxyEncoding::Base64UrlPadded => injector::ProxyEncoding::Base64UrlPadded,
+    };
+    injector::ProxyTransformation {
+        steps: transformation
+            .steps
+            .into_iter()
+            .map(|step| match step {
+                ProxyTransformInstruction::Encrypt {
+                    field,
+                    scheme,
+                    key,
+                    encoding: ciphertext_encoding,
+                } => injector::ProxyTransformInstruction::Encrypt {
+                    field,
+                    scheme: match scheme {
+                        ProxyEncryptScheme::RsaOaepSha256 => {
+                            injector::ProxyEncryptScheme::RsaOaepSha256
+                        }
+                    },
+                    key,
+                    encoding: encoding(ciphertext_encoding),
+                },
+                ProxyTransformInstruction::Serialize { format } => {
+                    injector::ProxyTransformInstruction::Serialize {
+                        format: match format {
+                            ProxySerializeFormat::Json => injector::ProxySerializeFormat::Json,
+                        },
+                    }
+                }
+                ProxyTransformInstruction::Sign {
+                    message,
+                    scheme,
+                    key,
+                    encoding: signature_encoding,
+                    header,
+                } => injector::ProxyTransformInstruction::Sign {
+                    message: message
+                        .into_iter()
+                        .map(|part| match part {
+                            ProxyMessagePart::Literal(text) => {
+                                injector::ProxyMessagePart::Literal(text)
+                            }
+                            ProxyMessagePart::SigningKey => injector::ProxyMessagePart::SigningKey,
+                            ProxyMessagePart::Header(name) => {
+                                injector::ProxyMessagePart::Header(name)
+                            }
+                            ProxyMessagePart::Body => injector::ProxyMessagePart::Body,
+                        })
+                        .collect(),
+                    scheme: match scheme {
+                        ProxySignScheme::HmacSha256 => injector::ProxySignScheme::HmacSha256,
+                    },
+                    key,
+                    encoding: match signature_encoding {
+                        ProxySignEncoding::Single(value) => {
+                            injector::ProxySignEncoding::Single(encoding(value))
+                        }
+                        ProxySignEncoding::Multiple(values) => {
+                            injector::ProxySignEncoding::Multiple(
+                                values.into_iter().map(encoding).collect(),
+                            )
+                        }
+                    },
+                    header,
+                },
+            })
+            .collect(),
+    }
 }
 
 #[derive(Debug, Default, serde::Deserialize, Clone, strum::EnumString)]

@@ -2,10 +2,45 @@ syntax = "proto3";
 
 package types;
 
+import "common_types.proto";
 import "payment.proto";
 import "payment_methods.proto";
 
 option go_package = "github.com/juspay/connector-service/crates/types-traits/grpc-api-types/proto;proto";
+
+// Merchant-supplied funds-transfer classification for card payouts. The value must be
+// assigned by the payment processor; UCS does not select or default it.
+enum PayoutFundsTransferType {
+  PAYOUT_FUNDS_TRANSFER_TYPE_UNSPECIFIED = 0;
+  // Account-to-account transfer.
+  PAYOUT_FUNDS_TRANSFER_TYPE_ACCOUNT_TO_ACCOUNT = 1;
+  // Funds transfer.
+  PAYOUT_FUNDS_TRANSFER_TYPE_FUNDS_TRANSFER = 2;
+  // Cross-border money transfer.
+  PAYOUT_FUNDS_TRANSFER_TYPE_CROSS_BORDER_MONEY_TRANSFER = 3;
+  // Peer-to-peer transfer.
+  PAYOUT_FUNDS_TRANSFER_TYPE_PEER_TO_PEER = 4;
+  // Staged digital-wallet transfer.
+  PAYOUT_FUNDS_TRANSFER_TYPE_STAGED_DIGITAL_WALLET_TRANSFER = 5;
+  // Funds disbursement.
+  PAYOUT_FUNDS_TRANSFER_TYPE_FUNDS_DISBURSEMENT = 6;
+  // Loyalty payment.
+  PAYOUT_FUNDS_TRANSFER_TYPE_LOYALTY_PAYMENTS = 7;
+  // Payroll or pension disbursement.
+  PAYOUT_FUNDS_TRANSFER_TYPE_PAYROLL_AND_PENSION_DISBURSEMENTS = 8;
+  // Online-gambling transfer.
+  PAYOUT_FUNDS_TRANSFER_TYPE_ONLINE_GAMBLING = 9;
+  // Person-to-person transfer.
+  PAYOUT_FUNDS_TRANSFER_TYPE_MASTERCARD_PERSON_TO_PERSON = 10;
+  // Transfer to the recipient's own account.
+  PAYOUT_FUNDS_TRANSFER_TYPE_MASTERCARD_TRANSFER_TO_OWN_ACCOUNT = 11;
+  // Business disbursement.
+  PAYOUT_FUNDS_TRANSFER_TYPE_MASTERCARD_BUSINESS_DISBURSEMENT = 12;
+  // Business-to-business transfer.
+  PAYOUT_FUNDS_TRANSFER_TYPE_MASTERCARD_BUSINESS_TO_BUSINESS = 13;
+  // Gaming repayment.
+  PAYOUT_FUNDS_TRANSFER_TYPE_MASTERCARD_GAMING_REPAY = 14;
+}
 
 // ============================================================================
 // PAYOUT ENUMERATIONS
@@ -30,6 +65,9 @@ message PayoutEnums {
     // Terminal refusal by the processor (e.g. Verification-of-Payee no-match /
     // could-not-verify). Distinct from INELIGIBLE, which is non-terminal.
     NOT_PERMITTED = 14;
+    // Non-terminal: payout awaits manual acceptance or rejection. Mirrors
+    // Refunds' REFUND_MANUAL_REVIEW; HyperSwitch maps this to RequiresReview.
+    MANUAL_REVIEW = 15;
   }
 
   enum PayoutRecipientType {
@@ -53,6 +91,38 @@ message PayoutEnums {
     INTERNAL = 6;
   }
 
+  // Merchant-supplied business purpose for a payout. Absence and UNSPECIFIED preserve
+  // the connector's omitted-purpose behavior; UCS does not select or default a purpose.
+  enum PayoutPurpose {
+    UNSPECIFIED = 0;
+    FAMILY_SUPPORT = 1;
+    EXPATRIATION = 2;
+    TRAVEL_AND_TOURISM = 3;
+    EDUCATION = 4;
+    MEDICAL_TREATMENT = 5;
+    EMERGENCY_NEED = 6;
+    LEISURE = 7;
+    SAVINGS = 8;
+    GIFTS = 9;
+    DONATIONS = 10;
+    FINANCIAL_SERVICES = 11;
+    IT_SERVICES = 12;
+    INVESTMENT = 13;
+    INSURANCE = 14;
+    LOAN_PAYMENT = 15;
+    PENSION = 16;
+    ROYALTIES = 17;
+    OTHER = 18;
+    INCOME = 19;
+  }
+
+  // Connected-account type
+  enum PayoutAccountType {
+    PAYOUT_ACCOUNT_TYPE_UNSPECIFIED = 0;
+    CUSTOM = 1;
+    EXPRESS = 2;
+    STANDARD = 3;
+  }
 }
 
 
@@ -80,6 +150,15 @@ message CardPayout {
   // The full name of the cardholder
   optional SecretString card_holder_name = 4;
   // The network of the card (e.g., VISA, MASTERCARD)
+  optional CardNetwork card_network = 5;
+}
+
+message CardProxyPayout {
+  // Opaque external-vault reference, never a PAN.
+  SecretString card_number = 1;
+  SecretString card_exp_month = 2;
+  SecretString card_exp_year = 3;
+  optional SecretString card_holder_name = 4;
   optional CardNetwork card_network = 5;
 }
 
@@ -143,6 +222,24 @@ message PixBankTransferPayout {
   optional BankType bank_account_type = 7;
   // The account holder name
   optional SecretString account_holder_name = 8;
+}
+
+// Chilean electronic bank transfer; distinct from Brazilian TED and PIX.
+message TesBankTransferPayout {
+  // Beneficiary account number supplied by the merchant/orchestrator; 6–16 digits,
+  // preserving leading zeros for Chilean bank accounts.
+  SecretString bank_account_number = 1;
+  // Beneficiary bank's 3-digit Chilean SBIF code (e.g. "001"), supplied by the
+  // merchant/orchestrator from the provider's supported bank list.
+  optional string bank_code = 2;
+  // Beneficiary account type supplied by the merchant/orchestrator (e.g. checking
+  // or savings); the connector maps this enum to the provider's account-type code.
+  optional BankType bank_account_type = 3;
+  // Beneficiary's account holder name, supplied by the merchant/orchestrator
+  // as registered with the beneficiary bank.
+  optional SecretString account_holder_name = 4;
+  // Chilean beneficiary ID / RUN / RUT, supplied by the merchant/orchestrator.
+  optional SecretString tax_id = 5;
 }
 
 message PixKeyBankTransferPayout {
@@ -218,6 +315,19 @@ message ApplePayDecrypt {
   optional CardNetwork card_network = 5;
 }
 
+message GooglePayDecrypt {
+  // The application primary account number (DPAN/FPAN)
+  CardNumberType application_primary_account_number = 1;
+  // The card's expiration month (MM)
+  SecretString expiry_month = 2;
+  // The card's expiration year (YYYY)
+  SecretString expiry_year = 3;
+  // The full name of the cardholder
+  optional SecretString card_holder_name = 4;
+  // The network of the card (e.g., VISA, MASTERCARD)
+  optional CardNetwork card_network = 5;
+}
+
 message Paypal {
   // The email address associated with the PayPal account
   optional SecretString email = 1;
@@ -230,6 +340,12 @@ message Paypal {
 message Venmo {
   // The telephone number associated with the Venmo account
   optional SecretString telephone_number = 1;
+}
+
+message Mifinity {
+  // The recipient's MiFinity wallet identifier: either an email address or a
+  // MiFinity account number that will receive the funds
+  SecretString destination_account = 1;
 }
 
 message InteracPayout {
@@ -260,6 +376,18 @@ message Passthrough {
   optional SecretString psp_customer_id = 3;
 }
 
+message GiftCardPayoutData {
+  // The brand of gift card the payout targets
+  oneof gift_card_type {
+    PaysafeCardData paysafe_card = 1;
+  }
+}
+
+message PaysafeCardData {
+  // Paysafecard account ID, used to identify the consumer's account for payout.
+  optional SecretString paysafecard_account_id = 1;
+}
+
 // PayoutMethod represents a payout instrument used to process a payout
 // It contains a oneof field with all possible payout method
 message PayoutMethod {
@@ -268,9 +396,13 @@ message PayoutMethod {
     CardPayout card = 1;
 
     // BANK TRANSFER METHODS
+    // Populated by the payout caller with ACH account details.
     AchBankTransferPayout ach = 2;
+    // Populated by the payout caller with BACS account details.
     BacsBankTransferPayout bacs = 3;
+    // Populated by the payout caller with SEPA account details.
     SepaBankTransferPayout sepa = 4;
+    // Populated by the payout caller with Pix account details.
     PixBankTransferPayout pix = 5;
 
     // DIGITAL WALLETS
@@ -293,7 +425,18 @@ message PayoutMethod {
 
     PayshapBankTransferPayout payshap = 16;
     PayshapProxyBankTransferPayout payshap_proxy = 17;
+
+    // DIGITAL WALLETS
     TedBankTransferPayout ted = 18;
+    Mifinity mifinity = 19;
+    // Populated by the orchestrator with opaque external-vault aliases; UCS injects the resolved card data.
+    CardProxyPayout card_proxy = 20;
+    GooglePayDecrypt google_pay_decrypt = 21;
+
+    // GIFT CARDS
+    GiftCardPayoutData gift_card = 22;
+    // BANK TRANSFER METHODS
+    TesBankTransferPayout tes = 23;
   }
 }
 
@@ -309,6 +452,7 @@ message SourceBankData {
     PayshapProxyBankTransferPayout payshap_proxy = 8;
     TrustlyBankTransferPayout trustly = 9;
     TedBankTransferPayout ted = 10;
+    TesBankTransferPayout tes = 11;
  }
 }
 // ============================================================================
@@ -351,6 +495,9 @@ message PayoutServiceCreateRequest {
   optional string description = 16;
   // Request ID generated by the caller system for payout gateway requests.
   optional string merchant_request_id = 17;
+  // Connector metadata carried over from a preceding flow (e.g. the staged-payout
+  // token returned by PayoutStage).
+  optional SecretString payout_connector_metadata = 18;
 }
 
 // Response message for creating a payout
@@ -403,10 +550,20 @@ message PayoutServiceTransferRequest {
   // requires it to authorise the transfer.
   optional string connector_eligibility_reference_id = 16;
   // Connector metadata carried over from a preceding flow (e.g. the recipient
-  // account id returned by create_recipient).
+  // account id returned by create_recipient, or the staged-payout token
+  // returned by PayoutStage).
   optional SecretString payout_connector_metadata = 17;
   // Request ID generated by the caller system for payout gateway requests.
   optional string merchant_request_id = 18;
+  // Billing descriptor information to be sent to the payout gateway.
+  optional BillingDescriptor billing_descriptor = 19;
+  // Merchant-supplied funds-transfer classification assigned by the payment processor.
+  // Absence preserves the connector's null behavior; UCS never defaults this value.
+  optional PayoutFundsTransferType funds_transfer_type = 20;
+  // Sender API input is normalized by Hyperswitch into the common vendor type.
+  optional PayoutVendorAccountDetails vendor_account_details = 21;
+  // Merchant-supplied business purpose. Absence omits connector instruction.purpose.
+  optional PayoutEnums.PayoutPurpose purpose = 22;
 }
 
 // Response message for transferring a payout
@@ -441,6 +598,11 @@ message PayoutServiceStageRequest {
   optional SecretString access_token = 7;
   // Request ID generated by the caller system for payout gateway requests.
   optional string merchant_request_id = 8;
+  // Whether the payout runs against the connector's test/sandbox environment.
+  // Connectors that expose a sandbox flag on the wire (e.g. Gigadat) read this.
+  optional bool test_mode = 9;
+  // Payout method details, e.g. the Interac email that receives the e-transfer.
+  optional PayoutMethod payout_method_data = 10;
 }
 
 // Response message for staging a payout
@@ -455,6 +617,8 @@ message PayoutServiceStageResponse {
   optional ErrorInfo error = 4;
   // HTTP status code from the connector
   uint32 status_code = 5;
+  // Connector metadata (contains token for subsequent PayoutCreate)
+  optional SecretString connector_metadata = 6;
 }
 
 // Request message for fetching a payout
@@ -475,6 +639,9 @@ message PayoutServiceGetRequest {
   // to different endpoints per method type (e.g. Santander PIX vs TED) need
   // this to build the correct status-enquiry URL.
   optional PaymentMethodType payout_method_type = 6;
+  // Customer Details (carries the connector customer / account id used by Connect-style
+  // retrieves, e.g. the Stripe `acct_…` for the Stripe-Account header)
+  optional Customer customer = 7;
 }
 
 // Response message for fetching a payout
@@ -591,6 +758,84 @@ message PayoutServiceCreateRecipientRequest {
   optional SecretString access_token = 7;
   // Request ID generated by the caller system for payout gateway requests.
   optional string merchant_request_id = 8;
+  // Vendor (business) and individual (KYC) onboarding details, e.g. Stripe Connect
+  optional PayoutVendorAccountDetails vendor_account_details = 9;
+  // Funding party supplied on the payout, for connectors that consume sender identity directly
+  optional SenderDetails sender_details = 10;
+}
+
+// Vendor account details required to onboard a recipient with a connector
+// (e.g. Stripe Connect) or the funding party in transfer. Hyperswitch normalizes
+// API sender input and legacy vendor metadata before sending this common type.
+message PayoutVendorAccountDetails {
+  // Business / vendor details
+  optional VendorDetails vendor_details = 1;
+  // Individual / KYC details
+  optional IndividualDetails individual_details = 2;
+}
+
+// Business profile details for the connected account
+message VendorDetails {
+  // Type of merchant account
+  optional PayoutEnums.PayoutAccountType account_type = 1;
+  // Merchant category code (4-digit MCC)
+  optional string vendor_category_code = 2;
+  // Vendor url
+  optional SecretString vendor_url = 3;
+  // Vendor name
+  optional SecretString vendor_name = 4;
+  // Statement descriptor for payments
+  optional SecretString statement_descriptor = 5;
+  // Whether the owners of the business have been provided
+  optional bool owners_provided = 6;
+  // Type of business entity
+  optional BankHolderType vendor_type = 7;
+  // Whether the card payments capability is requested
+  optional bool card_payments_enabled = 8;
+  // Whether the transfers capability is requested
+  optional bool transfers_enabled = 9;
+  // Additional corporate party fields; existing fields/tags remain unchanged.
+  // Corporate tax identifier; Hyperswitch populates this from merchant sender/KYC details.
+  optional SecretString company_tax_id = 10;
+  // Corporate address and contact details; 
+  optional Address address = 11;
+  // Merchant-created reference for the sending party, forwarded to the connector as the
+  // sender reference (e.g. Checkout `sender.reference`).
+  optional SecretString merchant_sender_reference_id = 12;
+  // Merchant-declared classification of the funds the sender supplies, forwarded to the
+  // connector as Visa Direct / Mastercard Send `sender.source_of_funds`.
+  optional PayoutSourceOfFunds source_of_funds = 13;
+}
+
+// Individual / KYC details for the connected account
+message IndividualDetails {
+  // Individual first name
+  optional SecretString first_name = 1;
+  // Individual last name
+  optional SecretString last_name = 2;
+  // Phone number for the recipient
+  optional SecretString phone = 3;
+  // Last 4 digits of SSN
+  optional SecretString ssn_last_4 = 4;
+  // Full SSN or national id; used as the company tax id for company accounts
+  optional SecretString id_number = 5;
+  // Date of birth (ISO 8601: yyyy-MM-dd)
+  optional SecretString date_of_birth = 6;
+  // TOS acceptance IP address
+  optional SecretString tos_acceptance_ip = 9;
+  // Type of account holder for the external bank account
+  optional BankHolderType external_account_account_holder_type = 10;
+  // Unix timestamp of the terms-of-service acceptance
+  optional int64 tos_acceptance_date = 11;
+  // Additional individual party fields; reuse phone = 3 for the phone number.
+  // Individual address and contact details; Hyperswitch populates this from merchant sender/KYC details.
+  optional Address address = 12;
+  // Merchant-created reference for the sending party, forwarded to the connector as the
+  // sender reference (e.g. Checkout `sender.reference`).
+  optional SecretString merchant_sender_reference_id = 13;
+  // Merchant-declared classification of the funds the sender supplies, forwarded to the
+  // connector as Visa Direct / Mastercard Send `sender.source_of_funds`.
+  optional PayoutSourceOfFunds source_of_funds = 14;
 }
 
 // Response message for creating recipient account
@@ -626,6 +871,12 @@ message PayoutServiceEnrollDisburseAccountRequest {
   optional SecretString access_token = 6;
   // Request ID generated by the caller system for payout gateway requests.
   optional string merchant_request_id = 7;
+  // Vendor (business) and individual (KYC) onboarding details, e.g. the Stripe
+  // Connect external account holder type
+  optional PayoutVendorAccountDetails vendor_account_details = 9;
+  // Currency in which the payout will be received. Denotes the currency of the
+  // recipient's external account when it differs from the amount currency.
+  optional Currency destination_currency = 10;
 }
 
 // Response message for enrolling disburse account
@@ -691,3 +942,21 @@ message PayoutMethodEligibilityResponse {
   optional string connector_eligibility_reference_id = 8;
 }
 
+// Classification of funds supplied by the payout funding party. Populated by the merchant
+// (via Hyperswitch `sender_details`); required by Visa Direct / Mastercard Send
+// money-movement compliance. Values mirror the Visa Direct `sender.sourceOfFunds` code set.
+enum PayoutSourceOfFunds {
+  PAYOUT_SOURCE_OF_FUNDS_UNSPECIFIED = 0;
+  // Funds sourced from the sender's credit card account.
+  PAYOUT_SOURCE_OF_FUNDS_CREDIT = 1;
+  // Funds sourced from the sender's debit card account.
+  PAYOUT_SOURCE_OF_FUNDS_DEBIT = 2;
+  // Funds sourced from the sender's prepaid card account.
+  PAYOUT_SOURCE_OF_FUNDS_PREPAID = 3;
+  // Funds sourced from the sender's deposit (bank) account.
+  PAYOUT_SOURCE_OF_FUNDS_DEPOSIT_ACCOUNT = 4;
+  // Funds sourced from the sender's mobile money account.
+  PAYOUT_SOURCE_OF_FUNDS_MOBILE_MONEY_ACCOUNT = 5;
+  // Funds sourced from cash.
+  PAYOUT_SOURCE_OF_FUNDS_CASH = 6;
+}

@@ -129,8 +129,8 @@
         "error": "Stuck on field: merchant_request_id — Missing required field: merchant_request_id"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "error",
+        "error": "Stuck on field: merchant_request_id — Missing required field: merchant_request_id"
       },
       "EVoucher": {
         "status": "error",
@@ -636,6 +636,32 @@
       "default": {
         "status": "not_supported",
         "error": "setup_mandate flow not supported by qwikcilver connector"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by qwikcilver connector"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by qwikcilver connector"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by qwikcilver connector"
+      },
+      "Card": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by qwikcilver connector"
+      },
+      "GooglePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by qwikcilver connector"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by qwikcilver connector"
       }
     },
     "verify_redirect": {

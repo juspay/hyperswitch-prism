@@ -1,19 +1,23 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashMap};
 
 use common_enums::{self, CountryAlpha2, Currency};
 use common_utils::{id_type::CustomerId, types::MinorUnit, StringMajorUnit};
 use domain_types::{
     connector_flow::{
-        Authorize, Capture, IncrementalAuthorization, PSync, RSync, Refund, Void, VoidPC,
+        Authorize, Capture, IncrementalAuthorization, PSync, RSync, Refund, RepeatPayment, Void,
+        VoidPC,
     },
     connector_types::{
-        PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
-        PaymentsCaptureData, PaymentsIncrementalAuthorizationData, PaymentsResponseData,
-        PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
+        MandateReference, MandateReferenceId, PaymentFlowData, PaymentVoidData,
+        PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
+        PaymentsIncrementalAuthorizationData, PaymentsResponseData, PaymentsSyncData,
+        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
         ResponseId,
     },
-    errors::{ConnectorError, IntegrationError},
-    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, WalletData},
+    errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
+    payment_method_data::{
+        AdditionalPaymentData, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, WalletData,
+    },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     ResponseTransformationErrorContext,
@@ -22,48 +26,23 @@ use error_stack::{Report, ResultExt};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
-use crate::{connectors::worldpayvantiv::WorldpayvantivRouterData, types::ResponseRouterData};
+use crate::{
+    connectors::worldpayvantiv::WorldpayvantivRouterData, types::ResponseRouterData, utils,
+};
 
-// Helper function to extract report group from connector config
-fn extract_report_group(connector_config: &ConnectorSpecificConfig) -> Option<String> {
-    WorldpayvantivAuthType::try_from(connector_config)
-        .ok()
-        .and_then(|auth| auth.report_group)
-}
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod void;
 
-fn extract_customer_id(customer_id: &Option<CustomerId>) -> Option<String> {
-    customer_id.as_ref().and_then(|id| {
-        let customer_id_str = id.get_string_repr().to_string();
-        if customer_id_str.len() <= worldpayvantiv_constants::CUSTOMER_ID_MAX_LENGTH {
-            Some(customer_id_str)
-        } else {
-            None
-        }
-    })
-}
+pub use common::*;
 
 pub const BASE64_ENGINE: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
-// WorldpayVantiv Payments Request - wrapper for all payment flows with custom XML serialization
-#[derive(Debug)]
-pub struct WorldpayvantivPaymentsRequest<T: PaymentMethodDataTypes> {
-    pub cnp_request: CnpOnlineRequest<T>,
-}
-
-// Serialize implementation
-impl<T: PaymentMethodDataTypes + Serialize> Serialize for WorldpayvantivPaymentsRequest<T> {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        let full_xml =
-            crate::utils::serialize_to_xml_string_with_root("cnpOnlineRequest", &self.cnp_request)
-                .map_err(serde::ser::Error::custom)?;
-
-        // Serialize the complete XML string
-        full_xml.serialize(serializer)
-    }
-}
+pub type WorldpayvantivAuthorizeRequest<T> = WorldpayvantivXmlRequest<T>;
+pub type WorldpayvantivRepeatPaymentRequest<T> = WorldpayvantivXmlRequest<T>;
+pub type WorldpayvantivRepeatPaymentResponse = CnpOnlineResponse;
 
 // TryFrom implementations for macro integration
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
@@ -77,7 +56,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             >,
             T,
         >,
-    > for WorldpayvantivPaymentsRequest<T>
+    > for WorldpayvantivAuthorizeRequest<T>
 {
     type Error = Report<IntegrationError>;
 
@@ -92,13 +71,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             T,
         >,
     ) -> Result<Self, Self::Error> {
-        let auth = WorldpayvantivAuthType::try_from(&item.router_data.connector_config)?;
-
-        let authentication = Authentication {
-            user: auth.user,
-            password: auth.password,
-        };
-
         let payment_method_data = &item.router_data.request.payment_method_data;
         let order_source = OrderSource::from(payment_method_data.clone());
 
@@ -140,86 +112,187 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 return Err(IntegrationError::NotSupported {
                     message: "Payment method".to_string(),
                     connector: "worldpayvantiv",
-                    context: Default::default(),
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "Worldpay Vantiv authorization supports card payment data only."
+                                .to_owned(),
+                        ),
+                        ..Default::default()
+                    },
                 }
                 .into());
             }
         };
 
-        let merchant_txn_id = get_valid_transaction_id(
-            item.router_data
-                .resource_common_data
-                .connector_request_reference_id
-                .clone(),
-            "transaction_id",
+        let request = build_payment_request(
+            &item.router_data,
+            item.router_data.request.currency,
+            item.router_data.request.money.amount(),
+            item.router_data.request.is_auto_capture(),
+            order_source,
+            payment_info,
         )?;
-        let amount = item.router_data.request.minor_amount;
-
-        // Extract report group from metadata or use default
-        let report_group = extract_report_group(&item.router_data.connector_config)
-            .unwrap_or_else(|| "rtpGrp".to_string());
-
-        let bill_to_address = get_billing_address(&item.router_data.resource_common_data);
-        let ship_to_address = get_shipping_address(&item.router_data.resource_common_data);
-
-        let (authorization, sale) =
-            if item.router_data.request.is_auto_capture() && amount != MinorUnit::zero() {
-                let sale = Sale {
-                    id: format!("{}_{}", OperationId::Sale, merchant_txn_id),
-                    report_group: report_group.clone(),
-                    customer_id: extract_customer_id(
-                        &item.router_data.resource_common_data.customer_id,
-                    )
-                    .map(Secret::new),
-                    order_id: merchant_txn_id.clone(),
-                    amount,
-                    order_source,
-                    bill_to_address,
-                    ship_to_address,
-                    payment_info,
-                    enhanced_data: None,
-                    processing_instructions: None,
-                    cardholder_authentication: None,
-                };
-                (None, Some(sale))
-            } else {
-                let authorization = Authorization {
-                    id: format!("{}_{}", OperationId::Auth, merchant_txn_id),
-                    report_group: report_group.clone(),
-                    customer_id: extract_customer_id(
-                        &item.router_data.resource_common_data.customer_id,
-                    )
-                    .map(Secret::new),
-                    cnp_txn_id: None,
-                    order_id: Some(merchant_txn_id.clone()),
-                    amount,
-                    order_source: Some(order_source),
-                    bill_to_address,
-                    ship_to_address,
-                    payment_info: Some(payment_info),
-                    enhanced_data: None,
-                    processing_instructions: None,
-                    cardholder_authentication: None,
-                    auth_indicator: None,
-                };
-                (Some(authorization), None)
-            };
-
-        let cnp_request = CnpOnlineRequest {
-            version: worldpayvantiv_constants::WORLDPAYVANTIV_VERSION.to_string(),
-            xmlns: worldpayvantiv_constants::XMLNS.to_string(),
-            merchant_id: auth.merchant_id,
-            authentication,
-            authorization,
-            sale,
-            capture: None,
-            auth_reversal: None,
-            void: None,
-            credit: None,
-        };
-
-        Ok(Self { cnp_request })
+        Self::try_from(request.cnp_request)
     }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        WorldpayvantivRouterData<
+            RouterDataV2<
+                RepeatPayment,
+                PaymentFlowData,
+                RepeatPaymentData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for WorldpayvantivRepeatPaymentRequest<T>
+{
+    type Error = Report<IntegrationError>;
+
+    fn try_from(
+        item: WorldpayvantivRouterData<
+            RouterDataV2<
+                RepeatPayment,
+                PaymentFlowData,
+                RepeatPaymentData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let request = &item.router_data.request;
+        let payment_info = get_repeat_payment_info(request)?;
+        let order_source = match request.payment_channel.as_ref() {
+            Some(common_enums::PaymentChannel::MailOrder) => OrderSource::MailOrder,
+            Some(common_enums::PaymentChannel::TelephoneOrder) => OrderSource::Telephone,
+            _ => OrderSource::Ecommerce,
+        };
+        let request = build_payment_request(
+            &item.router_data,
+            request.currency,
+            request.money.amount(),
+            request.is_auto_capture(),
+            order_source,
+            payment_info,
+        )?;
+        Self::try_from(request.cnp_request)
+    }
+}
+
+fn get_repeat_payment_info<T: PaymentMethodDataTypes>(
+    request: &RepeatPaymentData<T>,
+) -> Result<PaymentInfo<T>, Report<IntegrationError>> {
+    match &request.mandate_reference {
+        MandateReferenceId::ConnectorMandateId(mandate) => {
+            let cnp_token = mandate.get_connector_mandate_id().ok_or(
+                IntegrationError::MissingConnectorMandateID {
+                    context: IntegrationErrorContext {
+                        additional_context: Some("Connector mandate payments require the Worldpay Vantiv cnpToken as the connector mandate ID.".to_owned()),
+                        ..Default::default()
+                    },
+                },
+            )?;
+            let card = match request.additional_payment_data.as_ref() {
+                Some(AdditionalPaymentData::Card(card)) => card,
+                _ => return Err(utils::missing_field_err("additional_payment_data.card")()),
+            };
+            let month = card
+                .card_exp_month
+                .as_ref()
+                .ok_or_else(utils::missing_field_err(
+                    "additional_payment_data.card.card_exp_month",
+                ))?;
+            let year = card
+                .card_exp_year
+                .as_ref()
+                .ok_or_else(utils::missing_field_err(
+                    "additional_payment_data.card.card_exp_year",
+                ))?;
+            let exp_date = format_token_expiry(month, year)?;
+            let original_network_transaction_id = mandate
+                .get_network_transaction_id()
+                .map(Secret::new)
+                .or_else(|| {
+                    mandate.get_mandate_metadata().and_then(|metadata| {
+                        serde_json::from_value::<WorldpayvantivMandateMetadata>(metadata.expose())
+                            .ok()
+                            .and_then(|metadata| metadata.network_transaction_id)
+                    })
+                });
+            Ok(PaymentInfo::Token(TokenData {
+                token: TokenizationData {
+                    cnp_token: Secret::new(cnp_token),
+                    exp_date,
+                },
+                original_network_transaction_id,
+            }))
+        }
+        MandateReferenceId::NetworkMandateId(mandate) => {
+            let (number, month, year, network) = match &request.payment_method_data {
+                PaymentMethodData::Card(card) => (
+                    &card.card_number,
+                    &card.card_exp_month,
+                    &card.card_exp_year,
+                    &card.card_network,
+                ),
+                PaymentMethodData::CardDetailsForNetworkTransactionId(card) => (
+                    &card.card_number,
+                    &card.card_exp_month,
+                    &card.card_exp_year,
+                    &card.card_network,
+                ),
+                _ => {
+                    return Err(IntegrationError::NotSupported {
+                        message: "Network mandate payments require card details".into(),
+                        connector: "worldpayvantiv",
+                        context: IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Provide the card number and expiry with the network transaction ID, or use a connector mandate ID with token expiry in additional_payment_data.card."
+                            .to_owned(),
+                    ),
+                    ..Default::default()
+                },
+                    }
+                    .into())
+                }
+            };
+            let card_type = match network.clone() {
+                Some(network) => WorldpayvativCardType::try_from(network)?,
+                None => WorldpayvativCardType::try_from(&domain_types::utils::get_card_issuer(
+                    number.peek(),
+                )?)?,
+            };
+            Ok(PaymentInfo::Card(CardData {
+                card: WorldpayvantivCardData {
+                    card_type,
+                    number: number.clone(),
+                    exp_date: format_token_expiry(month, year)?,
+                    card_validation_num: None,
+                },
+                processing_type: Some(VantivProcessingType::MerchantInitiatedCOF),
+                network_transaction_id: Some(Secret::new(mandate.network_transaction_id.clone())),
+            }))
+        }
+        MandateReferenceId::NetworkTokenWithNTI(_) => Err(IntegrationError::NotSupported {
+            message: "Network token mandate payments".into(),
+            connector: "worldpayvantiv",
+            context: IntegrationErrorContext {
+                additional_context: Some("Worldpay Vantiv repeat payments do not support network tokens with a network transaction ID.".to_owned()),
+                ..Default::default()
+            },
+        }
+        .into()),
+    }
+}
+
+fn format_token_expiry(
+    month: &Secret<String>,
+    year: &Secret<String>,
+) -> Result<Secret<String>, Report<IntegrationError>> {
+    let year = utils::get_expiry_year_2_digit(year.peek(), "card_exp_year")?;
+    Ok(Secret::new(format!("{:0>2}{year}", month.peek())))
 }
 
 pub(super) mod worldpayvantiv_constants {
@@ -240,915 +313,6 @@ pub(super) mod worldpayvantiv_constants {
     pub const CUSTOMER_ID_MAX_LENGTH: usize = 50;
     #[allow(dead_code)]
     pub const CUSTOMER_REFERENCE_MAX_LENGTH: usize = 17;
-}
-
-#[derive(Debug, Clone)]
-pub struct WorldpayvantivAuthType {
-    pub user: Secret<String>,
-    pub password: Secret<String>,
-    pub merchant_id: Secret<String>,
-    pub report_group: Option<String>,
-    pub merchant_config_currency: Option<String>,
-}
-
-impl TryFrom<&ConnectorSpecificConfig> for WorldpayvantivAuthType {
-    type Error = Report<IntegrationError>;
-    fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        match auth_type {
-            ConnectorSpecificConfig::Worldpayvantiv {
-                user,
-                password,
-                merchant_id,
-                report_group,
-                merchant_config_currency,
-                ..
-            } => Ok(Self {
-                user: user.to_owned(),
-                password: password.to_owned(),
-                merchant_id: merchant_id.to_owned(),
-                report_group: report_group.clone(),
-                merchant_config_currency: merchant_config_currency.clone(),
-            }),
-            _ => Err(IntegrationError::FailedToObtainAuthType {
-                context: Default::default(),
-            }
-            .into()),
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename = "cnpOnlineRequest", rename_all = "camelCase")]
-pub struct CnpOnlineRequest<T: PaymentMethodDataTypes> {
-    #[serde(rename = "@version")]
-    pub version: String,
-    #[serde(rename = "@xmlns")]
-    pub xmlns: String,
-    #[serde(rename = "@merchantId")]
-    pub merchant_id: Secret<String>,
-    pub authentication: Authentication,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub authorization: Option<Authorization<T>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sale: Option<Sale<T>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub capture: Option<CaptureRequest>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub auth_reversal: Option<AuthReversal>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub void: Option<VoidRequest>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub credit: Option<RefundRequest>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Authentication {
-    pub user: Secret<String>,
-    pub password: Secret<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Authorization<T: PaymentMethodDataTypes> {
-    #[serde(rename = "@id")]
-    pub id: String,
-    #[serde(rename = "@reportGroup")]
-    pub report_group: String,
-    #[serde(rename = "@customerId", skip_serializing_if = "Option::is_none")]
-    pub customer_id: Option<Secret<String>>,
-    // For incremental auth, use cnp_txn_id referencing the original auth.
-    // Vantiv requires this to come BEFORE order_id in XML serialization order.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cnp_txn_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub order_id: Option<String>,
-    pub amount: MinorUnit,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub order_source: Option<OrderSource>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bill_to_address: Option<BillToAddress>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ship_to_address: Option<ShipToAddress>,
-    #[serde(flatten, skip_serializing_if = "Option::is_none")]
-    pub payment_info: Option<PaymentInfo<T>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub enhanced_data: Option<EnhancedData>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub processing_instructions: Option<ProcessingInstructions>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cardholder_authentication: Option<CardholderAuthentication>,
-    /// Indicates the type of authorization: "Estimated" or "Incremental".
-    /// Required for incremental auth flow.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub auth_indicator: Option<VantivAuthIndicator>,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq)]
-pub enum VantivAuthIndicator {
-    Estimated,
-    Incremental,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Sale<T: PaymentMethodDataTypes> {
-    #[serde(rename = "@id")]
-    pub id: String,
-    #[serde(rename = "@reportGroup")]
-    pub report_group: String,
-    #[serde(rename = "@customerId", skip_serializing_if = "Option::is_none")]
-    pub customer_id: Option<Secret<String>>,
-    pub order_id: String,
-    pub amount: MinorUnit,
-    pub order_source: OrderSource,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bill_to_address: Option<BillToAddress>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ship_to_address: Option<ShipToAddress>,
-    #[serde(flatten)]
-    pub payment_info: PaymentInfo<T>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub enhanced_data: Option<EnhancedData>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub processing_instructions: Option<ProcessingInstructions>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cardholder_authentication: Option<CardholderAuthentication>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CaptureRequest {
-    #[serde(rename = "@id")]
-    pub id: String,
-    #[serde(rename = "@reportGroup")]
-    pub report_group: String,
-    pub cnp_txn_id: String,
-    pub amount: MinorUnit,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub enhanced_data: Option<EnhancedData>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthReversal {
-    #[serde(rename = "@id")]
-    pub id: String,
-    #[serde(rename = "@reportGroup")]
-    pub report_group: String,
-    pub cnp_txn_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub amount: Option<MinorUnit>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VoidRequest {
-    #[serde(rename = "@id")]
-    pub id: String,
-    #[serde(rename = "@reportGroup")]
-    pub report_group: String,
-    pub cnp_txn_id: String,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RefundRequest {
-    #[serde(rename = "@id")]
-    pub id: String,
-    #[serde(rename = "@reportGroup")]
-    pub report_group: String,
-    #[serde(rename = "@customerId", skip_serializing_if = "Option::is_none")]
-    pub customer_id: Option<String>,
-    pub cnp_txn_id: String,
-    pub amount: MinorUnit,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub enum PaymentInfo<T: PaymentMethodDataTypes> {
-    Card(CardData<T>),
-    Token(TokenData),
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CardData<T: PaymentMethodDataTypes> {
-    pub card: WorldpayvantivCardData<T>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub processing_type: Option<VantivProcessingType>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub network_transaction_id: Option<Secret<String>>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TokenData {
-    pub token: TokenizationData,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorldpayvantivCardData<T: PaymentMethodDataTypes> {
-    #[serde(rename = "type")]
-    pub card_type: WorldpayvativCardType,
-    pub number: RawCardNumber<T>,
-    pub exp_date: Secret<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub card_validation_num: Option<Secret<String>>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TokenizationData {
-    pub cnp_token: Secret<String>,
-    pub exp_date: Secret<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub enum VantivProcessingType {
-    InitialCOF,
-    MerchantInitiatedCOF,
-}
-
-#[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]
-pub enum WorldpayvativCardType {
-    #[serde(rename = "VI")]
-    Visa,
-    #[serde(rename = "MC")]
-    MasterCard,
-    #[serde(rename = "AX")]
-    AmericanExpress,
-    #[serde(rename = "DI")]
-    Discover,
-    #[serde(rename = "DC")]
-    DinersClub,
-    #[serde(rename = "JC")]
-    JCB,
-    #[serde(rename = "UP")]
-    UnionPay,
-}
-
-impl TryFrom<common_enums::CardNetwork> for WorldpayvativCardType {
-    type Error = Report<IntegrationError>;
-    fn try_from(card_network: common_enums::CardNetwork) -> Result<Self, Self::Error> {
-        match card_network {
-            common_enums::CardNetwork::Visa => Ok(Self::Visa),
-            common_enums::CardNetwork::Mastercard => Ok(Self::MasterCard),
-            common_enums::CardNetwork::AmericanExpress => Ok(Self::AmericanExpress),
-            common_enums::CardNetwork::Discover => Ok(Self::Discover),
-            common_enums::CardNetwork::DinersClub => Ok(Self::DinersClub),
-            common_enums::CardNetwork::JCB => Ok(Self::JCB),
-            common_enums::CardNetwork::UnionPay => Ok(Self::UnionPay),
-            _ => Err(IntegrationError::NotSupported {
-                message: "Card network".to_string(),
-                connector: "worldpayvantiv",
-                context: Default::default(),
-            }
-            .into()),
-        }
-    }
-}
-
-impl TryFrom<&domain_types::utils::CardIssuer> for WorldpayvativCardType {
-    type Error = Report<IntegrationError>;
-    fn try_from(card_issuer: &domain_types::utils::CardIssuer) -> Result<Self, Self::Error> {
-        match card_issuer {
-            domain_types::utils::CardIssuer::Visa => Ok(Self::Visa),
-            domain_types::utils::CardIssuer::Master => Ok(Self::MasterCard),
-            domain_types::utils::CardIssuer::AmericanExpress => Ok(Self::AmericanExpress),
-            domain_types::utils::CardIssuer::Discover => Ok(Self::Discover),
-            domain_types::utils::CardIssuer::DinersClub => Ok(Self::DinersClub),
-            domain_types::utils::CardIssuer::JCB => Ok(Self::JCB),
-            _ => Err(IntegrationError::NotSupported {
-                message: "Card network".to_string(),
-                connector: "worldpayvantiv",
-                context: Default::default(),
-            }
-            .into()),
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum OrderSource {
-    #[serde(rename = "ecommerce")]
-    Ecommerce,
-    #[serde(rename = "installment")]
-    Installment,
-    #[serde(rename = "mailorder")]
-    MailOrder,
-    #[serde(rename = "recurring")]
-    Recurring,
-    #[serde(rename = "telephone")]
-    Telephone,
-    #[serde(rename = "applepay")]
-    ApplePay,
-    #[serde(rename = "androidpay")]
-    AndroidPay,
-}
-
-impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for OrderSource {
-    fn from(payment_method_data: PaymentMethodData<T>) -> Self {
-        match payment_method_data {
-            PaymentMethodData::Wallet(WalletData::ApplePay(_)) => Self::ApplePay,
-            PaymentMethodData::Wallet(WalletData::GooglePay(_)) => Self::AndroidPay,
-            _ => Self::Ecommerce,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BillToAddress {
-    pub name: Option<Secret<String>>,
-    #[serde(rename = "companyName")]
-    pub company: Option<String>,
-    pub address_line1: Option<Secret<String>>,
-    pub address_line2: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub address_line3: Option<Secret<String>>,
-    pub city: Option<Secret<String>>,
-    pub state: Option<Secret<String>>,
-    pub zip: Option<Secret<String>>,
-    pub country: Option<CountryAlpha2>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub email: Option<common_utils::pii::Email>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub phone: Option<Secret<String>>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ShipToAddress {
-    pub name: Option<Secret<String>>,
-    #[serde(rename = "companyName")]
-    pub company: Option<String>,
-    pub address_line1: Option<Secret<String>>,
-    pub address_line2: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub address_line3: Option<Secret<String>>,
-    pub city: Option<Secret<String>>,
-    pub state: Option<Secret<String>>,
-    pub zip: Option<Secret<String>>,
-    pub country: Option<CountryAlpha2>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub email: Option<common_utils::pii::Email>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub phone: Option<Secret<String>>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EnhancedData {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub customer_reference: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sales_tax: Option<MinorUnit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tax_exempt: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub discount_amount: Option<MinorUnit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shipping_amount: Option<MinorUnit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub duty_amount: Option<MinorUnit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub line_item_data: Option<Vec<LineItemData>>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LineItemData {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub item_sequence_number: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub item_description: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub product_code: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub quantity: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unit_of_measure: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unit_cost: Option<MinorUnit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub item_total: Option<MinorUnit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub item_discount_amount: Option<MinorUnit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub commodity_code: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProcessingInstructions {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bypass_velocity_check: Option<bool>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CardholderAuthentication {
-    pub authentication_value: Secret<String>,
-}
-
-// Response structures
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename = "cnpOnlineResponse", rename_all = "camelCase")]
-pub struct CnpOnlineResponse {
-    #[serde(rename = "@version")]
-    pub version: String,
-    #[serde(rename = "@response")]
-    pub response_code: String,
-    #[serde(rename = "@message")]
-    pub message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub authorization_response: Option<PaymentResponse>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sale_response: Option<PaymentResponse>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub capture_response: Option<CaptureResponse>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub auth_reversal_response: Option<AuthReversalResponse>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub void_response: Option<VoidResponse>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub credit_response: Option<CreditResponse>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PaymentResponse {
-    #[serde(rename = "@id")]
-    pub id: String,
-    #[serde(rename = "@reportGroup")]
-    pub report_group: String,
-    #[serde(rename = "@customerId", skip_serializing_if = "Option::is_none")]
-    pub customer_id: Option<Secret<String>>,
-    pub cnp_txn_id: String,
-    pub order_id: String,
-    pub response: WorldpayvantivResponseCode,
-    pub message: String,
-    pub response_time: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub post_date: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub location: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub auth_code: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fraud_result: Option<FraudResult>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub token_response: Option<TokenResponse>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub network_transaction_id: Option<Secret<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub approved_amount: Option<MinorUnit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub enhanced_auth_response: Option<EnhancedAuthResponse>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub card_suffix: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct CaptureResponse {
-    #[serde(rename = "@id")]
-    pub id: String,
-    #[serde(rename = "@reportGroup")]
-    pub report_group: String,
-    pub cnp_txn_id: String,
-    pub response: WorldpayvantivResponseCode,
-    pub message: String,
-    pub response_time: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthReversalResponse {
-    #[serde(rename = "@id")]
-    pub id: String,
-    #[serde(rename = "@reportGroup")]
-    pub report_group: String,
-    pub cnp_txn_id: String,
-    pub response: WorldpayvantivResponseCode,
-    pub message: String,
-    pub response_time: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct VoidResponse {
-    #[serde(rename = "@id")]
-    pub id: String,
-    #[serde(rename = "@reportGroup")]
-    pub report_group: String,
-    pub cnp_txn_id: String,
-    pub response: WorldpayvantivResponseCode,
-    pub message: String,
-    pub response_time: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct CreditResponse {
-    #[serde(rename = "@id")]
-    pub id: String,
-    #[serde(rename = "@reportGroup")]
-    pub report_group: String,
-    pub cnp_txn_id: String,
-    pub response: WorldpayvantivResponseCode,
-    pub message: String,
-    pub response_time: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct FraudResult {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub avs_result: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub card_validation_result: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub authentication_result: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub advanced_a_v_s_result: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub advanced_fraud_results: Option<AdvancedFraudResults>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct AdvancedFraudResults {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub device_review_status: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct TokenResponse {
-    pub cnp_token: Secret<String>,
-    pub token_response_code: String,
-    pub token_message: String,
-    #[serde(rename = "type")]
-    pub token_type: String,
-    pub bin: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct EnhancedAuthResponse {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub funding_source: Option<FundingSource>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub virtual_account_number: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub network_response: Option<NetworkResponse>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct NetworkResponse {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub endpoint: Option<String>,
-    #[serde(
-        rename = "networkField",
-        default,
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    pub network_field: Vec<NetworkField>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct NetworkField {
-    #[serde(rename = "@fieldNumber")]
-    pub field_number: String,
-    #[serde(rename = "@fieldName", skip_serializing_if = "Option::is_none")]
-    pub field_name: Option<String>,
-    #[serde(rename = "fieldValue", skip_serializing_if = "Option::is_none")]
-    pub field_value: Option<String>,
-    #[serde(
-        rename = "networkSubField",
-        default,
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    pub network_sub_field: Vec<NetworkSubField>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct NetworkSubField {
-    #[serde(rename = "@fieldNumber")]
-    pub field_number: String,
-    #[serde(rename = "fieldValue", skip_serializing_if = "Option::is_none")]
-    pub field_value: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct FundingSource {
-    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
-    pub funding_type: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub available_balance: Option<String>,
-}
-
-// Response codes (comprehensive list)
-#[derive(Debug, strum::Display, Serialize, Deserialize, PartialEq, Clone, Copy)]
-pub enum WorldpayvantivResponseCode {
-    #[serde(rename = "000")]
-    Approved,
-    #[serde(rename = "001")]
-    TransactionReceived,
-    #[serde(rename = "010")]
-    PartiallyApproved,
-    #[serde(rename = "110")]
-    InsufficientFunds,
-    #[serde(rename = "120")]
-    CallIssuer,
-    #[serde(rename = "121")]
-    ExceedsApprovalAmountLimit,
-    #[serde(rename = "123")]
-    ExceedsActivityAmountLimit,
-    #[serde(rename = "125")]
-    InvalidEffectiveDate,
-    #[serde(rename = "301")]
-    InvalidAccountNumber,
-    #[serde(rename = "302")]
-    AccountNumberDoesNotMatchPaymentType,
-    #[serde(rename = "303")]
-    InvalidExpirationDate,
-    #[serde(rename = "304")]
-    InvalidCVV,
-    #[serde(rename = "305")]
-    InvalidCardValidationNum,
-    #[serde(rename = "306")]
-    ExpiredCard,
-    #[serde(rename = "307")]
-    InvalidPin,
-    #[serde(rename = "308")]
-    InvalidTransactionType,
-    #[serde(rename = "310")]
-    AccountNumberNotOnFile,
-    #[serde(rename = "311")]
-    AccountNumberLocked,
-    #[serde(rename = "320")]
-    InvalidLocation,
-    #[serde(rename = "321")]
-    InvalidMerchantId,
-    #[serde(rename = "322")]
-    InvalidLocation2,
-    #[serde(rename = "323")]
-    InvalidMerchantClassCode,
-    #[serde(rename = "324")]
-    InvalidExpirationDate2,
-    #[serde(rename = "325")]
-    InvalidData,
-    #[serde(rename = "326")]
-    InvalidPin2,
-    #[serde(rename = "327")]
-    ExceedsNumberofPINEntryTries,
-    #[serde(rename = "328")]
-    InvalidCryptoBox,
-    #[serde(rename = "329")]
-    InvalidRequestFormat,
-    #[serde(rename = "330")]
-    InvalidApplicationData,
-    #[serde(rename = "340")]
-    InvalidMerchantCategoryCode,
-    #[serde(rename = "346")]
-    TransactionCannotBeCompleted,
-    #[serde(rename = "347")]
-    TransactionTypeNotSupportedForCard,
-    #[serde(rename = "349")]
-    TransactionTypeNotAllowedAtTerminal,
-    #[serde(rename = "350")]
-    GenericDecline,
-    #[serde(rename = "351")]
-    DeclineByCard,
-    #[serde(rename = "352")]
-    DoNotHonor,
-    #[serde(rename = "353")]
-    InvalidMerchant,
-    #[serde(rename = "354")]
-    PickUpCard,
-    #[serde(rename = "355")]
-    CardOk,
-    #[serde(rename = "356")]
-    CallVoiceOperator,
-    #[serde(rename = "357")]
-    StopRecurring,
-    #[serde(rename = "358")]
-    NoChecking,
-    #[serde(rename = "359")]
-    NoCreditAccount,
-    #[serde(rename = "360")]
-    NoCreditAccountType,
-    #[serde(rename = "361")]
-    InvalidCreditPlan,
-    #[serde(rename = "362")]
-    InvalidTransactionCode,
-    #[serde(rename = "363")]
-    TransactionNotPermittedToCardholderAccount,
-    #[serde(rename = "364")]
-    TransactionNotPermittedToMerchant,
-    #[serde(rename = "365")]
-    PINTryExceeded,
-    #[serde(rename = "366")]
-    SecurityViolation,
-    #[serde(rename = "367")]
-    HardCapturePickUpCard,
-    #[serde(rename = "368")]
-    ResponseReceivedTooLate,
-    #[serde(rename = "370")]
-    SoftDecline,
-    #[serde(rename = "400")]
-    ContactCardIssuer,
-    #[serde(rename = "401")]
-    CallVoiceCenter,
-    #[serde(rename = "402")]
-    InvalidMerchantTerminal,
-    #[serde(rename = "410")]
-    InvalidAmount,
-    #[serde(rename = "411")]
-    ResubmitTransaction,
-    #[serde(rename = "412")]
-    InvalidTransaction,
-    #[serde(rename = "413")]
-    MerchantNotFound,
-    #[serde(rename = "501")]
-    PickUpCard2,
-    #[serde(rename = "502")]
-    ExpiredCard2,
-    #[serde(rename = "503")]
-    SuspectedFraud,
-    #[serde(rename = "504")]
-    ContactCardIssuer2,
-    #[serde(rename = "505")]
-    DoNotHonor2,
-    #[serde(rename = "506")]
-    InvalidMerchant2,
-    #[serde(rename = "507")]
-    InsufficientFunds2,
-    #[serde(rename = "508")]
-    AccountNumberNotOnFile2,
-    #[serde(rename = "509")]
-    InvalidAmount2,
-    #[serde(rename = "510")]
-    InvalidCardNumber,
-    #[serde(rename = "511")]
-    InvalidExpirationDate3,
-    #[serde(rename = "512")]
-    InvalidCVV2,
-    #[serde(rename = "513")]
-    InvalidCardValidationNum2,
-    #[serde(rename = "514")]
-    InvalidPin3,
-    #[serde(rename = "515")]
-    CardRestricted,
-    #[serde(rename = "516")]
-    OverCreditLimit,
-    #[serde(rename = "517")]
-    AccountClosed,
-    #[serde(rename = "518")]
-    AccountFrozen,
-    #[serde(rename = "519")]
-    InvalidTransactionType2,
-    #[serde(rename = "520")]
-    InvalidMerchantId2,
-    #[serde(rename = "521")]
-    ProcessorNotAvailable,
-    #[serde(rename = "522")]
-    NetworkTimeOut,
-    #[serde(rename = "523")]
-    SystemError,
-    #[serde(rename = "524")]
-    DuplicateTransaction,
-    #[serde(rename = "601")]
-    OfflineApproval,
-    #[serde(rename = "602")]
-    VoiceAuthRequired,
-    #[serde(rename = "603")]
-    AuthenticationRequired,
-    #[serde(rename = "604")]
-    SecurityCodeRequired,
-    #[serde(rename = "605")]
-    SecurityCodeNotMatch,
-    #[serde(rename = "606")]
-    ZipCodeNotMatch,
-    #[serde(rename = "607")]
-    AddressNotMatch,
-    #[serde(rename = "608")]
-    AVSFailure,
-    #[serde(rename = "609")]
-    CVVFailure,
-    #[serde(rename = "610")]
-    ServiceNotAllowed,
-    #[serde(rename = "820")]
-    CreditNotSupported,
-    #[serde(rename = "821")]
-    InvalidCreditAmount,
-    #[serde(rename = "822")]
-    CreditAmountExceedsDebitAmount,
-    #[serde(rename = "823")]
-    RefundNotSupported,
-    #[serde(rename = "824")]
-    InvalidRefundAmount,
-    #[serde(rename = "825")]
-    RefundAmountExceedsOriginalAmount,
-    #[serde(rename = "826")]
-    VoidNotSupported,
-    #[serde(rename = "827")]
-    VoidNotAllowed,
-    #[serde(rename = "828")]
-    CaptureNotSupported,
-    #[serde(rename = "829")]
-    CaptureNotAllowed,
-    #[serde(rename = "830")]
-    InvalidCaptureAmount,
-    #[serde(rename = "831")]
-    CaptureAmountExceedsAuthAmount,
-    #[serde(rename = "832")]
-    TransactionAlreadySettled,
-    #[serde(rename = "833")]
-    TransactionAlreadyVoided,
-    #[serde(rename = "834")]
-    TransactionAlreadyCaptured,
-    #[serde(rename = "835")]
-    TransactionNotFound,
-}
-
-// Sync structures
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VantivSyncResponse {
-    #[serde(rename = "paymentId", skip_serializing_if = "Option::is_none")]
-    pub payment_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub request_uuid: Option<String>,
-    pub payment_status: PaymentStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub payment_detail: Option<PaymentDetail>,
-}
-
-#[derive(Debug, strum::Display, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum PaymentStatus {
-    NotYetProcessed,
-    ProcessedSuccessfully,
-    TransactionDeclined,
-    StatusUnavailable,
-    PaymentStatusNotFound,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PaymentDetail {
-    #[serde(rename = "paymentId", skip_serializing_if = "Option::is_none")]
-    pub payment_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub batch_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub session_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub response_reason_code: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub response_reason_message: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reject_type: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dupe_txn_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub amount: Option<StringMajorUnit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub purchase_currency: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub post_day: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reported_timestamp: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub payment_type: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub merchant_order_number: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub merchant_txn_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub parent_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reporting_group: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub txn_type: Option<String>,
-    #[serde(rename = "eCommMerchantId", skip_serializing_if = "Option::is_none")]
-    pub e_comm_merchant_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub organization_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub merchant_category_code: Option<String>,
 }
 
 // Sync error response
@@ -1256,251 +420,26 @@ pub struct ErrorInfo {
     pub error: String,
 }
 
-// Payment flow types
-#[derive(Debug, Serialize, Deserialize, PartialEq, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
-pub enum WorldpayvantivPaymentFlow {
-    Sale,
-    Auth,
-    Capture,
-    Void,
-    VoidPC, // VoidPostCapture
-}
-
-// Helper function to determine payment flow type from merchant transaction ID
-fn get_payment_flow_type(
-    merchant_txn_id: &str,
-) -> Result<WorldpayvantivPaymentFlow, Report<ConnectorError>> {
-    let merchant_txn_id_lower = merchant_txn_id.to_lowercase();
-    if merchant_txn_id_lower.contains("auth") {
-        Ok(WorldpayvantivPaymentFlow::Auth)
-    } else if merchant_txn_id_lower.contains("sale") {
-        Ok(WorldpayvantivPaymentFlow::Sale)
-    } else if merchant_txn_id_lower.contains("voidpc") {
-        Ok(WorldpayvantivPaymentFlow::VoidPC)
-    } else if merchant_txn_id_lower.contains("void") {
-        Ok(WorldpayvantivPaymentFlow::Void)
-    } else if merchant_txn_id_lower.contains("capture") {
-        Ok(WorldpayvantivPaymentFlow::Capture)
-    } else {
-        Err(Report::new(ConnectorError::UnexpectedResponseError {
-            context: ResponseTransformationErrorContext {
-                http_status_code: None,
-                additional_context: Some(format!(
-                    "Unable to determine payment flow type from merchant transaction ID: {merchant_txn_id}"
-                )),
-            },
-        }))
-    }
-}
-
-// Helper function to determine attempt status based on payment flow and Vantiv response status
-fn determine_attempt_status_for_psync(
-    payment_status: PaymentStatus,
-    merchant_txn_id: &str,
-    current_status: common_enums::AttemptStatus,
-) -> Result<common_enums::AttemptStatus, Report<ConnectorError>> {
-    let flow_type = get_payment_flow_type(merchant_txn_id)?;
-
-    match payment_status {
-        PaymentStatus::ProcessedSuccessfully => match flow_type {
-            WorldpayvantivPaymentFlow::Sale | WorldpayvantivPaymentFlow::Capture => {
-                Ok(common_enums::AttemptStatus::Charged)
-            }
-            WorldpayvantivPaymentFlow::Auth => Ok(common_enums::AttemptStatus::Authorized),
-            WorldpayvantivPaymentFlow::Void => Ok(common_enums::AttemptStatus::Voided),
-            WorldpayvantivPaymentFlow::VoidPC => Ok(common_enums::AttemptStatus::VoidedPostCapture),
-        },
-        PaymentStatus::TransactionDeclined => match flow_type {
-            WorldpayvantivPaymentFlow::Sale | WorldpayvantivPaymentFlow::Capture => {
-                Ok(common_enums::AttemptStatus::Failure)
-            }
-            WorldpayvantivPaymentFlow::Auth => Ok(common_enums::AttemptStatus::AuthorizationFailed),
-            WorldpayvantivPaymentFlow::Void | WorldpayvantivPaymentFlow::VoidPC => {
-                Ok(common_enums::AttemptStatus::VoidFailed)
-            }
-        },
-        PaymentStatus::PaymentStatusNotFound
-        | PaymentStatus::NotYetProcessed
-        | PaymentStatus::StatusUnavailable => Ok(current_status),
-    }
-}
-
-#[derive(Debug, strum::Display, Serialize, Deserialize, PartialEq, Clone, Copy)]
-#[strum(serialize_all = "lowercase")]
-#[serde(rename_all = "lowercase")]
-pub enum OperationId {
-    Sale,
-    Auth,
-    Capture,
-    Void,
-    #[strum(serialize = "voidPC")]
-    VoidPC,
-    Refund,
-}
-
-// Step 90-93: TryFrom for Authorize response
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<ResponseRouterData<CnpOnlineResponse, Self>>
     for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
 {
     type Error = Report<ConnectorError>;
     fn try_from(item: ResponseRouterData<CnpOnlineResponse, Self>) -> Result<Self, Self::Error> {
-        match (
-            item.response.sale_response.as_ref(),
-            item.response.authorization_response.as_ref(),
-        ) {
-            (Some(sale_response), None) => {
-                let status =
-                    get_attempt_status(WorldpayvantivPaymentFlow::Sale, sale_response.response)?;
+        let is_auto_capture = item.router_data.request.is_auto_capture();
+        handle_payment_response(item, is_auto_capture)
+    }
+}
 
-                if is_payment_failure(status) {
-                    let error_response = ErrorResponse {
-                        code: sale_response.response.to_string(),
-                        message: sale_response.message.clone(),
-                        reason: Some(sale_response.message.clone()),
-                        status_code: item.http_code,
-                        attempt_status: Some(FlowStatus::Payment(status)),
-                        connector_transaction_id: Some(sale_response.cnp_txn_id.clone()),
-                        network_decline_code: None,
-                        network_advice_code: None,
-                        network_error_message: None,
-                        typed_connector_response: None,
-            raw_connector_response: None,
-            raw_connector_request: None,
-            typed_connector_request: None,
-                    };
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<CnpOnlineResponse, Self>>
+    for RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>
+{
+    type Error = Report<ConnectorError>;
 
-                    Ok(Self {
-                        resource_common_data: PaymentFlowData {
-                            status,
-                            ..item.router_data.resource_common_data
-                        },
-                        response: Err(error_response),
-                        ..item.router_data
-                    })
-                } else {
-                    let payments_response = PaymentsResponseData::TransactionResponse {
-                        resource_id: ResponseId::ConnectorTransactionId(
-                            sale_response.cnp_txn_id.clone(),
-                        ),
-                        redirection_data: None,
-                        mandate_reference: None,
-                        connector_metadata: None,
-                        network_txn_id: sale_response
-                            .network_transaction_id
-                            .clone()
-                            .map(|id| id.expose()),
-                        network_txn_link_id: None,
-                        connector_response_reference_id: Some(sale_response.order_id.clone()),
-                        incremental_authorization_allowed: None,
-                        status_code: item.http_code,
-                        splits: None,
-                        payment_account_reference: None,
-                    };
-
-                    Ok(Self {
-                        resource_common_data: PaymentFlowData {
-                            status,
-                            ..item.router_data.resource_common_data
-                        },
-                        response: Ok(payments_response),
-                        ..item.router_data
-                    })
-                }
-            }
-            (None, Some(auth_response)) => {
-                let status =
-                    get_attempt_status(WorldpayvantivPaymentFlow::Auth, auth_response.response)?;
-
-                if is_payment_failure(status) {
-                    let error_response = ErrorResponse {
-                        code: auth_response.response.to_string(),
-                        message: auth_response.message.clone(),
-                        reason: Some(auth_response.message.clone()),
-                        status_code: item.http_code,
-                        attempt_status: Some(FlowStatus::Payment(status)),
-                        connector_transaction_id: Some(auth_response.cnp_txn_id.clone()),
-                        network_decline_code: None,
-                        network_advice_code: None,
-                        network_error_message: None,
-                        typed_connector_response: None,
-            raw_connector_response: None,
-            raw_connector_request: None,
-            typed_connector_request: None,
-                    };
-
-                    Ok(Self {
-                        resource_common_data: PaymentFlowData {
-                            status,
-                            ..item.router_data.resource_common_data
-                        },
-                        response: Err(error_response),
-                        ..item.router_data
-                    })
-                } else {
-                    let payments_response = PaymentsResponseData::TransactionResponse {
-                        resource_id: ResponseId::ConnectorTransactionId(
-                            auth_response.cnp_txn_id.clone(),
-                        ),
-                        redirection_data: None,
-                        mandate_reference: None,
-                        connector_metadata: None,
-                        network_txn_id: auth_response
-                            .network_transaction_id
-                            .clone()
-                            .map(|id| id.expose()),
-                        network_txn_link_id: None,
-                        connector_response_reference_id: Some(auth_response.order_id.clone()),
-                        incremental_authorization_allowed: None,
-                        status_code: item.http_code,
-                        splits: None,
-                        payment_account_reference: None,
-                    };
-
-                    Ok(Self {
-                        resource_common_data: PaymentFlowData {
-                            status,
-                            ..item.router_data.resource_common_data
-                        },
-                        response: Ok(payments_response),
-                        ..item.router_data
-                    })
-                }
-            }
-            (None, None) => {
-                let error_response = ErrorResponse {
-                    code: item.response.response_code,
-                    message: item.response.message.clone(),
-                    reason: Some(item.response.message.clone()),
-                    status_code: item.http_code,
-                    attempt_status: Some(FlowStatus::Payment(common_enums::AttemptStatus::Failure)),
-                    connector_transaction_id: None,
-                    network_decline_code: None,
-                    network_advice_code: None,
-                    network_error_message: None,
-                    typed_connector_response: None,
-            raw_connector_response: None,
-            raw_connector_request: None,
-            typed_connector_request: None,
-                };
-
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status: common_enums::AttemptStatus::Failure,
-                        ..item.router_data.resource_common_data
-                    },
-                    response: Err(error_response),
-                    ..item.router_data
-                })
-            }
-            (_, _) => Err(Report::from(
-                crate::utils::unexpected_response_fail(item.http_code, "worldpayvantiv: unexpected response for this operation; retry with idempotency keys and check connector status."),
-            )
-            .attach_printable(
-                "Only one of 'sale_response' or 'authorization_response' is expected",
-            )),
-        }
+    fn try_from(item: ResponseRouterData<CnpOnlineResponse, Self>) -> Result<Self, Self::Error> {
+        let is_auto_capture = item.router_data.request.is_auto_capture();
+        handle_payment_response(item, is_auto_capture)
     }
 }
 
@@ -1592,7 +531,10 @@ where
                         }
                         None => Err(IntegrationError::MissingRequiredField {
                             field_name: "apple_pay_decrypted_data",
-                            context: Default::default(),
+                            context: IntegrationErrorContext {
+                                additional_context: Some("Apple Pay card conversion requires decrypted payment data containing the account number and expiry.".to_owned()),
+                                ..Default::default()
+                            },
                         }
                         .into()),
                     }
@@ -1608,13 +550,19 @@ where
                                 .get_expiry_month()
                                 .change_context(IntegrationError::InvalidDataFormat {
                                     field_name: "google_pay_decrypted_data.card_exp_month",
-                                    context: Default::default(),
+                                    context: IntegrationErrorContext {
+                                        additional_context: Some("The expiry month in the decrypted Google Pay payment data could not be formatted.".to_owned()),
+                                        ..Default::default()
+                                    },
                                 })?;
                             let expiry_year = google_pay_decrypted_data
                                 .get_four_digit_expiry_year()
                                 .change_context(IntegrationError::InvalidDataFormat {
                                     field_name: "google_pay_decrypted_data.card_exp_year",
-                                    context: Default::default(),
+                                    context: IntegrationErrorContext {
+                                        additional_context: Some("The expiry year in the decrypted Google Pay payment data could not be formatted as a four-digit year.".to_owned()),
+                                        ..Default::default()
+                                    },
                                 })?;
                             let formatted_year = &expiry_year.expose()[2..];
                             let exp_date = format!("{}{}", expiry_month.expose(), formatted_year);
@@ -1641,7 +589,10 @@ where
                         domain_types::payment_method_data::GpayTokenizationData::Encrypted(_) => {
                             Err(IntegrationError::MissingRequiredField {
                                 field_name: "google_pay_decrypted_data",
-                                context: Default::default(),
+                                context: IntegrationErrorContext {
+                                    additional_context: Some("Google Pay card conversion requires decrypted payment data; an encrypted token cannot be converted to card details.".to_owned()),
+                                    ..Default::default()
+                                },
                             }
                             .into())
                         }
@@ -1650,7 +601,10 @@ where
                 _ => Err(IntegrationError::NotSupported {
                     message: "Wallet type".to_string(),
                     connector: "worldpayvantiv",
-                    context: Default::default(),
+                    context: IntegrationErrorContext {
+                        additional_context: Some("Wallet card conversion supports Apple Pay and Google Pay with decrypted payment data only.".to_owned()),
+                        ..Default::default()
+                    },
                 }
                 .into()),
             }
@@ -1658,7 +612,10 @@ where
         _ => Err(IntegrationError::NotSupported {
             message: "Payment method".to_string(),
             connector: "worldpayvantiv",
-            context: Default::default(),
+            context: IntegrationErrorContext {
+                additional_context: Some("Payment data conversion supports cards and decrypted Apple Pay or Google Pay data only.".to_owned()),
+                ..Default::default()
+            },
         }
         .into()),
     }
@@ -1676,7 +633,10 @@ fn determine_apple_pay_card_type(
         _ => Err(IntegrationError::NotSupported {
             message: format!("Apple Pay network: {network}"),
             connector: "worldpayvantiv",
-            context: Default::default(),
+            context: IntegrationErrorContext {
+                additional_context: Some("Supported Apple Pay networks are Visa, Mastercard, American Express, and Discover.".to_owned()),
+                ..Default::default()
+            },
         }
         .into()),
     }
@@ -1694,128 +654,12 @@ fn determine_google_pay_card_type(
         _ => Err(IntegrationError::NotSupported {
             message: format!("Google Pay network: {network}"),
             connector: "worldpayvantiv",
-            context: Default::default(),
+            context: IntegrationErrorContext {
+                additional_context: Some("Supported Google Pay networks are Visa, Mastercard, American Express, and Discover.".to_owned()),
+                ..Default::default()
+            },
         }
         .into()),
-    }
-}
-
-fn get_billing_address(resource_data: &PaymentFlowData) -> Option<BillToAddress> {
-    resource_data
-        .get_optional_billing()
-        .and_then(|billing_address| {
-            billing_address.address.clone().map(|_| BillToAddress {
-                name: resource_data.get_optional_billing_full_name(),
-                company: resource_data
-                    .get_optional_billing_first_name()
-                    .map(|f| f.expose()),
-                address_line1: resource_data.get_optional_billing_line1(),
-                address_line2: resource_data.get_optional_billing_line2(),
-                address_line3: resource_data.get_optional_billing_line3(),
-                city: resource_data.get_optional_billing_city(),
-                state: resource_data.get_optional_billing_state(),
-                zip: resource_data.get_optional_billing_zip(),
-                country: resource_data.get_optional_billing_country(),
-                email: resource_data.get_optional_billing_email(),
-                phone: resource_data.get_optional_billing_phone_number(),
-            })
-        })
-}
-
-fn get_shipping_address(resource_data: &PaymentFlowData) -> Option<ShipToAddress> {
-    resource_data
-        .get_optional_shipping()
-        .and_then(|shipping_address| {
-            shipping_address.address.clone().map(|_| ShipToAddress {
-                name: resource_data.get_optional_shipping_full_name(),
-                company: resource_data
-                    .get_optional_shipping_first_name()
-                    .map(|f| f.expose()),
-                address_line1: resource_data.get_optional_shipping_line1(),
-                address_line2: resource_data.get_optional_shipping_line2(),
-                address_line3: resource_data.get_optional_shipping_line3(),
-                city: resource_data.get_optional_shipping_city(),
-                state: resource_data.get_optional_shipping_state(),
-                zip: resource_data.get_optional_shipping_zip(),
-                country: resource_data.get_optional_shipping_country(),
-                email: resource_data.get_optional_shipping_email(),
-                phone: resource_data.get_optional_shipping_phone_number(),
-            })
-        })
-}
-
-fn get_valid_transaction_id(
-    id: String,
-    _error_field_name: &str,
-) -> Result<String, Report<IntegrationError>> {
-    if id.len() <= worldpayvantiv_constants::MAX_PAYMENT_REFERENCE_ID_LENGTH {
-        Ok(id)
-    } else {
-        Err(IntegrationError::InvalidConnectorConfig {
-            config: "Transaction ID length exceeds maximum limit",
-            context: Default::default(),
-        }
-        .into())
-    }
-}
-
-// Step 94-98: TryFrom for PSync response
-impl TryFrom<ResponseRouterData<VantivSyncResponse, Self>>
-    for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = Report<ConnectorError>;
-    fn try_from(item: ResponseRouterData<VantivSyncResponse, Self>) -> Result<Self, Self::Error> {
-        let status = if let Some(merchant_txn_id) = item
-            .response
-            .payment_detail
-            .as_ref()
-            .and_then(|detail| detail.merchant_txn_id.as_ref())
-        {
-            determine_attempt_status_for_psync(
-                item.response.payment_status,
-                merchant_txn_id,
-                item.router_data.resource_common_data.status,
-            )?
-        } else {
-            // Fallback to simple status mapping if no merchant_txn_id available
-            match item.response.payment_status {
-                PaymentStatus::ProcessedSuccessfully => common_enums::AttemptStatus::Charged,
-                PaymentStatus::TransactionDeclined => common_enums::AttemptStatus::Failure,
-                _ => item.router_data.resource_common_data.status,
-            }
-        };
-
-        let payments_response = PaymentsResponseData::TransactionResponse {
-            resource_id: ResponseId::ConnectorTransactionId(
-                item.response
-                    .payment_id
-                    .map(|id| id.to_string())
-                    .unwrap_or_else(|| "unknown".to_string()),
-            ),
-            redirection_data: None,
-            mandate_reference: None,
-            connector_metadata: None,
-            network_txn_id: None,
-            network_txn_link_id: None,
-            connector_response_reference_id: item
-                .response
-                .payment_detail
-                .as_ref()
-                .and_then(|detail| detail.merchant_txn_id.clone()),
-            incremental_authorization_allowed: None,
-            status_code: item.http_code,
-            splits: None,
-            payment_account_reference: None,
-        };
-
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            response: Ok(payments_response),
-            ..item.router_data
-        })
     }
 }
 
@@ -1837,6 +681,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let auth = WorldpayvantivAuthType::try_from(&item.router_data.connector_config)?;
+        let merchant_id = auth.merchant_id_for_currency(Some(item.router_data.request.currency))?;
 
         let authentication = Authentication {
             user: auth.user,
@@ -1848,7 +693,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .request
             .get_connector_transaction_id()
             .change_context(IntegrationError::MissingConnectorTransactionID {
-                context: Default::default(),
+                context: IntegrationErrorContext {
+                    additional_context: Some("Capture requires the cnpTxnId returned by Worldpay Vantiv for the original authorization.".to_owned()),
+                    ..Default::default()
+                },
             })?;
         let merchant_txn_id = item
             .router_data
@@ -1864,14 +712,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             id: format!("{}_{}", OperationId::Capture, merchant_txn_id),
             report_group,
             cnp_txn_id,
-            amount: item.router_data.request.minor_amount_to_capture,
+            amount: item.router_data.request.capture_money.amount(),
             enhanced_data: None,
         };
 
         let cnp_request = CnpOnlineRequest {
             version: worldpayvantiv_constants::WORLDPAYVANTIV_VERSION.to_string(),
             xmlns: worldpayvantiv_constants::XMLNS.to_string(),
-            merchant_id: auth.merchant_id,
+            merchant_id,
             authentication,
             authorization: None,
             sale: None,
@@ -1879,135 +727,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             auth_reversal: None,
             void: None,
             credit: None,
-        };
-
-        Ok(Self { cnp_request })
-    }
-}
-
-// TryFrom for Void request (pre-capture void using AuthReversal)
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        WorldpayvantivRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for WorldpayvantivPaymentsRequest<T>
-{
-    type Error = Report<IntegrationError>;
-
-    fn try_from(
-        item: WorldpayvantivRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let auth = WorldpayvantivAuthType::try_from(&item.router_data.connector_config)?;
-
-        let authentication = Authentication {
-            user: auth.user,
-            password: auth.password,
-        };
-
-        let cnp_txn_id = item.router_data.request.connector_transaction_id.clone();
-        let merchant_txn_id = item
-            .router_data
-            .resource_common_data
-            .connector_request_reference_id
-            .clone();
-
-        // Extract report group from metadata or use default
-        let report_group = extract_report_group(&item.router_data.connector_config)
-            .unwrap_or_else(|| "rtpGrp".to_string());
-
-        // For pre-capture void, use AuthReversal
-        let auth_reversal = AuthReversal {
-            id: format!("{}_{}", OperationId::Void, merchant_txn_id),
-            report_group,
-            cnp_txn_id,
-            amount: None, // Amount is optional for AuthReversal
-        };
-
-        let cnp_request = CnpOnlineRequest {
-            version: worldpayvantiv_constants::WORLDPAYVANTIV_VERSION.to_string(),
-            xmlns: worldpayvantiv_constants::XMLNS.to_string(),
-            merchant_id: auth.merchant_id,
-            authentication,
-            authorization: None,
-            sale: None,
-            capture: None,
-            auth_reversal: Some(auth_reversal),
-            void: None,
-            credit: None,
-        };
-
-        Ok(Self { cnp_request })
-    }
-}
-
-// TryFrom for Refund request
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        WorldpayvantivRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    > for WorldpayvantivPaymentsRequest<T>
-{
-    type Error = Report<IntegrationError>;
-
-    fn try_from(
-        item: WorldpayvantivRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let auth = WorldpayvantivAuthType::try_from(&item.router_data.connector_config)?;
-
-        // Extract report_group from connector config before moving auth fields
-        let report_group = auth.report_group.unwrap_or_else(|| "rtpGrp".to_string());
-
-        let authentication = Authentication {
-            user: auth.user,
-            password: auth.password,
-        };
-
-        let cnp_txn_id = item.router_data.request.connector_transaction_id.clone();
-        let merchant_txn_id = item
-            .router_data
-            .resource_common_data
-            .connector_request_reference_id
-            .clone();
-
-        // Extract customer_id from RefundsData - since RefundsData stores it as String, we convert it to CustomerId to use with extract_customer_id function
-        let customer_id = item
-            .router_data
-            .request
-            .customer_id
-            .as_ref()
-            .and_then(|id_str| CustomerId::try_from(Cow::from(id_str.clone())).ok())
-            .as_ref()
-            .and_then(|customer_id| extract_customer_id(&Some(customer_id.clone())));
-
-        let credit = RefundRequest {
-            report_group,
-            id: format!("{}_{}", OperationId::Refund, merchant_txn_id),
-            customer_id,
-            cnp_txn_id,
-            amount: item.router_data.request.minor_refund_amount,
-        };
-
-        let cnp_request = CnpOnlineRequest {
-            version: worldpayvantiv_constants::WORLDPAYVANTIV_VERSION.to_string(),
-            xmlns: worldpayvantiv_constants::XMLNS.to_string(),
-            merchant_id: auth.merchant_id,
-            authentication,
-            authorization: None,
-            sale: None,
-            capture: None,
-            auth_reversal: None,
-            void: None,
-            credit: Some(credit),
         };
 
         Ok(Self { cnp_request })
@@ -2044,6 +763,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let auth = WorldpayvantivAuthType::try_from(&item.router_data.connector_config)?;
+        let merchant_id = auth.merchant_id_for_currency(
+            item.router_data
+                .request
+                .money
+                .as_ref()
+                .map(|money| money.currency()),
+        )?;
 
         let authentication = Authentication {
             user: auth.user,
@@ -2070,7 +796,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let cnp_request = CnpOnlineRequest {
             version: worldpayvantiv_constants::WORLDPAYVANTIV_VERSION.to_string(),
             xmlns: worldpayvantiv_constants::XMLNS.to_string(),
-            merchant_id: auth.merchant_id,
+            merchant_id,
             authentication,
             authorization: None,
             sale: None,
@@ -2081,98 +807,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         };
 
         Ok(Self { cnp_request })
-    }
-}
-
-impl TryFrom<ResponseRouterData<CnpOnlineResponse, Self>>
-    for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = Report<ConnectorError>;
-    fn try_from(item: ResponseRouterData<CnpOnlineResponse, Self>) -> Result<Self, Self::Error> {
-        if let Some(credit_response) = item.response.credit_response {
-            let status = match credit_response.response {
-                WorldpayvantivResponseCode::Approved
-                | WorldpayvantivResponseCode::TransactionReceived => {
-                    common_enums::RefundStatus::Pending
-                }
-                _ => common_enums::RefundStatus::Failure,
-            };
-
-            let refunds_response = RefundsResponseData {
-                connector_refund_id: credit_response.cnp_txn_id.clone(),
-                refund_status: status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            };
-
-            Ok(Self {
-                resource_common_data: RefundFlowData {
-                    status,
-                    ..item.router_data.resource_common_data
-                },
-                response: Ok(refunds_response),
-                ..item.router_data
-            })
-        } else {
-            let error_response = ErrorResponse {
-                code: item.response.response_code,
-                message: item.response.message.clone(),
-                reason: Some(item.response.message.clone()),
-                status_code: item.http_code,
-                attempt_status: Some(FlowStatus::Payment(common_enums::AttemptStatus::Failure)),
-                connector_transaction_id: None,
-                network_decline_code: None,
-                network_advice_code: None,
-                network_error_message: None,
-                typed_connector_response: None,
-                raw_connector_response: None,
-                raw_connector_request: None,
-                typed_connector_request: None,
-            };
-
-            Ok(Self {
-                resource_common_data: RefundFlowData {
-                    status: common_enums::RefundStatus::Failure,
-                    ..item.router_data.resource_common_data
-                },
-                response: Err(error_response),
-                ..item.router_data
-            })
-        }
-    }
-}
-
-// Step 109-113: TryFrom for RSync response
-impl TryFrom<ResponseRouterData<VantivSyncResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = Report<ConnectorError>;
-    fn try_from(item: ResponseRouterData<VantivSyncResponse, Self>) -> Result<Self, Self::Error> {
-        let status = match item.response.payment_status {
-            PaymentStatus::ProcessedSuccessfully => common_enums::RefundStatus::Success,
-            PaymentStatus::TransactionDeclined => common_enums::RefundStatus::Failure,
-            _ => item.router_data.resource_common_data.status,
-        };
-
-        let refunds_response = RefundsResponseData {
-            connector_refund_id: item
-                .response
-                .payment_id
-                .map(|id| id.to_string())
-                .unwrap_or_else(|| "unknown".to_string()),
-            refund_status: status,
-            status_code: item.http_code,
-            acquirer_reference_number: None,
-        };
-
-        Ok(Self {
-            resource_common_data: RefundFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            response: Ok(refunds_response),
-            ..item.router_data
-        })
     }
 }
 
@@ -2193,6 +827,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let auth = WorldpayvantivAuthType::try_from(&item.router_data.connector_config)?;
+        let merchant_id = auth.merchant_id_for_currency(Some(item.router_data.request.currency))?;
 
         let authentication = Authentication {
             user: auth.user,
@@ -2204,7 +839,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .request
             .get_connector_transaction_id()
             .change_context(IntegrationError::MissingConnectorTransactionID {
-                context: Default::default(),
+                context: IntegrationErrorContext {
+                    additional_context: Some("Capture requires the cnpTxnId returned by Worldpay Vantiv for the original authorization.".to_owned()),
+                    ..Default::default()
+                },
             })?;
         let merchant_txn_id = item
             .router_data
@@ -2220,14 +858,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             id: format!("{}_{}", OperationId::Capture, merchant_txn_id),
             report_group,
             cnp_txn_id,
-            amount: item.router_data.request.minor_amount_to_capture,
+            amount: item.router_data.request.capture_money.amount(),
             enhanced_data: None,
         };
 
         Ok(Self {
             version: worldpayvantiv_constants::WORLDPAYVANTIV_VERSION.to_string(),
             xmlns: worldpayvantiv_constants::XMLNS.to_string(),
-            merchant_id: auth.merchant_id,
+            merchant_id,
             authentication,
             authorization: None,
             sale: None,
@@ -2332,209 +970,6 @@ impl TryFrom<ResponseRouterData<CnpOnlineResponse, Self>>
     }
 }
 
-// Step 124-133: TryFrom for Void request and response
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        WorldpayvantivRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    > for CnpOnlineRequest<T>
-{
-    type Error = Report<IntegrationError>;
-    fn try_from(
-        item: WorldpayvantivRouterData<
-            RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let auth = WorldpayvantivAuthType::try_from(&item.router_data.connector_config)?;
-
-        let authentication = Authentication {
-            user: auth.user,
-            password: auth.password,
-        };
-
-        let cnp_txn_id = item.router_data.request.connector_transaction_id.clone();
-        let merchant_txn_id = item
-            .router_data
-            .resource_common_data
-            .connector_request_reference_id
-            .clone();
-
-        // Extract report_group from connector_feature_data
-        let report_group = extract_report_group(&item.router_data.connector_config)
-            .unwrap_or_else(|| "rtpGrp".to_string());
-
-        let void = VoidRequest {
-            id: format!("{}_{}", OperationId::Void, merchant_txn_id),
-            report_group,
-            cnp_txn_id,
-        };
-
-        Ok(Self {
-            version: worldpayvantiv_constants::WORLDPAYVANTIV_VERSION.to_string(),
-            xmlns: worldpayvantiv_constants::XMLNS.to_string(),
-            merchant_id: auth.merchant_id,
-            authentication,
-            authorization: None,
-            sale: None,
-            capture: None,
-            auth_reversal: None,
-            void: Some(void),
-            credit: None,
-        })
-    }
-}
-
-impl TryFrom<ResponseRouterData<CnpOnlineResponse, Self>>
-    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
-{
-    type Error = Report<ConnectorError>;
-    fn try_from(item: ResponseRouterData<CnpOnlineResponse, Self>) -> Result<Self, Self::Error> {
-        // Check for AuthReversal response first (pre-capture void)
-        if let Some(auth_reversal_response) = item.response.auth_reversal_response {
-            let status = get_attempt_status(
-                WorldpayvantivPaymentFlow::Void,
-                auth_reversal_response.response,
-            )?;
-
-            if is_payment_failure(status) {
-                let error_response = ErrorResponse {
-                    code: auth_reversal_response.response.to_string(),
-                    message: auth_reversal_response.message.clone(),
-                    reason: Some(auth_reversal_response.message.clone()),
-                    status_code: item.http_code,
-                    attempt_status: Some(FlowStatus::Payment(status)),
-                    connector_transaction_id: Some(auth_reversal_response.cnp_txn_id.clone()),
-                    network_decline_code: None,
-                    network_advice_code: None,
-                    network_error_message: None,
-                    typed_connector_response: None,
-                    raw_connector_response: None,
-                    raw_connector_request: None,
-                    typed_connector_request: None,
-                };
-
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        ..item.router_data.resource_common_data
-                    },
-                    response: Err(error_response),
-                    ..item.router_data
-                })
-            } else {
-                let payments_response = PaymentsResponseData::TransactionResponse {
-                    resource_id: ResponseId::ConnectorTransactionId(
-                        auth_reversal_response.cnp_txn_id.clone(),
-                    ),
-                    redirection_data: None,
-                    mandate_reference: None,
-                    connector_metadata: None,
-                    network_txn_id: None,
-                    network_txn_link_id: None,
-                    connector_response_reference_id: Some(auth_reversal_response.id.clone()),
-                    incremental_authorization_allowed: None,
-                    status_code: item.http_code,
-                    splits: None,
-                    payment_account_reference: None,
-                };
-
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        ..item.router_data.resource_common_data
-                    },
-                    response: Ok(payments_response),
-                    ..item.router_data
-                })
-            }
-        } else if let Some(void_response) = item.response.void_response {
-            // Fallback to void_response for compatibility
-            let status =
-                get_attempt_status(WorldpayvantivPaymentFlow::Void, void_response.response)?;
-
-            if is_payment_failure(status) {
-                let error_response = ErrorResponse {
-                    code: void_response.response.to_string(),
-                    message: void_response.message.clone(),
-                    reason: Some(void_response.message.clone()),
-                    status_code: item.http_code,
-                    attempt_status: Some(FlowStatus::Payment(status)),
-                    connector_transaction_id: Some(void_response.cnp_txn_id.clone()),
-                    network_decline_code: None,
-                    network_advice_code: None,
-                    network_error_message: None,
-                    typed_connector_response: None,
-                    raw_connector_response: None,
-                    raw_connector_request: None,
-                    typed_connector_request: None,
-                };
-
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        ..item.router_data.resource_common_data
-                    },
-                    response: Err(error_response),
-                    ..item.router_data
-                })
-            } else {
-                let payments_response = PaymentsResponseData::TransactionResponse {
-                    resource_id: ResponseId::ConnectorTransactionId(
-                        void_response.cnp_txn_id.clone(),
-                    ),
-                    redirection_data: None,
-                    mandate_reference: None,
-                    connector_metadata: None,
-                    network_txn_id: None,
-                    network_txn_link_id: None,
-                    connector_response_reference_id: Some(void_response.id.clone()),
-                    incremental_authorization_allowed: None,
-                    status_code: item.http_code,
-                    splits: None,
-                    payment_account_reference: None,
-                };
-
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        ..item.router_data.resource_common_data
-                    },
-                    response: Ok(payments_response),
-                    ..item.router_data
-                })
-            }
-        } else {
-            let error_response = ErrorResponse {
-                code: item.response.response_code,
-                message: item.response.message.clone(),
-                reason: Some(item.response.message.clone()),
-                status_code: item.http_code,
-                attempt_status: Some(FlowStatus::Payment(common_enums::AttemptStatus::VoidFailed)),
-                connector_transaction_id: None,
-                network_decline_code: None,
-                network_advice_code: None,
-                network_error_message: None,
-                typed_connector_response: None,
-                raw_connector_response: None,
-                raw_connector_request: None,
-                typed_connector_request: None,
-            };
-
-            Ok(Self {
-                resource_common_data: PaymentFlowData {
-                    status: common_enums::AttemptStatus::VoidFailed,
-                    ..item.router_data.resource_common_data
-                },
-                response: Err(error_response),
-                ..item.router_data
-            })
-        }
-    }
-}
-
 // TryFrom for VoidPC (VoidPostCapture) response
 impl TryFrom<ResponseRouterData<CnpOnlineResponse, Self>>
     for RouterDataV2<VoidPC, PaymentFlowData, PaymentsCancelPostCaptureData, PaymentsResponseData>
@@ -2542,16 +977,15 @@ impl TryFrom<ResponseRouterData<CnpOnlineResponse, Self>>
     type Error = Report<ConnectorError>;
     fn try_from(item: ResponseRouterData<CnpOnlineResponse, Self>) -> Result<Self, Self::Error> {
         if let Some(void_response) = item.response.void_response {
-            let status =
-                get_attempt_status(WorldpayvantivPaymentFlow::VoidPC, void_response.response)?;
+            let post_capture_void_status = get_post_capture_void_status(void_response.response);
 
-            if is_payment_failure(status) {
+            if post_capture_void_status.is_post_capture_void_failure() {
                 let error_response = ErrorResponse {
                     code: void_response.response.to_string(),
                     message: void_response.message.clone(),
                     reason: Some(void_response.message.clone()),
                     status_code: item.http_code,
-                    attempt_status: Some(FlowStatus::Payment(status)),
+                    attempt_status: None,
                     connector_transaction_id: Some(void_response.cnp_txn_id.clone()),
                     network_decline_code: None,
                     network_advice_code: None,
@@ -2563,30 +997,17 @@ impl TryFrom<ResponseRouterData<CnpOnlineResponse, Self>>
                 };
 
                 Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        ..item.router_data.resource_common_data
-                    },
                     response: Err(error_response),
                     ..item.router_data
                 })
             } else {
-                let post_capture_void_status = get_post_capture_void_status(void_response.response);
-                let description = post_capture_void_status
-                    .is_post_capture_void_failure()
-                    .then(|| void_response.message.clone());
                 let payments_response = PaymentsResponseData::PostCaptureVoidResponse {
                     post_capture_void_status,
                     connector_reference_id: Some(void_response.cnp_txn_id.clone()),
-                    description,
                     status_code: item.http_code,
                 };
 
                 Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        ..item.router_data.resource_common_data
-                    },
                     response: Ok(payments_response),
                     ..item.router_data
                 })
@@ -2650,6 +1071,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let auth = WorldpayvantivAuthType::try_from(&item.router_data.connector_config)?;
+        let merchant_id = auth.merchant_id_for_currency(Some(item.router_data.request.currency))?;
 
         let authentication = Authentication {
             user: auth.user,
@@ -2662,7 +1084,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .connector_transaction_id
             .get_connector_transaction_id()
             .change_context(IntegrationError::MissingConnectorTransactionID {
-                context: Default::default(),
+                context: IntegrationErrorContext {
+                    additional_context: Some("Incremental authorization requires the cnpTxnId returned by Worldpay Vantiv for the original authorization.".to_owned()),
+                    ..Default::default()
+                },
             })?;
 
         let merchant_txn_id = item
@@ -2692,7 +1117,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             customer_id: None,
             cnp_txn_id: Some(connector_transaction_id),
             order_id: None,
-            amount: item.router_data.request.minor_amount,
+            amount: item.router_data.request.money.amount(),
             order_source: None,
             bill_to_address: None,
             ship_to_address: None,
@@ -2706,7 +1131,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let cnp_request = CnpOnlineRequest {
             version: worldpayvantiv_constants::WORLDPAYVANTIV_VERSION.to_string(),
             xmlns: worldpayvantiv_constants::XMLNS.to_string(),
-            merchant_id: auth.merchant_id,
+            merchant_id,
             authentication,
             authorization: Some(incremental_auth),
             sale: None,
@@ -2809,268 +1234,12 @@ impl TryFrom<ResponseRouterData<CnpOnlineResponse, Self>>
     }
 }
 
-// Status mapping functions
-fn get_attempt_status(
-    flow: WorldpayvantivPaymentFlow,
-    response: WorldpayvantivResponseCode,
-) -> Result<common_enums::AttemptStatus, Report<ConnectorError>> {
-    match response {
-        WorldpayvantivResponseCode::Approved
-        | WorldpayvantivResponseCode::PartiallyApproved
-        | WorldpayvantivResponseCode::OfflineApproval
-        | WorldpayvantivResponseCode::TransactionReceived => match flow {
-            WorldpayvantivPaymentFlow::Sale => Ok(common_enums::AttemptStatus::Pending),
-            WorldpayvantivPaymentFlow::Auth => Ok(common_enums::AttemptStatus::Authorizing),
-            WorldpayvantivPaymentFlow::Capture => Ok(common_enums::AttemptStatus::CaptureInitiated),
-            WorldpayvantivPaymentFlow::Void => Ok(common_enums::AttemptStatus::VoidInitiated),
-            WorldpayvantivPaymentFlow::VoidPC => {
-                Ok(common_enums::AttemptStatus::VoidPostCaptureInitiated)
-            }
-        },
-        // Decline codes - all other response codes not listed above
-        WorldpayvantivResponseCode::InsufficientFunds
-        | WorldpayvantivResponseCode::CallIssuer
-        | WorldpayvantivResponseCode::ExceedsApprovalAmountLimit
-        | WorldpayvantivResponseCode::ExceedsActivityAmountLimit
-        | WorldpayvantivResponseCode::InvalidEffectiveDate
-        | WorldpayvantivResponseCode::InvalidAccountNumber
-        | WorldpayvantivResponseCode::AccountNumberDoesNotMatchPaymentType
-        | WorldpayvantivResponseCode::InvalidExpirationDate
-        | WorldpayvantivResponseCode::InvalidCVV
-        | WorldpayvantivResponseCode::InvalidCardValidationNum
-        | WorldpayvantivResponseCode::ExpiredCard
-        | WorldpayvantivResponseCode::InvalidPin
-        | WorldpayvantivResponseCode::InvalidTransactionType
-        | WorldpayvantivResponseCode::AccountNumberNotOnFile
-        | WorldpayvantivResponseCode::AccountNumberLocked
-        | WorldpayvantivResponseCode::InvalidLocation
-        | WorldpayvantivResponseCode::InvalidMerchantId
-        | WorldpayvantivResponseCode::InvalidLocation2
-        | WorldpayvantivResponseCode::InvalidMerchantClassCode
-        | WorldpayvantivResponseCode::InvalidExpirationDate2
-        | WorldpayvantivResponseCode::InvalidData
-        | WorldpayvantivResponseCode::InvalidPin2
-        | WorldpayvantivResponseCode::ExceedsNumberofPINEntryTries
-        | WorldpayvantivResponseCode::InvalidCryptoBox
-        | WorldpayvantivResponseCode::InvalidRequestFormat
-        | WorldpayvantivResponseCode::InvalidApplicationData
-        | WorldpayvantivResponseCode::InvalidMerchantCategoryCode
-        | WorldpayvantivResponseCode::TransactionCannotBeCompleted
-        | WorldpayvantivResponseCode::TransactionTypeNotSupportedForCard
-        | WorldpayvantivResponseCode::TransactionTypeNotAllowedAtTerminal
-        | WorldpayvantivResponseCode::GenericDecline
-        | WorldpayvantivResponseCode::DeclineByCard
-        | WorldpayvantivResponseCode::DoNotHonor
-        | WorldpayvantivResponseCode::InvalidMerchant
-        | WorldpayvantivResponseCode::PickUpCard
-        | WorldpayvantivResponseCode::CardOk
-        | WorldpayvantivResponseCode::CallVoiceOperator
-        | WorldpayvantivResponseCode::StopRecurring
-        | WorldpayvantivResponseCode::NoChecking
-        | WorldpayvantivResponseCode::NoCreditAccount
-        | WorldpayvantivResponseCode::NoCreditAccountType
-        | WorldpayvantivResponseCode::InvalidCreditPlan
-        | WorldpayvantivResponseCode::InvalidTransactionCode
-        | WorldpayvantivResponseCode::TransactionNotPermittedToCardholderAccount
-        | WorldpayvantivResponseCode::TransactionNotPermittedToMerchant
-        | WorldpayvantivResponseCode::PINTryExceeded
-        | WorldpayvantivResponseCode::SecurityViolation
-        | WorldpayvantivResponseCode::HardCapturePickUpCard
-        | WorldpayvantivResponseCode::ResponseReceivedTooLate
-        | WorldpayvantivResponseCode::SoftDecline
-        | WorldpayvantivResponseCode::ContactCardIssuer
-        | WorldpayvantivResponseCode::CallVoiceCenter
-        | WorldpayvantivResponseCode::InvalidMerchantTerminal
-        | WorldpayvantivResponseCode::InvalidAmount
-        | WorldpayvantivResponseCode::ResubmitTransaction
-        | WorldpayvantivResponseCode::InvalidTransaction
-        | WorldpayvantivResponseCode::MerchantNotFound
-        | WorldpayvantivResponseCode::PickUpCard2
-        | WorldpayvantivResponseCode::ExpiredCard2
-        | WorldpayvantivResponseCode::SuspectedFraud
-        | WorldpayvantivResponseCode::ContactCardIssuer2
-        | WorldpayvantivResponseCode::DoNotHonor2
-        | WorldpayvantivResponseCode::InvalidMerchant2
-        | WorldpayvantivResponseCode::InsufficientFunds2
-        | WorldpayvantivResponseCode::AccountNumberNotOnFile2
-        | WorldpayvantivResponseCode::InvalidAmount2
-        | WorldpayvantivResponseCode::InvalidCardNumber
-        | WorldpayvantivResponseCode::InvalidExpirationDate3
-        | WorldpayvantivResponseCode::InvalidCVV2
-        | WorldpayvantivResponseCode::InvalidCardValidationNum2
-        | WorldpayvantivResponseCode::InvalidPin3
-        | WorldpayvantivResponseCode::CardRestricted
-        | WorldpayvantivResponseCode::OverCreditLimit
-        | WorldpayvantivResponseCode::AccountClosed
-        | WorldpayvantivResponseCode::AccountFrozen
-        | WorldpayvantivResponseCode::InvalidTransactionType2
-        | WorldpayvantivResponseCode::InvalidMerchantId2
-        | WorldpayvantivResponseCode::ProcessorNotAvailable
-        | WorldpayvantivResponseCode::NetworkTimeOut
-        | WorldpayvantivResponseCode::SystemError
-        | WorldpayvantivResponseCode::DuplicateTransaction
-        | WorldpayvantivResponseCode::VoiceAuthRequired
-        | WorldpayvantivResponseCode::AuthenticationRequired
-        | WorldpayvantivResponseCode::SecurityCodeRequired
-        | WorldpayvantivResponseCode::SecurityCodeNotMatch
-        | WorldpayvantivResponseCode::ZipCodeNotMatch
-        | WorldpayvantivResponseCode::AddressNotMatch
-        | WorldpayvantivResponseCode::AVSFailure
-        | WorldpayvantivResponseCode::CVVFailure
-        | WorldpayvantivResponseCode::ServiceNotAllowed
-        | WorldpayvantivResponseCode::CreditNotSupported
-        | WorldpayvantivResponseCode::InvalidCreditAmount
-        | WorldpayvantivResponseCode::CreditAmountExceedsDebitAmount
-        | WorldpayvantivResponseCode::RefundNotSupported
-        | WorldpayvantivResponseCode::InvalidRefundAmount
-        | WorldpayvantivResponseCode::RefundAmountExceedsOriginalAmount
-        | WorldpayvantivResponseCode::VoidNotSupported
-        | WorldpayvantivResponseCode::VoidNotAllowed
-        | WorldpayvantivResponseCode::CaptureNotSupported
-        | WorldpayvantivResponseCode::CaptureNotAllowed
-        | WorldpayvantivResponseCode::InvalidCaptureAmount
-        | WorldpayvantivResponseCode::CaptureAmountExceedsAuthAmount
-        | WorldpayvantivResponseCode::TransactionAlreadySettled
-        | WorldpayvantivResponseCode::TransactionAlreadyVoided
-        | WorldpayvantivResponseCode::TransactionAlreadyCaptured
-        | WorldpayvantivResponseCode::TransactionNotFound => match flow {
-            WorldpayvantivPaymentFlow::Sale => Ok(common_enums::AttemptStatus::Failure),
-            WorldpayvantivPaymentFlow::Auth => Ok(common_enums::AttemptStatus::AuthorizationFailed),
-            WorldpayvantivPaymentFlow::Capture => Ok(common_enums::AttemptStatus::CaptureFailed),
-            WorldpayvantivPaymentFlow::Void | WorldpayvantivPaymentFlow::VoidPC => {
-                Ok(common_enums::AttemptStatus::VoidFailed)
-            }
-        },
-    }
-}
-
-fn is_payment_failure(status: common_enums::AttemptStatus) -> bool {
-    matches!(
-        status,
-        common_enums::AttemptStatus::Failure
-            | common_enums::AttemptStatus::AuthorizationFailed
-            | common_enums::AttemptStatus::CaptureFailed
-            | common_enums::AttemptStatus::VoidFailed
-    )
-}
-
 fn get_post_capture_void_status(
     response: WorldpayvantivResponseCode,
 ) -> common_enums::PostCaptureVoidStatus {
-    match response {
-        WorldpayvantivResponseCode::Approved
-        | WorldpayvantivResponseCode::PartiallyApproved
-        | WorldpayvantivResponseCode::OfflineApproval
-        | WorldpayvantivResponseCode::TransactionReceived => {
-            common_enums::PostCaptureVoidStatus::Succeeded
-        }
-        WorldpayvantivResponseCode::InsufficientFunds
-        | WorldpayvantivResponseCode::CallIssuer
-        | WorldpayvantivResponseCode::ExceedsApprovalAmountLimit
-        | WorldpayvantivResponseCode::ExceedsActivityAmountLimit
-        | WorldpayvantivResponseCode::InvalidEffectiveDate
-        | WorldpayvantivResponseCode::InvalidAccountNumber
-        | WorldpayvantivResponseCode::AccountNumberDoesNotMatchPaymentType
-        | WorldpayvantivResponseCode::InvalidExpirationDate
-        | WorldpayvantivResponseCode::InvalidCVV
-        | WorldpayvantivResponseCode::InvalidCardValidationNum
-        | WorldpayvantivResponseCode::ExpiredCard
-        | WorldpayvantivResponseCode::InvalidPin
-        | WorldpayvantivResponseCode::InvalidTransactionType
-        | WorldpayvantivResponseCode::AccountNumberNotOnFile
-        | WorldpayvantivResponseCode::AccountNumberLocked
-        | WorldpayvantivResponseCode::InvalidLocation
-        | WorldpayvantivResponseCode::InvalidMerchantId
-        | WorldpayvantivResponseCode::InvalidLocation2
-        | WorldpayvantivResponseCode::InvalidMerchantClassCode
-        | WorldpayvantivResponseCode::InvalidExpirationDate2
-        | WorldpayvantivResponseCode::InvalidData
-        | WorldpayvantivResponseCode::InvalidPin2
-        | WorldpayvantivResponseCode::ExceedsNumberofPINEntryTries
-        | WorldpayvantivResponseCode::InvalidCryptoBox
-        | WorldpayvantivResponseCode::InvalidRequestFormat
-        | WorldpayvantivResponseCode::InvalidApplicationData
-        | WorldpayvantivResponseCode::InvalidMerchantCategoryCode
-        | WorldpayvantivResponseCode::TransactionCannotBeCompleted
-        | WorldpayvantivResponseCode::TransactionTypeNotSupportedForCard
-        | WorldpayvantivResponseCode::TransactionTypeNotAllowedAtTerminal
-        | WorldpayvantivResponseCode::GenericDecline
-        | WorldpayvantivResponseCode::DeclineByCard
-        | WorldpayvantivResponseCode::DoNotHonor
-        | WorldpayvantivResponseCode::InvalidMerchant
-        | WorldpayvantivResponseCode::PickUpCard
-        | WorldpayvantivResponseCode::CardOk
-        | WorldpayvantivResponseCode::CallVoiceOperator
-        | WorldpayvantivResponseCode::StopRecurring
-        | WorldpayvantivResponseCode::NoChecking
-        | WorldpayvantivResponseCode::NoCreditAccount
-        | WorldpayvantivResponseCode::NoCreditAccountType
-        | WorldpayvantivResponseCode::InvalidCreditPlan
-        | WorldpayvantivResponseCode::InvalidTransactionCode
-        | WorldpayvantivResponseCode::TransactionNotPermittedToCardholderAccount
-        | WorldpayvantivResponseCode::TransactionNotPermittedToMerchant
-        | WorldpayvantivResponseCode::PINTryExceeded
-        | WorldpayvantivResponseCode::SecurityViolation
-        | WorldpayvantivResponseCode::HardCapturePickUpCard
-        | WorldpayvantivResponseCode::ResponseReceivedTooLate
-        | WorldpayvantivResponseCode::SoftDecline
-        | WorldpayvantivResponseCode::ContactCardIssuer
-        | WorldpayvantivResponseCode::CallVoiceCenter
-        | WorldpayvantivResponseCode::InvalidMerchantTerminal
-        | WorldpayvantivResponseCode::InvalidAmount
-        | WorldpayvantivResponseCode::ResubmitTransaction
-        | WorldpayvantivResponseCode::InvalidTransaction
-        | WorldpayvantivResponseCode::MerchantNotFound
-        | WorldpayvantivResponseCode::PickUpCard2
-        | WorldpayvantivResponseCode::ExpiredCard2
-        | WorldpayvantivResponseCode::SuspectedFraud
-        | WorldpayvantivResponseCode::ContactCardIssuer2
-        | WorldpayvantivResponseCode::DoNotHonor2
-        | WorldpayvantivResponseCode::InvalidMerchant2
-        | WorldpayvantivResponseCode::InsufficientFunds2
-        | WorldpayvantivResponseCode::AccountNumberNotOnFile2
-        | WorldpayvantivResponseCode::InvalidAmount2
-        | WorldpayvantivResponseCode::InvalidCardNumber
-        | WorldpayvantivResponseCode::InvalidExpirationDate3
-        | WorldpayvantivResponseCode::InvalidCVV2
-        | WorldpayvantivResponseCode::InvalidCardValidationNum2
-        | WorldpayvantivResponseCode::InvalidPin3
-        | WorldpayvantivResponseCode::CardRestricted
-        | WorldpayvantivResponseCode::OverCreditLimit
-        | WorldpayvantivResponseCode::AccountClosed
-        | WorldpayvantivResponseCode::AccountFrozen
-        | WorldpayvantivResponseCode::InvalidTransactionType2
-        | WorldpayvantivResponseCode::InvalidMerchantId2
-        | WorldpayvantivResponseCode::ProcessorNotAvailable
-        | WorldpayvantivResponseCode::NetworkTimeOut
-        | WorldpayvantivResponseCode::SystemError
-        | WorldpayvantivResponseCode::DuplicateTransaction
-        | WorldpayvantivResponseCode::VoiceAuthRequired
-        | WorldpayvantivResponseCode::AuthenticationRequired
-        | WorldpayvantivResponseCode::SecurityCodeRequired
-        | WorldpayvantivResponseCode::SecurityCodeNotMatch
-        | WorldpayvantivResponseCode::ZipCodeNotMatch
-        | WorldpayvantivResponseCode::AddressNotMatch
-        | WorldpayvantivResponseCode::AVSFailure
-        | WorldpayvantivResponseCode::CVVFailure
-        | WorldpayvantivResponseCode::ServiceNotAllowed
-        | WorldpayvantivResponseCode::CreditNotSupported
-        | WorldpayvantivResponseCode::InvalidCreditAmount
-        | WorldpayvantivResponseCode::CreditAmountExceedsDebitAmount
-        | WorldpayvantivResponseCode::RefundNotSupported
-        | WorldpayvantivResponseCode::InvalidRefundAmount
-        | WorldpayvantivResponseCode::RefundAmountExceedsOriginalAmount
-        | WorldpayvantivResponseCode::VoidNotSupported
-        | WorldpayvantivResponseCode::VoidNotAllowed
-        | WorldpayvantivResponseCode::CaptureNotSupported
-        | WorldpayvantivResponseCode::CaptureNotAllowed
-        | WorldpayvantivResponseCode::InvalidCaptureAmount
-        | WorldpayvantivResponseCode::CaptureAmountExceedsAuthAmount
-        | WorldpayvantivResponseCode::TransactionAlreadySettled
-        | WorldpayvantivResponseCode::TransactionAlreadyVoided
-        | WorldpayvantivResponseCode::TransactionAlreadyCaptured
-        | WorldpayvantivResponseCode::TransactionNotFound => {
-            common_enums::PostCaptureVoidStatus::Failed
-        }
+    if response.is_approved() {
+        common_enums::PostCaptureVoidStatus::Succeeded
+    } else {
+        common_enums::PostCaptureVoidStatus::Failed
     }
 }

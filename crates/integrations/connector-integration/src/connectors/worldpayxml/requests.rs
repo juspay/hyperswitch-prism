@@ -188,6 +188,8 @@ pub enum WorldpayxmlTransactionStatus {
     ChallengeRequiredDecoupledAuthentication,
     #[serde(rename = "I")]
     InformationOnly,
+    #[serde(rename = "S")]
+    SecurePaymentConfirmationRequired,
 }
 
 /// Flags the authorisation as part of a stored-credential agreement.
@@ -299,7 +301,8 @@ pub enum WorldpayxmlEmvcoTokenType {
 pub struct WorldpayxmlEmvcoTokenData {
     #[serde(rename = "@type")]
     pub token_type: WorldpayxmlEmvcoTokenType,
-    pub token_number: cards::CardNumber,
+    /// The DPAN, or a vault placeholder for a vault-held wallet.
+    pub token_number: Secret<String>,
     pub expiry_date: WorldpayxmlExpiryDate,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card_holder_name: Option<Secret<String>>,
@@ -378,6 +381,10 @@ pub struct WorldpayxmlAccountReference {
 #[serde(rename_all = "camelCase")]
 pub struct WorldpayxmlFullName {
     pub first: Secret<String>,
+    // Declared between `first` and `last`: the Worldpay DTD enforces element order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub middle: Option<Secret<String>>,
+    // Optional in the Worldpay DTD, but required for AFT senders and recipients.
     pub last: Secret<String>,
 }
 
@@ -387,9 +394,14 @@ pub struct WorldpayxmlFundingAddress {
     pub address1: Secret<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub address2: Option<Secret<String>>,
-    pub postal_code: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address3: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub postal_code: Option<Secret<String>>,
     pub city: String,
-    pub state: Secret<String>,
+    // Required by Worldpay only for US and CA addresses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<Secret<String>>,
     pub country_code: common_enums::CountryAlpha2,
 }
 
@@ -854,7 +866,9 @@ pub struct WorldpayxmlVoidPCOrderModification {
 
 #[derive(Debug, Serialize)]
 pub struct WorldpayxmlCancelOrRefund {
-    // Empty struct - generates <cancelOrRefund/> element
+    // Optional per the paymentService DTD; omitted, it generates <cancelOrRefund/>.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amount: Option<WorldpayxmlAmount>,
 }
 
 #[derive(Debug, Serialize)]

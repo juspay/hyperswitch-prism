@@ -193,7 +193,7 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
             RouterDataV2<
                 PayoutEligibility,
                 PayoutFlowData,
-                PayoutEligibilityRequest,
+                PayoutEligibilityRequest<T>,
                 PayoutEligibilityResponse,
             >,
             T,
@@ -207,7 +207,7 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
             RouterDataV2<
                 PayoutEligibility,
                 PayoutFlowData,
-                PayoutEligibilityRequest,
+                PayoutEligibilityRequest<T>,
                 PayoutEligibilityResponse,
             >,
             T,
@@ -318,11 +318,12 @@ pub fn build_eligibility_response(
     }
 }
 
-impl TryFrom<ResponseRouterData<DeutschebankVopResponse, Self>>
+impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
+    TryFrom<ResponseRouterData<DeutschebankVopResponse, Self>>
     for RouterDataV2<
         PayoutEligibility,
         PayoutFlowData,
-        PayoutEligibilityRequest,
+        PayoutEligibilityRequest<T>,
         PayoutEligibilityResponse,
     >
 {
@@ -534,12 +535,12 @@ pub struct DeutschebankInstructedAmount {
     pub value: FloatMajorUnit,
 }
 
-impl
+impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
     TryFrom<
         &RouterDataV2<
             PayoutTransfer,
             PayoutFlowData,
-            PayoutTransferRequest,
+            PayoutTransferRequest<T>,
             PayoutTransferResponse,
         >,
     > for DeutschebankSepaPaymentRequest
@@ -550,7 +551,7 @@ impl
         req: &RouterDataV2<
             PayoutTransfer,
             PayoutFlowData,
-            PayoutTransferRequest,
+            PayoutTransferRequest<T>,
             PayoutTransferResponse,
         >,
     ) -> Result<Self, Self::Error> {
@@ -601,11 +602,17 @@ impl
         let creation_date_time = current_iso_utc_seconds()?;
         let execution_date = sepa_execution_date()?;
 
-        let amount = utils::convert_amount(
-            &FloatMajorUnitForConnector,
-            req.request.amount,
-            req.request.destination_currency,
-        )?;
+        let amount = utils::convert_amount(&FloatMajorUnitForConnector, &{
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Temporary payout currency contract: deutschebank-transfer; see PR #2642"
+            )]
+            let legacy_money = common_utils::types::Money::from_minor_unit(
+                req.request.money.amount(),
+                req.request.destination_currency,
+            );
+            legacy_money
+        })?;
         let purpose_code = req
             .resource_common_data
             .description
@@ -659,7 +666,7 @@ impl
                     debtor: DeutschebankParty { name: debtor_name },
                     debtor_account: DeutschebankAccount {
                         identification: DeutschebankIbanIdentification { iban: debtor_iban },
-                        currency: Some(req.request.source_currency),
+                        currency: Some(req.request.money.currency()),
                     },
                     debtor_agent: DeutschebankAgent {
                         financial_institution_identification: DeutschebankBic {
@@ -707,7 +714,7 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
             RouterDataV2<
                 PayoutTransfer,
                 PayoutFlowData,
-                PayoutTransferRequest,
+                PayoutTransferRequest<T>,
                 PayoutTransferResponse,
             >,
             T,
@@ -721,7 +728,7 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
             RouterDataV2<
                 PayoutTransfer,
                 PayoutFlowData,
-                PayoutTransferRequest,
+                PayoutTransferRequest<T>,
                 PayoutTransferResponse,
             >,
             T,
@@ -856,8 +863,14 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
     }
 }
 
-impl TryFrom<ResponseRouterData<DeutschebankSepaPaymentResponse, Self>>
-    for RouterDataV2<PayoutTransfer, PayoutFlowData, PayoutTransferRequest, PayoutTransferResponse>
+impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
+    TryFrom<ResponseRouterData<DeutschebankSepaPaymentResponse, Self>>
+    for RouterDataV2<
+        PayoutTransfer,
+        PayoutFlowData,
+        PayoutTransferRequest<T>,
+        PayoutTransferResponse,
+    >
 {
     type Error = error_stack::Report<ConnectorError>;
 
@@ -922,8 +935,8 @@ impl TryFrom<ResponseRouterData<DeutschebankStatusResponse, Self>>
 
 // ===== Helpers =====
 
-fn extract_payee_iban(
-    payout_method_data: Option<&PayoutMethodData>,
+fn extract_payee_iban<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>(
+    payout_method_data: Option<&PayoutMethodData<T>>,
 ) -> Result<Secret<String>, error_stack::Report<IntegrationError>> {
     match payout_method_data {
         Some(PayoutMethodData::Bank(Bank::Sepa(SepaBankTransfer { iban, .. }))) => Ok(iban.clone()),
@@ -941,8 +954,8 @@ fn extract_payee_iban(
     }
 }
 
-fn extract_payee_bic(
-    payout_method_data: Option<&PayoutMethodData>,
+fn extract_payee_bic<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>(
+    payout_method_data: Option<&PayoutMethodData<T>>,
 ) -> Result<Option<Secret<String>>, error_stack::Report<IntegrationError>> {
     match payout_method_data {
         Some(PayoutMethodData::Bank(Bank::Sepa(SepaBankTransfer { bic, .. }))) => Ok(bic.clone()),
@@ -1207,8 +1220,10 @@ pub(super) fn split_pem_bundle(
     Ok((cert_chain, Secret::new(key_pem)))
 }
 
-fn extract_payee_account_holder_name(
-    payout_method_data: Option<&PayoutMethodData>,
+fn extract_payee_account_holder_name<
+    T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize,
+>(
+    payout_method_data: Option<&PayoutMethodData<T>>,
     purpose_description: &'static str,
 ) -> Result<Secret<String>, error_stack::Report<IntegrationError>> {
     match payout_method_data {

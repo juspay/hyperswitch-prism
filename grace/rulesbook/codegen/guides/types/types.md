@@ -535,7 +535,7 @@ pub struct AddressDetails {
     pub line2: Option<Secret<String>>,
     pub line3: Option<Secret<String>>,
     pub zip: Option<Secret<String>>,
-    pub state: Option<Secret<String>>,
+    pub state: Option<StateDetails>,      // NOT Secret<String>: { name, code }, both private
     pub first_name: Option<Secret<String>>,
     pub last_name: Option<Secret<String>>,
     pub origin_zip: Option<Secret<String>>,
@@ -551,7 +551,12 @@ fn build_connector_address(details: &AddressDetails) -> ConnectorAddress {
         street: details.line1.clone(),
         street2: details.line2.clone(),
         city: details.city.clone(),
-        state: details.state.clone(),
+        // `state` is `Option<StateDetails>`. Pick the accessor for the wire format:
+        //   get_optional_state()          -> Option<Secret<String>>, name or code as supplied
+        //   get_optional_state_code_iso() -> Option<Secret<String>>, ISO subdivision code only
+        //   to_state_code()               -> Result<Secret<String>>, code, converting US/CA/... names
+        // (AddressDetails impl, crates/types-traits/domain_types/src/payment_address.rs).
+        state: details.get_optional_state(),
         postal_code: details.zip.clone(),
         country: details.country,
         first_name: details.first_name.clone(),
@@ -604,12 +609,14 @@ use common_utils::types::{
 // MinorUnitForConnector, StringMinorUnitForConnector, StringMajorUnitForConnector,
 // FloatMajorUnitForConnector, StringTwoDecimalUnitForConnector.
 
+// Request amounts are domain `Money` (common_utils::types::Money): fields are
+// private, read them with `.amount()` (MinorUnit) / `.currency()`. Converters take
+// `&Money` (crates/common/common_utils/src/money.rs `AmountConvertor::convert`).
 // Convert with the shared helper (do NOT hand-roll the arithmetic):
 use domain_types::utils::convert_amount;
 let amount: StringMajorUnit = convert_amount(
     &common_utils::types::StringMajorUnitForConnector,
-    router_data.request.minor_amount,
-    router_data.request.currency,
+    &router_data.request.money,
 )?;
 
 // Currency handling
@@ -931,27 +938,31 @@ and keeps retrying.
 ```rust
 // crates/types-traits/domain_types/src/connector_types.rs
 pub struct PaymentsCaptureData {
-    pub amount_to_capture: i64,              // NOT Option
-    pub minor_amount_to_capture: MinorUnit,
+    pub payment_method_data: Option<PaymentMethodData<DefaultPCIHolder>>,
+    pub capture_money: Money,                // NOT Option; minor units via `.amount()`
     pub currency: Currency,
     pub connector_transaction_id: ResponseId,
     pub multiple_capture_data: Option<MultipleCaptureRequestData>,
     pub connector_feature_data: Option<SecretSerdeValue>,
     pub integrity_object: Option<CaptureIntegrityObject>,
+    pub integrity_specifications: Option<IntegritySpecifications>,
+    pub is_overcapture_enabled: Option<bool>,
     pub browser_info: Option<BrowserInformation>,
     pub capture_method: Option<common_enums::CaptureMethod>,
     pub metadata: Option<SecretSerdeValue>,
-    pub order_tax_amount: Option<MinorUnit>,
+    pub domain_data: Option<DomainData>,
+    pub order_tax_money: Option<Money>,
     pub merchant_order_id: Option<String>,
     pub split_payments: Option<SplitPaymentsDetails>,
     pub split_settlement: Option<Box<SplitSettlement>>,
+    pub currency_conversion_data: Option<CurrencyConversionData>,
 }
 ```
 
 There is **no** `payment_amount` field (`request.payment_amount` is E0609) and
-`amount_to_capture` is not an `Option` (`request.amount_to_capture.is_none()` is
+`capture_money` is not an `Option` (`request.capture_money.is_none()` is
 E0599). Partial-capture detection is connector-specific: compare
-`request.amount_to_capture` against the authorized amount the connector itself
+`request.capture_money.amount()` against the authorized amount the connector itself
 returned (from its authorize response or from connector metadata). Do not invent
 a field for it.
 
@@ -1145,13 +1156,16 @@ use domain_types::utils;
 let major_amount: String = utils::to_currency_base_unit(minor_amount, currency)?;
 
 // Generic conversion via an AmountConvertor (preferred - picks the right wire shape)
-// pub fn convert_amount<T>(convertor: &dyn AmountConvertor<Output = T>,
-//                          amount: MinorUnit, currency: Currency)
+// pub fn convert_amount<T>(convertor: &dyn AmountConvertor<Output = T>, money: &Money)
 //     -> Result<T, Report<IntegrationError>>
-let amount = utils::convert_amount(&StringMajorUnitForConnector, minor_amount, currency)?;
+let amount = utils::convert_amount(&StringMajorUnitForConnector, &router_data.request.money)?;
 
 // Webhook variant returns a WebhookError instead of an IntegrationError
-let amount = utils::convert_amount_for_webhook(&MinorUnitForConnector, minor, currency)?;
+let amount = utils::convert_amount_for_webhook(&MinorUnitForConnector, &money)?;
+
+// Connector amount -> Money (responses / webhooks); there is no MinorUnit-returning variant
+// pub fn convert_back_amount_to_money<T>(convertor, amount: T, currency) -> Result<Money, Report<ParsingError>>
+// pub fn convert_back_amount_to_money_for_webhook<T>(...)          -> Result<Money, Report<WebhookError>>
 
 // Get unimplemented payment method error message
 let error = utils::get_unimplemented_payment_method_error_message("connector_name");

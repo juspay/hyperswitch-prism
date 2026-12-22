@@ -1,3 +1,13 @@
+use domain_types::{
+    connector_flow::GetPaymentMethodAccountDetails,
+    connector_types::{
+        GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
+    },
+    types::generate_get_payment_method_account_details_response,
+};
+use grpc_api_types::payments::{
+    PaymentMethodServiceGetAccountDetailsRequest, PaymentMethodServiceGetAccountDetailsResponse,
+};
 use std::{fmt::Debug, sync::Arc};
 
 use crate::{
@@ -592,7 +602,8 @@ impl Payments {
             tenant_id: &metadata_payload.tenant_id,
             merchant_id: metadata_payload.merchant_id.as_str(),
             org_id: metadata_payload.org_id.as_str(),
-            return_raw_and_typed_connector_data: config.common.return_raw_and_typed_connector_data,
+            return_raw_connector_data: config.common.return_raw_connector_data,
+            return_typed_connector_data: config.common.return_typed_connector_data,
             masking_keys: &config.masking_keys,
             connector_latency: metadata_payload.connector_latency.clone(),
             log_fields_enabled: config.log_fields.enabled,
@@ -736,7 +747,8 @@ impl Payments {
             tenant_id: &metadata_payload.tenant_id,
             merchant_id: metadata_payload.merchant_id.as_str(),
             org_id: metadata_payload.org_id.as_str(),
-            return_raw_and_typed_connector_data: config.common.return_raw_and_typed_connector_data,
+            return_raw_connector_data: config.common.return_raw_connector_data,
+            return_typed_connector_data: config.common.return_typed_connector_data,
             masking_keys: &config.masking_keys,
             connector_latency: metadata_payload.connector_latency.clone(),
             log_fields_enabled: config.log_fields.enabled,
@@ -937,6 +949,51 @@ impl PaymentService for Payments {
                         ))
                         .await?
                     }
+                    // Apple Pay / Google Pay held by the external vault: the connector request
+                    // carries placeholders that only the vault proxy can fill, so the vault
+                    // metadata is mandatory.
+                    PaymentMethodDataAction::WalletProxy(wallet_proxy_details) => {
+                        if metadata.get(common_utils::consts::X_EXTERNAL_VAULT_METADATA).is_none() {
+                            return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                                IntegrationError::MissingRequiredField {
+                                    field_name: common_utils::consts::X_EXTERNAL_VAULT_METADATA,
+                                    context: domain_types::errors::IntegrationErrorContext {
+                                        suggested_action: Some(
+                                            "Send the external vault proxy configuration in the x-external-vault-metadata header; a vaulted wallet cannot be substituted without it".to_string(),
+                                        ),
+                                        ..Default::default()
+                                    },
+                                },
+                            )));
+                        }
+                        let token_data = <crate::types::InjectorTokenData as ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails>>::foreign_try_from(&wallet_proxy_details)
+                            .map_err(|err| {
+                                tracing::error!("PAYMENT_AUTHORIZE_FLOW: failed to build wallet proxy injector token data - error: {:?}", err);
+                                invalid_payment_method(&err)
+                            })?
+                            .0;
+                        let payment_method_data = payment_method_data::PaymentMethodData::WalletProxy(
+                            payment_method_data::WalletProxyData::foreign_try_from(wallet_proxy_details)
+                                .map_err(|err| {
+                                    tracing::error!("PAYMENT_AUTHORIZE_FLOW: failed to convert wallet proxy details - error: {:?}", err);
+                                    invalid_payment_method(&err)
+                                })?,
+                        );
+                        tracing::info!("INJECTOR: processing vaulted wallet authorization through injector");
+                        Box::pin(self.process_authorization_internal::<VaultTokenHolder>(
+                            &config,
+                            payload,
+                            metadata_payload.connector.clone(),
+                            metadata_payload.connector_config.clone(),
+                            metadata,
+                            &metadata_payload,
+                            &service_name,
+                            &metadata_payload.request_id,
+                            Some(token_data),
+                            payment_method_data,
+                        ))
+                        .await?
+                    }
                     PaymentMethodDataAction::Card(card_details) => {
                         tracing::info!("REGULAR: Processing regular payment authorization (no injector)");
                         let payment_method_data = payment_method_data::PaymentMethodData::Card(payment_method_data::Card::<DefaultPCIHolder>::foreign_try_from(card_details).map_err(|err| {
@@ -957,6 +1014,18 @@ impl PaymentService for Payments {
                             payment_method_data,
                         ))
                         .await?
+                    }
+                    // A vault-aliased card paired with a network transaction ID is an MIT; it is
+                    // dispatched by the repeat-payment flow with injector token data. This flow has
+                    // no MIT semantics, so reject it rather than drop the network transaction id.
+                    PaymentMethodDataAction::CardProxyForNti(_) => {
+                        tracing::error!("PAYMENT_AUTHORIZE_FLOW: vault-aliased card with a network transaction id is not supported by this flow");
+                        return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                            IntegrationError::NotImplemented(
+                                "vault-aliased card with a network transaction id is only supported on the repeat payment flow".to_string(),
+                                Default::default(),
+                            ),
+                        )));
                     }
                     PaymentMethodDataAction::Default => {
                         let payment_method_data = payment_method_data::PaymentMethodData::convert_to_domain_model_for_non_card_payment_methods(proto_payload.payment_method.clone().ok_or(ucs_env::error::GrpcError::from(IntegrationError::MissingRequiredField { field_name: "payment_method", context: domain_types::errors::IntegrationErrorContext::default() }))?)
@@ -1177,11 +1246,12 @@ impl PaymentService for Payments {
                         tenant_id: &metadata_payload.tenant_id,
                         merchant_id: metadata_payload.merchant_id.as_str(),
                         org_id: metadata_payload.org_id.as_str(),
-                        return_raw_and_typed_connector_data: config.common.return_raw_and_typed_connector_data,
+                        return_raw_connector_data: config.common.return_raw_connector_data,
+                        return_typed_connector_data: config.common.return_typed_connector_data,
                         masking_keys: &config.masking_keys,
-                connector_latency: metadata_payload.connector_latency.clone(),
+                        connector_latency: metadata_payload.connector_latency.clone(),
                         log_fields_enabled: config.log_fields.enabled,
-            log_fields: &config.log_fields.outgoing,
+                        log_fields: &config.log_fields.outgoing,
                     };
 
                     // handle_response field removed from proto (field 5 reserved)
@@ -1573,7 +1643,7 @@ impl PaymentService for Payments {
             .cloned()
             .unwrap_or_else(|| "PaymentService".to_string());
         let config = get_config_from_request(&request).into_grpc_status()?;
-        grpc_logging_wrapper(
+        Box::pin(grpc_logging_wrapper(
             request,
             &service_name,
             config.clone(),
@@ -1621,7 +1691,7 @@ impl PaymentService for Payments {
                     self.internal_payment_capture(request_data).await
                 })
             },
-        )
+        ))
         .await
     }
 
@@ -1721,6 +1791,35 @@ impl PaymentService for Payments {
                         payment_method_data,
                         )).await?
                     },
+                    // A vault-aliased card paired with a network transaction ID is an MIT; it is
+                    // dispatched by the repeat-payment flow with injector token data. This flow has
+                    // no MIT semantics, so reject it rather than drop the network transaction id.
+                    PaymentMethodDataAction::CardProxyForNti(_) => {
+                        tracing::error!("SETUP_MANDATE_FLOW: vault-aliased card with a network transaction id is not supported by this flow");
+                        return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                            IntegrationError::NotImplemented(
+                                "vault-aliased card with a network transaction id is only supported on the repeat payment flow".to_string(),
+                                Default::default(),
+                            ),
+                        )));
+                    }
+                    PaymentMethodDataAction::WalletProxy(_) => {
+                        tracing::error!("SETUP_MANDATE_FLOW: vaulted wallet proxy is not supported by this flow");
+                        return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                            IntegrationError::NotImplemented(
+                                "vaulted wallet proxy is only supported on the authorize flow".to_string(),
+                                domain_types::errors::IntegrationErrorContext {
+                                    additional_context: Some(
+                                        "wallet_proxy is not supported on the setup mandate flow".to_string(),
+                                    ),
+                                    suggested_action: Some(
+                                        "Send wallet_proxy on the authorize flow only".to_string(),
+                                    ),
+                                    ..Default::default()
+                                },
+                            ),
+                        )));
+                    }
                     PaymentMethodDataAction::Default => {
                         let payment_method_data = payment_method_data::PaymentMethodData::convert_to_domain_model_for_non_card_payment_methods(proto_payload.payment_method.clone().ok_or(ucs_env::error::GrpcError::from(IntegrationError::MissingRequiredField { field_name: "payment_method", context: domain_types::errors::IntegrationErrorContext::default() }))?)
                             .map_err(|err| {
@@ -2193,6 +2292,35 @@ impl PaymentMethodService for PaymentMethod {
                                         payment_method_data,
                                     )).await?
                                 }
+                                // A vault-aliased card paired with a network transaction ID is an MIT; it is
+                                // dispatched by the repeat-payment flow with injector token data. This flow has
+                                // no MIT semantics, so reject it rather than drop the network transaction id.
+                                PaymentMethodDataAction::CardProxyForNti(_) => {
+                                    tracing::error!("PAYMENT_METHOD_TOKENIZE_FLOW: vault-aliased card with a network transaction id is not supported by this flow");
+                                    return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                                        IntegrationError::NotImplemented(
+                                            "vault-aliased card with a network transaction id is only supported on the repeat payment flow".to_string(),
+                                            Default::default(),
+                                        ),
+                                    )));
+                                }
+                                PaymentMethodDataAction::WalletProxy(_) => {
+                                    tracing::error!("PAYMENT_METHOD_TOKENIZE_FLOW: vaulted wallet proxy is not supported by this flow");
+                                    return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                                        IntegrationError::NotImplemented(
+                                            "vaulted wallet proxy is only supported on the authorize flow".to_string(),
+                                            domain_types::errors::IntegrationErrorContext {
+                                                additional_context: Some(
+                                                    "wallet_proxy is not supported on the payment method tokenize flow".to_string(),
+                                                ),
+                                                suggested_action: Some(
+                                                    "Send wallet_proxy on the authorize flow only".to_string(),
+                                                ),
+                                                ..Default::default()
+                                            },
+                                        ),
+                                    )));
+                                }
                                 PaymentMethodDataAction::Default => {
                                     let payment_method_data = payment_method_data::PaymentMethodData::convert_to_domain_model_for_non_card_payment_methods(payload.payment_method.clone().ok_or(ucs_env::error::GrpcError::from(IntegrationError::MissingRequiredField { field_name: "payment_method", context: domain_types::errors::IntegrationErrorContext::default() }))?)
                                         .map_err(|err| {
@@ -2347,6 +2475,49 @@ impl PaymentMethodService for PaymentMethod {
     }
 
     #[tracing::instrument(
+        name = "get_payment_method_account_details",
+        fields(
+            name = common_utils::consts::NAME,
+            service_name = common_utils::consts::PAYMENT_METHOD_SERVICE_NAME,
+            service_method = "GetAccountDetails",
+            request_body = tracing::field::Empty,
+            response_body = tracing::field::Empty,
+            error_message = tracing::field::Empty,
+            merchant_id = tracing::field::Empty,
+            gateway = tracing::field::Empty,
+            request_id = tracing::field::Empty,
+            status_code = tracing::field::Empty,
+            message_ = "Golden Log Line (incoming)",
+            response_time = tracing::field::Empty,
+            tenant_id = tracing::field::Empty,
+            flow = FlowName::GetPaymentMethodAccountDetails.as_str(),
+            flow_specific_fields.status = tracing::field::Empty,
+        ),
+        skip(self, request)
+    )]
+    async fn get_account_details(
+        &self,
+        request: tonic::Request<PaymentMethodServiceGetAccountDetailsRequest>,
+    ) -> Result<tonic::Response<PaymentMethodServiceGetAccountDetailsResponse>, tonic::Status> {
+        info!("GET_PAYMENT_METHOD_ACCOUNT_DETAILS_FLOW: initiated");
+        let service_name = request
+            .extensions()
+            .get::<String>()
+            .cloned()
+            .unwrap_or_else(|| "PaymentMethodService".to_string());
+        let config = get_config_from_request(&request).into_grpc_status()?;
+
+        grpc_logging_wrapper(
+            request,
+            &service_name,
+            config.clone(),
+            FlowName::GetPaymentMethodAccountDetails,
+            |request_data| Box::pin(self.internal_get_payment_method_account_details(request_data)),
+        )
+        .await
+    }
+
+    #[tracing::instrument(
         name = "recharge",
         fields(
             name = common_utils::consts::NAME,
@@ -2491,6 +2662,22 @@ impl PaymentMethod {
     );
 
     implement_connector_operation!(
+        fn_name: internal_get_payment_method_account_details,
+        log_prefix: "GET_PAYMENT_METHOD_ACCOUNT_DETAILS",
+        request_type: PaymentMethodServiceGetAccountDetailsRequest,
+        response_type: PaymentMethodServiceGetAccountDetailsResponse,
+        flow_marker: GetPaymentMethodAccountDetails,
+        resource_common_data_type: PaymentFlowData,
+        request_data_type: GetPaymentMethodAccountDetailsData,
+        response_data_type: GetPaymentMethodAccountDetailsResponseData,
+        request_data_constructor: GetPaymentMethodAccountDetailsData::foreign_try_from,
+        common_flow_data_constructor: PaymentFlowData::foreign_try_from,
+        generate_response_fn: generate_get_payment_method_account_details_response,
+        connector_data_types: [ConnectorData<DefaultPCIHolder>, AuthenticatorConnectorData],
+        all_keys_required: None
+    );
+
+    implement_connector_operation!(
         fn_name: internal_refresh_payment_method,
         log_prefix: "REFRESH_PAYMENT_METHOD",
         request_type: PaymentMethodServiceRefreshRequest,
@@ -2519,7 +2706,7 @@ impl PaymentMethod {
         request_data_constructor: PaymentMethodEligibilityData::foreign_try_from,
         common_flow_data_constructor: PaymentFlowData::foreign_try_from,
         generate_response_fn: generate_payment_method_eligibility_response,
-        connector_data_types: [ConnectorData<DefaultPCIHolder>],
+        connector_data_types: [ConnectorData<DefaultPCIHolder>, AuthenticatorConnectorData],
         all_keys_required: None
     );
 
@@ -2631,7 +2818,8 @@ impl PaymentMethod {
             tenant_id: &metadata_payload.tenant_id,
             merchant_id: metadata_payload.merchant_id.as_str(),
             org_id: metadata_payload.org_id.as_str(),
-            return_raw_and_typed_connector_data: config.common.return_raw_and_typed_connector_data,
+            return_raw_connector_data: config.common.return_raw_connector_data,
+            return_typed_connector_data: config.common.return_typed_connector_data,
             masking_keys: &config.masking_keys,
             connector_latency: metadata_payload.connector_latency.clone(),
             log_fields_enabled: config.log_fields.enabled,
@@ -2728,8 +2916,11 @@ impl PaymentMethod {
             payment_method_data: dummy_pm_data, // unused by authenticator path
             metadata: request.metadata.clone(),
             connector_feature_data,
-            amount: common_utils::types::MinorUnit::new(0), // unused by authenticator path
-            currency: common_enums::Currency::USD,          // unused by authenticator path
+            money: common_utils::types::Money::from_minor_unit(
+                common_utils::types::MinorUnit::new(0),
+                common_enums::Currency::USD,
+            ), // unused by authenticator path
+            currency: common_enums::Currency::USD, // unused by authenticator path
             browser_info: None,
             capture_method: None,
             customer_acceptance: None,
@@ -2737,6 +2928,9 @@ impl PaymentMethod {
             setup_mandate_details: None,
             mandate_id: None,
             integrity_object: None,
+            integrity_specifications: request
+                .integrity_specifications
+                .map(domain_types::connector_types::IntegritySpecifications::from),
             split_payments: None,
         };
 
@@ -2777,7 +2971,8 @@ impl PaymentMethod {
             tenant_id: &metadata_payload.tenant_id,
             merchant_id: metadata_payload.merchant_id.as_str(),
             org_id: metadata_payload.org_id.as_str(),
-            return_raw_and_typed_connector_data: config.common.return_raw_and_typed_connector_data,
+            return_raw_connector_data: config.common.return_raw_connector_data,
+            return_typed_connector_data: config.common.return_typed_connector_data,
             masking_keys: &config.masking_keys,
             connector_latency: metadata_payload.connector_latency.clone(),
             runtime_metadata: &config.runtime_metadata,
@@ -2899,7 +3094,8 @@ impl MerchantAuthentication {
             tenant_id: event_params.tenant_id,
             merchant_id: event_params.merchant_id,
             org_id: event_params.org_id,
-            return_raw_and_typed_connector_data: config.common.return_raw_and_typed_connector_data,
+            return_raw_connector_data: config.common.return_raw_connector_data,
+            return_typed_connector_data: config.common.return_typed_connector_data,
             masking_keys: &config.masking_keys,
             connector_latency: event_params.connector_latency.clone(),
             log_fields_enabled: config.log_fields.enabled,
@@ -3043,7 +3239,8 @@ impl MerchantAuthentication {
             tenant_id: event_params.tenant_id,
             merchant_id: event_params.merchant_id,
             org_id: event_params.org_id,
-            return_raw_and_typed_connector_data: config.common.return_raw_and_typed_connector_data,
+            return_raw_connector_data: config.common.return_raw_connector_data,
+            return_typed_connector_data: config.common.return_typed_connector_data,
             masking_keys: &config.masking_keys,
             connector_latency: event_params.connector_latency.clone(),
             log_fields_enabled: config.log_fields.enabled,
@@ -3385,6 +3582,121 @@ impl RecurringPaymentOperational for RecurringPayments {
     );
 }
 
+/// Everything the repeat-payment connector step needs besides the holder-specific request.
+struct RepeatPaymentFlowContext<'a> {
+    connector: &'a ConnectorVariant,
+    connector_config: ConnectorSpecificConfig,
+    payment_flow_data: PaymentFlowData,
+    proxy: &'a domain_types::types::ProxyConfig,
+    api_tags: &'a ucs_env::configs::ApiTagConfig,
+    event_params: EventProcessingParams<'a>,
+    test_context: Option<external_services::service::TestContext>,
+}
+
+/// Maps a failed payment-method conversion to `InvalidDataFormat`, carrying the underlying
+/// reason (e.g. the missing field) so the caller sees more than "payment_method invalid".
+fn invalid_payment_method(
+    err: &error_stack::Report<IntegrationError>,
+) -> ucs_env::error::GrpcError {
+    let source = err.current_context();
+    // `IntegrationError` is `AsRef<str>` (its variant name), so pass the rendered message.
+    let source_message = source.to_string();
+    let source_context = source.integration_context();
+    ucs_env::error::GrpcError::from(IntegrationError::InvalidDataFormat {
+        field_name: "payment_method",
+        context: domain_types::errors::IntegrationErrorContext {
+            additional_context: Some(domain_types::errors::combine_error_message_with_context(
+                &source_message,
+                source_context.additional_context.as_deref(),
+            )),
+            suggested_action: source_context.suggested_action.clone(),
+            doc_url: source_context.doc_url.clone(),
+        },
+    })
+}
+
+/// Runs the repeat-payment (MIT) connector step under a given payment-method-data holder.
+///
+/// A vault-aliased card runs under `VaultTokenHolder` with injector token data so the alias
+/// is substituted at the proxy; real card data and non-card methods run under `DefaultPCIHolder`
+/// with no token data. The holder is the only thing that differs between the two, so it is
+/// factored out here rather than duplicating the handler around it.
+async fn run_repeat_payment_holder_flow<
+    T: PaymentMethodDataTypes
+        + Debug
+        + Default
+        + Eq
+        + Send
+        + Sync
+        + 'static
+        + serde::Serialize
+        + serde::de::DeserializeOwned,
+>(
+    ctx: RepeatPaymentFlowContext<'_>,
+    payload: RecurringPaymentServiceChargeRequest,
+    payment_method_data: Option<payment_method_data::PaymentMethodData<T>>,
+    token_data: Option<TokenData>,
+) -> Result<RecurringPaymentServiceChargeResponse, error_stack::Report<ucs_env::error::GrpcError>> {
+    let connector_data: ConnectorData<T> = ConnectorData::from_connector_variant(ctx.connector)
+        .ok_or_else(|| {
+            ucs_env::error::GrpcError::from(IntegrationError::InvalidDataFormat {
+                field_name: "connector",
+                context: domain_types::errors::IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Check connector rollout/configuration and call only flows implemented for this connector".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })
+        })?;
+
+    let connector_integration: BoxedConnectorIntegrationV2<
+        '_,
+        RepeatPayment,
+        PaymentFlowData,
+        RepeatPaymentData<T>,
+        PaymentsResponseData,
+    > = connector_data.connector.get_connector_integration_v2();
+
+    let repeat_payment_data = RepeatPaymentData::foreign_try_from((payload, payment_method_data))
+        .map_err(|e| e.to_grpc_error())?;
+    let api_tag = ctx.api_tags.get_tag(
+        FlowName::RepeatPayment,
+        repeat_payment_data.payment_method_type,
+    );
+
+    let router_data: RouterDataV2<
+        RepeatPayment,
+        PaymentFlowData,
+        RepeatPaymentData<T>,
+        PaymentsResponseData,
+    > = RouterDataV2 {
+        flow: std::marker::PhantomData,
+        resource_common_data: ctx.payment_flow_data,
+        connector_config: ctx.connector_config,
+        request: repeat_payment_data,
+        response: Err(ErrorResponse::default()),
+    };
+
+    let response = Box::pin(
+        external_services::service::execute_connector_processing_step(
+            ctx.proxy,
+            connector_integration,
+            router_data,
+            None,
+            ctx.event_params,
+            token_data,
+            common_enums::CallConnectorAction::Trigger,
+            ctx.test_context,
+            api_tag,
+        ),
+    )
+    .await
+    .map_err(|e| e.to_grpc_error())?;
+
+    generate_repeat_payment_response(response).map_err(|e| e.to_grpc_error())
+}
+
 #[tonic::async_trait]
 impl RecurringPaymentService for RecurringPayments {
     #[tracing::instrument(
@@ -3433,17 +3745,6 @@ impl RecurringPaymentService for RecurringPayments {
                     );
                     let connector_config = &metadata_payload.connector_config;
 
-                        let connector_data: ConnectorData<DefaultPCIHolder> = ConnectorData::from_connector_variant(&metadata_payload.connector)
-            .ok_or_else(|| ucs_env::error::GrpcError::from(IntegrationError::InvalidDataFormat { field_name: "connector", context: domain_types::errors::IntegrationErrorContext { suggested_action: Some("Check connector rollout/configuration and call only flows implemented for this connector".to_string()), ..Default::default() } }))?;
-                    // Get connector integration
-                    let connector_integration: BoxedConnectorIntegrationV2<
-                        '_,
-                        RepeatPayment,
-                        PaymentFlowData,
-                        RepeatPaymentData<DefaultPCIHolder>,
-                        PaymentsResponseData,
-                    > = connector_data.connector.get_connector_integration_v2();
-
                     let connectors = utils::apply_url_overrides(
                         &config,
                         &metadata_payload.connector,
@@ -3453,7 +3754,6 @@ impl RecurringPaymentService for RecurringPayments {
                     .await
                     .to_grpc_error()?;
 
-                    // Create payment flow data
                     let payment_flow_data = PaymentFlowData::foreign_try_from((
                         payload.clone(),
                         connectors,
@@ -3461,111 +3761,25 @@ impl RecurringPaymentService for RecurringPayments {
                     ))
                     .map_err(|e| e.to_grpc_error())?;
 
-                    let payment_method_data = if let Some(payment_method) = payload.payment_method.clone() {
-                        let payment_method_data_action =
-                            PaymentMethodDataAction::get_payment_method_data_action(payment_method.clone())
-                                .map_err(|err| {
-                                    tracing::error!(
-                                        "PAYMENT_CHARGE_FLOW: failed to get payment method data action - error: {:?}",
-                                        err
-                                    );
+                    let payment_method_data_action = payload
+                        .payment_method
+                        .clone()
+                        .map(PaymentMethodDataAction::get_payment_method_data_action)
+                        .transpose()
+                        .map_err(|err| {
+                            tracing::error!(
+                                "PAYMENT_CHARGE_FLOW: failed to get payment method data action - error: {:?}",
+                                err
+                            );
+                            invalid_payment_method(&err)
+                        })?;
 
-                                    ucs_env::error::GrpcError::from(IntegrationError::InvalidDataFormat { field_name: "payment_method", context: domain_types::errors::IntegrationErrorContext::default() })
-                                })?;
-
-                        tracing::info!("REGULAR: Processing regular payment authorization (no injector)");
-
-                        match payment_method_data_action {
-                            PaymentMethodDataAction::Card(card_details) => {
-                                Some(payment_method_data::PaymentMethodData::Card(
-                                    payment_method_data::Card::<DefaultPCIHolder>::foreign_try_from(
-                                        card_details,
-                                    )
-                                    .map_err(|err| {
-                                        tracing::error!(
-                                            "PAYMENT_CHARGE_FLOW: failed to convert card details - error: {:?}",
-                                            err
-                                        );
-
-                                        ucs_env::error::GrpcError::from(IntegrationError::InvalidDataFormat { field_name: "payment_method", context: domain_types::errors::IntegrationErrorContext::default() })
-                                    })?),
-                                )
-                            }
-
-                            PaymentMethodDataAction::Default => {
-                                Some(payment_method_data::PaymentMethodData::convert_to_domain_model_for_non_card_payment_methods(
-                                    payment_method,
-                                )
-                                .map_err(|err| {
-                                    tracing::error!(
-                                        "Failed to convert payment method data: {:?}",
-                                        err
-                                    );
-
-                                    ucs_env::error::GrpcError::from(IntegrationError::InvalidDataFormat { field_name: "payment_method", context: domain_types::errors::IntegrationErrorContext::default() })
-                                })?)
-                            }
-
-                            PaymentMethodDataAction::CardWithNoCvc(card_details) => {
-                                Some(payment_method_data::PaymentMethodData::CardWithNoCvc(
-                                    payment_method_data::CardWithNoCvc::foreign_try_from(
-                                        card_details,
-                                    )
-                                    .map_err(|err| {
-                                        tracing::error!(
-                                            "PAYMENT_CHARGE_FLOW: failed to convert CardWithNoCvc - error: {:?}",
-                                            err
-                                        );
-
-                                        ucs_env::error::GrpcError::from(IntegrationError::InvalidDataFormat { field_name: "payment_method", context: domain_types::errors::IntegrationErrorContext::default() })
-                                    })?,
-                                ))
-                            }
-
-                            PaymentMethodDataAction::CardProxy(_) => {
-                                return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
-                                    IntegrationError::InvalidDataFormat {
-                                        field_name: "payment_method",
-                                        context: domain_types::errors::IntegrationErrorContext::default(),
-                                    },
-                                )));
-                            }
-                        }
-                    } else {
-                        None
-                    };
-
-                    // Create repeat payment data
-                    let repeat_payment_data = RepeatPaymentData::foreign_try_from((payload.clone(), payment_method_data))
-                        .map_err(|e| e.to_grpc_error())?;
-
-                    // Create router data
-                    let router_data: RouterDataV2<
-                        RepeatPayment,
-                        PaymentFlowData,
-                        RepeatPaymentData<DefaultPCIHolder>,
-                        PaymentsResponseData,
-                    > = RouterDataV2 {
-                        flow: std::marker::PhantomData,
-                        resource_common_data: payment_flow_data,
-                        connector_config: connector_config.clone(),
-                        request: repeat_payment_data.clone(),
-                        response: Err(ErrorResponse::default()),
-                    };
-                    // Get API tag for RepeatPayment flow
-                    let api_tag = config.api_tags.get_tag(
-                        FlowName::RepeatPayment,
-                        repeat_payment_data.payment_method_type,
-                    );
-
-                    // Create test context if test mode is enabled
                     let test_context =
                         config.test.create_test_context(&request_id).map_err(|e| {
                             error_stack::Report::new(ucs_env::error::GrpcError::from(InternalError::TestContextCreationFailed {
                                 reason: e.to_string(),
                             }))
                         })?;
-
 
                     let event_params = EventProcessingParams {
                         connector_name: &metadata_payload.connector.get_connector_name(),
@@ -3583,32 +3797,187 @@ impl RecurringPaymentService for RecurringPayments {
                         tenant_id: &metadata_payload.tenant_id,
                         merchant_id: metadata_payload.merchant_id.as_str(),
                         org_id: metadata_payload.org_id.as_str(),
-                        return_raw_and_typed_connector_data: config.common.return_raw_and_typed_connector_data,
+                        return_raw_connector_data: config.common.return_raw_connector_data,
+                        return_typed_connector_data: config.common.return_typed_connector_data,
                         masking_keys: &config.masking_keys,
-                connector_latency: metadata_payload.connector_latency.clone(),
+                        connector_latency: metadata_payload.connector_latency.clone(),
                         log_fields_enabled: config.log_fields.enabled,
-            log_fields: &config.log_fields.outgoing,
+                        log_fields: &config.log_fields.outgoing,
                     };
 
-                    let response = Box::pin(
-                        external_services::service::execute_connector_processing_step(
-                            &config.proxy,
-                            connector_integration,
-                            router_data,
-                            None,
-                            event_params,
-                            None, // token_data - None for non-proxy payments
-                            common_enums::CallConnectorAction::Trigger,
-                            test_context,
-                            api_tag,
-                        ),
-                    )
-                    .await
-                    .map_err(|e| e.to_grpc_error())?;
+                    let ctx = RepeatPaymentFlowContext {
+                        connector: &metadata_payload.connector,
+                        connector_config: connector_config.clone(),
+                        payment_flow_data,
+                        proxy: &config.proxy,
+                        api_tags: &config.api_tags,
+                        event_params,
+                        test_context,
+                    };
 
-                    // Generate response
-                    let repeat_payment_response = generate_repeat_payment_response(response)
-                        .map_err(|e| e.to_grpc_error())?;
+                    let repeat_payment_response = match payment_method_data_action {
+                        // ── Vault-aliased card + NTI → VaultTokenHolder + injector ─────────
+                        // An MIT against a card held in an external vault: alias and expiry but
+                        // no CVC, authorized on the network transaction ID carried by
+                        // `connector_recurring_payment_id`. The alias has to run under
+                        // `VaultTokenHolder` with injector token data to be substituted at the
+                        // proxy. Mirrors the PAN + NTI path, which pairs its mandate reference
+                        // with `CardDetailsForNetworkTransactionId`.
+                        Some(PaymentMethodDataAction::CardProxyForNti(proxy_card_details)) => {
+                            // Without the vault metadata the injector falls back to the generic
+                            // proxy and the alias reaches the connector unsubstituted, so this
+                            // shape is only valid alongside it.
+                            let has_vault_metadata = ctx
+                                .payment_flow_data
+                                .vault_headers
+                                .as_ref()
+                                .is_some_and(|headers| {
+                                    headers.contains_key(common_utils::consts::X_EXTERNAL_VAULT_METADATA)
+                                });
+                            if !has_vault_metadata {
+                                return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                                    IntegrationError::MissingRequiredField {
+                                        field_name: common_utils::consts::X_EXTERNAL_VAULT_METADATA,
+                                        context: domain_types::errors::IntegrationErrorContext {
+                                            suggested_action: Some(
+                                                "Send the external vault proxy configuration in the x-external-vault-metadata header; a vault-aliased card cannot be substituted without it".to_string(),
+                                            ),
+                                            ..Default::default()
+                                        },
+                                    },
+                                )));
+                            }
+
+                            tracing::info!("PAYMENT_CHARGE_FLOW: INJECTOR: processing vault-aliased card + NTI through injector");
+
+                            let token_data = <crate::types::InjectorTokenData as ForeignTryFrom<&grpc_api_types::payments::ProxyCardDetailsForNetworkTransactionId>>::foreign_try_from(&proxy_card_details)
+                                .map_err(|err| {
+                                    tracing::error!("PAYMENT_CHARGE_FLOW: failed to build injector token data - error: {:?}", err);
+                                    invalid_payment_method(&err)
+                                })?
+                                .0;
+
+                            let payment_method_data = payment_method_data::PaymentMethodData::CardDetailsForNetworkTransactionId(
+                                <payment_method_data::CardDetailsForNetworkTransactionId<VaultTokenHolder> as ForeignTryFrom<grpc_api_types::payments::ProxyCardDetailsForNetworkTransactionId>>::foreign_try_from(proxy_card_details)
+                                    .map_err(|err| {
+                                        tracing::error!("PAYMENT_CHARGE_FLOW: failed to convert vault card NTI details - error: {:?}", err);
+                                        invalid_payment_method(&err)
+                                    })?,
+                            );
+
+                            run_repeat_payment_holder_flow::<VaultTokenHolder>(
+                                ctx,
+                                payload.clone(),
+                                Some(payment_method_data),
+                                Some(token_data),
+                            )
+                            .await?
+                        }
+
+                        // A full card proxy always templates a `{{$card_cvc}}` and defaults a
+                        // missing CVC to an empty string, so an MIT would go out with an empty
+                        // CVC substituted in. Keep it rejected; the MIT shape is
+                        // `proxy_card_details_for_network_transaction_id`.
+                        Some(PaymentMethodDataAction::CardProxy(_)) => {
+                            return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                                IntegrationError::InvalidDataFormat {
+                                    field_name: "payment_method",
+                                    context: domain_types::errors::IntegrationErrorContext {
+                                        additional_context: Some(
+                                            "card_proxy is not supported on the repeat payment flow".to_string(),
+                                        ),
+                                        suggested_action: Some(
+                                            "Send a vault-aliased card for an MIT as proxy_card_details_for_network_transaction_id".to_string(),
+                                        ),
+                                        ..Default::default()
+                                    },
+                                },
+                            )));
+                        }
+
+                        Some(PaymentMethodDataAction::WalletProxy(_)) => {
+                            return Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                                IntegrationError::NotImplemented(
+                                    "vaulted wallet proxy is only supported on the authorize flow".to_string(),
+                                    domain_types::errors::IntegrationErrorContext {
+                                        additional_context: Some(
+                                            "wallet_proxy is not supported on the repeat payment flow".to_string(),
+                                        ),
+                                        suggested_action: Some(
+                                            "Send wallet_proxy on the authorize flow only".to_string(),
+                                        ),
+                                        ..Default::default()
+                                    },
+                                ),
+                            )));
+                        }
+
+                        // Real card data or a non-card method, which the connector sees
+                        // directly — no alias to substitute.
+                        Some(PaymentMethodDataAction::Card(card_details)) => {
+                            let payment_method_data = payment_method_data::PaymentMethodData::Card(
+                                payment_method_data::Card::<DefaultPCIHolder>::foreign_try_from(card_details)
+                                    .map_err(|err| {
+                                        tracing::error!("PAYMENT_CHARGE_FLOW: failed to convert card details - error: {:?}", err);
+                                        invalid_payment_method(&err)
+                                    })?,
+                            );
+                            run_repeat_payment_holder_flow::<DefaultPCIHolder>(
+                                ctx,
+                                payload.clone(),
+                                Some(payment_method_data),
+                                None,
+                            )
+                            .await?
+                        }
+
+                        Some(PaymentMethodDataAction::CardWithNoCvc(card_details)) => {
+                            let payment_method_data = payment_method_data::PaymentMethodData::CardWithNoCvc(
+                                payment_method_data::CardWithNoCvc::foreign_try_from(card_details)
+                                    .map_err(|err| {
+                                        tracing::error!("PAYMENT_CHARGE_FLOW: failed to convert CardWithNoCvc - error: {:?}", err);
+                                        invalid_payment_method(&err)
+                                    })?,
+                            );
+                            run_repeat_payment_holder_flow::<DefaultPCIHolder>(
+                                ctx,
+                                payload.clone(),
+                                Some(payment_method_data),
+                                None,
+                            )
+                            .await?
+                        }
+
+                        Some(PaymentMethodDataAction::Default) => {
+                            // `Default` is only derived from a present `payment_method`.
+                            let payment_method_data = payload
+                                .payment_method
+                                .clone()
+                                .map(payment_method_data::PaymentMethodData::convert_to_domain_model_for_non_card_payment_methods)
+                                .transpose()
+                                .map_err(|err| {
+                                    tracing::error!("Failed to convert payment method data: {:?}", err);
+                                    invalid_payment_method(&err)
+                                })?;
+                            run_repeat_payment_holder_flow::<DefaultPCIHolder>(
+                                ctx,
+                                payload.clone(),
+                                payment_method_data,
+                                None,
+                            )
+                            .await?
+                        }
+
+                        None => {
+                            run_repeat_payment_holder_flow::<DefaultPCIHolder>(
+                                ctx,
+                                payload.clone(),
+                                None,
+                                None,
+                            )
+                            .await?
+                        }
+                    };
 
                     Ok(tonic::Response::new(repeat_payment_response))
                 })
@@ -3672,7 +4041,7 @@ impl PaymentMethodAuthOperational for PaymentMethodAuthentication {
         request_data_constructor: PaymentsPreAuthenticateData::foreign_try_from,
         common_flow_data_constructor: PaymentFlowData::foreign_try_from,
         generate_response_fn: generate_payment_pre_authenticate_response,
-        connector_data_types: [ConnectorData, FrmConnectorData],
+        connector_data_types: [ConnectorData + AuthenticatorConnectorData, FrmConnectorData],
         all_keys_required: None,
         has_payment_method_data: option
     );
@@ -3689,7 +4058,7 @@ impl PaymentMethodAuthOperational for PaymentMethodAuthentication {
         request_data_constructor: PaymentsAuthenticateData::foreign_try_from,
         common_flow_data_constructor: PaymentFlowData::foreign_try_from,
         generate_response_fn: generate_payment_authenticate_response,
-        connector_data_types: [ConnectorData],
+        connector_data_types: [ConnectorData + AuthenticatorConnectorData],
         all_keys_required: None,
         has_payment_method_data: option
     );
@@ -3706,7 +4075,7 @@ impl PaymentMethodAuthOperational for PaymentMethodAuthentication {
         request_data_constructor: PaymentsPostAuthenticateData::foreign_try_from,
         common_flow_data_constructor: PaymentFlowData::foreign_try_from,
         generate_response_fn: generate_payment_post_authenticate_response,
-        connector_data_types: [ConnectorData],
+        connector_data_types: [ConnectorData + AuthenticatorConnectorData],
         all_keys_required: None,
         has_payment_method_data: option
     );

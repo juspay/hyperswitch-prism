@@ -1,3 +1,6 @@
+use domain_types::connector_types::{
+    GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
+};
 use std::collections::HashSet;
 use std::str::FromStr;
 
@@ -9,26 +12,23 @@ use domain_types::{
     connector_flow,
     connector_types::{
         AcceptDisputeData, ClientAuthenticationTokenRequestData, ConnectorCustomerData,
-        ConnectorCustomerResponse, ConnectorEnum, ConnectorSpecifications, ConnectorWebhookSecrets,
-        CreatePaymentMethodData, CreatePaymentMethodResponseData, DisputeDefendData,
-        DisputeFlowData, DisputeResponseData, DisputeWebhookDetailsResponse, EventType,
+        ConnectorCustomerResponse, ConnectorEnum, ConnectorSpecifications, CreatePaymentMethodData,
+        CreatePaymentMethodResponseData, DisputeDefendData, DisputeFlowData, DisputeResponseData,
         GetPaymentMethodData, GetPaymentMethodResponseData, MandateRevokeRequestData,
         MandateRevokeResponseData, PaymentCreateOrderData, PaymentCreateOrderResponse,
         PaymentFlowData, PaymentMethodEligibilityData, PaymentMethodEligibilityResponse,
         PaymentMethodTokenResponse, PaymentMethodTokenizationData, PaymentVoidData,
         PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
         PaymentsCaptureData, PaymentsIncrementalAuthorizationData, PaymentsPostAuthenticateData,
-        PaymentsPreAuthenticateData, PaymentsResponseData, PaymentsSyncData,
-        PayoutWebhookDetailsResponse, RechargeRequestData, RechargeResponseData,
-        RedirectDetailsResponse, RefreshPaymentMethodData, RefreshPaymentMethodFlowData,
-        RefreshPaymentMethodResponseData, RefundFlowData, RefundSyncData, RefundVoidPostRefundData,
-        RefundWebhookDetailsResponse, RefundsData, RefundsResponseData, RepeatPaymentData,
-        RequestDetails, ServerAuthenticationTokenRequestData,
+        PaymentsPreAuthenticateData, PaymentsResponseData, PaymentsSyncData, RechargeRequestData,
+        RechargeResponseData, RedirectDetailsResponse, RefreshPaymentMethodData,
+        RefreshPaymentMethodFlowData, RefreshPaymentMethodResponseData, RefundFlowData,
+        RefundSyncData, RefundVoidPostRefundData, RefundsData, RefundsResponseData,
+        RepeatPaymentData, RequestDetails, ServerAuthenticationTokenRequestData,
         ServerAuthenticationTokenResponseData, ServerSessionAuthenticationTokenRequestData,
         ServerSessionAuthenticationTokenResponseData, SetupMandateRequestData, SubmitEvidenceData,
-        VerifyWebhookSourceFlowData, WebhookDetailsResponse, WebhookResourceReference,
+        VerifyWebhookSourceFlowData,
     },
-    errors::WebhookError,
     frm::frm_types::{
         FrmChargebackReceivedRequest, FrmChargebackReceivedResponse, FrmFlowData,
         FrmPaymentOutcomeRequest, FrmPaymentOutcomeResponse, FrmRefundProcessedRequest,
@@ -45,13 +45,14 @@ use domain_types::{
         PayoutStageRequest, PayoutStageResponse, PayoutTransferRequest, PayoutTransferResponse,
         PayoutVoidRequest, PayoutVoidResponse,
     },
-    router_data::ConnectorSpecificConfig,
     router_request_types::VerifyWebhookSourceRequestData,
     router_response_types::VerifyWebhookSourceResponseData,
     surcharge::surcharge_types::{
         SurchargeCalculateRequest, SurchargeCalculateResponse, SurchargeFlowData,
         SurchargePaymentSucceededRequest, SurchargePaymentSucceededResponse,
-        SurchargeRefundSucceededRequest, SurchargeRefundSucceededResponse,
+        SurchargeRefundCompleteRequest, SurchargeRefundCompleteResponse,
+        SurchargeRefundInitRequest, SurchargeRefundInitResponse, SurchargeRefundSucceededRequest,
+        SurchargeRefundSucceededResponse,
     },
     types::{PaymentMethodDataType, PaymentMethodDetails, SupportedPaymentMethods},
 };
@@ -62,13 +63,8 @@ use crate::{
     connector_integration_v2::ConnectorIntegrationV2,
     decode::BodyDecoding,
     verification::{ConnectorSourceVerificationSecrets, SourceVerification},
+    webhooks::IncomingWebhook,
 };
-
-#[derive(Debug, Clone, Copy)]
-pub enum IncomingWebhookFlowError {
-    ResourceNotFound,
-    InternalError,
-}
 
 /// Represents the next authentication step for composite authorize flow.
 /// Connectors implement `next_authentication_step` to guide the flow controller.
@@ -118,6 +114,7 @@ pub trait ConnectorServiceTrait<T: PaymentMethodDataTypes>:
     + RechargeV2
     + CreatePaymentMethodV2
     + GetPaymentMethodV2
+    + GetPaymentMethodAccountDetailsV2
     + RefreshPaymentMethodV2<T>
     + PaymentVoidV2
     + PaymentVoidPostCaptureV2
@@ -147,6 +144,8 @@ pub trait SurchargeServiceTrait:
     ConnectorCommon
     + ValidationTrait
     + SurchargeCalculateV2
+    + SurchargeRefundInitV2
+    + SurchargeRefundCompleteV2
     + SurchargePaymentSucceededV2
     + SurchargeRefundSucceededV2
 {
@@ -165,18 +164,20 @@ pub trait FrmServiceTrait:
 {
 }
 
-pub trait PayoutServiceTrait:
+pub trait PayoutServiceTrait<
+    T: PaymentMethodDataTypes = domain_types::payment_method_data::DefaultPCIHolder,
+>:
     ConnectorCommon
     + ServerAuthentication
-    + PayoutCreateV2
-    + PayoutTransferV2
+    + PayoutCreateV2<T>
+    + PayoutTransferV2<T>
     + PayoutGetV2
     + PayoutVoidV2
-    + PayoutStageV2
-    + PayoutCreateLinkV2
-    + PayoutCreateRecipientV2
-    + PayoutEnrollDisburseAccountV2
-    + PayoutEligibilityV2
+    + PayoutStageV2<T>
+    + PayoutCreateLinkV2<T>
+    + PayoutCreateRecipientV2<T>
+    + PayoutEnrollDisburseAccountV2<T>
+    + PayoutEligibilityV2<T>
 {
 }
 
@@ -206,7 +207,16 @@ pub trait PaymentMethodEligibilityV2:
 }
 
 pub trait AuthenticatorServiceTrait<T: PaymentMethodDataTypes>:
-    ConnectorCommon + ValidationTrait + ClientAuthentication + PaymentTokenV2<T> + GetPaymentMethodV2
+    ConnectorCommon
+    + ValidationTrait
+    + ClientAuthentication
+    + PaymentTokenV2<T>
+    + GetPaymentMethodV2
+    + GetPaymentMethodAccountDetailsV2
+    + PaymentMethodEligibilityV2
+    + PaymentPreAuthenticateV2<T>
+    + PaymentAuthenticateV2<T>
+    + PaymentPostAuthenticateV2<T>
 {
 }
 
@@ -216,14 +226,37 @@ pub type BoxedSurchargeConnector = Box<&'static (dyn SurchargeServiceTrait + Syn
 
 pub type BoxedFrmConnector = Box<&'static (dyn FrmServiceTrait + Sync)>;
 
-pub type BoxedPayoutConnector = Box<&'static (dyn PayoutServiceTrait + Sync)>;
+pub type BoxedPayoutConnector<T = domain_types::payment_method_data::DefaultPCIHolder> =
+    Box<&'static (dyn PayoutServiceTrait<T> + Sync)>;
 
-pub type BoxedAuthenticatorConnector = Box<
-    &'static (dyn AuthenticatorServiceTrait<domain_types::payment_method_data::DefaultPCIHolder>
-                  + Sync),
->;
+pub type BoxedAuthenticatorConnector<T = domain_types::payment_method_data::DefaultPCIHolder> =
+    Box<&'static (dyn AuthenticatorServiceTrait<T> + Sync)>;
+
+/// Validate the common PSync contract used by connectors whose lookup requires a
+/// connector-generated transaction id.
+///
+/// This is a helper rather than the default implementation of
+/// [`PaymentSyncV2::validate_psync_reference_id`]. Each connector must choose its
+/// PSync lookup contract explicitly so merchant-reference, encoded-data, and other
+/// connector-specific lookup mechanisms are not rejected accidentally.
+pub fn validate_psync_connector_transaction_id(
+    data: &PaymentsSyncData,
+) -> CustomResult<(), domain_types::errors::IntegrationError> {
+    data.connector_transaction_id
+        .get_connector_transaction_id()
+        .change_context(
+            domain_types::errors::IntegrationError::MissingConnectorTransactionID {
+                context: Default::default(),
+            },
+        )
+        .map(|_| ())
+}
 
 pub trait ValidationTrait: ConnectorCommon {
+    fn should_do_get_account_details(&self) -> bool {
+        false
+    }
+
     fn should_do_order_create(&self) -> bool {
         false
     }
@@ -247,37 +280,21 @@ pub trait ValidationTrait: ConnectorCommon {
         false
     }
 
+    /// Decides whether a payment-method token (connector alias) must be minted before
+    /// the primary flow. `payment_method_data` optionally carries the full decoded
+    /// payment-method payload for connectors whose decision needs wallet evidence
+    /// (e.g. Datatrans Google Pay DPAN-vs-FPAN routing); callers that only have the
+    /// legacy scalar inputs pass `None` there.
     fn should_do_payment_method_token(
         &self,
         _payment_method: PaymentMethod,
         _payment_method_type: Option<PaymentMethodType>,
         _is_wallet_decrypted_network_token: bool,
+        _payment_method_data: Option<
+            &PaymentMethodData<domain_types::payment_method_data::DefaultPCIHolder>,
+        >,
     ) -> bool {
         false
-    }
-
-    /// Pre-flight check run by the server before a PSync is dispatched to the connector.
-    ///
-    /// Mirrors hyperswitch's direct-integration path, which skips the connector call when
-    /// this fails instead of sending a request the connector cannot serve. The default
-    /// requires a connector transaction id; connectors that sync on other data (for example
-    /// Adyen, which needs `encoded_data`) override it. Takes the full `PaymentFlowData`
-    /// (rather than picking fields out at the call site) so a connector can read whatever
-    /// it needs — `auth_type`, `status`, or anything added later — without another
-    /// signature change.
-    fn validate_psync_reference_id(
-        &self,
-        data: &PaymentsSyncData,
-        _payment_flow_data: &PaymentFlowData,
-    ) -> CustomResult<(), domain_types::errors::IntegrationError> {
-        data.connector_transaction_id
-            .get_connector_transaction_id()
-            .change_context(
-                domain_types::errors::IntegrationError::MissingConnectorTransactionID {
-                    context: Default::default(),
-                },
-            )
-            .map(|_| ())
     }
 
     /// Returns true if this connector is in the config set of connectors that require
@@ -296,6 +313,30 @@ pub trait ValidationTrait: ConnectorCommon {
             .unwrap_or(false)
     }
 
+    /// Per-body refinement of [`Self::requires_external_webhook_verification`].
+    /// Some connectors verify differently depending on the payload: e.g. FIRE
+    /// signs webhooks with RS256 in production (verified by the external JWKS
+    /// flow) but HS256 in preprod (verified in-process against the merchant
+    /// webhook secret). Override to return `false` when this specific webhook
+    /// body should skip the external verification flow and be verified
+    /// in-process instead. Only consulted when the config-set check above
+    /// already returned `true`.
+    fn requires_external_webhook_verification_for_body(&self, _webhook_body: &[u8]) -> bool {
+        true
+    }
+
+    /// Whether authentication routing needs decoded payment-method data.
+    /// The connector selects the categories it needs; PCI-specific request
+    /// conversion remains in the granular service.
+    fn requires_authentication_payment_method_data(&self, _payment_method: PaymentMethod) -> bool {
+        false
+    }
+
+    /// Whether authentication routing needs external authentication data.
+    fn requires_authentication_data(&self) -> bool {
+        false
+    }
+
     /// Returns the next authentication step for composite authorize flow.
     /// The connector examines the current state and returns which step should execute next.
     fn next_authentication_step(
@@ -304,6 +345,10 @@ pub trait ValidationTrait: ConnectorCommon {
         _payment_method: PaymentMethod,
         _redirect_state: RedirectState,
         _completed_step: Option<AuthenticationStep>,
+        _payment_method_data: Option<
+            &PaymentMethodData<domain_types::payment_method_data::DefaultPCIHolder>,
+        >,
+        _authentication_data: Option<&domain_types::router_request_types::AuthenticationData>,
     ) -> AuthenticationStep {
         AuthenticationStep::Authorize
     }
@@ -422,6 +467,16 @@ pub trait GetPaymentMethodV2:
 {
 }
 
+pub trait GetPaymentMethodAccountDetailsV2:
+    ConnectorIntegrationV2<
+    connector_flow::GetPaymentMethodAccountDetails,
+    PaymentFlowData,
+    GetPaymentMethodAccountDetailsData,
+    GetPaymentMethodAccountDetailsResponseData,
+>
+{
+}
+
 pub trait RefreshPaymentMethodV2<T: PaymentMethodDataTypes>:
     ConnectorIntegrationV2<
     connector_flow::RefreshPaymentMethod,
@@ -450,6 +505,16 @@ pub trait PaymentSyncV2:
     PaymentsResponseData,
 >
 {
+    /// Pre-flight check run before dispatching a payment sync.
+    ///
+    /// Each payment-sync implementation must explicitly choose its lookup contract:
+    /// connector transaction ID, merchant reference, encoded data, or another key.
+    /// There is no default so new implementations cannot silently inherit a policy.
+    fn validate_psync_reference_id(
+        &self,
+        data: &PaymentsSyncData,
+        payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), domain_types::errors::IntegrationError>;
 }
 
 pub trait RefundV2:
@@ -592,153 +657,16 @@ pub trait VerifyWebhookSourceV2:
 {
 }
 
-pub trait PayoutCreateV2:
+pub trait PayoutCreateV2<
+    T: PaymentMethodDataTypes = domain_types::payment_method_data::DefaultPCIHolder,
+>:
     ConnectorIntegrationV2<
     connector_flow::PayoutCreate,
     PayoutFlowData,
-    PayoutCreateRequest,
+    PayoutCreateRequest<T>,
     PayoutCreateResponse,
 >
 {
-}
-
-pub trait IncomingWebhook {
-    fn verify_webhook_source(
-        &self,
-        _request: RequestDetails,
-        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
-        _connector_account_details: Option<ConnectorSpecificConfig>,
-    ) -> Result<bool, error_stack::Report<WebhookError>> {
-        Ok(false)
-    }
-
-    fn get_webhook_integrity_checks(&self) -> Vec<WebhookIntegrityCheck> {
-        vec![]
-    }
-
-    /// fn get_webhook_source_verification_signature
-    fn get_webhook_source_verification_signature(
-        &self,
-        _request: &RequestDetails,
-        _connector_webhook_secret: &ConnectorWebhookSecrets,
-    ) -> Result<Vec<u8>, error_stack::Report<WebhookError>> {
-        Ok(Vec::new())
-    }
-
-    /// fn get_webhook_source_verification_message
-    fn get_webhook_source_verification_message(
-        &self,
-        _request: &RequestDetails,
-        _connector_webhook_secret: &ConnectorWebhookSecrets,
-    ) -> Result<Vec<u8>, error_stack::Report<WebhookError>> {
-        Ok(Vec::new())
-    }
-
-    fn get_event_type(
-        &self,
-        _request: RequestDetails,
-    ) -> Result<EventType, error_stack::Report<WebhookError>> {
-        Err(WebhookError::WebhooksNotImplemented {
-            operation: "get_event_type",
-        }
-        .into())
-    }
-
-    fn get_webhook_event_reference(
-        &self,
-        _request: RequestDetails,
-    ) -> Result<Option<WebhookResourceReference>, error_stack::Report<WebhookError>> {
-        Ok(None)
-    }
-
-    fn process_payment_webhook(
-        &self,
-        _request: RequestDetails,
-        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
-        _connector_account_details: Option<ConnectorSpecificConfig>,
-        _event_context: Option<domain_types::connector_types::EventContext>,
-    ) -> Result<WebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        Err(WebhookError::WebhooksNotImplemented {
-            operation: "process_payment_webhook",
-        }
-        .into())
-    }
-
-    fn process_refund_webhook(
-        &self,
-        _request: RequestDetails,
-        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
-        _connector_account_details: Option<ConnectorSpecificConfig>,
-    ) -> Result<RefundWebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        Err(WebhookError::WebhooksNotImplemented {
-            operation: "process_refund_webhook",
-        }
-        .into())
-    }
-    fn process_dispute_webhook(
-        &self,
-        _request: RequestDetails,
-        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
-        _connector_account_details: Option<ConnectorSpecificConfig>,
-    ) -> Result<DisputeWebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        Err(WebhookError::WebhooksNotImplemented {
-            operation: "process_dispute_webhook",
-        }
-        .into())
-    }
-
-    /// fn process_payout_webhook
-    ///
-    /// Maps a payout webhook to the same shape a `PayoutService.Get` would
-    /// return: the terminal status derived from the event type, the payout
-    /// identifiers, and the failure details when the payout failed.
-    fn process_payout_webhook(
-        &self,
-        _request: RequestDetails,
-        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
-        _connector_account_details: Option<ConnectorSpecificConfig>,
-    ) -> Result<PayoutWebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        Err(WebhookError::WebhooksNotImplemented {
-            operation: "process_payout_webhook",
-        }
-        .into())
-    }
-
-    /// fn get_webhook_resource_object
-    fn get_webhook_resource_object(
-        &self,
-        _request: RequestDetails,
-    ) -> Result<Box<dyn hyperswitch_masking::ErasedMaskSerialize>, error_stack::Report<WebhookError>>
-    {
-        Err(WebhookError::WebhooksNotImplemented {
-            operation: "get_webhook_resource_object",
-        }
-        .into())
-    }
-
-    /// A minimal, structurally valid webhook body for this connector.
-    ///
-    /// Used by the field-probe to verify that webhook handling is implemented
-    fn sample_webhook_body(&self) -> &'static [u8] {
-        b"{}"
-    }
-
-    /// fn get_webhook_api_response
-    ///
-    /// This is used by callers to decide what HTTP response
-    /// should be sent back to the connector for webhook acknowledgement.
-    fn get_webhook_api_response(
-        &self,
-        _request: RequestDetails,
-        _error_kind: Option<IncomingWebhookFlowError>,
-        _connector_account_details: Option<ConnectorSpecificConfig>,
-    ) -> Result<crate::api::EventAckResponse, error_stack::Report<WebhookError>> {
-        Ok(crate::api::EventAckResponse {
-            status_code: 200,
-            headers: vec![],
-            body: None,
-        })
-    }
 }
 
 pub trait VerifyRedirectResponse: SourceVerification + BodyDecoding {
@@ -908,11 +836,13 @@ pub fn is_mandate_supported<T: PaymentMethodDataTypes>(
 
 // --- GENERATED PAYOUT TRAITS ---
 
-pub trait PayoutTransferV2:
+pub trait PayoutTransferV2<
+    T: PaymentMethodDataTypes = domain_types::payment_method_data::DefaultPCIHolder,
+>:
     ConnectorIntegrationV2<
     connector_flow::PayoutTransfer,
     PayoutFlowData,
-    PayoutTransferRequest,
+    PayoutTransferRequest<T>,
     PayoutTransferResponse,
 >
 {
@@ -938,51 +868,61 @@ pub trait PayoutVoidV2:
 {
 }
 
-pub trait PayoutStageV2:
+pub trait PayoutStageV2<
+    T: PaymentMethodDataTypes = domain_types::payment_method_data::DefaultPCIHolder,
+>:
     ConnectorIntegrationV2<
     connector_flow::PayoutStage,
     PayoutFlowData,
-    PayoutStageRequest,
+    PayoutStageRequest<T>,
     PayoutStageResponse,
 >
 {
 }
 
-pub trait PayoutCreateLinkV2:
+pub trait PayoutCreateLinkV2<
+    T: PaymentMethodDataTypes = domain_types::payment_method_data::DefaultPCIHolder,
+>:
     ConnectorIntegrationV2<
     connector_flow::PayoutCreateLink,
     PayoutFlowData,
-    PayoutCreateLinkRequest,
+    PayoutCreateLinkRequest<T>,
     PayoutCreateLinkResponse,
 >
 {
 }
 
-pub trait PayoutCreateRecipientV2:
+pub trait PayoutCreateRecipientV2<
+    T: PaymentMethodDataTypes = domain_types::payment_method_data::DefaultPCIHolder,
+>:
     ConnectorIntegrationV2<
     connector_flow::PayoutCreateRecipient,
     PayoutFlowData,
-    PayoutCreateRecipientRequest,
+    PayoutCreateRecipientRequest<T>,
     PayoutCreateRecipientResponse,
 >
 {
 }
 
-pub trait PayoutEnrollDisburseAccountV2:
+pub trait PayoutEnrollDisburseAccountV2<
+    T: PaymentMethodDataTypes = domain_types::payment_method_data::DefaultPCIHolder,
+>:
     ConnectorIntegrationV2<
     connector_flow::PayoutEnrollDisburseAccount,
     PayoutFlowData,
-    PayoutEnrollDisburseAccountRequest,
+    PayoutEnrollDisburseAccountRequest<T>,
     PayoutEnrollDisburseAccountResponse,
 >
 {
 }
 
-pub trait PayoutEligibilityV2:
+pub trait PayoutEligibilityV2<
+    T: PaymentMethodDataTypes = domain_types::payment_method_data::DefaultPCIHolder,
+>:
     ConnectorIntegrationV2<
     connector_flow::PayoutEligibility,
     PayoutFlowData,
-    PayoutEligibilityRequest,
+    PayoutEligibilityRequest<T>,
     PayoutEligibilityResponse,
 >
 {
@@ -994,6 +934,26 @@ pub trait SurchargeCalculateV2:
     SurchargeFlowData,
     SurchargeCalculateRequest,
     SurchargeCalculateResponse,
+>
+{
+}
+
+pub trait SurchargeRefundInitV2:
+    ConnectorIntegrationV2<
+    connector_flow::SurchargeRefundInit,
+    SurchargeFlowData,
+    SurchargeRefundInitRequest,
+    SurchargeRefundInitResponse,
+>
+{
+}
+
+pub trait SurchargeRefundCompleteV2:
+    ConnectorIntegrationV2<
+    connector_flow::SurchargeRefundComplete,
+    SurchargeFlowData,
+    SurchargeRefundCompleteRequest,
+    SurchargeRefundCompleteResponse,
 >
 {
 }

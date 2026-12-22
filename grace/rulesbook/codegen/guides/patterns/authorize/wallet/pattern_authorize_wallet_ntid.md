@@ -426,7 +426,7 @@ Either hardcode a "merchant-initiated" flag to `true` (Checkout: `merchant_initi
 
 ### Example 1: Full NTID-wallet transformer (Checkout pattern)
 
-Excerpted verbatim from `checkout/transformers.rs:936-985`:
+Adapted from the `DecryptedWalletTokenDetailsForNetworkTransactionId` arm of `checkout/transformers.rs` (line numbers drift; grep `mit_category`):
 
 ```rust
 // From crates/integrations/connector-integration/src/connectors/checkout/transformers.rs:936-985
@@ -437,13 +437,15 @@ PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
         Some(common_enums::MitCategory::Installment) => {
             CheckoutPaymentType::Installment
         }
-        Some(common_enums::MitCategory::Recurring) => {
-            CheckoutPaymentType::Recurring
-        }
-        Some(common_enums::MitCategory::Unscheduled) | None => {
-            CheckoutPaymentType::Unscheduled
-        }
-        _ => CheckoutPaymentType::Unscheduled,
+        // Exhaustive, no `_ =>`: a new MitCategory variant (e.g. Subscription)
+        // must fail to compile here instead of silently becoming Unscheduled.
+        Some(
+            common_enums::MitCategory::Recurring | common_enums::MitCategory::Subscription,
+        ) => CheckoutPaymentType::Recurring,
+        Some(
+            common_enums::MitCategory::Unscheduled | common_enums::MitCategory::Resubmission,
+        )
+        | None => CheckoutPaymentType::Unscheduled,
     };
 
     let token_type = match network_token_data.token_source {
@@ -537,7 +539,11 @@ where
 
         Ok(Self {
             source,
-            amount: item.amount,
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&item.router_data.request.money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: item.router_data.request.currency,
             previous_payment_id: previous_id,
             merchant_initiated: Some(merchant_initiated),

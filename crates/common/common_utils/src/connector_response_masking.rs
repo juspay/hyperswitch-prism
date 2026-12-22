@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 #[cfg(feature = "log-transformations")]
 use quick_xml::events::{BytesStart, BytesText, Event};
 #[cfg(feature = "log-transformations")]
-use quick_xml::{Reader, Writer};
+use quick_xml::{Reader, Writer, XmlVersion};
 #[cfg(feature = "log-transformations")]
 use serde::ser::{SerializeMap, SerializeSeq};
 #[cfg(feature = "log-transformations")]
@@ -356,7 +356,9 @@ fn mask_attributes(tag: &BytesStart<'_>, keys: &MaskKeys) -> BytesStart<'static>
     for attribute in attributes.flatten() {
         let key = String::from_utf8_lossy(attribute.key.as_ref()).into_owned();
         if allowed(keys, &key, false) {
-            let value = attribute.unescape_value().unwrap_or_default();
+            let value = attribute
+                .normalized_value(XmlVersion::Implicit1_0)
+                .unwrap_or_default();
             rebuilt.push_attribute((key.as_str(), value.as_ref()));
         } else {
             rebuilt.push_attribute((key.as_str(), MASKED));
@@ -369,7 +371,7 @@ fn mask_attributes(tag: &BytesStart<'_>, keys: &MaskKeys) -> BytesStart<'static>
 fn mask_xml(body: &[u8], keys: &MaskKeys) -> Option<String> {
     let text = std::str::from_utf8(body).ok()?;
     let mut reader = Reader::from_str(text);
-    reader.check_end_names(false);
+    reader.config_mut().check_end_names = false;
 
     let mut writer = Writer::new(Vec::new());
     let mut current: Option<String> = None;
@@ -409,6 +411,18 @@ fn mask_xml(body: &[u8], keys: &MaskKeys) -> Option<String> {
                         .is_some_and(|name| allowed(keys, name, pinned(keys, &open)));
                 if keep {
                     writer.write_event(Event::Text(text)).ok()?;
+                } else {
+                    writer
+                        .write_event(Event::Text(BytesText::new(MASKED)))
+                        .ok()?;
+                }
+            }
+            Event::GeneralRef(reference) => {
+                if current
+                    .as_deref()
+                    .is_some_and(|name| allowed(keys, name, pinned(keys, &open)))
+                {
+                    writer.write_event(Event::GeneralRef(reference)).ok()?;
                 } else {
                     writer
                         .write_event(Event::Text(BytesText::new(MASKED)))

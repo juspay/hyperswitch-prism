@@ -44,9 +44,6 @@ pub use self::cashtocode::Cashtocode;
 pub mod novalnet;
 pub use self::novalnet::Novalnet;
 
-pub mod netcetera;
-pub use self::netcetera::Netcetera;
-
 pub mod nexinets;
 pub use self::nexinets::Nexinets;
 
@@ -325,8 +322,8 @@ pub use self::travelhub::Travelhub;
 pub mod paynearme;
 pub use self::paynearme::Paynearme;
 
-pub mod d24;
-pub use self::d24::D24;
+pub mod eron;
+pub use self::eron::Eron;
 pub mod paydotcom;
 pub use self::paydotcom::Paydotcom;
 pub mod elavon_pg;
@@ -340,3 +337,32 @@ pub use self::globalpayments_heartland::GlobalpaymentsHeartland;
 
 pub mod merchante;
 pub use self::merchante::Merchante;
+
+pub mod revpay;
+pub use self::revpay::Revpay;
+
+pub mod betterpayment;
+pub use self::betterpayment::Betterpayment;
+
+pub mod reddot;
+pub use self::reddot::Reddot;
+
+pub mod ecommpay;
+pub use self::ecommpay::Ecommpay;
+
+pub mod asiapay;
+pub use self::asiapay::Asiapay;
+
+pub mod payhound;
+pub use self::payhound::Payhound;
+
+pub mod fire;
+pub use self::fire::Fire;
+pub mod kgp;
+pub use self::kgp::Kgp;
+
+pub mod ipay;
+pub use self::ipay::Ipay;
+
+pub mod pingpong;
+pub use self::pingpong::Pingpong;
