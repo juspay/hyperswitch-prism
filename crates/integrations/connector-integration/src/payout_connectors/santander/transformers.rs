@@ -679,8 +679,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
 
 #[derive(Debug, Serialize)]
 pub enum SantanderTedPurpose {
-    #[serde(rename = "OTHERS-99999")]
-    Others,
+    #[serde(rename = "PAGAMENTO_DE_FORNECEDORES")]
+    SupplierPayment,
 }
 
 #[derive(Debug, Serialize)]
@@ -703,6 +703,7 @@ pub struct SantanderTedPayoutDestinationAccount {
     pub legal_entity_identifier: SantanderDocumentType,
     pub document_identifier_number: Secret<String>,
     pub name: Secret<String>,
+    pub purpose: SantanderTedPurpose,
 }
 
 #[derive(Debug, Serialize)]
@@ -715,12 +716,10 @@ pub struct SantanderTedSourceAccount {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SantanderTedPayoutCreateRequest {
-    pub payment_value: StringMajorUnit,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_account: Option<SantanderTedSourceAccount>,
+    pub transfer_value: StringMajorUnit,
+    pub source_account: SantanderTedSourceAccount,
     pub destination_type: SantanderTedDestinationType,
     pub destination_account: SantanderTedPayoutDestinationAccount,
-    pub purpose: SantanderTedPurpose,
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Serialize>
@@ -739,7 +738,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let converter = StringMajorUnitForConnector;
-        let payment_value = converter.convert(&req.request.money).change_context(
+        let transfer_value = converter.convert(&req.request.money).change_context(
             IntegrationError::RequestEncodingFailed {
                 context: IntegrationErrorContext {
                     additional_context: Some(
@@ -783,7 +782,20 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                 account_number: bank_account_number.expose(),
             }),
             _ => None,
-        };
+        }
+        .ok_or(IntegrationError::MissingRequiredField {
+            field_name: "source_bank_data",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "TED requires a source account with a branch and account number".to_string(),
+                ),
+                suggested_action: Some(
+                    "Provide TED or Pix source_bank_data with bank_branch and bank_account_number"
+                        .to_string(),
+                ),
+                doc_url: Some(SANTANDER_TED_DOCS_URL.to_string()),
+            },
+        })?;
 
         let ted = match &req.request.payout_method_data {
             Some(PayoutMethodData::Bank(Bank::Ted(ted))) => ted,
@@ -920,7 +932,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
             }))
         } else {
             Ok(Self {
-                payment_value,
+                transfer_value,
                 source_account,
                 destination_type: SantanderTedDestinationType::Str0008,
                 destination_account: SantanderTedPayoutDestinationAccount {
@@ -932,10 +944,61 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                     legal_entity_identifier,
                     document_identifier_number,
                     name,
+                    purpose: SantanderTedPurpose::SupplierPayment,
                 },
-                purpose: SantanderTedPurpose::Others,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod ted_request_tests {
+    use super::*;
+
+    #[test]
+    fn serializes_documented_ted_request() -> Result<(), Box<dyn std::error::Error>> {
+        let request = SantanderTedPayoutCreateRequest {
+            transfer_value: serde_json::from_value(serde_json::json!("10.61"))?,
+            source_account: SantanderTedSourceAccount {
+                branch_code: "0001".to_string(),
+                account_number: "130457762".to_string(),
+            },
+            destination_type: SantanderTedDestinationType::Str0008,
+            destination_account: SantanderTedPayoutDestinationAccount {
+                bank_code: "341".to_string(),
+                ispb_code: None,
+                branch_code: Some("0001".to_string()),
+                account_number: Secret::new("000130455777".to_string()),
+                account_type: SantanderTedAccountType::Checking,
+                legal_entity_identifier: SantanderDocumentType::CNPJ,
+                document_identifier_number: Secret::new("13166087000113".to_string()),
+                name: Secret::new("Test Beneficiary".to_string()),
+                purpose: SantanderTedPurpose::SupplierPayment,
+            },
+        };
+
+        assert_eq!(
+            serde_json::to_value(request)?,
+            serde_json::json!({
+                "sourceAccount": {
+                    "branchCode": "0001",
+                    "accountNumber": "130457762"
+                },
+                "destinationAccount": {
+                    "bankCode": "341",
+                    "branchCode": "0001",
+                    "accountNumber": "000130455777",
+                    "typeAccount": "CC",
+                    "legalEntityIdentifier": "CNPJ",
+                    "documentIdentifierNumber": "13166087000113",
+                    "name": "Test Beneficiary",
+                    "purpose": "PAGAMENTO_DE_FORNECEDORES"
+                },
+                "destinationType": "STR0008",
+                "transferValue": "10.61"
+            })
+        );
+        Ok(())
     }
 }
 
