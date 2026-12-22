@@ -8,5 +8,105 @@
     "PaymentService/Refund",
     "PaymentService/SetupRecurring",
     "RecurringPaymentService/Charge"
-  ]
+  ],
+  "supported_payment_methods": [
+    "card",
+    "apple_pay_sdk",
+    "google_pay_sdk"
+  ],
+  "unsupported_scenarios": {
+    "PaymentService/Authorize": {
+      "threeds_manual_capture_credit_card": "Rapid Connect runs no 3DS of its own; card 3DS is rejected",
+      "no3ds_manual_capture_incremental_auth": "IncrementalAuthorization is not implemented for Rapid Connect",
+      "no3ds_auto_capture_google_pay_encrypted": "Rapid Connect takes pre-decrypted Google Pay data only",
+      "no3ds_fail_payment": "Rapid Connect staging approves the shared decline card, expired cards and edge amounts; no decline trigger available"
+    },
+    "PaymentService/Reverse": {
+      "reverse_fail_invalid_transaction_id": "Rapid Connect matches a reversal by the original STAN, time and approval code in connector_feature_data, not by connector_transaction_id; a non-numeric id is rejected before the connector"
+    }
+  },
+  "suite_dependencies": {
+    "PaymentService/Capture": {
+      "replace": [
+        "MerchantAuthenticationService/CreateServerAuthenticationToken",
+        "MerchantAuthenticationService/CreateServerSessionAuthenticationToken",
+        "CustomerService/Create",
+        "PaymentMethodService/Tokenize",
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_manual_capture_credit_card",
+          "context_map": {
+            "amount_to_capture.minor_amount": "req.amount.minor_amount",
+            "amount_to_capture.currency": "req.amount.currency",
+            "payment_amount": "req.amount",
+            "payment_method": "req.payment_method",
+            "original_payment_additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
+          }
+        }
+      ]
+    },
+    "PaymentService/Void": {
+      "replace": [
+        "MerchantAuthenticationService/CreateServerAuthenticationToken",
+        "MerchantAuthenticationService/CreateServerSessionAuthenticationToken",
+        "CustomerService/Create",
+        "PaymentMethodService/Tokenize",
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_manual_capture_credit_card",
+          "context_map": {
+            "amount": "req.amount",
+            "payment_method": "req.payment_method",
+            "original_payment_additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
+          }
+        }
+      ]
+    },
+    "PaymentService/Refund": {
+      "replace": [
+        "MerchantAuthenticationService/CreateServerAuthenticationToken",
+        "MerchantAuthenticationService/CreateServerSessionAuthenticationToken",
+        "CustomerService/Create",
+        "PaymentMethodService/Tokenize",
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_credit_card",
+          "context_map": {
+            "payment_method": "req.payment_method",
+            "original_payment_additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
+          }
+        }
+      ]
+    },
+    "PaymentService/Reverse": {
+      "replace": [
+        "MerchantAuthenticationService/CreateServerSessionAuthenticationToken",
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_auto_capture_credit_card",
+          "context_map": {
+            "amount": "req.amount",
+            "payment_method": "req.payment_method",
+            "original_payment_additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
+          }
+        }
+      ]
+    },
+    "RecurringPaymentService/Charge": {
+      "replace": [
+        "MerchantAuthenticationService/CreateServerAuthenticationToken",
+        "CustomerService/Create",
+        {
+          "suite": "PaymentService/SetupRecurring",
+          "context_map": {
+            "customer.id": "req.customer.id",
+            "connector_recurring_payment_id.network_mandate_id.network_transaction_id": "res.network_transaction_id",
+            "payment_method.card_details_for_network_transaction_id.card_number": "req.payment_method.card.card_number",
+            "payment_method.card_details_for_network_transaction_id.card_exp_month": "req.payment_method.card.card_exp_month",
+            "payment_method.card_details_for_network_transaction_id.card_exp_year": "req.payment_method.card.card_exp_year"
+          }
+        }
+      ]
+    }
+  }
 }
