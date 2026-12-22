@@ -968,11 +968,25 @@ pub enum SantanderTransferStatus {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SantanderTransferRequest {
+pub struct SantanderPixTransferRequest {
     pub payment_value: StringMajorUnit,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub debit_account: Option<SantanderDebitAccount>,
     pub status: SantanderTransferStatus,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SantanderTedTransferRequest {
+    pub source_account: SantanderTedSourceAccount,
+    pub status: SantanderTransferStatus,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum SantanderTransferRequest {
+    Pix(SantanderPixTransferRequest),
+    Ted(SantanderTedTransferRequest),
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Serialize>
@@ -996,6 +1010,59 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let doc_url = santander_doc_url(&req.request.payout_method_data)?;
+        if matches!(
+            &req.request.payout_method_data,
+            Some(PayoutMethodData::Bank(Bank::Ted(_)))
+        ) {
+            let source_account = match req.request.source_bank_data.clone() {
+                Some(Bank::Ted(TedBankTransfer {
+                    bank_branch,
+                    bank_account_number,
+                    ..
+                }))
+                | Some(Bank::Pix(PixBankTransfer {
+                    bank_branch,
+                    bank_account_number,
+                    ..
+                })) => {
+                    let branch_code =
+                        bank_branch.ok_or(IntegrationError::MissingRequiredField {
+                            field_name: "source_bank_data.bank_branch",
+                            context: IntegrationErrorContext {
+                                additional_context: Some(
+                                    "TED authorization requires a source branch".to_string(),
+                                ),
+                                suggested_action: Some(
+                                    "Provide source_bank_data.bank_branch".to_string(),
+                                ),
+                                doc_url: Some(doc_url.to_string()),
+                            },
+                        })?;
+                    SantanderTedSourceAccount {
+                        branch_code,
+                        account_number: bank_account_number,
+                    }
+                }
+                _ => return Err(IntegrationError::MissingRequiredField {
+                    field_name: "source_bank_data",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "TED authorization requires a source account".to_string(),
+                        ),
+                        suggested_action: Some(
+                            "Provide TED or Pix source_bank_data with a branch and account number"
+                                .to_string(),
+                        ),
+                        doc_url: Some(doc_url.to_string()),
+                    },
+                }
+                .into()),
+            };
+            return Ok(Self::Ted(SantanderTedTransferRequest {
+                source_account,
+                status: SantanderTransferStatus::Authorized,
+            }));
+        }
         let converter = StringMajorUnitForConnector;
         let payment_value = converter.convert(&req.request.money).change_context(
             IntegrationError::RequestEncodingFailed {
@@ -1079,11 +1146,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
             None => None,
         };
 
-        Ok(Self {
+        Ok(Self::Pix(SantanderPixTransferRequest {
             payment_value,
             debit_account,
             status: SantanderTransferStatus::Authorized,
-        })
+        }))
     }
 }
 
@@ -1102,10 +1169,10 @@ pub struct SantanderPayoutResponse {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SantanderPayoutStatus {
     ReadyToPay,
-    Authorized,
     PendingConfirmation,
     Payed,
     Rejected,
+    Refunded,
     #[serde(other)]
     Unknown,
 }
@@ -1113,12 +1180,11 @@ pub enum SantanderPayoutStatus {
 impl SantanderPayoutStatus {
     pub fn get_payout_status(&self) -> common_enums::PayoutStatus {
         match self {
-            Self::Authorized | Self::PendingConfirmation | Self::Unknown => {
-                common_enums::PayoutStatus::Pending
-            }
+            Self::PendingConfirmation | Self::Unknown => common_enums::PayoutStatus::Pending,
             Self::ReadyToPay => common_enums::PayoutStatus::RequiresFulfillment,
             Self::Payed => common_enums::PayoutStatus::Success,
             Self::Rejected => common_enums::PayoutStatus::Failure,
+            Self::Refunded => common_enums::PayoutStatus::Reversed,
         }
     }
 }
