@@ -1,0 +1,752 @@
+{
+  "connector": "dodopayments",
+  "flows": {
+    "authenticate": {
+      "default": {
+        "status": "not_supported",
+        "error": "authenticate flow not supported by dodopayments connector"
+      }
+    },
+    "authorize": {
+      "Ach": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "AchBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Affirm": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Afterpay": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Alfamart": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "AliPayRedirect": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "AmazonPayRedirect": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "ApplePay": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "ApplePayDecrypted": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Bacs": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "BacsBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "BancontactCard": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "BcaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Becs": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "BillDeskRedirect": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Bizum": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Blik": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Bluecode": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "BniVaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Boleto": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "BriVaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Card": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "CashappQr": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "CashfreeRedirect": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "CimbVaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "ClassicReward": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Crypto": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Dana": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "DanamonVaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "DuitNow": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "EVoucher": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "EaseBuzzRedirect": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Efecty": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Eft": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Eps": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "FamilyMart": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "GCash": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Giropay": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Givex": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "GoPay": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "GooglePay": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "GooglePayDecrypted": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "GooglePayThirdPartySdk": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Ideal": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Indomaret": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "IndonesianBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "InstantBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "InstantBankTransferFinland": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "InstantBankTransferPoland": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Interac": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "KakaoPay": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Klarna": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Lawson": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "LazyPayRedirect": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "LocalBankRedirect": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "LocalBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "MandiriVaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "MbWay": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Mifinity": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "MiniStop": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "MobilePayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Momo": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "MultibancoBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Netbanking": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "OnlineBankingCzechRepublic": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "OnlineBankingFinland": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "OnlineBankingFpx": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "OnlineBankingPoland": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "OnlineBankingSlovakia": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "OnlineBankingThailand": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "OpenBanking": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "OpenBankingPis": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "OpenBankingUk": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Oxxo": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "PagoEfectivo": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "PayEasy": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "PaySafeCard": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "PayURedirect": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "PaypalRedirect": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "PaypalSdk": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Paysera": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Paze": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "PermataBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "PhonePeRedirect": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Pix": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Przelewy24": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Pse": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "RedCompra": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "RedPagos": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "RevolutPay": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "SamsungPay": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Satispay": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Seicomart": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Sepa": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "SepaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "SepaGuaranteedDebit": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "SevenEleven": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Skrill": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Sofort": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Swish": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "TouchNGo": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Trustly": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Twint": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "UpiCollect": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "UpiIntent": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "UpiQr": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Vipps": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "WeChatPayQr": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Webpay": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      },
+      "Wero": {
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+      }
+    },
+    "capture": {
+      "default": {
+        "status": "not_supported",
+        "error": "capture flow not supported by dodopayments connector"
+      }
+    },
+    "create_client_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: client_authentication_token flow for dodopayments"
+      }
+    },
+    "create_order": {
+      "default": {
+        "status": "not_supported",
+        "error": "create_order flow not supported by dodopayments connector"
+      }
+    },
+    "create_server_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_authentication_token flow for dodopayments"
+      }
+    },
+    "create_server_session_authentication_token": {
+      "default": {
+        "status": "error",
+        "error": "Stuck on field: billing — Missing required field: billing"
+      }
+    },
+    "customer_create": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_connector_customer flow for dodopayments"
+      }
+    },
+    "customer_get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: get_connector_customer flow for dodopayments"
+      }
+    },
+    "dispute_accept": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: accept_dispute flow for dodopayments"
+      }
+    },
+    "dispute_defend": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: defend_dispute flow for dodopayments"
+      }
+    },
+    "dispute_get": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "dispute_submit_evidence": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: submit_evidence flow for dodopayments"
+      }
+    },
+    "eligibility": {
+      "default": {
+        "status": "not_supported",
+        "error": "eligibility flow not supported by dodopayments connector"
+      }
+    },
+    "get": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_merchant_txn_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          }
+        },
+        "sample": {
+          "url": "https://test.dodopayments.com/payments/probe_connector_txn_001",
+          "method": "Get",
+          "headers": {
+            "authorization": "Bearer probe_key",
+            "content-type": "application/json",
+            "user-agent": "hyperswitch-prism",
+            "via": "HyperSwitch"
+          },
+          "body": null
+        }
+      }
+    },
+    "handle_event": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_event_id": "probe_event_001",
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{\"business_id\":\"bus_H4ekzPSlcg\",\"type\":\"payment.succeeded\",\"timestamp\":\"2024-01-15T10:30:00Z\",\"data\":{\"payload_type\":\"Payment\",\"payment_id\":\"pay_test456\",\"status\":\"succeeded\",\"total_amount\":2999,\"currency\":\"USD\",\"error_code\":null,\"error_message\":null,\"metadata\":{\"merchant_transaction_id\":\"probe_txn_001\"}}}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{\"business_id\":\"bus_H4ekzPSlcg\",\"type\":\"payment.succeeded\",\"timestamp\":\"2024-01-15T10:30:00Z\",\"data\":{\"payload_type\":\"Payment\",\"payment_id\":\"pay_test456\",\"status\":\"succeeded\",\"total_amount\":2999,\"currency\":\"USD\",\"error_code\":null,\"error_message\":null,\"metadata\":{\"merchant_transaction_id\":\"probe_txn_001\"}}}"
+        }
+      }
+    },
+    "incremental_authorization": {
+      "default": {
+        "status": "not_supported",
+        "error": "incremental_authorization flow not supported by dodopayments connector"
+      }
+    },
+    "parse_event": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{\"business_id\":\"bus_H4ekzPSlcg\",\"type\":\"payment.succeeded\",\"timestamp\":\"2024-01-15T10:30:00Z\",\"data\":{\"payload_type\":\"Payment\",\"payment_id\":\"pay_test456\",\"status\":\"succeeded\",\"total_amount\":2999,\"currency\":\"USD\",\"error_code\":null,\"error_message\":null,\"metadata\":{\"merchant_transaction_id\":\"probe_txn_001\"}}}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{\"business_id\":\"bus_H4ekzPSlcg\",\"type\":\"payment.succeeded\",\"timestamp\":\"2024-01-15T10:30:00Z\",\"data\":{\"payload_type\":\"Payment\",\"payment_id\":\"pay_test456\",\"status\":\"succeeded\",\"total_amount\":2999,\"currency\":\"USD\",\"error_code\":null,\"error_message\":null,\"metadata\":{\"merchant_transaction_id\":\"probe_txn_001\"}}}"
+        }
+      }
+    },
+    "payment_method_eligibility": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "post_authenticate": {
+      "default": {
+        "status": "not_supported",
+        "error": "post_authenticate flow not supported by dodopayments connector"
+      }
+    },
+    "pre_authenticate": {
+      "default": {
+        "status": "not_supported",
+        "error": "pre_authenticate flow not supported by dodopayments connector"
+      }
+    },
+    "proxy_authorize": {
+      "default": {
+        "status": "error",
+        "error": "Stuck on field: session_token — Missing required field: session_token"
+      }
+    },
+    "proxy_setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for dodopayments"
+      }
+    },
+    "recurring_charge": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: repeat_payment flow for dodopayments"
+      }
+    },
+    "recurring_revoke": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: mandate_revoke flow for dodopayments"
+      }
+    },
+    "refresh": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "refund": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_refund_id": "probe_refund_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "payment_amount": 1000,
+          "refund_amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "reason": "customer_request"
+        },
+        "sample": {
+          "url": "https://test.dodopayments.com/refunds",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_key",
+            "content-type": "application/json",
+            "idempotency-key": "HS_probe00000000000000000",
+            "user-agent": "hyperswitch-prism",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"payment_id\":\"probe_connector_txn_001\",\"currency\":\"USD\",\"reason\":\"customer_request\",\"metadata\":{\"merchant_refund_id\":\"probe_refund_001\"}}"
+        }
+      }
+    },
+    "refund_get": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_refund_id": "probe_refund_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "refund_id": "probe_refund_id_001"
+        },
+        "sample": {
+          "url": "https://test.dodopayments.com/refunds/probe_refund_id_001",
+          "method": "Get",
+          "headers": {
+            "authorization": "Bearer probe_key",
+            "content-type": "application/json",
+            "user-agent": "hyperswitch-prism",
+            "via": "HyperSwitch"
+          },
+          "body": null
+        }
+      }
+    },
+    "reverse": {
+      "default": {
+        "status": "not_supported",
+        "error": "void_post_capture flow not supported by dodopayments connector"
+      }
+    },
+    "setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for dodopayments"
+      }
+    },
+    "token_authorize": {
+      "default": {
+        "status": "error",
+        "error": "Stuck on field: session_token — Missing required field: session_token"
+      }
+    },
+    "token_setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for dodopayments"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for dodopayments"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for dodopayments"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for dodopayments"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for dodopayments"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for dodopayments"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for dodopayments"
+      }
+    },
+    "verify_redirect": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "void": {
+      "default": {
+        "status": "not_supported",
+        "error": "void flow not supported by dodopayments connector"
+      }
+    }
+  }
+}

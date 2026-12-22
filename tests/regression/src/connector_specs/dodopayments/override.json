@@ -1,0 +1,128 @@
+{
+  "MerchantAuthenticationService/CreateServerSessionAuthenticationToken": {
+    "create_session_basic": {
+      "grpc_req": {
+        "amount": null,
+        "domain_context": {
+          "Payment": {
+            "amount": {
+              "minor_amount": 6000,
+              "currency": "USD"
+            },
+            "address": {
+              "billing_address": {
+                "first_name": {
+                  "value": "Test"
+                },
+                "last_name": {
+                  "value": "Customer"
+                },
+                "zip_code": {
+                  "value": "94105"
+                },
+                "country_alpha2_code": "US",
+                "email": {
+                  "value": "test.customer@example.com"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "create_session_with_metadata": {
+      "grpc_req": {
+        "amount": null,
+        "metadata": null,
+        "domain_context": {
+          "Payment": {
+            "amount": {
+              "minor_amount": 15000,
+              "currency": "USD"
+            },
+            "metadata": {
+              "value": "{\"session_type\":\"checkout\",\"device\":\"mobile\"}"
+            },
+            "address": {
+              "billing_address": {
+                "first_name": {
+                  "value": "Test"
+                },
+                "last_name": {
+                  "value": "Customer"
+                },
+                "zip_code": {
+                  "value": "94105"
+                },
+                "country_alpha2_code": "US",
+                "email": {
+                  "value": "test.customer@example.com"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "EventService/HandleEvent": {
+    "payment_succeeded": {
+      "assert": {
+        "event_status": null,
+        "event_content.payments_response.status": {
+          "equals": "CHARGED"
+        }
+      }
+    },
+    "payment_failed": {
+      "assert": {
+        "event_status": null,
+        "event_content.payments_response.status": {
+          "equals": "FAILURE"
+        }
+      }
+    },
+    "refund_succeeded": {
+      "assert": {
+        "event_status": null,
+        "event_content.refunds_response.status": {
+          "equals": "REFUND_SUCCESS"
+        }
+      }
+    },
+    "invalid_signature": {
+      "assert": {
+        "event_status": null,
+        "event_ack_response.status_code": {
+          "equals": 200
+        }
+      }
+    }
+  },
+  "PaymentService/Authorize": {
+    "threeds_auto_capture_credit_card": {
+      "extends": "no3ds_auto_capture_credit_card",
+      "grpc_req": {
+        "auth_type": "THREE_DS",
+        "enrolled_for_3ds": true,
+        "payment_method": {
+          "card": {
+            "card_number": {
+              "value": "4000002760003184"
+            }
+          }
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "redirection_data": {
+          "must_exist": true
+        }
+      }
+    }
+  }
+}

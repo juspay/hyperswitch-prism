@@ -172,6 +172,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Kgp => Box::new(connectors::Kgp::<T>::new()),
             ConnectorEnum::Ipay => Box::new(connectors::Ipay::<T>::new()),
             ConnectorEnum::Pingpong => Box::new(connectors::Pingpong::<T>::new()),
+            ConnectorEnum::Dodopayments => Box::new(connectors::Dodopayments::<T>::new()),
         }
     }
 }

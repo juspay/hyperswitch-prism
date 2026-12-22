@@ -1306,6 +1306,13 @@ pub enum ConnectorSpecificConfig {
         secret_salt: Secret<String>,
         base_url: Option<String>,
     },
+    Dodopayments {
+        api_key: Secret<String>,
+        product_id: Secret<String>,
+        base_url: Option<String>,
+        secondary_base_url: Option<String>,
+        merchant_config_currency: Option<String>,
+    },
 }
 
 /// Config-patch key for a `ConnectorSpecificConfig` variant.
@@ -1797,6 +1804,10 @@ impl ConnectorSpecificConfig {
                 client_id,
                 secret_salt
             },
+            Dodopayments {
+                api_key,
+                product_id
+            },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
             Paydotcom { api_key },
@@ -1883,6 +1894,9 @@ impl ConnectorSpecificConfig {
                 secondary_base_url, ..
             }
             | Self::Easebuzz {
+                secondary_base_url, ..
+            }
+            | Self::Dodopayments {
                 secondary_base_url, ..
             } => {
                 if let Some(secondary_base_url) = secondary_base_url {
@@ -2386,6 +2400,10 @@ impl ConnectorSpecificConfig {
                     acc_id,
                     client_id,
                     secret_salt
+                },
+                Dodopayments {
+                    api_key,
+                    product_id
                 },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
@@ -3287,6 +3305,13 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 client_id: pingpong.client_id.ok_or_else(err)?,
                 secret_salt: pingpong.secret_salt.ok_or_else(err)?,
                 base_url: pingpong.base_url,
+            }),
+            AuthType::Dodopayments(dodopayments) => Ok(Self::Dodopayments {
+                api_key: dodopayments.api_key.ok_or_else(err)?,
+                product_id: dodopayments.product_id.ok_or_else(err)?,
+                base_url: dodopayments.base_url,
+                secondary_base_url: dodopayments.secondary_base_url,
+                merchant_config_currency: dodopayments.merchant_config_currency,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4849,6 +4874,16 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         public_key: Some(key1.clone()),
                         base_url: None,
                         secondary_base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Dodopayments => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Dodopayments {
+                        api_key: api_key.clone(),
+                        product_id: key1.clone(),
+                        base_url: None,
+                        secondary_base_url: None,
+                        merchant_config_currency: None,
                     }),
                     _ => Err(err().into()),
                 },

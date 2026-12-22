@@ -324,6 +324,7 @@ default_impl_verify_webhook_source_v2!(
         Kgp,
         Ipay,
         Pingpong,
+        Dodopayments,
     ],
 );
 // PayPal has its own implementation in paypal.rs
@@ -405,6 +406,7 @@ default_impl_recharge_v2!(
     Pingpong,
     Fire,
     Ipay,
+    Dodopayments,
     Revpay,
     Betterpayment,
     Ecommpay,
@@ -699,6 +701,7 @@ default_impl_create_payment_method_v2!(
     Pingpong,
     Fire,
     Ipay,
+    Dodopayments,
     Revpay,
     Betterpayment,
     Ecommpay,
@@ -828,6 +831,7 @@ default_impl_get_payment_method_v2!(
     Pingpong,
     Fire,
     Ipay,
+    Dodopayments,
     Revpay,
     Betterpayment,
     Ecommpay,
@@ -955,6 +959,7 @@ default_impl_get_payment_method_account_details_v2!(
     Pingpong,
     Fire,
     Ipay,
+    Dodopayments,
     Qwikcilver,
     Asiapay,
     Maya,
@@ -1207,6 +1212,7 @@ default_impl_payment_method_eligibility_v2!(
         Kgp,
         Ipay,
         Pingpong,
+        Dodopayments,
     ],
 );
 
@@ -1278,6 +1284,7 @@ default_impl_refresh_payment_method_v2!(
     Pingpong,
     Fire,
     Ipay,
+    Dodopayments,
     Betterpayment,
     Ecommpay,
     Revpay,

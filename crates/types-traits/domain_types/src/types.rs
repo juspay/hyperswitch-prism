@@ -490,6 +490,7 @@ pub struct Connectors {
     pub kgp: ConnectorParams,
     pub ipay: ConnectorParams,
     pub pingpong: ConnectorParams,
+    pub dodopayments: ConnectorParams,
 }
 
 #[derive(Clone, Deserialize, Serialize, Debug, Default, PartialEq, config_patch_derive::Patch)]
@@ -908,6 +909,9 @@ impl Connectors {
             }
             ConnectorEnum::Revpay => {
                 patched.revpay.apply(params_patch);
+            }
+            ConnectorEnum::Dodopayments => {
+                patched.dodopayments.apply(params_patch);
             }
             ConnectorEnum::Airwallex => {
                 patched.airwallex.apply(params_patch);

@@ -366,3 +366,6 @@ pub use self::ipay::Ipay;
 
 pub mod pingpong;
 pub use self::pingpong::Pingpong;
+
+pub mod dodopayments;
+pub use self::dodopayments::Dodopayments;

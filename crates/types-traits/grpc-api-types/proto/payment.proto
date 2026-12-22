@@ -893,6 +893,7 @@ enum Connector {
   IPAY = 161;
   ASIAPAY = 162;
   PINGPONG = 163;
+  DODOPAYMENTS = 164;
 }
 
 // Payment method types
@@ -6456,6 +6457,18 @@ message PingpongConfig {
   optional string base_url = 50;
 }
 
+message DodopaymentsConfig {
+  SecretString api_key = 1;
+  SecretString product_id = 2;
+  optional string base_url = 50;
+  optional string secondary_base_url = 51;
+  // ISO-4217 alphabetic code of product_id's price currency (e.g. "USD").
+  // Required for payments: Dodo reads product_cart[].amount in the product's
+  // currency, so a request in another currency would be charged the same
+  // numeric amount in the product's currency.
+  optional string merchant_config_currency = 52;
+}
+
 // ConnectorSpecificConfig message with oneof containing all connector
 // configurations. Comment above each field (e.g. "// PAYPAL = 62") is the
 // Connector enum value from this file;
@@ -6832,6 +6845,8 @@ message ConnectorSpecificConfig {
     AsiapayConfig asiapay = 174;
     // PINGPONG = 163
     PingpongConfig pingpong = 175;
+    // DODOPAYMENTS = 164
+    DodopaymentsConfig dodopayments = 176;
   }
 }
 

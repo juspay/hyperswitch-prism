@@ -1,0 +1,22 @@
+{
+  "connector": "dodopayments",
+  "supported_suites": [
+    "PaymentService/Authorize",
+    "PaymentService/Get",
+    "PaymentService/Refund",
+    "RefundService/Get",
+    "MerchantAuthenticationService/CreateServerSessionAuthenticationToken",
+    "EventService/HandleEvent"
+  ],
+  "supported_payment_methods": [
+    "card"
+  ],
+  "unsupported_scenarios": {
+    "PaymentService/Authorize": {
+      "no3ds_manual_capture_credit_card": "Dodo captures every payment automatically and has no capture API; the connector rejects capture_method MANUAL with CaptureMethodNotSupported.",
+      "no3ds_manual_capture_debit_card": "Dodo captures every payment automatically and has no capture API; the connector rejects capture_method MANUAL with CaptureMethodNotSupported.",
+      "threeds_manual_capture_credit_card": "Dodo captures every payment automatically and has no capture API; the connector rejects capture_method MANUAL with CaptureMethodNotSupported.",
+      "no3ds_manual_capture_incremental_auth": "Dodo captures every payment automatically and has no capture API; the connector rejects capture_method MANUAL with CaptureMethodNotSupported. Dodo has no incremental authorization either."
+    }
+  }
+}
