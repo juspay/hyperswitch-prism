@@ -4137,6 +4137,7 @@ fn repeat_payment_data_to_authorize<T: PaymentMethodDataTypes>(
         // Precedence: the request's own `payment_channel` (now carried on the
         // charge), then the metadata override, then the MOTO/PHONE default
         // (tsys_transit is a MOTO connector; stored cards carry no channel).
+        client_platform: None,
         payment_channel: req
             .payment_channel
             .clone()

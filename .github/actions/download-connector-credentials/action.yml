@@ -31,7 +31,7 @@ runs:
         CONNECTOR_CREDS_S3_BUCKET_URI: ${{ inputs.bucket-uri }}
         CONNECTOR_AUTH_PASSPHRASE: ${{ inputs.passphrase }}
         CREDENTIALS_DESTINATION: ${{ inputs.destination }}
-        S3_SOURCE_FILE_NAME: 55605c10-0f34-45d7-b89e-482c6fc7a64f.json.gpg
+        S3_SOURCE_FILE_NAME: 9b8127a8-610e-4e62-86e1-b2b45ec47fe1.json.gpg
       run: |
         set -euo pipefail
         umask 077

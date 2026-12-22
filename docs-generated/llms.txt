@@ -814,6 +814,14 @@ payment_methods: none
 flows: create_server_authentication_token
 examples_python: none
 
+## Rapidconnect
+connector_id: rapidconnect
+doc: docs/connectors/rapidconnect.md
+scenarios: none
+payment_methods: none
+flows: 
+examples_python: none
+
 ## Rapyd
 connector_id: rapyd
 doc: docs/connectors/rapyd.md

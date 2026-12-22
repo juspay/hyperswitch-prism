@@ -3305,6 +3305,14 @@ impl CanadaStatesAbbreviation {
     }
 }
 
+/// The platform the customer paid on, as the client's X-Client-Platform header says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientPlatform {
+    Web,
+    Ios,
+    Android,
+}
+
 /// Describes the channel through which the payment was initiated.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum PaymentChannel {

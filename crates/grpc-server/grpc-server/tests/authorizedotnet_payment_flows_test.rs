@@ -437,6 +437,15 @@ fn create_payment_capture_request(transaction_id: &str) -> PaymentServiceCapture
         merchant_order_id: None,
         split_payments: None,
         merchant_request_id: None,
+        payment_amount: None,
+        original_payment_network_transaction_id: None,
+        original_payment_network_transaction_link_id: None,
+        original_payment_additional_payment_data: None,
+        original_payment_setup_future_usage: None,
+        original_payment_customer_acceptance: None,
+        original_payment_mit_category: None,
+        original_payment_off_session: None,
+        original_payment_authentication_data: None,
     }
 }
 

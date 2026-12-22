@@ -1,0 +1,669 @@
+{
+  "connector": "rapidconnect",
+  "flows": {
+    "authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: authenticate flow for rapidconnect"
+      }
+    },
+    "authorize": {
+      "Ach": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "AchBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Affirm": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Afterpay": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Alfamart": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "AliPayRedirect": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "AmazonPayRedirect": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "ApplePay": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "ApplePayDecrypted": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Bacs": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "BacsBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "BancontactCard": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "BcaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Becs": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "BillDeskRedirect": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Bizum": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Blik": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Bluecode": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "BniVaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Boleto": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "BriVaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Card": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "CashappQr": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "CashfreeRedirect": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "CimbVaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "ClassicReward": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Crypto": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Dana": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "DanamonVaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "DuitNow": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "EVoucher": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "EaseBuzzRedirect": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Efecty": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Eft": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Eps": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "FamilyMart": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "GCash": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Giropay": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Givex": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "GoPay": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "GooglePay": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "GooglePayDecrypted": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "GooglePayThirdPartySdk": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Ideal": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Indomaret": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "IndonesianBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "InstantBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "InstantBankTransferFinland": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "InstantBankTransferPoland": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Interac": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "KakaoPay": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Klarna": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Lawson": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "LazyPayRedirect": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "LocalBankRedirect": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "LocalBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "MandiriVaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "MbWay": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Mifinity": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "MiniStop": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "MobilePayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Momo": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "MultibancoBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Netbanking": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "OnlineBankingCzechRepublic": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "OnlineBankingFinland": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "OnlineBankingFpx": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "OnlineBankingPoland": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "OnlineBankingSlovakia": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "OnlineBankingThailand": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "OpenBanking": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "OpenBankingPis": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "OpenBankingUk": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Oxxo": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "PagoEfectivo": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "PayEasy": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "PaySafeCard": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "PayURedirect": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "PaypalRedirect": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "PaypalSdk": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Paysera": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Paze": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "PermataBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "PhonePeRedirect": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Pix": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Przelewy24": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Pse": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "RedCompra": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "RedPagos": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "RevolutPay": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "SamsungPay": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Satispay": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Seicomart": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Sepa": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "SepaBankTransfer": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "SepaGuaranteedDebit": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "SevenEleven": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Skrill": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Sofort": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Swish": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "TouchNGo": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Trustly": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Twint": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "UpiCollect": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "UpiIntent": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "UpiQr": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Vipps": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "WeChatPayQr": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Webpay": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "Wero": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "capture": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "create_client_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: client_authentication_token flow for rapidconnect"
+      }
+    },
+    "create_order": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_order flow for rapidconnect"
+      }
+    },
+    "create_server_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_authentication_token flow for rapidconnect"
+      }
+    },
+    "create_server_session_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_session_authentication_token flow for rapidconnect"
+      }
+    },
+    "customer_create": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_connector_customer flow for rapidconnect"
+      }
+    },
+    "customer_get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: get_connector_customer flow for rapidconnect"
+      }
+    },
+    "dispute_accept": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: accept_dispute flow for rapidconnect"
+      }
+    },
+    "dispute_defend": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: defend_dispute flow for rapidconnect"
+      }
+    },
+    "dispute_get": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "dispute_submit_evidence": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: submit_evidence flow for rapidconnect"
+      }
+    },
+    "eligibility": {
+      "default": {
+        "status": "not_supported",
+        "error": "eligibility flow not supported by rapidconnect connector"
+      }
+    },
+    "get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_sync flow for rapidconnect"
+      }
+    },
+    "handle_event": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "incremental_authorization": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: incremental_authorization flow for rapidconnect"
+      }
+    },
+    "parse_event": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "payment_method_eligibility": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "post_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: post_authenticate flow for rapidconnect"
+      }
+    },
+    "pre_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: pre_authenticate flow for rapidconnect"
+      }
+    },
+    "proxy_authorize": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "proxy_setup_recurring": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "recurring_charge": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "recurring_revoke": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: mandate_revoke flow for rapidconnect"
+      }
+    },
+    "refresh": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "refund": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "refund_get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: refund_sync flow for rapidconnect"
+      }
+    },
+    "reverse": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "setup_recurring": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "token_authorize": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "token_setup_recurring": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      }
+    },
+    "verify_redirect": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "void": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    }
+  }
+}
