@@ -754,31 +754,34 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
         )?;
 
         let source_account = match req.request.source_bank_data.clone() {
-            Some(Bank::Ted(TedBankTransfer { bank_branch, bank_account_number, .. })) => {
-                let branch_code =
-                    bank_branch.ok_or(IntegrationError::MissingRequiredField {
-                        field_name: "source_bank_data.bank_branch",
-                        context: IntegrationErrorContext {
-                            additional_context: Some(
-                                "missing required field: bank_branch".to_string(),
-                            ),
-                            suggested_action: Some(
-                                "Provide the source bank branch in source_bank_data".to_string(),
-                            ),
-                            doc_url: Some(SANTANDER_TED_DOCS_URL.to_string()),
-                        },
-                    })?;
+            Some(Bank::Ted(TedBankTransfer {
+                bank_branch,
+                bank_account_number,
+                ..
+            })) => {
+                let branch_code = bank_branch.ok_or(IntegrationError::MissingRequiredField {
+                    field_name: "source_bank_data.bank_branch",
+                    context: IntegrationErrorContext {
+                        additional_context: Some("missing required field: bank_branch".to_string()),
+                        suggested_action: Some(
+                            "Provide the source bank branch in source_bank_data".to_string(),
+                        ),
+                        doc_url: Some(SANTANDER_TED_DOCS_URL.to_string()),
+                    },
+                })?;
                 Some(SantanderTedSourceAccount {
                     branch_code,
                     account_number: bank_account_number.expose(),
                 })
             }
-            Some(Bank::Pix(PixBankTransfer { bank_branch: Some(branch_code), bank_account_number, .. })) => {
-                Some(SantanderTedSourceAccount {
-                    branch_code,
-                    account_number: bank_account_number.expose(),
-                })
-            }
+            Some(Bank::Pix(PixBankTransfer {
+                bank_branch: Some(branch_code),
+                bank_account_number,
+                ..
+            })) => Some(SantanderTedSourceAccount {
+                branch_code,
+                account_number: bank_account_number.expose(),
+            }),
             _ => None,
         };
 
@@ -802,17 +805,20 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
             }
         };
 
-        let bank_code = ted.bank_code.clone().ok_or(IntegrationError::MissingRequiredField {
-            field_name: "payout_method_data.bank_code",
-            context: IntegrationErrorContext {
-                additional_context: Some("missing required field: bank_code".to_string()),
-                suggested_action: Some(
-                    "Provide the COMPE bank code in payout_method_data for TED transfers"
-                        .to_string(),
-                ),
-                doc_url: Some(SANTANDER_TED_DOCS_URL.to_string()),
-            },
-        })?;
+        let bank_code = ted
+            .bank_code
+            .clone()
+            .ok_or(IntegrationError::MissingRequiredField {
+                field_name: "payout_method_data.bank_code",
+                context: IntegrationErrorContext {
+                    additional_context: Some("missing required field: bank_code".to_string()),
+                    suggested_action: Some(
+                        "Provide the COMPE bank code in payout_method_data for TED transfers"
+                            .to_string(),
+                    ),
+                    doc_url: Some(SANTANDER_TED_DOCS_URL.to_string()),
+                },
+            })?;
 
         let tax_id = ted
             .tax_id
@@ -853,18 +859,22 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                 .collect::<String>(),
         );
 
-        let name = ted.account_holder_name.clone().ok_or(IntegrationError::MissingRequiredField {
-            field_name: "payout_method_data.account_holder_name",
-            context: IntegrationErrorContext {
-                additional_context: Some(
-                    "missing required field: account_holder_name".to_string(),
-                ),
-                suggested_action: Some(
-                    "Provide the beneficiary account holder name in payout_method_data".to_string(),
-                ),
-                doc_url: Some(SANTANDER_TED_DOCS_URL.to_string()),
-            },
-        })?;
+        let name =
+            ted.account_holder_name
+                .clone()
+                .ok_or(IntegrationError::MissingRequiredField {
+                    field_name: "payout_method_data.account_holder_name",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "missing required field: account_holder_name".to_string(),
+                        ),
+                        suggested_action: Some(
+                            "Provide the beneficiary account holder name in payout_method_data"
+                                .to_string(),
+                        ),
+                        doc_url: Some(SANTANDER_TED_DOCS_URL.to_string()),
+                    },
+                })?;
 
         let account_type = ted
             .bank_account_type
@@ -885,7 +895,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
             })
             .and_then(SantanderTedAccountType::try_from)?;
 
-        let ispb_code = ted.ispb.map(|raw| {
+        let ispb_code = ted.ispb.clone().map(|raw| {
             Secret::new(
                 raw.expose()
                     .chars()
