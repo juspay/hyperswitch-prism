@@ -1306,6 +1306,13 @@ pub enum ConnectorSpecificConfig {
         secret_salt: Secret<String>,
         base_url: Option<String>,
     },
+    Amex {
+        merchant_id: String,
+        routing_indicator: String,
+        merchant_country_code: String,
+        merchant_category_code: String,
+        base_url: Option<String>,
+    },
 }
 
 /// Config-patch key for a `ConnectorSpecificConfig` variant.
@@ -1796,6 +1803,12 @@ impl ConnectorSpecificConfig {
                 acc_id,
                 client_id,
                 secret_salt
+            },
+            Amex {
+                merchant_id,
+                routing_indicator,
+                merchant_country_code,
+                merchant_category_code
             },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
@@ -2386,6 +2399,12 @@ impl ConnectorSpecificConfig {
                     acc_id,
                     client_id,
                     secret_salt
+                },
+                Amex {
+                    merchant_id,
+                    routing_indicator,
+                    merchant_country_code,
+                    merchant_category_code
                 },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
@@ -3287,6 +3306,13 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 client_id: pingpong.client_id.ok_or_else(err)?,
                 secret_salt: pingpong.secret_salt.ok_or_else(err)?,
                 base_url: pingpong.base_url,
+            }),
+            AuthType::Amex(amex) => Ok(Self::Amex {
+                merchant_id: amex.merchant_id.ok_or_else(err)?,
+                routing_indicator: amex.routing_indicator.ok_or_else(err)?,
+                merchant_country_code: amex.merchant_country_code.ok_or_else(err)?,
+                merchant_category_code: amex.merchant_category_code.ok_or_else(err)?,
+                base_url: amex.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4873,6 +4899,8 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
+                // GCAG's merchant identifiers cannot be represented by legacy key auth.
+                ConnectorEnum::Amex => Err(err().into()),
                 ConnectorEnum::PinelabsOnline => match auth {
                     ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::PinelabsOnline {
                         client_id: api_key.clone(),
