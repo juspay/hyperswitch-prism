@@ -541,6 +541,7 @@
           "headers": {
             "authorization": "Bearer probe_key",
             "content-type": "application/json",
+            "user-agent": "hyperswitch-prism",
             "via": "HyperSwitch"
           },
           "body": null
@@ -658,6 +659,7 @@
             "authorization": "Bearer probe_key",
             "content-type": "application/json",
             "idempotency-key": "HS_probe00000000000000000",
+            "user-agent": "hyperswitch-prism",
             "via": "HyperSwitch"
           },
           "body": "{\"payment_id\":\"probe_connector_txn_001\",\"currency\":\"USD\",\"reason\":\"customer_request\",\"metadata\":{\"merchant_refund_id\":\"probe_refund_001\"}}"
@@ -678,6 +680,7 @@
           "headers": {
             "authorization": "Bearer probe_key",
             "content-type": "application/json",
+            "user-agent": "hyperswitch-prism",
             "via": "HyperSwitch"
           },
           "body": null
