@@ -5,6 +5,7 @@
     "PaymentService/VerifyRedirectResponse",
     "PaymentService/Authorize",
     "PaymentService/Get",
+    "PaymentService/Void",
     "PaymentService/Refund",
     "RefundService/Get"
   ]
