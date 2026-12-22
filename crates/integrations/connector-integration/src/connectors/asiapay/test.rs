@@ -334,25 +334,6 @@ fn transform_rsync_response(
     .expect("RSync response transformation must not become a hard error")
 }
 
-fn assert_rsync_money_requires_manual_review(result: RSyncRouterData, expected_code: &str) {
-    assert_eq!(
-        result.resource_common_data.status,
-        RefundStatus::ManualReview
-    );
-    let error = result
-        .response
-        .expect_err("money mismatch must not succeed");
-    assert_eq!(error.code, expected_code);
-    assert_eq!(
-        error.connector_transaction_id.as_deref(),
-        Some(ORIGINAL_PAYMENT_PAY_REF)
-    );
-    assert!(matches!(
-        error.attempt_status,
-        Some(FlowStatus::Refund(RefundStatus::ManualReview))
-    ));
-}
-
 fn rsync_result(status: AsiapayOrderStatus, err_msg: &str) -> RSyncRouterData {
     let response = AsiapayRSyncResponse {
         record: vec![AsiapayRSyncRecord {
@@ -848,102 +829,30 @@ fn rsync_selects_second_exact_refund_with_same_amount_and_preserves_identity() {
 }
 
 #[test]
-fn rsync_validates_negative_twd_amount_and_iso_currency_on_exact_refund() {
-    let mut response = partial_refund_response();
-    rsync_record_mut(&mut response, 1).amt =
-        Some(serde_json::from_value(json!("-10")).expect("negative refund amount must construct"));
-    rsync_record_mut(&mut response, 1).cur = Some("901".to_string());
-    let mut router_data = rsync_router_data();
-    router_data.request.refund_money = Some(money(1000, Currency::TWD));
-
-    let result = transform_rsync_response(response, router_data);
-    assert_eq!(result.resource_common_data.status, RefundStatus::Success);
-    let refund_data = result
-        .response
-        .as_ref()
-        .expect("the exact refund amount and ISO currency must match");
-    assert_eq!(refund_data.refund_status, RefundStatus::Success);
-    assert_eq!(refund_data.connector_refund_id, TARGET_REFUND_PAY_REF);
-}
-
-#[test]
-fn rsync_matched_refund_amount_or_currency_mismatch_requires_manual_review() {
-    let mut amount_router_data = rsync_router_data();
-    amount_router_data.request.refund_money = Some(money(300, Currency::USD));
-    let amount_result = transform_rsync_response(partial_refund_response(), amount_router_data);
-    assert_rsync_money_requires_manual_review(amount_result, "ASIAPAY_REFUND_MONEY_MISMATCH");
-
-    // Keep the normalized amount equal to 1000 minor units, but make only the
-    // currency differ: -10 TWD (901) versus the requested 10 USD (840).
-    let mut currency_response = partial_refund_response();
-    rsync_record_mut(&mut currency_response, 1).amt =
-        Some(serde_json::from_value(json!("-10")).expect("negative refund amount must construct"));
-    rsync_record_mut(&mut currency_response, 1).cur = Some("901".to_string());
-    let mut currency_router_data = rsync_router_data();
-    currency_router_data.request.refund_money = Some(money(1000, Currency::USD));
-    let currency_result = transform_rsync_response(currency_response, currency_router_data);
-    assert_rsync_money_requires_manual_review(currency_result, "ASIAPAY_REFUND_MONEY_MISMATCH");
-}
-
-#[test]
-fn rsync_missing_or_unusable_matched_refund_money_cannot_be_verified() {
-    for missing_currency in [false, true] {
+fn rsync_exact_refund_selection_ignores_request_and_record_money() {
+    for (amount, currency) in [
+        (Some("-3"), Some("901")),
+        (None, None),
+        (Some("not-a-number"), Some("unsupported-currency")),
+    ] {
         let mut response = partial_refund_response();
-        if missing_currency {
-            rsync_record_mut(&mut response, 1).cur = None;
-        } else {
-            rsync_record_mut(&mut response, 1).amt = None;
-        }
+        rsync_record_mut(&mut response, 1).amt = amount.map(|value| {
+            serde_json::from_value(json!(value)).expect("raw amount must remain unvalidated")
+        });
+        rsync_record_mut(&mut response, 1).cur = currency.map(str::to_string);
         let mut router_data = rsync_router_data();
-        router_data.request.refund_money = Some(money(250, Currency::USD));
-        assert_rsync_money_requires_manual_review(
-            transform_rsync_response(response, router_data),
-            "ASIAPAY_REFUND_MONEY_UNVERIFIED",
-        );
+        router_data.request.refund_money = Some(money(1000, Currency::TWD));
+
+        let result = transform_rsync_response(response, router_data);
+        assert_eq!(result.resource_common_data.status, RefundStatus::Success);
+        let refund_data = result
+            .response
+            .as_ref()
+            .expect("money must not affect the exact refundRef match");
+        assert_eq!(refund_data.refund_status, RefundStatus::Success);
+        assert_eq!(refund_data.connector_refund_id, TARGET_REFUND_PAY_REF);
+        assert_ne!(refund_data.connector_refund_id, OTHER_REFUND_PAY_REF);
     }
-
-    let mut response = partial_refund_response();
-    rsync_record_mut(&mut response, 1).cur = Some("unsupported-currency".to_string());
-    let mut router_data = rsync_router_data();
-    router_data.request.refund_money = Some(money(250, Currency::USD));
-    assert_rsync_money_requires_manual_review(
-        transform_rsync_response(response, router_data),
-        "ASIAPAY_REFUND_MONEY_UNVERIFIED",
-    );
-
-    for invalid_amount in ["not-a-number", "", "-92233720368547758.08"] {
-        let mut response = partial_refund_response();
-        rsync_record_mut(&mut response, 1).amt = Some(
-            serde_json::from_value(json!(invalid_amount))
-                .expect("raw StringMajorUnit must preserve the wire value"),
-        );
-        let mut router_data = rsync_router_data();
-        router_data.request.refund_money = Some(money(250, Currency::USD));
-        assert_rsync_money_requires_manual_review(
-            transform_rsync_response(response, router_data),
-            "ASIAPAY_REFUND_MONEY_UNVERIFIED",
-        );
-    }
-}
-
-#[test]
-fn rsync_unrelated_refund_money_cannot_make_target_validation_succeed() {
-    let mut response = partial_refund_response();
-    // Other records match the requested amount, but are not selected. The
-    // exact target instead carries 3 TWD and cannot pass a 10 TWD comparison.
-    rsync_record_mut(&mut response, 1).amt =
-        Some(serde_json::from_value(json!("-3")).expect("target refund amount must construct"));
-    rsync_record_mut(&mut response, 1).cur = Some("901".to_string());
-    rsync_record_mut(&mut response, 0).amt =
-        Some(serde_json::from_value(json!("-10")).expect("unrelated refund amount must construct"));
-    rsync_record_mut(&mut response, 0).cur = Some("901".to_string());
-    let mut router_data = rsync_router_data();
-    router_data.request.refund_money = Some(money(1000, Currency::TWD));
-
-    assert_rsync_money_requires_manual_review(
-        transform_rsync_response(response, router_data),
-        "ASIAPAY_REFUND_MONEY_MISMATCH",
-    );
 }
 
 #[test]

@@ -1,11 +1,11 @@
 use super::*;
 
 // ============================================================================
-// REFUND (Merchant API, `orderApi.jsp`, `actionType=OnlineReversal`,
+// REFUND (Merchant API, `onlineApi.jsp`, `actionType=OnlineReversal`,
 // application/x-www-form-urlencoded request AND response)
 // ============================================================================
 
-/// Merchant API Refund request posted to `{base}/eng/merchant/api/orderApi.jsp`.
+/// Merchant API Refund request posted to `{base}/eng/merchant/api/onlineApi.jsp`.
 /// Refunds (fully or partially) a payment, keyed by the original AsiaPay `payRef`
 /// and a merchant-supplied unique `refundRef`. serde renames match the wire
 /// parameter names exactly (the body is URL-encoded from this struct).
