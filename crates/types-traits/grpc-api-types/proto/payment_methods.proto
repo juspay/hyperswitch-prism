@@ -107,16 +107,19 @@ message PaymentMethod {
     SkrillRedirectWallet skrill_redirect = 174;          // Skrill
     PayseraRedirectWallet paysera_redirect = 175;        // Paysera
     PaymayaRedirectWallet paymaya_redirect = 186;      // Paymaya Redirect
-
-    // --- DIRECT WALLETS --- (server-to-server; wallet id rides on the payment_method itself)
-    QwikcilverDirectWallet qwikcilver_wallet_direct = 185; // Qwikcilver / Pine Labs stored-value wallet
-
-    // --- GRABPAY WALLET ---
     GrabpayRedirectWallet grabpay_redirect = 187;          // GrabPay one-time-charge redirect wallet
     NetellerRedirectWallet neteller_redirect = 188;      // Neteller
+    LinePayRedirectWallet line_pay_redirect = 197;           // LINE Pay
     PayhereRedirectWallet payhere_redirect = 189;        // PayHere redirect wallet
     BoostRedirectWallet boost_redirect = 194;            // Axiata Boost
     AliPayPlusRedirectWallet ali_pay_plus_redirect = 195; // Alipay+ hosted checkout
+    PaypayRedirectWallet paypay_redirect = 198;          // PayPay
+    NaverpayRedirectWallet naverpay_redirect = 199;      // Naver Pay
+    TruemoneyRedirectWallet truemoney_wallet_redirect = 200; // TrueMoney Wallet
+    RabbitLinePayRedirectWallet rabbit_line_pay_redirect = 201;    // Rabbit LINE Pay
+
+    // --- DIRECT WALLETS --- (server-to-server; wallet id rides on the payment_method itself)
+    QwikcilverDirectWallet qwikcilver_wallet_direct = 185; // Qwikcilver / Pine Labs stored-value wallet
 
     // --- DEPRECATED REDIRECT WALLETS ---
     RevolutPayWallet revolut_pay = 181;                   // Revolut Pay
@@ -130,6 +133,9 @@ message PaymentMethod {
     WeChatPayQrWallet we_chat_pay_qr = 179;               // WeChat Pay QR
     SwishQrWallet swish_qr = 180;                         // Swish QR
     SatispayQr satispay_qr = 191;                         // Satispay QR (scan-to-pay)
+    TruemoneyQrWallet truemoney_wallet_qr = 202;         // TrueMoney Wallet merchant-displayed QR
+    RabbitLinePayQrWallet rabbit_line_pay_qr = 203;     // Rabbit LINE Pay merchant-displayed QR
+    AliPayHKQrWallet ali_pay_hk_qr = 204;                 // AliPay HK QR
 
     // --- DEEPLINK / INTENT WALLETS ---
     // User redirects to wallet's app to complete payment
@@ -244,6 +250,7 @@ message PaymentMethod {
 
 message GrabpayRedirectWallet {}
 message PayhereRedirectWallet {}
+message LinePayRedirectWallet {}
 
 // ============================================================================
 // PAYMENT METHOD CATEGORIES
@@ -572,6 +579,11 @@ message AliPayHKRedirectWallet {
   // Fields will be added as needed for Alipay HK integration
 }
 
+// Alipay Hong Kong QR - merchant-displayed QR code payment
+message AliPayHKQrWallet {
+  // Fields will be added as needed for Alipay HK QR integration
+}
+
 // WeChat Pay - Chinese digital wallet service by Tencent
 message WeChatPayWallet {
   // Fields will be added as needed for WeChat Pay integration
@@ -818,6 +830,32 @@ message SkrillRedirectWallet {
 message NetellerRedirectWallet {
   // Consumer email is sourced from billing details.
 }
+
+// PayPay Redirect - Japanese QR/redirect wallet
+message PaypayRedirectWallet {
+  // Fields will be added as needed for PayPay integration
+}
+
+// Naver Pay Redirect - South Korean wallet
+message NaverpayRedirectWallet {
+  // Fields will be added as needed for Naver Pay integration
+}
+
+// TrueMoney Wallet Redirect - Thai wallet
+message TruemoneyRedirectWallet {
+  // Fields will be added as needed for TrueMoney Wallet integration
+}
+
+// Rabbit LINE Pay Redirect - Thai wallet
+message RabbitLinePayRedirectWallet {
+  // Fields will be added as needed for Rabbit LINE Pay integration
+}
+
+// TrueMoney Wallet QR - merchant displays the gateway QR payload.
+message TruemoneyQrWallet {}
+
+// Rabbit LINE Pay QR - merchant displays the gateway QR payload.
+message RabbitLinePayQrWallet {}
 
 // Paysera Redirect - European digital wallet and payment service
 message PayseraRedirectWallet {

@@ -263,6 +263,7 @@ fn create_payment_sync_request(
     amount: i64,
 ) -> PaymentServiceGetRequest {
     PaymentServiceGetRequest {
+        additional_connector_details: None,
         enable_partial_authorization: None,
         integrity_specifications: None,
         is_overcapture_enabled: None,

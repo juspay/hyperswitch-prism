@@ -89,7 +89,7 @@ pub enum ProxyTransformInstruction {
         message: Vec<ProxyMessagePart>,
         scheme: ProxySignScheme,
         key: Secret<String>,
-        encoding: ProxyEncoding,
+        encoding: ProxySignEncoding,
         header: String,
     },
 }
@@ -112,10 +112,23 @@ pub enum ProxySerializeFormat {
 #[derive(Debug, Clone, Copy)]
 pub enum ProxyEncoding {
     Base64,
+    LowerHex,
+    Base64UrlPadded,
+}
+
+/// Apply one encoding or an ordered list of encodings to the signature.
+#[derive(Debug, Clone)]
+pub enum ProxySignEncoding {
+    Single(ProxyEncoding),
+    Multiple(Vec<ProxyEncoding>),
 }
 
 #[derive(Debug, Clone)]
 pub enum ProxyMessagePart {
+    /// Non-secret text, such as an HTTP method and path.
+    Literal(String),
+    /// Use the sign step's key as part of its message.
+    SigningKey,
     /// The value of the named request header
     Header(String),
     /// The serialized body bytes

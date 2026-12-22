@@ -215,6 +215,8 @@ def _generate_connector_config_rust(connector_name: str) -> str:
             field_lines.append(f'                {field_name}: Some(false),  // Feature flag')
         elif field_type == 'CountryAlpha2':
             field_lines.append(f'                {field_name}: Some(CountryAlpha2::Is.into()),  // Replace with the country assigned during onboarding')
+        elif field_type == 'AsiapaySecureHashAlgorithm':
+            field_lines.append(f'                {field_name}: Some(AsiapaySecureHashAlgorithm::Sha1.into()),  // SHA1 or SHA256; must match the merchant panel setting')
     
     if not field_lines:
         return None
@@ -261,6 +263,8 @@ def _generate_connector_config_python(connector_name: str) -> str:
             field_lines.append(f'            {field_name}=False,')
         elif field_type == "CountryAlpha2":
             field_lines.append(f'            {field_name}=payment_methods_pb2.CountryAlpha2.Value("IS"),  # Replace with the country assigned during onboarding')
+        elif field_type == "AsiapaySecureHashAlgorithm":
+            field_lines.append(f'            {field_name}=payment_pb2.AsiapaySecureHashAlgorithm.Value("SHA1"),  # SHA1 or SHA256; must match the merchant panel setting')
 
     if field_lines:
         fields_str = "\n".join(field_lines)
@@ -313,6 +317,8 @@ def _generate_connector_config_typescript(
             field_lines.append(f"            {camel}: false,")
         elif field_type == "CountryAlpha2":
             field_lines.append(f"            {camel}: types.CountryAlpha2.IS, // Replace with the country assigned during onboarding")
+        elif field_type == "AsiapaySecureHashAlgorithm":
+            field_lines.append(f"            {camel}: types.AsiapaySecureHashAlgorithm.SHA1, // SHA1 or SHA256; must match the merchant panel setting")
 
     if field_lines:
         fields_str = "\n".join(field_lines)
@@ -364,6 +370,8 @@ def _generate_connector_config_kotlin(connector_name: str, indent: str = "    ")
             field_lines.append(f"{i}            .{setter}(false)")
         elif field_type == "CountryAlpha2":
             field_lines.append(f"{i}            .{setter}(types.PaymentMethods.CountryAlpha2.IS) // Replace with the country assigned during onboarding")
+        elif field_type == "AsiapaySecureHashAlgorithm":
+            field_lines.append(f"{i}            .{setter}(types.Payment.AsiapaySecureHashAlgorithm.SHA1) // SHA1 or SHA256; must match the merchant panel setting")
 
     if field_lines:
         fields_str = "\n".join(field_lines)
