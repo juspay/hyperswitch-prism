@@ -773,14 +773,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                     account_number: bank_account_number,
                 })
             }
-            Some(Bank::Pix(PixBankTransfer {
-                bank_branch: Some(branch_code),
-                bank_account_number,
-                ..
-            })) => Some(SantanderTedSourceAccount {
-                branch_code,
-                account_number: bank_account_number,
-            }),
             _ => None,
         }
         .ok_or(IntegrationError::MissingRequiredField {
@@ -790,7 +782,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                     "TED requires a source account with a branch and account number".to_string(),
                 ),
                 suggested_action: Some(
-                    "Provide TED or Pix source_bank_data with bank_branch and bank_account_number"
+                    "Provide TED source_bank_data with bank_branch and bank_account_number"
                         .to_string(),
                 ),
                 doc_url: Some(SANTANDER_TED_DOCS_URL.to_string()),
@@ -1019,11 +1011,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                     bank_branch,
                     bank_account_number,
                     ..
-                }))
-                | Some(Bank::Pix(PixBankTransfer {
-                    bank_branch,
-                    bank_account_number,
-                    ..
                 })) => {
                     let branch_code =
                         bank_branch.ok_or(IntegrationError::MissingRequiredField {
@@ -1043,20 +1030,22 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                         account_number: bank_account_number,
                     }
                 }
-                _ => return Err(IntegrationError::MissingRequiredField {
-                    field_name: "source_bank_data",
-                    context: IntegrationErrorContext {
-                        additional_context: Some(
-                            "TED authorization requires a source account".to_string(),
-                        ),
-                        suggested_action: Some(
-                            "Provide TED or Pix source_bank_data with a branch and account number"
-                                .to_string(),
-                        ),
-                        doc_url: Some(doc_url.to_string()),
-                    },
+                _ => {
+                    return Err(IntegrationError::MissingRequiredField {
+                        field_name: "source_bank_data",
+                        context: IntegrationErrorContext {
+                            additional_context: Some(
+                                "TED authorization requires a source account".to_string(),
+                            ),
+                            suggested_action: Some(
+                                "Provide TED source_bank_data with a branch and account number"
+                                    .to_string(),
+                            ),
+                            doc_url: Some(doc_url.to_string()),
+                        },
+                    }
+                    .into())
                 }
-                .into()),
             };
             return Ok(Self::Ted(SantanderTedTransferRequest {
                 source_account,
