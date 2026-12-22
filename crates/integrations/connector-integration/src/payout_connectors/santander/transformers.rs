@@ -710,7 +710,7 @@ pub struct SantanderTedPayoutDestinationAccount {
 #[serde(rename_all = "camelCase")]
 pub struct SantanderTedSourceAccount {
     pub branch_code: String,
-    pub account_number: String,
+    pub account_number: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -770,7 +770,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                 })?;
                 Some(SantanderTedSourceAccount {
                     branch_code,
-                    account_number: bank_account_number.expose(),
+                    account_number: bank_account_number,
                 })
             }
             Some(Bank::Pix(PixBankTransfer {
@@ -779,7 +779,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                 ..
             })) => Some(SantanderTedSourceAccount {
                 branch_code,
-                account_number: bank_account_number.expose(),
+                account_number: bank_account_number,
             }),
             _ => None,
         }
