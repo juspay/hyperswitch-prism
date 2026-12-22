@@ -1,28 +1,32 @@
 use std::{fmt::Debug, ops::RangeInclusive};
 
 use common_enums::{
-    AttemptStatus, CaptureMethod, CardNetwork, ClientPlatform, Currency, MitCategory,
-    PaymentChannel, PostCaptureVoidStatus, RefundStatus,
+    AttemptStatus, AuthorizationStatus, CaptureMethod, CardNetwork, ClientPlatform, Currency,
+    MitCategory, PaymentChannel, PostCaptureVoidStatus, RefundStatus,
 };
 use common_utils::pii::SecretSerdeValue;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     date_time::{self, DateFormat},
-    types::Money,
+    types::{Money, SemanticVersion},
 };
 use domain_types::{
-    connector_flow::{Authorize, Capture, Refund, RepeatPayment, SetupMandate, Void, VoidPC},
+    connector_flow::{
+        Authorize, Capture, IncrementalAuthorization, Refund, RepeatPayment, SetupMandate, Void,
+        VoidPC,
+    },
     connector_types::{
-        is_customer_initiated_mandate, MandateReferenceId, NetworkMandateIdRef, PaymentFlowData,
-        PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
-        PaymentsResponseData, RefundFlowData, RefundsData, RefundsResponseData, RepeatPaymentData,
-        ResponseId, SetupMandateRequestData,
+        is_customer_initiated_mandate, MandateReferenceId, PaymentFlowData, PaymentVoidData,
+        PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
+        PaymentsIncrementalAuthorizationData, PaymentsResponseData, RefundFlowData, RefundsData,
+        RefundsResponseData, RepeatPaymentData, ResponseId, SetupMandateRequestData,
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::{
         AdditionalCardInfo, AdditionalPaymentData, ApplePayPaymentData,
         DecryptedWalletTokenDetailsForNetworkTransactionId, DefaultPCIHolder, GpayTokenizationData,
-        PaymentMethodData, PaymentMethodDataTypes, TokenSource, WalletAdditionalData, WalletData,
+        NetworkTokenData, PaymentMethodData, PaymentMethodDataTypes, TokenSource,
+        WalletAdditionalData, WalletData,
     },
     router_data::{
         AdditionalPaymentMethodConnectorResponse, ConnectorResponseData, ConnectorSpecificConfig,
@@ -30,8 +34,8 @@ use domain_types::{
     },
     router_data_v2::RouterDataV2,
     router_request_types::{
-        AuthoriseIntegrityObject, CaptureIntegrityObject, RefundIntegrityObject,
-        RepeatPaymentIntegrityObject, SetupMandateIntegrityObject,
+        AuthenticationData, AuthoriseIntegrityObject, CaptureIntegrityObject,
+        RefundIntegrityObject, RepeatPaymentIntegrityObject, SetupMandateIntegrityObject,
     },
     utils::CardIssuer,
 };
@@ -49,12 +53,13 @@ use super::{
         CustomerInfoGroup, CvvIndicator, DatawireClientId, DatawirePayload, DatawireRequest,
         DatawireTransaction, DigitalWalletIndicator, DigitalWalletProgram, DiscoverAuthIndicator,
         DiscoverAuthenticationType, DiscoverGroup, EcommerceGroup, EcommerceIndicator,
-        GmfCreditRequest, GmfReversalRequest, MarketSpecificData, MastercardAuthIndicator,
-        MastercardFinalAuth, MastercardGroup, MerchantOverrideGroup, OriginalAuthorizationGroup,
-        PaymentType, PosConditionCode, PosEntryMode, RefundType, ReversalIndicator,
-        ReversalRequest, SecureTransactionGroup, StoredCredential, TerminalCategory,
-        TerminalEntryCapability, TerminalLocation, TokenGroup, TransactionInitiation,
-        TransactionType, UcafCollection, VisaAci, VisaAuthIndicator, VisaGroup, WireValue,
+        GmfCreditRequest, GmfReversalRequest, IncrementalAci, MarketSpecificData,
+        MastercardAuthIndicator, MastercardFinalAuth, MastercardGroup, MerchantOverrideGroup,
+        OriginalAuthorizationGroup, PaymentType, PosConditionCode, PosEntryMode, ProgramProtocol,
+        RefundType, ReversalIndicator, ReversalRequest, SecureTransactionGroup, StoredCredential,
+        TerminalCategory, TerminalEntryCapability, TerminalLocation, TokenGroup,
+        TransactionInitiation, TransactionType, UcafCollection, VisaAci, VisaAuthIndicator,
+        VisaGroup, WireValue,
     },
     responses::{
         CreditResponse, CvvResult, DatawireResponse, DatawireReturnCode, DatawireStatusCode,
@@ -68,6 +73,7 @@ const CONNECTOR_NAME: &str = "rapidconnect";
 
 pub type RapidconnectAuthorizeResponse = DatawireResponse;
 pub type RapidconnectCaptureResponse = DatawireResponse;
+pub type RapidconnectIncrementalAuthorizationResponse = DatawireResponse;
 pub type RapidconnectRefundResponse = DatawireResponse;
 pub type RapidconnectRepeatPaymentResponse = DatawireResponse;
 pub type RapidconnectSetupMandateResponse = DatawireResponse;
@@ -525,9 +531,19 @@ struct WalletPayment {
     channel: WalletChannel,
 }
 
+/// A network token the merchant holds (Visa VTS, Mastercard MDES, ...); it carries no wallet fields.
+struct NetworkTokenPayment {
+    network: WalletNetwork,
+    account_number: Option<Secret<String>>,
+    expiry_date: Option<Secret<String>>,
+    cryptogram: Option<Secret<String>>,
+    eci: Option<String>,
+}
+
 enum PaymentSource {
     Card(CardPayment),
     Wallet(WalletPayment),
+    NetworkToken(NetworkTokenPayment),
 }
 
 impl<T: PaymentMethodDataTypes> TryFrom<&PaymentMethodData<T>> for PaymentSource {
@@ -590,36 +606,111 @@ impl<T: PaymentMethodDataTypes> TryFrom<&PaymentMethodData<T>> for PaymentSource
                     }
                 }
             }
+            PaymentMethodData::NetworkToken(token) => {
+                Ok(Self::NetworkToken(NetworkTokenPayment::try_from(token)?))
+            }
             _ => Err(not_supported("This payment method".to_string())),
         }
+    }
+}
+
+impl TryFrom<&NetworkTokenData> for NetworkTokenPayment {
+    type Error = Report<IntegrationError>;
+
+    fn try_from(token: &NetworkTokenData) -> Result<Self, Self::Error> {
+        // The network Hyperswitch sent, else the token BIN's (token BINs belong to the network).
+        let network = match token.card_network.clone() {
+            Some(network) => WalletNetwork::try_from(network)?,
+            None => token
+                .get_card_issuer()
+                .and_then(CardType::try_from)
+                .and_then(WalletNetwork::try_from)?,
+        };
+        Ok(Self {
+            network,
+            account_number: Some(Secret::new(token.token_number.peek().to_string())),
+            expiry_date: Some(Secret::new(format!(
+                "{}{:0>2}",
+                token.get_expiry_year_4_digit().peek(),
+                token.token_exp_month.peek()
+            ))),
+            cryptogram: token
+                .token_cryptogram
+                .clone()
+                .filter(|cryptogram| !cryptogram.peek().is_empty()),
+            eci: token.eci.clone(),
+        })
+    }
+}
+
+impl NetworkTokenPayment {
+    /// Authorize needs the token cryptogram (UMF 29.1: e-commerce tokens carry the Secure Transaction Group).
+    fn required_cryptogram(&self) -> Result<Secret<String>, Report<IntegrationError>> {
+        self.cryptogram.clone().ok_or_else(|| {
+            error_stack::report!(IntegrationError::MissingRequiredField {
+                field_name: "payment_method_data.network_token.token_cryptogram",
+                context: error_context(
+                    "rapidconnect needs the token cryptogram to authorize a network token"
+                ),
+            })
+        })
     }
 }
 
 /// ECI the wallet returns when the cardholder was fully authenticated.
 const ECI_FULLY_AUTHENTICATED: &str = "05";
 
-impl WalletPayment {
-    fn authenticated_or_encrypted(&self) -> EcommerceIndicator {
-        match self.eci.as_deref() {
-            Some(ECI_FULLY_AUTHENTICATED) => EcommerceIndicator::Secure,
-            _ => EcommerceIndicator::ChannelEncrypted,
+impl WalletNetwork {
+    /// EcommTxnInd of a payment token (wallet DPAN or network token) from its ECI.
+    fn token_ecommerce_indicator(self, eci: Option<&str>) -> EcommerceIndicator {
+        match self {
+            Self::Visa | Self::Discover | Self::Jcb => match eci {
+                Some(ECI_FULLY_AUTHENTICATED) => EcommerceIndicator::Secure,
+                _ => EcommerceIndicator::ChannelEncrypted,
+            },
+            Self::Mastercard => EcommerceIndicator::MastercardDigitalEnablement,
+            Self::Amex => EcommerceIndicator::AmexDigitalWallet,
+        }
+    }
+
+    /// UMF 19.2.12 table: where each network carries a payment token cryptogram; Amex uses Token Block A.
+    fn token_secure_transaction_group(
+        self,
+        cryptogram: Secret<String>,
+    ) -> Option<SecureTransactionGroup> {
+        match self {
+            Self::Visa => Some(SecureTransactionGroup {
+                visa_cryptogram: Some(cryptogram),
+                ..Default::default()
+            }),
+            Self::Mastercard => Some(SecureTransactionGroup {
+                ucaf_collection: Some(WireValue::Sent(UcafCollection::FullyAuthenticated)),
+                token_cryptogram: Some(cryptogram),
+                ..Default::default()
+            }),
+            Self::Discover | Self::Jcb => Some(SecureTransactionGroup {
+                discover_authentication_type: Some(DiscoverAuthenticationType::InAppCryptogram),
+                discover_cryptogram: Some(cryptogram),
+                ..Default::default()
+            }),
+            Self::Amex => None,
         }
     }
 }
 
 impl PaymentSource {
-    /// Sets where a wallet payment was made; a card is unchanged.
+    /// Sets where a wallet payment was made; a card or network token is unchanged.
     fn with_channel(self, channel: WalletChannel) -> Self {
         match self {
             Self::Wallet(wallet) => Self::Wallet(WalletPayment { channel, ..wallet }),
-            card @ Self::Card(_) => card,
+            other @ (Self::Card(_) | Self::NetworkToken(_)) => other,
         }
     }
 
     fn wallet_channel(&self) -> Option<WalletChannel> {
         match self {
             Self::Wallet(wallet) => Some(wallet.channel),
-            Self::Card(_) => None,
+            Self::Card(_) | Self::NetworkToken(_) => None,
         }
     }
 
@@ -627,6 +718,7 @@ impl PaymentSource {
         match self {
             Self::Card(card) => card.card_type,
             Self::Wallet(wallet) => wallet.network.into(),
+            Self::NetworkToken(token) => token.network.into(),
         }
     }
 
@@ -634,12 +726,14 @@ impl PaymentSource {
         match self {
             Self::Card(_) => PosEntryMode::ManualKeyEntry,
             Self::Wallet(wallet) => wallet.network.pos_entry_mode(wallet.channel),
+            // UMF 3.1.14: Amex tokens with the Tokenization Group send 08; others are keyed.
+            Self::NetworkToken(token) => token.network.pos_entry_mode(WalletChannel::Web),
         }
     }
 
     fn terminal_category(&self) -> TerminalCategory {
         match self {
-            Self::Card(_) => TerminalCategory::Unspecified,
+            Self::Card(_) | Self::NetworkToken(_) => TerminalCategory::Unspecified,
             Self::Wallet(wallet) => wallet.network.terminal_category(wallet.channel),
         }
     }
@@ -647,34 +741,46 @@ impl PaymentSource {
     fn ecommerce_indicator(&self) -> EcommerceIndicator {
         match self {
             Self::Card(_) => EcommerceIndicator::ChannelEncrypted,
-            Self::Wallet(wallet) => match wallet.network {
-                WalletNetwork::Visa | WalletNetwork::Discover | WalletNetwork::Jcb => {
-                    wallet.authenticated_or_encrypted()
-                }
-                WalletNetwork::Mastercard => EcommerceIndicator::MastercardDigitalEnablement,
-                WalletNetwork::Amex => EcommerceIndicator::AmexDigitalWallet,
-            },
+            Self::Wallet(wallet) => wallet
+                .network
+                .token_ecommerce_indicator(wallet.eci.as_deref()),
+            Self::NetworkToken(token) => token
+                .network
+                .token_ecommerce_indicator(token.eci.as_deref()),
         }
     }
 
+    /// UMF 3.1.34: Passthru marks a digital wallet's token, never a merchant network token.
     fn digital_wallet_indicator(&self) -> Option<DigitalWalletIndicator> {
         match self {
             Self::Wallet(WalletPayment {
                 network: WalletNetwork::Visa,
                 ..
             }) => Some(DigitalWalletIndicator::PassThrough),
-            Self::Card(_) | Self::Wallet(_) => None,
+            Self::Card(_) | Self::Wallet(_) | Self::NetworkToken(_) => None,
         }
     }
 
     fn digital_wallet_program(&self) -> Option<DigitalWalletProgram> {
         match self {
-            Self::Card(_) => None,
             Self::Wallet(wallet) => Some(wallet.program),
+            Self::Card(_) | Self::NetworkToken(_) => None,
         }
     }
 
     fn card_group(&self) -> CardGroup {
+        // Wallet and network tokens carry no CVV.
+        let token_card_group = |account_number: &Option<Secret<String>>,
+                                expiry_date: &Option<Secret<String>>,
+                                network: WalletNetwork| CardGroup {
+            account_number: account_number.clone(),
+            expiry_date: expiry_date.clone(),
+            card_type: network.into(),
+            avs_result: None,
+            cvv_indicator: None,
+            cvv: None,
+            cvv_result: None,
+        };
         match self {
             Self::Card(card) => CardGroup {
                 account_number: card.account_number.clone(),
@@ -685,20 +791,16 @@ impl PaymentSource {
                 cvv: card.cvv.clone(),
                 cvv_result: None,
             },
-            // Decrypted wallet tokens carry no CVV.
-            Self::Wallet(wallet) => CardGroup {
-                account_number: wallet.account_number.clone(),
-                expiry_date: wallet.expiry_date.clone(),
-                card_type: wallet.network.into(),
-                avs_result: None,
-                cvv_indicator: None,
-                cvv: None,
-                cvv_result: None,
-            },
+            Self::Wallet(wallet) => {
+                token_card_group(&wallet.account_number, &wallet.expiry_date, wallet.network)
+            }
+            Self::NetworkToken(token) => {
+                token_card_group(&token.account_number, &token.expiry_date, token.network)
+            }
         }
     }
 
-    /// Amex wallets send their cryptogram as Token Block A.
+    /// Amex wallets and network tokens send their cryptogram as Token Block A.
     fn token_group(&self) -> Result<Option<TokenGroup>, Report<IntegrationError>> {
         match self {
             Self::Wallet(
@@ -709,7 +811,15 @@ impl PaymentSource {
             ) => Ok(Some(TokenGroup {
                 token_block_a: wallet.required_cryptogram()?,
             })),
-            Self::Card(_) | Self::Wallet(_) => Ok(None),
+            Self::NetworkToken(
+                token @ NetworkTokenPayment {
+                    network: WalletNetwork::Amex,
+                    ..
+                },
+            ) => Ok(Some(TokenGroup {
+                token_block_a: token.required_cryptogram()?,
+            })),
+            Self::Card(_) | Self::Wallet(_) | Self::NetworkToken(_) => Ok(None),
         }
     }
 
@@ -718,30 +828,12 @@ impl PaymentSource {
     ) -> Result<Option<SecureTransactionGroup>, Report<IntegrationError>> {
         match self {
             Self::Card(_) => Ok(None),
-            Self::Wallet(wallet) => {
-                let cryptogram = Some(wallet.required_cryptogram()?);
-                match wallet.network {
-                    WalletNetwork::Visa => Ok(Some(SecureTransactionGroup {
-                        visa_cryptogram: cryptogram,
-                        ..Default::default()
-                    })),
-                    WalletNetwork::Mastercard => Ok(Some(SecureTransactionGroup {
-                        ucaf_collection: Some(WireValue::Sent(UcafCollection::FullyAuthenticated)),
-                        mastercard_cryptogram: cryptogram,
-                        ..Default::default()
-                    })),
-                    WalletNetwork::Discover | WalletNetwork::Jcb => {
-                        Ok(Some(SecureTransactionGroup {
-                            discover_authentication_type: Some(
-                                DiscoverAuthenticationType::InAppCryptogram,
-                            ),
-                            discover_cryptogram: cryptogram,
-                            ..Default::default()
-                        }))
-                    }
-                    WalletNetwork::Amex => Ok(None),
-                }
-            }
+            Self::Wallet(wallet) => Ok(wallet
+                .network
+                .token_secure_transaction_group(wallet.required_cryptogram()?)),
+            Self::NetworkToken(token) => Ok(token
+                .network
+                .token_secure_transaction_group(token.required_cryptogram()?)),
         }
     }
 
@@ -749,6 +841,7 @@ impl PaymentSource {
         match self {
             Self::Card(card) => card.expiry_date.as_ref(),
             Self::Wallet(wallet) => wallet.expiry_date.as_ref(),
+            Self::NetworkToken(token) => token.expiry_date.as_ref(),
         }
     }
 }
@@ -773,6 +866,330 @@ impl WalletPayment {
                 },
             })
         })
+    }
+}
+
+// =============================================================================
+// EXTERNAL 3DS: the authentication result Hyperswitch passes on Authorize and SetupMandate
+// =============================================================================
+
+/// ECIs of Visa, Amex, Discover, Diners and JCB.
+const ECI_AUTHENTICATED: &str = "05";
+const ECI_ATTEMPTED: &str = "06";
+/// Mastercard numbers its ECIs differently.
+const MASTERCARD_ECI_AUTHENTICATED: &str = "02";
+const MASTERCARD_ECI_ATTEMPTED: &str = "01";
+
+/// How far 3DS authenticated the cardholder, read from the ECI.
+#[derive(Debug, Clone, Copy)]
+enum AuthenticationLevel {
+    Authenticated,
+    Attempted,
+}
+
+impl AuthenticationLevel {
+    /// Any other ECI means 3DS did not authenticate, so the payment goes as plain e-commerce.
+    fn from_eci(card_type: CardType, eci: &str) -> Option<Self> {
+        let eci = format!("{eci:0>2}");
+        match (card_type, eci.as_str()) {
+            (CardType::MasterCard, MASTERCARD_ECI_AUTHENTICATED) => Some(Self::Authenticated),
+            (CardType::MasterCard, MASTERCARD_ECI_ATTEMPTED) => Some(Self::Attempted),
+            (CardType::MasterCard, _) => None,
+            (_, ECI_AUTHENTICATED) => Some(Self::Authenticated),
+            (_, ECI_ATTEMPTED) => Some(Self::Attempted),
+            (_, _) => None,
+        }
+    }
+
+    /// UMF 19.1.1: 01 fully authenticated, 02 attempted.
+    fn ecommerce_indicator(self) -> EcommerceIndicator {
+        match self {
+            Self::Authenticated => EcommerceIndicator::Secure,
+            Self::Attempted => EcommerceIndicator::Attempted,
+        }
+    }
+
+    /// UMF 19.2.7: 2 with a fully authenticated AAV, 1 with an attempted one.
+    fn ucaf_collection(self) -> UcafCollection {
+        match self {
+            Self::Authenticated => UcafCollection::FullyAuthenticated,
+            Self::Attempted => UcafCollection::Attempted,
+        }
+    }
+}
+
+const VISA_AMEX_CAVV: FieldFormat = FieldFormat {
+    field_name: "authentication_data.cavv",
+    length: 28..=28,
+    allowed: is_base64_character,
+    rule: "28 base64 characters",
+};
+const MASTERCARD_AAV: FieldFormat = FieldFormat {
+    field_name: "authentication_data.cavv",
+    length: 28..=32,
+    allowed: any_character,
+    rule: "28-32 characters for a Mastercard AAV",
+};
+const DISCOVER_CAVV_SHORT: FieldFormat = FieldFormat {
+    field_name: "authentication_data.cavv",
+    length: 28..=28,
+    allowed: is_base64_character,
+    rule: "28 or 56 base64 characters for Discover",
+};
+const DISCOVER_CAVV_LONG: FieldFormat = FieldFormat {
+    length: 56..=56,
+    ..DISCOVER_CAVV_SHORT
+};
+const DIRECTORY_SERVER_TRANSACTION_ID: FieldFormat = FieldFormat {
+    field_name: "authentication_data.ds_trans_id",
+    length: 1..=36,
+    allowed: any_character,
+    rule: "1-36 characters",
+};
+
+fn is_base64_character(c: &char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')
+}
+
+impl CardType {
+    /// UMF 19.2.2, 19.2.5, 19.2.8, 19.2.10: each network's 3DS cryptogram format.
+    fn checked_cavv(
+        self,
+        cavv: Secret<String>,
+    ) -> Result<Secret<String>, Report<IntegrationError>> {
+        match self {
+            Self::Visa | Self::Amex => VISA_AMEX_CAVV.checked_secret(cavv),
+            Self::MasterCard => MASTERCARD_AAV.checked_secret(cavv),
+            Self::Discover | Self::Diners | Self::Jcb => DISCOVER_CAVV_SHORT
+                .checked_secret(cavv.clone())
+                .or_else(|_| DISCOVER_CAVV_LONG.checked_secret(cavv)),
+        }
+    }
+}
+
+/// UMF 19.2.14: the EMV 3DS version Mastercard needs as ProgramProtocol.
+fn program_protocol(version: &SemanticVersion) -> Option<ProgramProtocol> {
+    match (version.get_major(), version.get_minor()) {
+        (1, _) | (2, 0) | (2, 1) => Some(ProgramProtocol::Version2_1),
+        (2, 2) => Some(ProgramProtocol::Version2_2),
+        (2, 3) => Some(ProgramProtocol::Version2_3),
+        (2, 4) => Some(ProgramProtocol::Version2_4),
+        (2, 5) => Some(ProgramProtocol::Version2_5),
+        (2, 6) => Some(ProgramProtocol::Version2_6),
+        (2, 7) => Some(ProgramProtocol::Version2_7),
+        (2, 8) => Some(ProgramProtocol::Version2_8),
+        (2, 9) => Some(ProgramProtocol::Version2_9),
+        _ => None,
+    }
+}
+
+/// An external 3DS result as Rapid Connect fields (UMF 19.1.1, 19.2.x).
+#[derive(Debug, Clone)]
+struct ExternalAuthentication {
+    card_type: CardType,
+    level: AuthenticationLevel,
+    cavv: Secret<String>,
+    /// Mastercard only.
+    program_protocol: Option<ProgramProtocol>,
+    /// Mastercard only, and only with ProgramProtocol (UMF 19.2.15).
+    directory_server_transaction_id: Option<String>,
+}
+
+/// The 3DS result and the card brand it was done for.
+struct ThreeDsResult<'a> {
+    card_type: CardType,
+    data: &'a AuthenticationData,
+}
+
+impl TryFrom<ThreeDsResult<'_>> for Option<ExternalAuthentication> {
+    type Error = Report<IntegrationError>;
+
+    fn try_from(input: ThreeDsResult<'_>) -> Result<Self, Self::Error> {
+        let eci = input.data.eci.as_deref().ok_or_else(|| {
+            error_stack::report!(IntegrationError::MissingRequiredField {
+                field_name: "authentication_data.eci",
+                context: error_context("rapidconnect needs the ECI to send a 3DS result"),
+            })
+        })?;
+        match AuthenticationLevel::from_eci(input.card_type, eci) {
+            None => Ok(None),
+            Some(level) => {
+                let cavv = input.data.cavv.clone().ok_or_else(|| {
+                    error_stack::report!(IntegrationError::MissingRequiredField {
+                        field_name: "authentication_data.cavv",
+                        context: error_context(
+                            "UMF 19.2: an authenticated or attempted 3DS payment must send its cryptogram",
+                        ),
+                    })
+                })?;
+                let program_protocol = match input.card_type {
+                    CardType::MasterCard => input
+                        .data
+                        .message_version
+                        .as_ref()
+                        .and_then(program_protocol),
+                    CardType::Visa
+                    | CardType::Amex
+                    | CardType::Discover
+                    | CardType::Diners
+                    | CardType::Jcb => None,
+                };
+                let directory_server_transaction_id = program_protocol
+                    .and(input.data.ds_trans_id.clone())
+                    .map(|id| DIRECTORY_SERVER_TRANSACTION_ID.checked(id))
+                    .transpose()?;
+                Ok(Some(ExternalAuthentication {
+                    card_type: input.card_type,
+                    level,
+                    cavv: input.card_type.checked_cavv(cavv)?,
+                    program_protocol,
+                    directory_server_transaction_id,
+                }))
+            }
+        }
+    }
+}
+
+impl ExternalAuthentication {
+    fn ecommerce_indicator(&self) -> EcommerceIndicator {
+        self.level.ecommerce_indicator()
+    }
+
+    /// The UCAFCollectInd a Mastercard 3DS payment sends.
+    fn ucaf_collection(&self) -> Option<UcafCollection> {
+        match self.card_type {
+            CardType::MasterCard => Some(self.level.ucaf_collection()),
+            CardType::Visa
+            | CardType::Amex
+            | CardType::Discover
+            | CardType::Diners
+            | CardType::Jcb => None,
+        }
+    }
+
+    /// UMF 19.2.12 table: the 3DS cryptogram, plus the network token's cryptogram when there is one.
+    fn secure_transaction_group(
+        &self,
+        token_cryptogram: Option<Secret<String>>,
+    ) -> SecureTransactionGroup {
+        let cavv = Some(self.cavv.clone());
+        match self.card_type {
+            CardType::Visa => SecureTransactionGroup {
+                visa_cryptogram: cavv,
+                token_cryptogram,
+                ..Default::default()
+            },
+            CardType::MasterCard => SecureTransactionGroup {
+                ucaf_collection: self.ucaf_collection().map(WireValue::Sent),
+                mastercard_cryptogram: cavv,
+                token_cryptogram,
+                program_protocol: self.program_protocol,
+                directory_server_transaction_id: self.directory_server_transaction_id.clone(),
+                ..Default::default()
+            },
+            // An Amex token cryptogram goes in Token Block A, not TknAVD.
+            CardType::Amex => SecureTransactionGroup {
+                amex_cryptogram: cavv,
+                ..Default::default()
+            },
+            CardType::Discover | CardType::Diners | CardType::Jcb => SecureTransactionGroup {
+                discover_authentication_type: Some(match token_cryptogram {
+                    Some(_) => DiscoverAuthenticationType::MultiForm,
+                    None => DiscoverAuthenticationType::ProtectBuy,
+                }),
+                discover_cryptogram: cavv,
+                token_cryptogram,
+                ..Default::default()
+            },
+        }
+    }
+
+    /// UMF 19.2.8, 19.2.14, 19.2.15: a Mastercard Completion repeats the 3DS values its Authorization sent.
+    fn completion_secure_transaction_group(&self) -> Option<SecureTransactionGroup> {
+        match self.card_type {
+            CardType::MasterCard => Some(SecureTransactionGroup {
+                ucaf_collection: self.ucaf_collection().map(WireValue::Sent),
+                mastercard_cryptogram: Some(self.cavv.clone()),
+                program_protocol: self.program_protocol,
+                directory_server_transaction_id: self.directory_server_transaction_id.clone(),
+                ..Default::default()
+            }),
+            // Like D34 for wallets: Discover repeats the authentication type, without the cryptogram.
+            CardType::Discover | CardType::Diners | CardType::Jcb => Some(SecureTransactionGroup {
+                discover_authentication_type: Some(DiscoverAuthenticationType::ProtectBuy),
+                ..Default::default()
+            }),
+            CardType::Visa | CardType::Amex => None,
+        }
+    }
+}
+
+impl PaymentSource {
+    /// The external 3DS result for a card or network token; wallets carry their own cryptogram and ignore it.
+    fn external_authentication(
+        &self,
+        data: Option<&AuthenticationData>,
+    ) -> Result<Option<ExternalAuthentication>, Report<IntegrationError>> {
+        match (self, data) {
+            (Self::Card(_) | Self::NetworkToken(_), Some(data)) => {
+                Option::<ExternalAuthentication>::try_from(ThreeDsResult {
+                    card_type: self.card_type(),
+                    data,
+                })
+            }
+            (Self::Wallet(_), _) | (_, None) => Ok(None),
+        }
+    }
+
+    /// The network token cryptogram sent next to a 3DS cryptogram; Amex sends it in Token Block A.
+    fn three_ds_token_cryptogram(
+        &self,
+    ) -> Result<Option<Secret<String>>, Report<IntegrationError>> {
+        match self {
+            Self::NetworkToken(
+                token @ NetworkTokenPayment {
+                    network:
+                        WalletNetwork::Visa
+                        | WalletNetwork::Mastercard
+                        | WalletNetwork::Discover
+                        | WalletNetwork::Jcb,
+                    ..
+                },
+            ) => token.required_cryptogram().map(Some),
+            Self::Card(_) | Self::Wallet(_) | Self::NetworkToken(_) => Ok(None),
+        }
+    }
+}
+
+/// What an Authorize or SetupMandate sends that depends on the payment source and any 3DS result.
+struct CardholderAuthentication<'a> {
+    source: &'a PaymentSource,
+    authentication: Option<&'a ExternalAuthentication>,
+}
+
+impl CardholderAuthentication<'_> {
+    fn ecommerce_indicator(&self) -> EcommerceIndicator {
+        match self.authentication {
+            Some(authentication) => authentication.ecommerce_indicator(),
+            None => self.source.ecommerce_indicator(),
+        }
+    }
+
+    fn secure_transaction_group(
+        &self,
+    ) -> Result<Option<SecureTransactionGroup>, Report<IntegrationError>> {
+        match self.authentication {
+            Some(authentication) => Ok(Some(
+                authentication.secure_transaction_group(self.source.three_ds_token_cryptogram()?),
+            )),
+            None => self.source.secure_transaction_group(),
+        }
+    }
+
+    /// The UCAFCollectInd kept for follow-ups: only a Mastercard 3DS payment's.
+    fn sent_ucaf_collection(&self) -> Option<UcafCollection> {
+        self.authentication
+            .and_then(ExternalAuthentication::ucaf_collection)
     }
 }
 
@@ -1239,6 +1656,38 @@ impl PaymentProfile<'_> {
 enum FollowUpMessage {
     Completion,
     Void,
+    /// An Authorization raising the amount of an earlier one.
+    IncrementalAuthorization,
+}
+
+/// Zero-filled MCAddData (UMF 15.1.9).
+const MASTERCARD_ADDITIONAL_DATA_ZERO: &str = "0000000000000";
+
+/// Whether an Authorization's amount may change, and whether it did (D68).
+#[derive(Debug, Clone, Copy, Default)]
+struct AmountAdjustment {
+    /// EstAuth/PreAuth was sent: the Authorization may get incremental authorizations.
+    estimated: bool,
+    /// This message is an incremental authorization or follows one, so it sends ACI I.
+    incremental: bool,
+}
+
+impl AmountAdjustment {
+    /// UMF 3.1.37: TranInit is mandatory with ACI I; the merchant raises the amount.
+    fn transaction_initiation(
+        self,
+        stored_credential: Option<TransactionInitiation>,
+    ) -> Option<TransactionInitiation> {
+        match (stored_credential, self.incremental) {
+            (Some(initiation), _) => Some(initiation),
+            (None, true) => Some(TransactionInitiation::Merchant),
+            (None, false) => None,
+        }
+    }
+
+    fn incremental_aci(self) -> Option<IncrementalAci> {
+        self.incremental.then_some(IncrementalAci::Incremental)
+    }
 }
 
 /// What a follow-up repeats from its Authorization (UMF "must be present in subsequent transactions").
@@ -1257,6 +1706,7 @@ struct BrandGroupInput<'a> {
     network_transaction_id: Option<String>,
     /// Follow-ups only.
     original: Option<OriginalAuthorizationValues<'a>>,
+    amount_adjustment: AmountAdjustment,
 }
 
 impl BrandGroupInput<'_> {
@@ -1280,13 +1730,26 @@ impl BrandGroupInput<'_> {
         self.original.as_ref().map(|original| original.returned)
     }
 
+    fn message(&self) -> Option<FollowUpMessage> {
+        self.original.as_ref().map(|original| original.message)
+    }
+
+    /// Staging: an incremental authorization takes no returned POS data (RE008).
+    fn returned_pos_data(&self) -> Option<&ReturnedValues> {
+        match self.message() {
+            Some(FollowUpMessage::IncrementalAuthorization) => None,
+            None | Some(FollowUpMessage::Completion | FollowUpMessage::Void) => self.returned(),
+        }
+    }
+
     fn network_transaction_id(&self) -> Option<String> {
         self.network_transaction_id.clone()
     }
 
-    /// UMF 13.1.1: the Authorize asks for CPS; follow-ups repeat the ACI Visa returned.
+    /// UMF 13.1.1: the Authorize asks for CPS; follow-ups repeat the ACI Visa returned; incremental ones send I.
     fn visa_aci(&self) -> Option<WireValue<VisaAci>> {
         match (&self.original, self.authorization_kind) {
+            _ if self.amount_adjustment.incremental => Some(WireValue::Sent(VisaAci::Incremental)),
             // Staging: ACI on a Verification is RE008 Field Not Allowed.
             (None, AuthorizationKind::Verification) => None,
             (None, AuthorizationKind::Authorization | AuthorizationKind::Sale) => {
@@ -1296,20 +1759,42 @@ impl BrandGroupInput<'_> {
         }
     }
 
-    // Only card-on-file is sent; the estimated-auth indicators wait for incremental authorization.
+    /// D6b/D40: EstAuth when incremental authorizations may follow (also with a CIT), repeated on follow-ups.
     fn visa_auth_indicator(&self) -> Option<VisaAuthIndicator> {
-        self.stored_credential
-            .map(|_| VisaAuthIndicator::CardOnFile)
+        match (self.amount_adjustment.estimated, self.stored_credential) {
+            (true, _) => Some(VisaAuthIndicator::EstimatedAuthorization),
+            (false, Some(_)) => Some(VisaAuthIndicator::CardOnFile),
+            (false, None) => None,
+        }
     }
 
     fn amex_auth_indicator(&self) -> Option<AmexAuthIndicator> {
-        self.stored_credential
-            .map(|_| AmexAuthIndicator::CardOnFile)
+        match (self.amount_adjustment.estimated, self.stored_credential) {
+            (true, _) => Some(AmexAuthIndicator::EstimatedAuthorization),
+            (false, Some(_)) => Some(AmexAuthIndicator::CardOnFile),
+            (false, None) => None,
+        }
     }
 
+    /// D6c/D40: PreAuth, except with a stored credential (CrdOnFile) and on a Completion (staging RE3988).
     fn discover_auth_indicator(&self) -> Option<DiscoverAuthIndicator> {
-        self.stored_credential
-            .map(|_| DiscoverAuthIndicator::CardOnFile)
+        match (
+            self.stored_credential,
+            self.amount_adjustment.estimated,
+            self.message(),
+        ) {
+            (Some(_), _, _) => Some(DiscoverAuthIndicator::CardOnFile),
+            (None, true, Some(FollowUpMessage::Completion)) | (None, false, _) => None,
+            (None, true, _) => Some(DiscoverAuthIndicator::PreAuthorization),
+        }
+    }
+
+    /// UMF 15.1.9: zero-filled with MCACI I, except on a Void (which needs the returned value).
+    fn mastercard_additional_data(&self) -> Option<String> {
+        match (self.amount_adjustment.incremental, self.message()) {
+            (true, Some(FollowUpMessage::Void)) | (false, _) => None,
+            (true, _) => Some(MASTERCARD_ADDITIONAL_DATA_ZERO.to_string()),
+        }
     }
 
     fn visa(&self) -> VisaGroup {
@@ -1333,7 +1818,9 @@ impl BrandGroupInput<'_> {
     fn mastercard_final_auth(&self) -> Option<MastercardFinalAuth> {
         match self.original.as_ref().map(|original| original.message) {
             Some(FollowUpMessage::Completion) => None,
-            None | Some(FollowUpMessage::Void) => self.authorization_kind.mastercard_final_auth(),
+            None | Some(FollowUpMessage::Void | FollowUpMessage::IncrementalAuthorization) => {
+                self.authorization_kind.mastercard_final_auth()
+            }
         }
     }
 
@@ -1342,8 +1829,10 @@ impl BrandGroupInput<'_> {
             banknet_data: self.network_transaction_id(),
             market_data: self.market_data(),
             pos_data: self
-                .returned()
+                .returned_pos_data()
                 .and_then(|returned| returned.mastercard_pos_data.clone()),
+            aci: self.amount_adjustment.incremental_aci(),
+            additional_data: self.mastercard_additional_data(),
             final_auth_indicator: self.mastercard_final_auth(),
             auth_indicator: self
                 .stored_credential
@@ -1359,17 +1848,18 @@ impl BrandGroupInput<'_> {
     fn amex(&self) -> AmexGroup {
         AmexGroup {
             pos_data: self
-                .returned()
+                .returned_pos_data()
                 .and_then(|returned| returned.amex_pos_data.clone()),
             transaction_id: self.network_transaction_id(),
             auth_indicator: self.amex_auth_indicator(),
             stored_credential: self.stored_credential(),
+            aci: self.amount_adjustment.incremental_aci(),
         }
     }
 
     fn discover(&self) -> DiscoverGroup {
         let returned = self
-            .returned()
+            .returned_pos_data()
             .and_then(|returned| returned.discover.as_ref());
         let value = |field: fn(&DiscoverReturnedValues) -> &Option<String>| {
             returned.and_then(|discover| field(discover).clone())
@@ -1382,6 +1872,7 @@ impl BrandGroupInput<'_> {
             transaction_qualifier: value(|discover| &discover.transaction_qualifier),
             network_reference_id: self.network_transaction_id(),
             auth_indicator: self.discover_auth_indicator(),
+            aci: self.amount_adjustment.incremental_aci(),
             stored_credential: self.stored_credential(),
             card_on_file_schedule: self.card_on_file_schedule(),
         }
@@ -1543,6 +2034,17 @@ fn website_url(url: &str, card_type: CardType) -> Result<String, Report<Integrat
 // AUTHORIZE REQUEST
 // =============================================================================
 
+/// D6b/D6c: an Authorization (not a Sale) asking for incremental authorizations sends EstAuth/PreAuth.
+fn estimated_authorization<T: PaymentMethodDataTypes>(
+    request: &PaymentsAuthorizeData<T>,
+    authorization_kind: AuthorizationKind,
+) -> bool {
+    match authorization_kind {
+        AuthorizationKind::Authorization => request.request_incremental_authorization == Some(true),
+        AuthorizationKind::Sale | AuthorizationKind::Verification => false,
+    }
+}
+
 /// The typed GMF (masked when logged) and the rendered Datawire XML that is sent.
 #[derive(Debug, Serialize)]
 pub struct RapidconnectAuthorizeRequest {
@@ -1600,10 +2102,17 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let timestamps = TransactionTimestamps::now()?;
         reject_card_three_ds(
             &request.payment_method_data,
-            router_data.resource_common_data.is_three_ds() || request.authentication_data.is_some(),
+            // Rapid Connect runs no 3DS itself; an external 3DS result is sent (D65).
+            router_data.resource_common_data.is_three_ds() && request.authentication_data.is_none(),
         )?;
         let source = PaymentSource::try_from(&request.payment_method_data)?
             .with_channel(WalletChannel::from(request.client_platform));
+        let authentication =
+            source.external_authentication(request.authentication_data.as_ref())?;
+        let cardholder_authentication = CardholderAuthentication {
+            source: &source,
+            authentication: authentication.as_ref(),
+        };
         let authorization_kind = AuthorizationKind::try_from(request.capture_method)?;
         let stored_credential = request.is_customer_initiated_mandate_payment().then(|| {
             StoredCredentialUse::CustomerInitiatedSetup(CardOnFileSchedule::from(
@@ -1654,19 +2163,25 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 additional_amounts: Vec::new(),
                 token: source.token_group()?,
                 ecommerce: EcommerceGroup {
-                    transaction_indicator: Some(WireValue::Sent(source.ecommerce_indicator())),
+                    transaction_indicator: Some(WireValue::Sent(
+                        cardholder_authentication.ecommerce_indicator(),
+                    )),
                     customer_service_phone_number: auth
                         .merchant_record
                         .customer_service_phone_number()?,
                     website_url: Some(website_url(terminal.website_url, source.card_type())?),
                 },
-                secure_transaction: source.secure_transaction_group()?,
+                secure_transaction: cardholder_authentication.secure_transaction_group()?,
                 brand: Option::<BrandGroup>::from(&BrandGroupInput {
                     card_type: source.card_type(),
                     authorization_kind,
                     stored_credential,
                     network_transaction_id: None,
                     original: None,
+                    amount_adjustment: AmountAdjustment {
+                        estimated: estimated_authorization(request, authorization_kind),
+                        incremental: false,
+                    },
                 }),
                 customer_info: customer_info_group(&router_data.resource_common_data)?,
                 original_authorization: None,
@@ -1757,13 +2272,15 @@ fn not_supported(message: String) -> Report<IntegrationError> {
     })
 }
 
-/// Card 3DS (CAVV/AAV) is not mapped, so a 3DS card payment is refused rather than sent as non-3DS.
+/// Rapid Connect cannot run 3DS, so a card or network token asking for it without an external result is refused.
 pub(super) fn reject_card_three_ds<T: PaymentMethodDataTypes>(
     payment_method: &PaymentMethodData<T>,
     three_ds_requested: bool,
 ) -> Result<(), Report<IntegrationError>> {
     match (payment_method, three_ds_requested) {
-        (PaymentMethodData::Card(_), true) => Err(not_supported("3DS card payments".to_string())),
+        (PaymentMethodData::Card(_) | PaymentMethodData::NetworkToken(_), true) => Err(
+            not_supported("3DS without an external authentication result".to_string()),
+        ),
         _ => Ok(()),
     }
 }
@@ -1791,6 +2308,12 @@ pub struct RapidconnectAuthMetadata {
     /// The Completion of a manual capture, written by Capture.
     #[serde(default)]
     pub completion: Option<OriginalMessage>,
+    /// D6c: EstAuth/PreAuth was sent, so incremental authorizations may follow.
+    #[serde(default)]
+    pub estimated_authorization: bool,
+    /// The amount this Authorization approved: FirstAuthAmt once incremental authorizations raised the total.
+    #[serde(default)]
+    pub authorized_money: Option<Money>,
 }
 
 /// The message a follow-up refers to in OrigAuthGrp.
@@ -1809,6 +2332,30 @@ impl RapidconnectAuthMetadata {
             local_date_time: self.local_date_time.clone(),
             transmission_date_time: self.transmission_date_time.clone(),
             response_code: self.response_code.clone(),
+        }
+    }
+
+    /// D68: an estimated Authorization whose total grew past what it approved had an incremental authorization.
+    fn amount_adjustment(&self, total: Option<&Money>) -> AmountAdjustment {
+        let incremented = match (total, self.authorized_money.as_ref()) {
+            (Some(total), Some(authorized)) => total.amount() > authorized.amount(),
+            (None, _) | (_, None) => false,
+        };
+        AmountAdjustment {
+            estimated: self.estimated_authorization,
+            incremental: self.estimated_authorization && incremented,
+        }
+    }
+
+    /// UMF 3.3.3: FirstAuthAmt is the first Authorization's amount once incremental authorizations ran.
+    fn first_authorization_money<'a>(
+        &'a self,
+        adjustment: AmountAdjustment,
+        total: &'a Money,
+    ) -> &'a Money {
+        match (adjustment.incremental, self.authorized_money.as_ref()) {
+            (true, Some(authorized)) => authorized,
+            (true, None) | (false, _) => total,
         }
     }
 
@@ -2335,7 +2882,10 @@ struct ApprovedAuthorize<'a, T: PaymentMethodDataTypes> {
     status: AttemptStatus,
     authorization_kind: AuthorizationKind,
     ecomm_txn_ind: EcommerceIndicator,
+    ucaf_collection: Option<UcafCollection>,
     wallet_channel: Option<WalletChannel>,
+    /// EstAuth/PreAuth was sent, so Hyperswitch may send incremental authorizations.
+    estimated_authorization: bool,
     router_data:
         RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
     http_code: u16,
@@ -2346,6 +2896,8 @@ struct SentAuthorizationValues {
     ecomm_txn_ind: Option<EcommerceIndicator>,
     ucaf_collection: Option<UcafCollection>,
     wallet_channel: Option<WalletChannel>,
+    estimated_authorization: bool,
+    authorized_money: Option<Money>,
 }
 
 impl CreditResponse {
@@ -2378,18 +2930,25 @@ impl CreditResponse {
             wallet_channel: sent.wallet_channel,
             returned: self.returned_values(),
             completion: None,
+            estimated_authorization: sent.estimated_authorization,
+            authorized_money: sent.authorized_money,
         })
     }
 }
 
 impl<T: PaymentMethodDataTypes> ApprovedAuthorize<'_, T> {
-    fn metadata(&self) -> Result<RapidconnectAuthMetadata, Report<ConnectorError>> {
+    fn metadata(
+        &self,
+        approved: &Money,
+    ) -> Result<RapidconnectAuthMetadata, Report<ConnectorError>> {
         self.credit.authorization_metadata(
             self.response_code,
             SentAuthorizationValues {
                 ecomm_txn_ind: Some(self.ecomm_txn_ind),
-                ucaf_collection: None,
+                ucaf_collection: self.ucaf_collection,
                 wallet_channel: self.wallet_channel,
+                estimated_authorization: self.estimated_authorization,
+                authorized_money: self.estimated_authorization.then(|| approved.clone()),
             },
             self.http_code,
         )
@@ -2404,8 +2963,8 @@ impl<T: PaymentMethodDataTypes> ApprovedAuthorize<'_, T> {
         let approved = approved_money(self.credit, self.http_code)?;
         let serialization_failed =
             utils::response_handling_fail_for_connector(self.http_code, CONNECTOR_NAME);
-        let metadata =
-            serde_json::to_value(self.metadata()?).change_context(serialization_failed.clone())?;
+        let metadata = serde_json::to_value(self.metadata(&approved)?)
+            .change_context(serialization_failed.clone())?;
         let mut router_data = self.router_data;
         let connector_response = self
             .credit
@@ -2438,7 +2997,7 @@ impl<T: PaymentMethodDataTypes> ApprovedAuthorize<'_, T> {
             network_txn_id: self.credit.network_transaction_id(),
             network_txn_link_id: self.credit.network_transaction_link_id(),
             connector_response_reference_id: None,
-            incremental_authorization_allowed: None,
+            incremental_authorization_allowed: self.estimated_authorization.then_some(true),
             splits: None,
             status_code: self.http_code,
             payment_account_reference: None,
@@ -2515,12 +3074,26 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectAuthorize
                                 .with_channel(WalletChannel::from(
                                     router_data.request.client_platform,
                                 ));
+                        let authentication = source
+                            .external_authentication(
+                                router_data.request.authentication_data.as_ref(),
+                            )
+                            .map_err(request_failed)?;
+                        let cardholder_authentication = CardholderAuthentication {
+                            source: &source,
+                            authentication: authentication.as_ref(),
+                        };
                         ApprovedAuthorize {
                             credit,
                             response_code,
                             status,
                             authorization_kind,
-                            ecomm_txn_ind: source.ecommerce_indicator(),
+                            ecomm_txn_ind: cardholder_authentication.ecommerce_indicator(),
+                            ucaf_collection: cardholder_authentication.sent_ucaf_collection(),
+                            estimated_authorization: estimated_authorization(
+                                &router_data.request,
+                                authorization_kind,
+                            ),
                             wallet_channel: source.wallet_channel(),
                             router_data: item.router_data,
                             http_code,
@@ -2661,7 +3234,7 @@ impl TryFrom<VoidInput<'_>> for RapidconnectReversalRequest {
                 context: error_context("UMF 3.2.2: a Void must carry the expiry the original payment sent"),
             })
         })?;
-        // TxnAmt and TotalAuthAmt are both the request amount; sort out when incremental auth support is added.
+        // TxnAmt and TotalAuthAmt are both the request amount: the total authorized, increments included.
         let money = input.money.ok_or_else(|| {
             error_stack::report!(IntegrationError::MissingRequiredField {
                 field_name: "amount",
@@ -2671,6 +3244,7 @@ impl TryFrom<VoidInput<'_>> for RapidconnectReversalRequest {
             })
         })?;
         let amount = wire_amount(money)?;
+        let amount_adjustment = metadata.amount_adjustment(Some(money));
         let profile = PaymentProfile {
             source: &source,
             stored_credential: input.original_payment.stored_credential_use()?,
@@ -2711,7 +3285,8 @@ impl TryFrom<VoidInput<'_>> for RapidconnectReversalRequest {
                     group_id: auth.group_id.clone(),
                     digital_wallet_indicator: profile.digital_wallet_indicator(),
                     digital_wallet_program: source.digital_wallet_program(),
-                    transaction_initiation: profile.transaction_initiation(),
+                    transaction_initiation: amount_adjustment
+                        .transaction_initiation(profile.transaction_initiation()),
                     refund_type: None,
                     // UMF 3.1.69: repeat the TxnLinkID the Authorize returned.
                     transaction_link_id: input
@@ -2759,17 +3334,18 @@ impl TryFrom<VoidInput<'_>> for RapidconnectReversalRequest {
                         returned: &metadata.returned,
                         message: FollowUpMessage::Void,
                     }),
+                    amount_adjustment,
                 }),
                 original_authorization: OriginalAuthorizationGroup {
                     // UMF 7.1.1 "should"; sent when Hyperswitch saved the auth code.
                     auth_id: saved
                         .and_then(saved_card_info)
                         .and_then(|info| info.auth_code.clone()),
-                    local_date_time: original_message.local_date_time,
-                    transmission_date_time: original_message.transmission_date_time,
+                    local_date_time: Some(original_message.local_date_time),
+                    transmission_date_time: Some(original_message.transmission_date_time),
                     stan: original_message.stan,
                     // Mandatory on a Void (matrix M; staging RE005 without it).
-                    response_code: String::from(original_message.response_code),
+                    response_code: Some(String::from(original_message.response_code)),
                 },
             },
         };
@@ -2786,6 +3362,7 @@ impl PaymentSource {
         match self {
             Self::Card(card) => card.account_number.clone(),
             Self::Wallet(wallet) => wallet.account_number.clone(),
+            Self::NetworkToken(token) => token.account_number.clone(),
         }
     }
 
@@ -3043,32 +3620,54 @@ fn saved_payment_checks(card_info: Option<&AdditionalCardInfo>) -> Option<Paymen
 }
 
 impl PaymentSource {
-    /// Discover-network wallets repeat DiscAuthType 1 without the cryptogram; other wallets send none.
+    /// Discover-network tokens repeat DiscAuthType 1 without the cryptogram; other tokens send none.
     fn completion_discover_authentication(&self) -> Option<DiscoverAuthenticationType> {
         match self {
             Self::Wallet(WalletPayment {
                 network: WalletNetwork::Discover | WalletNetwork::Jcb,
                 ..
+            })
+            | Self::NetworkToken(NetworkTokenPayment {
+                network: WalletNetwork::Discover | WalletNetwork::Jcb,
+                ..
             }) => Some(DiscoverAuthenticationType::InAppCryptogram),
-            Self::Card(_) | Self::Wallet(_) => None,
+            Self::Card(_) | Self::Wallet(_) | Self::NetworkToken(_) => None,
         }
     }
 }
 
 impl RapidconnectAuthMetadata {
-    /// UMF 19.2.7: DiscAuthType for Discover-network wallets, and a returned UCAFCollectInd.
+    /// UMF 19.2.7: DiscAuthType for Discover-network tokens, a returned UCAFCollectInd, and the 3DS values the Authorization sent.
     fn completion_secure_transaction_group(
         &self,
         source: &PaymentSource,
+        authentication: Option<&ExternalAuthentication>,
     ) -> Option<SecureTransactionGroup> {
-        let group = SecureTransactionGroup {
-            discover_authentication_type: source.completion_discover_authentication(),
-            ..self
-                .follow_up_secure_transaction_group()
-                .unwrap_or_default()
+        let three_ds = authentication
+            .and_then(ExternalAuthentication::completion_secure_transaction_group)
+            .unwrap_or_default();
+        let discover_authentication_type = match (
+            three_ds.discover_authentication_type,
+            source.completion_discover_authentication(),
+        ) {
+            // A Discover network token with 3DS sent both cryptograms.
+            (Some(_), Some(_)) => Some(DiscoverAuthenticationType::MultiForm),
+            (three_ds_type, token_type) => three_ds_type.or(token_type),
         };
-        let is_empty =
-            group.discover_authentication_type.is_none() && group.ucaf_collection.is_none();
+        let group = SecureTransactionGroup {
+            discover_authentication_type,
+            ucaf_collection: self
+                .follow_up_secure_transaction_group()
+                .and_then(|group| group.ucaf_collection)
+                .or(three_ds.ucaf_collection),
+            mastercard_cryptogram: three_ds.mastercard_cryptogram,
+            program_protocol: three_ds.program_protocol,
+            directory_server_transaction_id: three_ds.directory_server_transaction_id,
+            ..Default::default()
+        };
+        let is_empty = group.discover_authentication_type.is_none()
+            && group.ucaf_collection.is_none()
+            && group.mastercard_cryptogram.is_none();
         (!is_empty).then_some(group)
     }
 }
@@ -3135,7 +3734,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             })?;
         let account_number = source.required_account_number()?;
         let payment_checks = saved_payment_checks(card_info);
-        // FirstAuthAmt and TotalAuthAmt (UMF 3.3.3) are the authorized amount; revisit with incremental auth.
+        // UMF 3.3.3: TotalAuthAmt is the authorized total; FirstAuthAmt the first Authorization's amount.
         let authorized_money = request.payment_money.as_ref().ok_or_else(|| {
             error_stack::report!(IntegrationError::MissingRequiredField {
                 field_name: "payment_amount",
@@ -3144,12 +3743,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 ),
             })
         })?;
-        let authorized_amount = wire_amount(authorized_money)?;
+        let amount_adjustment = metadata.amount_adjustment(Some(authorized_money));
+        let first_authorized_money =
+            metadata.first_authorization_money(amount_adjustment, authorized_money);
         let amount = wire_amount(&request.capture_money)?;
-        let authorized_amount_group = |amount_type| AdditionalAmountGroup {
-            amount: authorized_amount.clone(),
-            currency: authorized_money.currency(),
-            amount_type,
+        let amount_group = |money: &Money, amount_type| -> Result<_, Report<IntegrationError>> {
+            Ok(AdditionalAmountGroup {
+                amount: wire_amount(money)?,
+                currency: money.currency(),
+                amount_type,
+            })
         };
         let profile = PaymentProfile {
             source: &source,
@@ -3189,7 +3792,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     group_id: auth.group_id.clone(),
                     digital_wallet_indicator: profile.digital_wallet_indicator(),
                     digital_wallet_program: source.digital_wallet_program(),
-                    transaction_initiation: profile.transaction_initiation(),
+                    transaction_initiation: amount_adjustment
+                        .transaction_initiation(profile.transaction_initiation()),
                     refund_type: None,
                     // UMF 3.1.69: repeat the TxnLinkID the Authorize returned.
                     transaction_link_id: original_payment.network_transaction_link_id.cloned(),
@@ -3210,8 +3814,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     cvv_result: payment_checks.and_then(|checks| checks.cvv_result_code),
                 },
                 additional_amounts: vec![
-                    authorized_amount_group(AdditionalAmountType::FirstAuthAmt),
-                    authorized_amount_group(AdditionalAmountType::TotalAuthAmt),
+                    amount_group(first_authorized_money, AdditionalAmountType::FirstAuthAmt)?,
+                    amount_group(authorized_money, AdditionalAmountType::TotalAuthAmt)?,
                 ],
                 // UMF 1.1.4: no Token Block A on a Completion.
                 token: None,
@@ -3223,7 +3827,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         .customer_service_phone_number()?,
                     website_url: Some(website_url(terminal.website_url, source.card_type())?),
                 },
-                secure_transaction: metadata.completion_secure_transaction_group(&source),
+                secure_transaction: metadata.completion_secure_transaction_group(
+                    &source,
+                    source
+                        .external_authentication(
+                            request.original_payment_authentication_data.as_ref(),
+                        )?
+                        .as_ref(),
+                ),
                 brand: Option::<BrandGroup>::from(&BrandGroupInput {
                     card_type: source.card_type(),
                     authorization_kind: AuthorizationKind::Authorization,
@@ -3233,15 +3844,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         returned: &metadata.returned,
                         message: FollowUpMessage::Completion,
                     }),
+                    amount_adjustment,
                 }),
                 customer_info: None,
                 original_authorization: Some(OriginalAuthorizationGroup {
                     auth_id: Some(auth_id),
-                    local_date_time: original_message.local_date_time,
-                    transmission_date_time: original_message.transmission_date_time,
+                    local_date_time: Some(original_message.local_date_time),
+                    transmission_date_time: Some(original_message.transmission_date_time),
                     stan: original_message.stan,
                     // Sent on a Completion as the Authorize stored it.
-                    response_code: String::from(original_message.response_code),
+                    response_code: Some(String::from(original_message.response_code)),
                 }),
             },
         };
@@ -3522,10 +4134,17 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         )?;
         reject_card_three_ds(
             &request.payment_method_data,
-            router_data.resource_common_data.is_three_ds() || request.authentication_data.is_some(),
+            // Rapid Connect runs no 3DS itself; an external 3DS result is sent (D65).
+            router_data.resource_common_data.is_three_ds() && request.authentication_data.is_none(),
         )?;
         let source = PaymentSource::try_from(&request.payment_method_data)?
             .with_channel(WalletChannel::from(request.client_platform));
+        let authentication =
+            source.external_authentication(request.authentication_data.as_ref())?;
+        let cardholder_authentication = CardholderAuthentication {
+            source: &source,
+            authentication: authentication.as_ref(),
+        };
         let money = verification_money(request.money.as_ref(), request.currency)?;
         let amount = wire_amount(&money)?;
         let customer_info = required_verification_address(
@@ -3593,17 +4212,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 token: source.token_group()?,
                 // EcommURL and CustSvcPhoneNumber are only allowed on a Verification, otherwise they return a RE008 Field Not Allowed error.
                 ecommerce: EcommerceGroup {
-                    transaction_indicator: Some(WireValue::Sent(source.ecommerce_indicator())),
+                    transaction_indicator: Some(WireValue::Sent(
+                        cardholder_authentication.ecommerce_indicator(),
+                    )),
                     customer_service_phone_number: None,
                     website_url: None,
                 },
-                secure_transaction: source.secure_transaction_group()?,
+                secure_transaction: cardholder_authentication.secure_transaction_group()?,
                 brand: Option::<BrandGroup>::from(&BrandGroupInput {
                     card_type: source.card_type(),
                     authorization_kind: AuthorizationKind::Verification,
                     stored_credential,
                     network_transaction_id: None,
                     original: None,
+                    amount_adjustment: AmountAdjustment::default(),
                 }),
                 customer_info,
                 original_authorization: None,
@@ -3751,30 +4373,33 @@ impl RapidconnectRefundRequest {
 }
 
 impl PaymentSource {
-    fn is_amex_wallet(&self) -> bool {
+    fn is_amex_token(&self) -> bool {
         matches!(
             self,
             Self::Wallet(WalletPayment {
+                network: WalletNetwork::Amex,
+                ..
+            }) | Self::NetworkToken(NetworkTokenPayment {
                 network: WalletNetwork::Amex,
                 ..
             })
         )
     }
 
-    /// An Amex wallet refund has no Token Block A, which POS 08 requires (staging RE0792), so it goes as keyed.
+    /// An Amex token refund has no Token Block A, which POS 08 requires (staging RE0792), so it goes as keyed.
     fn refund_pos_entry_mode(&self) -> PosEntryMode {
-        match self.is_amex_wallet() {
+        match self.is_amex_token() {
             true => PosEntryMode::ManualKeyEntry,
             false => self.pos_entry_mode(),
         }
     }
 
-    /// UMF 19.1.1: EcommTxnInd 05 needs POS 08, so the keyed Amex wallet refund sends 03.
+    /// UMF 19.1.1: EcommTxnInd 05 needs POS 08, so the keyed Amex token refund sends 03.
     fn refund_ecommerce_indicator(
         &self,
         metadata: &RapidconnectAuthMetadata,
     ) -> Option<WireValue<EcommerceIndicator>> {
-        match self.is_amex_wallet() {
+        match self.is_amex_token() {
             true => Some(WireValue::Sent(EcommerceIndicator::ChannelEncrypted)),
             false => metadata.follow_up_ecommerce_indicator(),
         }
@@ -4076,7 +4701,7 @@ fn repeat_payment_card_type(
     }
 }
 
-/// The stored card or decrypted wallet token a RepeatPayment charges; neither has a CVV or cryptogram.
+/// The stored card, decrypted wallet token or network token a RepeatPayment charges; none has a CVV or cryptogram.
 struct RepeatPaymentMethod<'a, T: PaymentMethodDataTypes>(&'a PaymentMethodData<T>);
 
 impl<T: PaymentMethodDataTypes> TryFrom<RepeatPaymentMethod<'_, T>> for PaymentSource {
@@ -4119,6 +4744,11 @@ impl<T: PaymentMethodDataTypes> TryFrom<RepeatPaymentMethod<'_, T>> for PaymentS
                     })),
                 }
             }
+            // UMF 29.1: a card-on-file token payment after a CIT that carried the cryptogram.
+            PaymentMethodData::NetworkToken(token) => Ok(Self::NetworkToken(NetworkTokenPayment {
+                cryptogram: None,
+                ..NetworkTokenPayment::try_from(token)?
+            })),
             _ => Err(not_supported(
                 "RepeatPayment with this payment method".to_string(),
             )),
@@ -4127,7 +4757,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<RepeatPaymentMethod<'_, T>> for PaymentS
 }
 
 impl PaymentSource {
-    /// An MIT is channel encrypted, except Mastercard wallet tokens (07).
+    /// An MIT is channel encrypted, except Mastercard payment tokens (07).
     fn merchant_initiated_ecommerce_indicator(
         &self,
         plan: MerchantInitiatedPlan,
@@ -4146,6 +4776,10 @@ impl PaymentSource {
                 Self::Wallet(WalletPayment {
                     network: WalletNetwork::Mastercard,
                     ..
+                })
+                | Self::NetworkToken(NetworkTokenPayment {
+                    network: WalletNetwork::Mastercard,
+                    ..
                 }),
             ) => Some(EcommerceIndicator::MastercardDigitalEnablement),
             _ => Some(EcommerceIndicator::ChannelEncrypted),
@@ -4158,8 +4792,12 @@ impl PaymentSource {
             Self::Wallet(WalletPayment {
                 network: WalletNetwork::Mastercard,
                 ..
+            })
+            | Self::NetworkToken(NetworkTokenPayment {
+                network: WalletNetwork::Mastercard,
+                ..
             }) => Some(UcafCollection::MerchantInitiated),
-            Self::Card(_) | Self::Wallet(_) => None,
+            Self::Card(_) | Self::Wallet(_) | Self::NetworkToken(_) => None,
         }
     }
 }
@@ -4189,17 +4827,28 @@ fn discover_first_authorization_amount(
     }
 }
 
-/// Rapid Connect charges an MIT on the brand NTID; it keeps no mandate of its own.
+/// The brand NTID (and Mastercard TxnLinkID) an MIT refers to.
+struct NetworkMandate<'a> {
+    network_transaction_id: &'a String,
+    transaction_link_id: Option<&'a String>,
+}
+
+/// Rapid Connect charges an MIT on the brand NTID, with a card or a network token; it keeps no mandate of its own.
 fn network_mandate(
     reference: &MandateReferenceId,
-) -> Result<&NetworkMandateIdRef, Report<IntegrationError>> {
+) -> Result<NetworkMandate<'_>, Report<IntegrationError>> {
     match reference {
-        MandateReferenceId::NetworkMandateId(network) => Ok(network),
-        MandateReferenceId::ConnectorMandateId(_) | MandateReferenceId::NetworkTokenWithNTI(_) => {
-            Err(not_supported(
-                "RepeatPayment without a network transaction id".to_string(),
-            ))
-        }
+        MandateReferenceId::NetworkMandateId(network) => Ok(NetworkMandate {
+            network_transaction_id: &network.network_transaction_id,
+            transaction_link_id: network.transaction_link_id.as_ref(),
+        }),
+        MandateReferenceId::NetworkTokenWithNTI(token) => Ok(NetworkMandate {
+            network_transaction_id: &token.network_transaction_id,
+            transaction_link_id: token.transaction_link_id.as_ref(),
+        }),
+        MandateReferenceId::ConnectorMandateId(_) => Err(not_supported(
+            "RepeatPayment without a network transaction id".to_string(),
+        )),
     }
 }
 
@@ -4289,7 +4938,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     transaction_initiation: profile.transaction_initiation(),
                     refund_type: None,
                     // UMF 3.1.69: the Mastercard TxnLinkID of the customer-initiated payment.
-                    transaction_link_id: mandate.transaction_link_id.clone(),
+                    transaction_link_id: mandate.transaction_link_id.cloned(),
                 },
                 bill_payment: profile.bill_payment_group(),
                 merchant_override: auth.merchant_record.group()?,
@@ -4323,6 +4972,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     stored_credential,
                     network_transaction_id: Some(mandate.network_transaction_id.clone()),
                     original: None,
+                    amount_adjustment: AmountAdjustment::default(),
                 }),
                 customer_info: customer_info_group(&router_data.resource_common_data)?,
                 original_authorization: None,
@@ -4414,6 +5064,8 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectRepeatPay
                                 ecomm_txn_ind: source.merchant_initiated_ecommerce_indicator(plan),
                                 ucaf_collection: source.merchant_initiated_ucaf_collection(),
                                 wallet_channel: None,
+                                estimated_authorization: false,
+                                authorized_money: None,
                             },
                             http_code,
                         )?;
@@ -4461,6 +5113,315 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectRepeatPay
                         })
                     }
                     None => Ok(failed_router_data(
+                        item.router_data,
+                        declined(
+                            failure_kind(response_code),
+                            credit.response.as_ref(),
+                            credit.merchant_advice_code(),
+                            "CreditResponse without RespGrp",
+                        ),
+                    )),
+                }
+            }
+        }
+    }
+}
+
+// =============================================================================
+// INCREMENTAL AUTHORIZATION: an Authorization raising the amount of an earlier one (D68)
+// =============================================================================
+
+/// The typed GMF (masked when logged) and the rendered Datawire XML that is sent.
+#[derive(Debug, Serialize)]
+pub struct RapidconnectIncrementalAuthorizationRequest {
+    gmf: GmfCreditRequest,
+    #[serde(skip)]
+    xml: Secret<String>,
+}
+
+impl RapidconnectIncrementalAuthorizationRequest {
+    pub fn xml(&self) -> String {
+        self.xml.peek().clone()
+    }
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        RapidconnectRouterData<
+            RouterDataV2<
+                IncrementalAuthorization,
+                PaymentFlowData,
+                PaymentsIncrementalAuthorizationData,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for RapidconnectIncrementalAuthorizationRequest
+{
+    type Error = Report<IntegrationError>;
+
+    fn try_from(
+        item: RapidconnectRouterData<
+            RouterDataV2<
+                IncrementalAuthorization,
+                PaymentFlowData,
+                PaymentsIncrementalAuthorizationData,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let router_data = &item.router_data;
+        let request = &router_data.request;
+        let auth = RapidconnectAuthType::try_from(&router_data.connector_config)?;
+        let terminal = EcommerceTerminal::try_from(ChannelRequest {
+            auth: &auth,
+            payment_channel: None,
+        })?;
+        let original_reference = request
+            .connector_transaction_id
+            .get_connector_transaction_id()
+            .change_context(IntegrationError::MissingRequiredField {
+                field_name: "connector_transaction_id",
+                context: error_context(
+                    "an incremental authorization needs the reference number of the authorization it raises",
+                ),
+            })?;
+        let reference = ReferenceNumber::try_from(original_reference.as_str())?;
+        let metadata = RapidconnectAuthMetadata::try_from(request.connector_feature_data.as_ref())?;
+        // UMF 13.1.12, 16.1.10, 17.1.6: only an Authorization sent with EstAuth/PreAuth can be raised.
+        let amount_adjustment = metadata
+            .estimated_authorization
+            .then_some(AmountAdjustment {
+                estimated: true,
+                incremental: true,
+            })
+            .ok_or_else(|| {
+                not_supported(
+                    "Incremental authorization of a payment authorized without request_incremental_authorization"
+                        .to_string(),
+                )
+            })?;
+        let source = PaymentSource::try_from(FollowUpPaymentMethod {
+            payment_method: request.payment_method_data.as_ref(),
+            saved: None,
+        })?
+        .with_channel(metadata.wallet_channel.unwrap_or_default());
+        let account_number = source.required_account_number()?;
+        let expiry_date = source.expiry_date().cloned().ok_or_else(|| {
+            error_stack::report!(IntegrationError::MissingRequiredField {
+                field_name: "payment_method card expiry",
+                context: error_context(
+                    "UMF 3.2.2: an incremental authorization carries the card expiry"
+                ),
+            })
+        })?;
+        // UMF 3.1.10: TxnAmt is the increase; TotalAuthAmt the new total (Appendix D 25.3.4).
+        let increase =
+            request.additional_money.as_ref().ok_or_else(|| {
+                error_stack::report!(IntegrationError::MissingRequiredField {
+                    field_name: "additional_amount",
+                    context: error_context(
+                        "an incremental authorization sends the increase as TxnAmt",
+                    ),
+                })
+            })?;
+        let total = &request.money;
+        let first_authorized_money = metadata.first_authorization_money(amount_adjustment, total);
+        let amount_group = |money: &Money, amount_type| -> Result<_, Report<IntegrationError>> {
+            Ok(AdditionalAmountGroup {
+                amount: wire_amount(money)?,
+                currency: money.currency(),
+                amount_type,
+            })
+        };
+        let profile = PaymentProfile {
+            source: &source,
+            stored_credential: None,
+        };
+        let stan = Stan::random().0;
+        let timestamps = TransactionTimestamps::now()?;
+
+        let gmf = GmfCreditRequest {
+            xmlns: requests::GMF_NAMESPACE,
+            credit_request: CreditRequest {
+                common: CommonGroup {
+                    payment_type: PaymentType::Credit,
+                    reversal_indicator: None,
+                    transaction_type: TransactionType::Authorization,
+                    local_date_time: timestamps.local,
+                    transmission_date_time: timestamps.transmission,
+                    stan: stan.clone(),
+                    // UMF 3.1.7 / 3.1.8: the Authorization's RefNum and OrderNum.
+                    reference_number: reference.0.clone(),
+                    order_number: reference.0,
+                    tpp_id: auth.tpp_id.clone(),
+                    terminal_id: auth.terminal_id.clone(),
+                    merchant_id: terminal.merchant_id.clone(),
+                    merchant_category_code: auth.merchant_record.category_code()?,
+                    pos_entry_mode: profile.pos_entry_mode(),
+                    pos_condition_code: profile.pos_condition_code(),
+                    terminal_category: profile.terminal_category(),
+                    // E-commerce has no terminal, so UMF allows only these values for TermEntryCapablt, TermLocInd and CardCaptCap.
+                    terminal_entry_capability: TerminalEntryCapability::TerminalNotUsed,
+                    amount: wire_amount(increase)?,
+                    currency: increase.currency(),
+                    terminal_location: TerminalLocation::OffPremises,
+                    card_capture_capability: CardCaptureCapability::NoCaptureCapability,
+                    group_id: auth.group_id.clone(),
+                    digital_wallet_indicator: profile.digital_wallet_indicator(),
+                    digital_wallet_program: source.digital_wallet_program(),
+                    transaction_initiation: amount_adjustment
+                        .transaction_initiation(profile.transaction_initiation()),
+                    refund_type: None,
+                    // UMF 3.1.69: incremental authorizations repeat the TxnLinkID the Authorization returned.
+                    transaction_link_id: request.network_transaction_link_id.clone(),
+                },
+                bill_payment: None,
+                merchant_override: auth.merchant_record.group()?,
+                // A follow-up has no CVV.
+                card: CardGroup {
+                    account_number: Some(account_number),
+                    expiry_date: Some(expiry_date),
+                    card_type: source.card_type(),
+                    avs_result: None,
+                    cvv_indicator: None,
+                    cvv: None,
+                    cvv_result: None,
+                },
+                additional_amounts: vec![
+                    amount_group(first_authorized_money, AdditionalAmountType::FirstAuthAmt)?,
+                    amount_group(total, AdditionalAmountType::TotalAuthAmt)?,
+                ],
+                token: None,
+                ecommerce: EcommerceGroup {
+                    transaction_indicator: metadata.follow_up_ecommerce_indicator(),
+                    customer_service_phone_number: auth
+                        .merchant_record
+                        .customer_service_phone_number()?,
+                    website_url: Some(website_url(terminal.website_url, source.card_type())?),
+                },
+                secure_transaction: None,
+                brand: Option::<BrandGroup>::from(&BrandGroupInput {
+                    card_type: source.card_type(),
+                    authorization_kind: AuthorizationKind::Authorization,
+                    stored_credential: None,
+                    network_transaction_id: request.network_transaction_id.clone(),
+                    original: Some(OriginalAuthorizationValues {
+                        returned: &metadata.returned,
+                        message: FollowUpMessage::IncrementalAuthorization,
+                    }),
+                    amount_adjustment,
+                }),
+                customer_info: None,
+                // Staging: only OrigSTAN is allowed here (the rest is RE008).
+                original_authorization: Some(OriginalAuthorizationGroup {
+                    auth_id: None,
+                    local_date_time: None,
+                    transmission_date_time: None,
+                    stan: metadata.stan.clone(),
+                    response_code: None,
+                }),
+            },
+        };
+
+        Ok(Self {
+            xml: datawire_envelope(&auth, &terminal, &stan, &gmf)?,
+            gmf,
+        })
+    }
+}
+
+impl TryFrom<ResponseRouterData<RapidconnectIncrementalAuthorizationResponse, Self>>
+    for RouterDataV2<
+        IncrementalAuthorization,
+        PaymentFlowData,
+        PaymentsIncrementalAuthorizationData,
+        PaymentsResponseData,
+    >
+{
+    type Error = Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<RapidconnectIncrementalAuthorizationResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let http_code = item.http_code;
+        let reference_id = item
+            .router_data
+            .request
+            .connector_transaction_id
+            .get_connector_transaction_id()
+            .change_context(utils::response_handling_fail_for_connector(
+                http_code,
+                CONNECTOR_NAME,
+            ))?;
+
+        // The Authorization stays as it was when the increase is declined; an unknown outcome is unresolved.
+        let failed_router_data = |mut router_data: Self, failed: FailedOutcome| {
+            router_data.response = match failed.kind {
+                FailureKind::Failed => Err(failed.into_error_response(
+                    http_code,
+                    &reference_id,
+                    AttemptStatus::Authorized,
+                )),
+                FailureKind::Unknown => {
+                    Ok(PaymentsResponseData::IncrementalAuthorizationResponse {
+                        status: AuthorizationStatus::Unresolved,
+                        connector_authorization_id: None,
+                        status_code: http_code,
+                    })
+                }
+            };
+            router_data
+        };
+
+        match gmf_message(&item.response, http_code)? {
+            Err(not_answered) => Ok(failed_router_data(item.router_data, not_answered)),
+            Ok(GmfMessage::Reversal(_)) => {
+                Err(error_stack::report!(utils::response_deserialization_fail(
+                    http_code,
+                    "rapidconnect: ReversalResponse to an incremental authorization",
+                )))
+            }
+            Ok(GmfMessage::Reject(reject)) => Ok(failed_router_data(
+                item.router_data,
+                declined(
+                    FailureKind::Failed,
+                    reject.response.as_ref(),
+                    None,
+                    "RejectResponse without RespGrp",
+                ),
+            )),
+            Ok(GmfMessage::Credit(credit)) => {
+                let response_code = credit
+                    .response
+                    .as_ref()
+                    .and_then(|group| group.response_code.as_ref())
+                    .ok_or_else(|| {
+                        error_stack::report!(utils::response_deserialization_fail(
+                            http_code,
+                            "rapidconnect: CreditResponse without RespGrp/RespCode",
+                        ))
+                    })?;
+                match response_code {
+                    ResponseCode::Approved | ResponseCode::ApprovedVip => {
+                        let mut router_data = item.router_data;
+                        router_data.resource_common_data.status = AttemptStatus::Authorized;
+                        router_data.response =
+                            Ok(PaymentsResponseData::IncrementalAuthorizationResponse {
+                                status: AuthorizationStatus::Success,
+                                connector_authorization_id: credit
+                                    .response
+                                    .as_ref()
+                                    .and_then(|group| group.auth_id.clone()),
+                                status_code: http_code,
+                            });
+                        Ok(router_data)
+                    }
+                    // No partial increase was requested, so a partial approval is a decline (D15d).
+                    ResponseCode::PartiallyApproved
+                    | ResponseCode::IssuerTimedOut
+                    | ResponseCode::Unrecognized(_) => Ok(failed_router_data(
                         item.router_data,
                         declined(
                             failure_kind(response_code),

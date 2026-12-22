@@ -291,20 +291,57 @@ pub struct EcommerceGroup {
     pub website_url: Option<String>,
 }
 
-/// Wallet cryptograms; each network uses its own fields.
+/// Payment token and 3DS cryptograms; each network uses its own fields (XSD order).
 #[skip_serializing_none]
 #[derive(Debug, Default, Serialize)]
 pub struct SecureTransactionGroup {
+    /// Visa CAVV, or a Visa token cryptogram without 3DS.
     #[serde(rename = "VisaSecrTxnAD")]
     pub visa_cryptogram: Option<Secret<String>>,
+    /// Amex SafeKey AEVV.
+    #[serde(rename = "AmexSecrAD")]
+    pub amex_cryptogram: Option<Secret<String>>,
     #[serde(rename = "UCAFCollectInd")]
     pub ucaf_collection: Option<WireValue<UcafCollection>>,
+    /// Mastercard Identity Check AAV.
+    #[serde(rename = "MCSecrAD")]
+    pub mastercard_cryptogram: Option<Secret<String>>,
     #[serde(rename = "DiscAuthType")]
     pub discover_authentication_type: Option<DiscoverAuthenticationType>,
+    /// Discover CAVV, or a Discover token cryptogram without 3DS.
     #[serde(rename = "DiscSecData")]
     pub discover_cryptogram: Option<Secret<String>>,
+    /// Payment token cryptogram (TAVV/DSRP): Mastercard always, Visa and Discover with 3DS.
     #[serde(rename = "TknAVD")]
-    pub mastercard_cryptogram: Option<Secret<String>>,
+    pub token_cryptogram: Option<Secret<String>>,
+    #[serde(rename = "ProgramProtocol")]
+    pub program_protocol: Option<ProgramProtocol>,
+    #[serde(rename = "DirServerTransID")]
+    pub directory_server_transaction_id: Option<String>,
+}
+
+/// UMF 19.2.14: the Mastercard EMV 3-D Secure version.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum ProgramProtocol {
+    /// 3DS 1.0 or EMV 3DS 2.1.
+    #[serde(rename = "1")]
+    Version2_1,
+    #[serde(rename = "2")]
+    Version2_2,
+    #[serde(rename = "3")]
+    Version2_3,
+    #[serde(rename = "4")]
+    Version2_4,
+    #[serde(rename = "5")]
+    Version2_5,
+    #[serde(rename = "6")]
+    Version2_6,
+    #[serde(rename = "7")]
+    Version2_7,
+    #[serde(rename = "8")]
+    Version2_8,
+    #[serde(rename = "9")]
+    Version2_9,
 }
 
 /// XSD choice: at most one card-brand group per request.
@@ -348,6 +385,11 @@ pub struct MastercardGroup {
     pub market_data: Option<MarketSpecificData>,
     #[serde(rename = "MCPOSData")]
     pub pos_data: Option<String>,
+    #[serde(rename = "MCACI")]
+    pub aci: Option<IncrementalAci>,
+    /// UMF 15.1.9: zero-filled with MCACI I.
+    #[serde(rename = "MCAddData")]
+    pub additional_data: Option<String>,
     #[serde(rename = "FinAuthInd")]
     pub final_auth_indicator: Option<MastercardFinalAuth>,
     #[serde(rename = "MCAuthInd")]
@@ -377,6 +419,8 @@ pub struct DiscoverGroup {
     pub network_reference_id: Option<String>,
     #[serde(rename = "DiscAuthInd")]
     pub auth_indicator: Option<DiscoverAuthIndicator>,
+    #[serde(rename = "DiscACI")]
+    pub aci: Option<IncrementalAci>,
     #[serde(rename = "StoredCrdnInd")]
     pub stored_credential: Option<StoredCredential>,
     #[serde(rename = "CofSchInd")]
@@ -394,6 +438,8 @@ pub struct AmexGroup {
     pub auth_indicator: Option<AmexAuthIndicator>,
     #[serde(rename = "StoredCrdInd")]
     pub stored_credential: Option<StoredCredential>,
+    #[serde(rename = "AmexACI")]
+    pub aci: Option<IncrementalAci>,
 }
 
 /// AVS data (both fields or neither) and, for name matching, the cardholder name in XSD order.
@@ -434,6 +480,8 @@ impl BrandGroup {
                     banknet_data: None,
                     market_data: None,
                     pos_data: None,
+                    aci: None,
+                    additional_data: None,
                     final_auth_indicator: None,
                     auth_indicator: None,
                     stored_credential: None,
@@ -451,6 +499,7 @@ impl BrandGroup {
                     transaction_qualifier: None,
                     network_reference_id: None,
                     auth_indicator: None,
+                    aci: None,
                     stored_credential: None,
                     card_on_file_schedule: None,
                 }
@@ -462,6 +511,7 @@ impl BrandGroup {
                     transaction_id: None,
                     auth_indicator: None,
                     stored_credential: None,
+                    aci: None,
                 }
             ),
         }
@@ -474,14 +524,15 @@ impl BrandGroup {
 pub struct OriginalAuthorizationGroup {
     #[serde(rename = "OrigAuthID")]
     pub auth_id: Option<String>,
+    /// Not on an incremental authorization (staging RE008), which sends only OrigSTAN.
     #[serde(rename = "OrigLocalDateTime")]
-    pub local_date_time: String,
+    pub local_date_time: Option<String>,
     #[serde(rename = "OrigTranDateTime")]
-    pub transmission_date_time: String,
+    pub transmission_date_time: Option<String>,
     #[serde(rename = "OrigSTAN")]
     pub stan: String,
     #[serde(rename = "OrigRespCode")]
-    pub response_code: String,
+    pub response_code: Option<String>,
 }
 
 // ===== Wire values =====
@@ -603,6 +654,9 @@ pub enum EcommerceIndicator {
     /// Fully authenticated, or an in-app wallet payment with ECI 05.
     #[serde(rename = "01")]
     Secure,
+    /// Merchant attempted 3DS (issuer or cardholder not participating).
+    #[serde(rename = "02")]
+    Attempted,
     #[serde(rename = "03")]
     ChannelEncrypted,
     /// UMF 19.1.1: digital wallet carrying Token Block A, which every Amex wallet sends.
@@ -615,6 +669,9 @@ pub enum EcommerceIndicator {
 
 #[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
 pub enum UcafCollection {
+    /// Attempted AAV.
+    #[serde(rename = "1")]
+    Attempted,
     #[serde(rename = "2")]
     FullyAuthenticated,
     /// UMF 19.2.7: required on a payment token merchant-initiated payment.
@@ -683,6 +740,12 @@ pub enum MastercardAuthIndicator {
 pub enum DiscoverAuthenticationType {
     #[serde(rename = "1")]
     InAppCryptogram,
+    /// Discover ProtectBuy (3DS).
+    #[serde(rename = "2")]
+    ProtectBuy,
+    /// ProtectBuy CAVV in DiscSecData plus a token cryptogram in TknAVD.
+    #[serde(rename = "4")]
+    MultiForm,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -690,6 +753,15 @@ pub enum VisaAci {
     /// The normal value for ecommerce Auth/Sale, and the one in the Fiserv samples.
     #[serde(rename = "Y")]
     RequestsCps,
+    #[serde(rename = "I")]
+    Incremental,
+}
+
+/// UMF 15.1.8, 16.1.12, 17.1.7: marks an incremental authorization and the messages after it.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum IncrementalAci {
+    #[serde(rename = "I")]
+    Incremental,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
@@ -704,16 +776,24 @@ pub enum MastercardFinalAuth {
 pub enum VisaAuthIndicator {
     #[serde(rename = "CrdOnFile")]
     CardOnFile,
+    /// The final amount is not known yet; incremental authorizations may follow.
+    #[serde(rename = "EstAuth")]
+    EstimatedAuthorization,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum AmexAuthIndicator {
     #[serde(rename = "CrdOnFile")]
     CardOnFile,
+    #[serde(rename = "EstAuth")]
+    EstimatedAuthorization,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum DiscoverAuthIndicator {
     #[serde(rename = "CrdOnFile")]
     CardOnFile,
+    /// Discover's estimated authorization (staging rejects it on a Sale, RE3988).
+    #[serde(rename = "PreAuth")]
+    PreAuthorization,
 }

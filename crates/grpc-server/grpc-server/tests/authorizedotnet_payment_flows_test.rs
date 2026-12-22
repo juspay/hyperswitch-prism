@@ -445,6 +445,7 @@ fn create_payment_capture_request(transaction_id: &str) -> PaymentServiceCapture
         original_payment_customer_acceptance: None,
         original_payment_mit_category: None,
         original_payment_off_session: None,
+        original_payment_authentication_data: None,
     }
 }
 

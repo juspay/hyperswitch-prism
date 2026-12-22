@@ -923,6 +923,7 @@ impl
             original_payment_customer_acceptance: item.original_payment_customer_acceptance.clone(),
             original_payment_mit_category: item.original_payment_mit_category,
             original_payment_off_session: item.original_payment_off_session,
+            original_payment_authentication_data: item.original_payment_authentication_data.clone(),
         }
     }
 }

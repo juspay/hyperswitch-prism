@@ -2725,6 +2725,8 @@ pub struct PaymentsIncrementalAuthorizationData {
     /// Increase over the current authorized total, in the same currency as amount.
     pub additional_money: Option<Money>,
     pub network_transaction_id: Option<String>,
+    /// Network transaction link id of the original authorization (e.g. Mastercard TLID).
+    pub network_transaction_link_id: Option<String>,
     pub currency: Currency,
     pub reason: Option<String>,
     pub connector_transaction_id: ResponseId,
@@ -4054,6 +4056,9 @@ pub struct PaymentsCaptureData {
     pub original_payment_mit_category: Option<common_enums::MitCategory>,
     /// The off_session the original payment was sent with (a merchant-initiated charge on a stored credential).
     pub original_payment_off_session: Option<bool>,
+    /// External 3DS result of the original authorization.
+    pub original_payment_authentication_data:
+        Option<crate::router_request_types::AuthenticationData>,
 }
 
 impl Default for PaymentsCaptureData {
@@ -4073,6 +4078,7 @@ impl Default for PaymentsCaptureData {
             original_payment_customer_acceptance: Default::default(),
             original_payment_mit_category: Default::default(),
             original_payment_off_session: Default::default(),
+            original_payment_authentication_data: Default::default(),
             currency: Default::default(),
             connector_transaction_id: Default::default(),
             multiple_capture_data: Default::default(),

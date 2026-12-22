@@ -12527,6 +12527,7 @@ impl ForeignTryFrom<PaymentServiceIncrementalAuthorizationRequest>
             money: amount,
             additional_money: additional_amount,
             network_transaction_id: value.network_transaction_id,
+            network_transaction_link_id: value.network_transaction_link_id,
             connector_transaction_id,
             connector_feature_data,
             reason: value.reason,
@@ -13964,6 +13965,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
                 .transpose()?,
             original_payment_mit_category,
             original_payment_off_session: value.original_payment_off_session,
+            original_payment_authentication_data: value
+                .original_payment_authentication_data
+                .map(router_request_types::AuthenticationData::try_from)
+                .transpose()?,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)

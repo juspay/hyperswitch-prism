@@ -5,6 +5,7 @@
     "PaymentService/Capture",
     "PaymentService/Void",
     "PaymentService/Reverse",
+    "PaymentService/IncrementalAuthorization",
     "PaymentService/Refund",
     "PaymentService/SetupRecurring",
     "RecurringPaymentService/Charge"
@@ -17,12 +18,14 @@
   "unsupported_scenarios": {
     "PaymentService/Authorize": {
       "threeds_manual_capture_credit_card": "Rapid Connect runs no 3DS of its own; card 3DS is rejected",
-      "no3ds_manual_capture_incremental_auth": "IncrementalAuthorization is not implemented for Rapid Connect",
       "no3ds_auto_capture_google_pay_encrypted": "Rapid Connect takes pre-decrypted Google Pay data only",
       "no3ds_fail_payment": "Rapid Connect staging approves the shared decline card, expired cards and edge amounts; no decline trigger available"
     },
     "PaymentService/Reverse": {
       "reverse_fail_invalid_transaction_id": "Rapid Connect matches a reversal by the original STAN, time and approval code in connector_feature_data, not by connector_transaction_id; a non-numeric id is rejected before the connector"
+    },
+    "PaymentService/IncrementalAuthorization": {
+      "incremental_auth_fail_invalid_transaction_id": "Rapid Connect needs the numeric RefNum of the estimated Authorization; a non-numeric id is rejected before the connector"
     }
   },
   "suite_dependencies": {
@@ -104,6 +107,19 @@
             "payment_method.card_details_for_network_transaction_id.card_number": "req.payment_method.card.card_number",
             "payment_method.card_details_for_network_transaction_id.card_exp_month": "req.payment_method.card.card_exp_month",
             "payment_method.card_details_for_network_transaction_id.card_exp_year": "req.payment_method.card.card_exp_year"
+          }
+        }
+      ]
+    },
+    "PaymentService/IncrementalAuthorization": {
+      "replace": [
+        "MerchantAuthenticationService/CreateServerSessionAuthenticationToken",
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_manual_capture_incremental_auth",
+          "context_map": {
+            "payment_method": "req.payment_method",
+            "network_transaction_id": "res.network_transaction_id"
           }
         }
       ]

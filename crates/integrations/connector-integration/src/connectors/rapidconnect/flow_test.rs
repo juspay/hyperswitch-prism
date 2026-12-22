@@ -392,3 +392,254 @@ fn http_4xx_is_a_failure_with_the_status_code() {
         assert_eq!(error.status_code, status_code);
     }
 }
+
+/// The GMF of an Authorize built from `router_data`.
+fn authorize_xml(router_data: AuthorizeRouterData) -> String {
+    RapidconnectAuthorizeRequest::try_from(RapidconnectRouterData {
+        connector: Rapidconnect::<DefaultPCIHolder>::new().clone(),
+        router_data,
+    })
+    .expect("authorize request")
+    .xml()
+}
+
+fn card(number: &str) -> PaymentMethodData<DefaultPCIHolder> {
+    PaymentMethodData::Card(Card {
+        card_number: RawCardNumber(number.parse().expect("test PAN")),
+        card_exp_month: "12".to_string().into(),
+        card_exp_year: "2049".to_string().into(),
+        card_cvc: "123".to_string().into(),
+        ..Card::default()
+    })
+}
+
+const TEST_CAVV: &str = "AAABBBCCCDDDEEEFFFGGGHHHIII=";
+
+/// An externally authenticated card Authorize.
+fn three_ds_router_data(pan: &str, authentication: serde_json::Value) -> AuthorizeRouterData {
+    let mut data = router_data(CaptureMethod::Manual);
+    data.resource_common_data.auth_type = AuthenticationType::ThreeDs;
+    data.request.payment_method_data = card(pan);
+    data.request.authentication_data =
+        Some(serde_json::from_value(authentication).expect("authentication data"));
+    data
+}
+
+#[test]
+fn three_ds_without_authentication_data_is_still_refused() {
+    let mut data = router_data(CaptureMethod::Manual);
+    data.resource_common_data.auth_type = AuthenticationType::ThreeDs;
+    assert!(
+        RapidconnectAuthorizeRequest::try_from(RapidconnectRouterData {
+            connector: Rapidconnect::<DefaultPCIHolder>::new().clone(),
+            router_data: data,
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn visa_three_ds_maps_eci_and_sends_the_cavv() {
+    for (eci, indicator) in [("05", "01"), ("06", "02")] {
+        let xml = authorize_xml(three_ds_router_data(
+            TEST_PAN,
+            json!({"eci": eci, "cavv": TEST_CAVV}),
+        ));
+        assert!(
+            xml.contains(&format!("<EcommTxnInd>{indicator}</EcommTxnInd>")),
+            "{eci}"
+        );
+        assert!(
+            xml.contains(&format!(
+                "<SecrTxnGrp><VisaSecrTxnAD>{TEST_CAVV}</VisaSecrTxnAD></SecrTxnGrp>"
+            )),
+            "{eci}"
+        );
+    }
+}
+
+#[test]
+fn unauthenticated_eci_is_a_plain_ecommerce_authorize() {
+    let xml = authorize_xml(three_ds_router_data(
+        TEST_PAN,
+        json!({"eci": "07", "cavv": TEST_CAVV}),
+    ));
+    assert!(xml.contains("<EcommTxnInd>03</EcommTxnInd>"));
+    assert!(!xml.contains("SecrTxnGrp"));
+}
+
+#[test]
+fn authenticated_eci_without_cavv_is_an_error() {
+    let data = three_ds_router_data(TEST_PAN, json!({"eci": "05"}));
+    assert!(
+        RapidconnectAuthorizeRequest::try_from(RapidconnectRouterData {
+            connector: Rapidconnect::<DefaultPCIHolder>::new().clone(),
+            router_data: data,
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn mastercard_three_ds_sends_ucaf_aav_and_protocol_in_xsd_order() {
+    let xml = authorize_xml(three_ds_router_data(
+        "5424180011113336",
+        json!({
+            "eci": "02",
+            "cavv": TEST_CAVV,
+            "message_version": "2.2.0",
+            "ds_trans_id": "f25084f0-5b16-4c0a-ae5d-b24808a95e4b",
+        }),
+    ));
+    assert!(xml.contains("<EcommTxnInd>01</EcommTxnInd>"));
+    assert!(xml.contains(&format!(
+        "<SecrTxnGrp><UCAFCollectInd>2</UCAFCollectInd><MCSecrAD>{TEST_CAVV}</MCSecrAD><ProgramProtocol>2</ProgramProtocol><DirServerTransID>f25084f0-5b16-4c0a-ae5d-b24808a95e4b</DirServerTransID></SecrTxnGrp>"
+    )));
+}
+
+#[test]
+fn visa_network_token_sends_the_token_and_its_cryptogram() {
+    let mut data = router_data(CaptureMethod::Manual);
+    data.request.payment_method_data =
+        PaymentMethodData::NetworkToken(domain_types::payment_method_data::NetworkTokenData {
+            token_number: "4895370012003478".parse().expect("test token"),
+            token_exp_month: "03".to_string().into(),
+            token_exp_year: "2030".to_string().into(),
+            token_cryptogram: Some(TEST_CAVV.to_string().into()),
+            eci: Some("05".to_string()),
+            card_network: Some(common_enums::CardNetwork::Visa),
+            ..Default::default()
+        });
+    let xml = authorize_xml(data);
+    assert!(xml.contains("<AcctNum>4895370012003478</AcctNum><CardExpiryDate>203003</CardExpiryDate><CardType>Visa</CardType></CardGrp>"));
+    assert!(xml.contains("<EcommTxnInd>01</EcommTxnInd>"));
+    assert!(xml.contains(&format!("<VisaSecrTxnAD>{TEST_CAVV}</VisaSecrTxnAD>")));
+    assert!(!xml.contains("DigWltInd"));
+}
+
+#[test]
+fn estimated_authorization_only_on_a_manual_capture_that_asks_for_it() {
+    for (capture_method, requested, expected) in [
+        (CaptureMethod::Manual, Some(true), true),
+        (CaptureMethod::Manual, None, false),
+        (CaptureMethod::Automatic, Some(true), false),
+    ] {
+        let mut data = router_data(capture_method);
+        data.request.request_incremental_authorization = requested;
+        let xml = authorize_xml(data);
+        assert_eq!(
+            xml.contains("<VisaAuthInd>EstAuth</VisaAuthInd>"),
+            expected,
+            "{capture_method:?} {requested:?}"
+        );
+    }
+}
+
+#[test]
+fn approved_estimated_authorization_allows_incremental_and_keeps_the_amount() {
+    use common_utils::ext_traits::XmlExt;
+    let response: RapidconnectAuthorizeResponse = datawire(
+        "OK",
+        Some("000"),
+        Some(&credit_response("Authorization", "000")),
+    )
+    .parse_xml()
+    .expect("datawire response");
+    let mut data = router_data(CaptureMethod::Manual);
+    data.request.request_incremental_authorization = Some(true);
+    let result = AuthorizeRouterData::try_from(ResponseRouterData {
+        response,
+        router_data: data,
+        http_code: 200,
+    })
+    .expect("authorize response converts");
+    match result.response {
+        Ok(PaymentsResponseData::TransactionResponse {
+            incremental_authorization_allowed,
+            connector_metadata,
+            ..
+        }) => {
+            assert_eq!(incremental_authorization_allowed, Some(true));
+            let metadata = connector_metadata.expect("metadata");
+            assert_eq!(metadata["estimated_authorization"], json!(true));
+            assert_eq!(metadata["authorized_money"]["amount"], json!(1234));
+        }
+        other => panic!("expected an approved transaction, got {other:?}"),
+    }
+}
+
+/// An Authorization approved with EstAuth, as its metadata stands.
+fn estimated_metadata() -> serde_json::Value {
+    json!({
+        "stan": "654321",
+        "local_date_time": "20261222120000",
+        "transmission_date_time": "20261222120000",
+        "response_code": "000",
+        "ecomm_txn_ind": "03",
+        "returned": {"visa_aci": "E"},
+        "estimated_authorization": true,
+        "authorized_money": {"amount": 1234, "currency": "USD"},
+    })
+}
+
+fn incremental_xml(metadata: serde_json::Value) -> Result<String, String> {
+    use domain_types::{
+        connector_flow::IncrementalAuthorization,
+        connector_types::PaymentsIncrementalAuthorizationData, connector_types::ResponseId,
+    };
+    let money = |amount: i64| {
+        serde_json::from_value::<Money>(json!({"amount": amount, "currency": "USD"}))
+            .expect("money")
+    };
+    let router_data = RouterDataV2 {
+        flow: PhantomData::<IncrementalAuthorization>,
+        resource_common_data: flow_data(),
+        connector_config: config(),
+        request: PaymentsIncrementalAuthorizationData {
+            payment_method_data: Some(card(TEST_PAN)),
+            money: money(2000),
+            additional_money: Some(money(766)),
+            network_transaction_id: Some("123456789012345".to_string()),
+            network_transaction_link_id: None,
+            currency: Currency::USD,
+            reason: None,
+            connector_transaction_id: ResponseId::ConnectorTransactionId(
+                "123456789012".to_string(),
+            ),
+            connector_feature_data: Some(hyperswitch_masking::Secret::new(metadata)),
+        },
+        response: Err(Default::default()),
+    };
+    super::transformers::RapidconnectIncrementalAuthorizationRequest::try_from(
+        RapidconnectRouterData {
+            connector: Rapidconnect::<DefaultPCIHolder>::new().clone(),
+            router_data,
+        },
+    )
+    .map(|request| normalized(&request.xml()))
+    .map_err(|error| format!("{error:?}"))
+}
+
+#[test]
+fn incremental_authorization_sends_the_increase_and_both_totals() {
+    let xml = incremental_xml(estimated_metadata()).expect("incremental request");
+    for expected in [
+        "<TxnType>Authorization</TxnType>",
+        "<TxnAmt>766</TxnAmt>",
+        "<TranInit>Merchant</TranInit>",
+        "<AddtlAmtGrp><AddAmt>1234</AddAmt><AddAmtCrncy>840</AddAmtCrncy><AddAmtType>FirstAuthAmt</AddAmtType></AddtlAmtGrp>",
+        "<AddtlAmtGrp><AddAmt>2000</AddAmt><AddAmtCrncy>840</AddAmtCrncy><AddAmtType>TotalAuthAmt</AddAmtType></AddtlAmtGrp>",
+        "<VisaGrp><ACI>I</ACI><TransID>123456789012345</TransID><VisaAuthInd>EstAuth</VisaAuthInd></VisaGrp>",
+        "<OrigAuthGrp><OrigSTAN>654321</OrigSTAN></OrigAuthGrp>",
+    ] {
+        assert!(xml.contains(expected), "missing {expected}");
+    }
+    assert!(!xml.contains("CCVData"));
+}
+
+#[test]
+fn incremental_authorization_needs_an_estimated_authorization() {
+    let mut metadata = estimated_metadata();
+    metadata["estimated_authorization"] = json!(false);
+    assert!(incremental_xml(metadata).is_err());
+}

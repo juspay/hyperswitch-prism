@@ -177,5 +177,31 @@
         }
       }
     }
+  },
+  "PaymentService/IncrementalAuthorization": {
+    "incremental_auth_basic": {
+      "grpc_req": {
+        "additional_amount": {
+          "minor_amount": 2000,
+          "currency": "USD"
+        }
+      }
+    },
+    "incremental_auth_with_tip": {
+      "grpc_req": {
+        "additional_amount": {
+          "minor_amount": 1200,
+          "currency": "USD"
+        }
+      }
+    },
+    "incremental_auth_multiple_increase": {
+      "grpc_req": {
+        "additional_amount": {
+          "minor_amount": 3000,
+          "currency": "USD"
+        }
+      }
+    }
   }
 }

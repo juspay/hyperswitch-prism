@@ -900,6 +900,7 @@ fn increment_data() -> PaymentsIncrementalAuthorizationData {
             serde_json::from_value(json!({"amount":266,"currency":"USD"})).expect("delta money"),
         ),
         network_transaction_id: None,
+        network_transaction_link_id: None,
         currency: Currency::USD,
         reason: None,
         connector_transaction_id: ResponseId::ConnectorTransactionId("original-auth".to_string()),

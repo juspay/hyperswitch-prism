@@ -619,6 +619,8 @@ message CompositeCaptureRequest {
   optional MitCategory original_payment_mit_category = 28;
   // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
   optional bool original_payment_off_session = 29;
+  // External 3DS result the original authorization carried.
+  optional AuthenticationData original_payment_authentication_data = 30;
 }
 
 // Response message for composite capture flow.

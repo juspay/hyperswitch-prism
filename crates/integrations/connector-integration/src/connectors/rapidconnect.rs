@@ -10,11 +10,15 @@ use std::fmt::Debug;
 use common_enums::{AttemptStatus, CurrencyUnit, RefundStatus};
 use common_utils::{errors::CustomResult, events};
 use domain_types::{
-    connector_flow::{Authorize, Capture, Refund, RepeatPayment, SetupMandate, Void, VoidPC},
+    connector_flow::{
+        Authorize, Capture, IncrementalAuthorization, Refund, RepeatPayment, SetupMandate, Void,
+        VoidPC,
+    },
     connector_types::{
         PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
-        PaymentsCaptureData, PaymentsResponseData, RefundFlowData, RefundsData,
-        RefundsResponseData, RepeatPaymentData, SetupMandateRequestData,
+        PaymentsCaptureData, PaymentsIncrementalAuthorizationData, PaymentsResponseData,
+        RefundFlowData, RefundsData, RefundsResponseData, RepeatPaymentData,
+        SetupMandateRequestData,
     },
     errors,
     payment_method_data::PaymentMethodDataTypes,
@@ -32,8 +36,9 @@ use interfaces::{
 use serde::Serialize;
 use transformers::{
     self as rapidconnect, RapidconnectAuthorizeRequest, RapidconnectAuthorizeResponse,
-    RapidconnectCaptureRequest, RapidconnectCaptureResponse, RapidconnectRefundRequest,
-    RapidconnectRefundResponse, RapidconnectRepeatPaymentRequest,
+    RapidconnectCaptureRequest, RapidconnectCaptureResponse,
+    RapidconnectIncrementalAuthorizationRequest, RapidconnectIncrementalAuthorizationResponse,
+    RapidconnectRefundRequest, RapidconnectRefundResponse, RapidconnectRepeatPaymentRequest,
     RapidconnectRepeatPaymentResponse, RapidconnectSetupMandateRequest,
     RapidconnectSetupMandateResponse, RapidconnectVoidPostCaptureRequest,
     RapidconnectVoidPostCaptureResponse, RapidconnectVoidRequest, RapidconnectVoidResponse,
@@ -106,6 +111,13 @@ macros::create_all_prerequisites!(
             response_body: RapidconnectRepeatPaymentResponse,
             response_format: xml,
             router_data: RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ),
+        (
+            flow: IncrementalAuthorization,
+            request_body: RapidconnectIncrementalAuthorizationRequest,
+            response_body: RapidconnectIncrementalAuthorizationResponse,
+            response_format: xml,
+            router_data: RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>,
         )
     ],
     amount_converters: [],
@@ -145,6 +157,12 @@ impl GetSoapXml for RapidconnectSetupMandateRequest {
 }
 
 impl GetSoapXml for RapidconnectRepeatPaymentRequest {
+    fn to_soap_xml(&self) -> String {
+        self.xml()
+    }
+}
+
+impl GetSoapXml for RapidconnectIncrementalAuthorizationRequest {
     fn to_soap_xml(&self) -> String {
         self.xml()
     }
@@ -598,6 +616,53 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentIncrementalAuthorization for Rapidconnect<T>
+{
+}
+
+// =============================================================================
+// INCREMENTAL AUTHORIZATION FLOW: an Authorization raising an estimated one
+// =============================================================================
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Rapidconnect,
+    curl_request: SoapXml(RapidconnectIncrementalAuthorizationRequest),
+    curl_response: RapidconnectIncrementalAuthorizationResponse,
+    flow_name: IncrementalAuthorization,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsIncrementalAuthorizationData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            _req: &RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            Ok(self.xml_headers())
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(self.connector_base_url_payments(req).to_string())
+        }
+
+        // HTTP 4xx: the increase failed and the Authorization stands.
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            self.http_error_response(res, event_builder, FlowStatus::Payment(AttemptStatus::Authorized))
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Rapidconnect<T>
 {
 }
@@ -636,7 +701,6 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         GetConnectorCustomer,
         MandateRevoke,
         Authenticate,
-        IncrementalAuthorization,
         CreateOrder,
         PostAuthenticate,
         PreAuthenticate,

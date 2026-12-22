@@ -3553,6 +3553,8 @@ message PaymentServiceCaptureRequest {
   optional MitCategory original_payment_mit_category = 27;
   // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
   optional bool original_payment_off_session = 28;
+  // External 3DS result the original authorization carried, for networks that repeat it on the capture.
+  optional AuthenticationData original_payment_authentication_data = 29;
 }
 
 // Response message for a payment capture operation
@@ -4672,6 +4674,8 @@ message PaymentServiceIncrementalAuthorizationRequest {
 
   // Original payment method, for connectors that require it again on an increase (e.g. Worldpay RAFT).
   optional PaymentMethod payment_method = 10;
+  // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
+  optional string network_transaction_link_id = 11;
 }
 
 // Response message for incremental authorization
