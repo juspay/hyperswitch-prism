@@ -101,7 +101,7 @@ const REFUND_REJECTION_CODES: [&str; 12] = [
 /// request without a `User-Agent` header with an HTML 403 ("Request blocked"),
 /// and reqwest sends none by default (observed on api.custom.hs.dodopayments.com,
 /// 2026-11-23; the same confirm body with any User-Agent succeeds).
-const CONFIRM_USER_AGENT: &str = "hyperswitch-prism";
+const DODOPAYMENTS_USER_AGENT: &str = "hyperswitch-prism";
 
 macros::create_amount_converter_wrapper!(connector_name: Dodopayments, amount_type: MinorUnit);
 
@@ -144,10 +144,16 @@ macros::create_all_prerequisites!(
             &self,
             req: &RouterDataV2<F, FCD, Req, Res>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
-            let mut header = vec![(
-                headers::CONTENT_TYPE.to_string(),
-                self.common_get_content_type().to_string().into(),
-            )];
+            let mut header = vec![
+                (
+                    headers::CONTENT_TYPE.to_string(),
+                    self.common_get_content_type().to_string().into(),
+                ),
+                (
+                    headers::USER_AGENT.to_string(),
+                    DODOPAYMENTS_USER_AGENT.to_string().into(),
+                ),
+            ];
             let mut auth_header = self.get_auth_header(&req.connector_config)?;
             header.append(&mut auth_header);
             Ok(header)
@@ -242,7 +248,7 @@ macros::macro_connector_implementation!(
                 ),
                 (
                     headers::USER_AGENT.to_string(),
-                    CONFIRM_USER_AGENT.to_string().into(),
+                    DODOPAYMENTS_USER_AGENT.to_string().into(),
                 ),
             ])
         }
@@ -419,14 +425,39 @@ macros::macro_connector_implementation!(
         ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
             let mut error = self.build_error_response(res, event_builder, connector_config)?;
             // A documented refund rejection or a rate-limited request fails the
-            // refund, because neither creates one. Every other error leaves its
-            // status undecided.
+            // refund, because neither creates one.
             if error.status_code == TOO_MANY_REQUESTS
                 || REFUND_REJECTION_CODES.contains(&error.code.as_str())
             {
                 error.attempt_status = Some(FlowStatus::Refund(RefundStatus::Failure));
+            } else if error.code == "IDEMPOTENCY_OUTCOME_UNKNOWN" {
+                error.attempt_status = Some(FlowStatus::Refund(RefundStatus::ManualReview));
             }
             Ok(error)
+        }
+
+        fn get_5xx_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            if let Some(event) = event_builder {
+                event.set_connector_response(&serde_json::json!({"status_code": res.status_code}));
+            }
+            Ok(ErrorResponse {
+                status_code: res.status_code,
+                code: res.status_code.to_string(),
+                message: reqwest::StatusCode::from_u16(res.status_code)
+                    .ok()
+                    .and_then(|status| status.canonical_reason())
+                    .unwrap_or(NO_ERROR_MESSAGE)
+                    .to_string(),
+                reason: String::from_utf8(res.response.to_vec()).ok(),
+                attempt_status: matches!(res.status_code, 500 | 502)
+                    .then_some(FlowStatus::Refund(RefundStatus::ManualReview)),
+                ..Default::default()
+            })
         }
     }
 );
@@ -1266,9 +1297,36 @@ mod tests {
         ));
         assert!(matches!(
             status(409, "IDEMPOTENCY_OUTCOME_UNKNOWN"),
-            Ok(None)
+            Ok(Some(FlowStatus::Refund(RefundStatus::ManualReview)))
         ));
         assert!(matches!(status(422, "IDEMPOTENCY_KEY_REUSED"), Ok(None)));
         assert!(matches!(status(400, "PAYMENT_NOT_SUCCEEDED"), Ok(None)));
+
+        let server_error = |status_code: u16| {
+            let response = Response {
+                headers: None,
+                response: bytes::Bytes::from_static(b"upstream connect error"),
+                status_code,
+            };
+            <Dodopayments<DefaultPCIHolder> as ConnectorIntegrationV2<
+                Refund,
+                RefundFlowData,
+                RefundsData,
+                RefundsResponseData,
+            >>::get_5xx_error_response(connector, response, None, &config)
+        };
+        for status_code in [500, 502] {
+            assert!(matches!(
+                server_error(status_code),
+                Ok(ref error) if error.code == status_code.to_string()
+                    && matches!(error.attempt_status, Some(FlowStatus::Refund(RefundStatus::ManualReview)))
+            ));
+        }
+        assert!(matches!(
+            server_error(503),
+            Ok(ref error) if error.code == "503"
+                && error.message == "Service Unavailable"
+                && error.attempt_status.is_none()
+        ));
     }
 }
