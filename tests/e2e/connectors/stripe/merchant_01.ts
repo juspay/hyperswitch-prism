@@ -22,8 +22,10 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
   },
   sandboxCardFixtures: {
     billingDescriptor: {
-      auditNameField: "statement_descriptor",
-      auditSuffixField: "statement_descriptor_suffix",
+      auditFields: {
+        statement_descriptor: { path: ["statement_descriptor"] },
+        statement_descriptor_suffix: { path: ["statement_descriptor_suffix"] },
+      },
     },
   },
   overrides: {
