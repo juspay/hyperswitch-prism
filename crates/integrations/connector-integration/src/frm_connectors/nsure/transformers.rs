@@ -980,7 +980,7 @@ impl NsureTransactionStatus {
     /// original recommendation — sending `fundsCaptured` after a `Rejected`
     /// verdict is nSure's documented "merchant override", which moves liability
     /// back to the merchant but must still be reported.
-    fn from_attempt_status(
+    pub(crate) fn from_attempt_status(
         status: Option<AttemptStatus>,
         frm_decision: Option<FrmDecision>,
     ) -> Option<Self> {
