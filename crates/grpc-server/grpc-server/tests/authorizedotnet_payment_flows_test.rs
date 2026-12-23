@@ -440,11 +440,11 @@ fn create_payment_capture_request(transaction_id: &str) -> PaymentServiceCapture
         payment_amount: None,
         network_transaction_id: None,
         network_transaction_link_id: None,
-        original_payment_additional_payment_data: None,
-        original_payment_setup_future_usage: None,
-        original_payment_customer_acceptance: None,
-        original_payment_mit_category: None,
-        original_payment_off_session: None,
+        additional_payment_data: None,
+        setup_future_usage: None,
+        customer_acceptance: None,
+        mit_category: None,
+        off_session: None,
     }
 }
 

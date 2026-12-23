@@ -1616,12 +1616,12 @@ pub struct PaymentVoidData {
     pub network_transaction_id: Option<String>,
     pub network_transaction_link_id: Option<String>,
     /// Payment method details saved from the original authorization (auth code, payment checks).
-    pub original_payment_additional_payment_data: Option<AdditionalPaymentData>,
-    pub original_payment_setup_future_usage: Option<common_enums::FutureUsage>,
-    pub original_payment_customer_acceptance: Option<CustomerAcceptance>,
-    pub original_payment_mit_category: Option<common_enums::MitCategory>,
+    pub additional_payment_data: Option<AdditionalPaymentData>,
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    pub mit_category: Option<common_enums::MitCategory>,
     /// The off_session the original payment was sent with (a merchant-initiated charge on a stored credential).
-    pub original_payment_off_session: Option<bool>,
+    pub off_session: Option<bool>,
 }
 
 impl PaymentVoidData {
@@ -1739,12 +1739,12 @@ pub struct PaymentsCancelPostCaptureData {
     pub network_transaction_id: Option<String>,
     pub network_transaction_link_id: Option<String>,
     /// Payment method details saved from the original authorization (auth code, payment checks).
-    pub original_payment_additional_payment_data: Option<AdditionalPaymentData>,
-    pub original_payment_setup_future_usage: Option<common_enums::FutureUsage>,
-    pub original_payment_customer_acceptance: Option<CustomerAcceptance>,
-    pub original_payment_mit_category: Option<common_enums::MitCategory>,
+    pub additional_payment_data: Option<AdditionalPaymentData>,
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    pub mit_category: Option<common_enums::MitCategory>,
     /// The off_session the original payment was sent with (a merchant-initiated charge on a stored credential).
-    pub original_payment_off_session: Option<bool>,
+    pub off_session: Option<bool>,
 }
 
 impl PaymentsCancelPostCaptureData {
@@ -4048,12 +4048,12 @@ pub struct PaymentsCaptureData {
     pub network_transaction_id: Option<String>,
     pub network_transaction_link_id: Option<String>,
     /// Payment method details saved from the original authorization (auth code, payment checks).
-    pub original_payment_additional_payment_data: Option<AdditionalPaymentData>,
-    pub original_payment_setup_future_usage: Option<common_enums::FutureUsage>,
-    pub original_payment_customer_acceptance: Option<CustomerAcceptance>,
-    pub original_payment_mit_category: Option<common_enums::MitCategory>,
+    pub additional_payment_data: Option<AdditionalPaymentData>,
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    pub mit_category: Option<common_enums::MitCategory>,
     /// The off_session the original payment was sent with (a merchant-initiated charge on a stored credential).
-    pub original_payment_off_session: Option<bool>,
+    pub off_session: Option<bool>,
 }
 
 impl Default for PaymentsCaptureData {
@@ -4068,11 +4068,11 @@ impl Default for PaymentsCaptureData {
             payment_money: Default::default(),
             network_transaction_id: Default::default(),
             network_transaction_link_id: Default::default(),
-            original_payment_additional_payment_data: Default::default(),
-            original_payment_setup_future_usage: Default::default(),
-            original_payment_customer_acceptance: Default::default(),
-            original_payment_mit_category: Default::default(),
-            original_payment_off_session: Default::default(),
+            additional_payment_data: Default::default(),
+            setup_future_usage: Default::default(),
+            customer_acceptance: Default::default(),
+            mit_category: Default::default(),
+            off_session: Default::default(),
             currency: Default::default(),
             connector_transaction_id: Default::default(),
             multiple_capture_data: Default::default(),

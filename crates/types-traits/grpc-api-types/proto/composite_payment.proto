@@ -520,15 +520,15 @@ message CompositeVoidRequest {
   // Network transaction link id the original payment returned.
   optional string network_transaction_link_id = 17;
   // Payment method details saved from the original authorization.
-  optional AdditionalPaymentData original_payment_additional_payment_data = 18;
+  optional AdditionalPaymentData additional_payment_data = 18;
   // Future usage the original payment set up.
-  optional FutureUsage original_payment_setup_future_usage = 19;
+  optional FutureUsage setup_future_usage = 19;
   // Customer acceptance given on the original payment.
-  optional CustomerAcceptance original_payment_customer_acceptance = 20;
+  optional CustomerAcceptance customer_acceptance = 20;
   // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory original_payment_mit_category = 21;
+  optional MitCategory mit_category = 21;
   // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
-  optional bool original_payment_off_session = 22;
+  optional bool off_session = 22;
 }
 
 // Response message for composite void flow.
@@ -610,15 +610,15 @@ message CompositeCaptureRequest {
   // Network transaction link id the original payment returned.
   optional string network_transaction_link_id = 24;
   // Payment method details saved from the original authorization.
-  optional AdditionalPaymentData original_payment_additional_payment_data = 25;
+  optional AdditionalPaymentData additional_payment_data = 25;
   // Future usage the original payment set up.
-  optional FutureUsage original_payment_setup_future_usage = 26;
+  optional FutureUsage setup_future_usage = 26;
   // Customer acceptance given on the original payment.
-  optional CustomerAcceptance original_payment_customer_acceptance = 27;
+  optional CustomerAcceptance customer_acceptance = 27;
   // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory original_payment_mit_category = 28;
+  optional MitCategory mit_category = 28;
   // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
-  optional bool original_payment_off_session = 29;
+  optional bool off_session = 29;
 }
 
 // Response message for composite capture flow.

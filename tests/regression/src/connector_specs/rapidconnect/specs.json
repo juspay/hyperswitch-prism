@@ -40,7 +40,7 @@
             "amount_to_capture.currency": "req.amount.currency",
             "payment_amount": "req.amount",
             "payment_method": "req.payment_method",
-            "original_payment_additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
+            "additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
           }
         }
       ]
@@ -57,7 +57,7 @@
           "context_map": {
             "amount": "req.amount",
             "payment_method": "req.payment_method",
-            "original_payment_additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
+            "additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
           }
         }
       ]
@@ -73,7 +73,7 @@
           "scenario": "no3ds_auto_capture_credit_card",
           "context_map": {
             "payment_method": "req.payment_method",
-            "original_payment_additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
+            "additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
           }
         }
       ]
@@ -87,7 +87,7 @@
           "context_map": {
             "amount": "req.amount",
             "payment_method": "req.payment_method",
-            "original_payment_additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
+            "additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
           }
         }
       ]

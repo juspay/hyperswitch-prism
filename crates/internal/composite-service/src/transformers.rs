@@ -661,13 +661,11 @@ impl
             split_payments: item.split_payments.clone(),
             network_transaction_id: item.network_transaction_id.clone(),
             network_transaction_link_id: item.network_transaction_link_id.clone(),
-            original_payment_additional_payment_data: item
-                .original_payment_additional_payment_data
-                .clone(),
-            original_payment_setup_future_usage: item.original_payment_setup_future_usage,
-            original_payment_customer_acceptance: item.original_payment_customer_acceptance.clone(),
-            original_payment_mit_category: item.original_payment_mit_category,
-            original_payment_off_session: item.original_payment_off_session,
+            additional_payment_data: item.additional_payment_data.clone(),
+            setup_future_usage: item.setup_future_usage,
+            customer_acceptance: item.customer_acceptance.clone(),
+            mit_category: item.mit_category,
+            off_session: item.off_session,
         }
     }
 }
@@ -908,13 +906,11 @@ impl
             payment_amount: item.payment_amount,
             network_transaction_id: item.network_transaction_id.clone(),
             network_transaction_link_id: item.network_transaction_link_id.clone(),
-            original_payment_additional_payment_data: item
-                .original_payment_additional_payment_data
-                .clone(),
-            original_payment_setup_future_usage: item.original_payment_setup_future_usage,
-            original_payment_customer_acceptance: item.original_payment_customer_acceptance.clone(),
-            original_payment_mit_category: item.original_payment_mit_category,
-            original_payment_off_session: item.original_payment_off_session,
+            additional_payment_data: item.additional_payment_data.clone(),
+            setup_future_usage: item.setup_future_usage,
+            customer_acceptance: item.customer_acceptance.clone(),
+            mit_category: item.mit_category,
+            off_session: item.off_session,
         }
     }
 }

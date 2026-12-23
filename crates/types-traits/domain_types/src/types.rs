@@ -12076,10 +12076,8 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
     fn foreign_try_from(
         value: PaymentServiceVoidRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
-        let original_payment_setup_future_usage =
-            optional_future_usage(value.original_payment_setup_future_usage())?;
-        let original_payment_mit_category =
-            optional_mit_category(value.original_payment_mit_category());
+        let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
+        let mit_category = optional_mit_category(value.mit_category());
         let amount = value
             .amount
             .map(|a| {
@@ -12097,16 +12095,16 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
         Ok(Self {
             network_transaction_id: value.network_transaction_id,
             network_transaction_link_id: value.network_transaction_link_id,
-            original_payment_additional_payment_data: value
-                .original_payment_additional_payment_data
+            additional_payment_data: value
+                .additional_payment_data
                 .and_then(Option::<AdditionalPaymentData>::foreign_from),
-            original_payment_setup_future_usage,
-            original_payment_customer_acceptance: value
-                .original_payment_customer_acceptance
+            setup_future_usage,
+            customer_acceptance: value
+                .customer_acceptance
                 .map(mandates::CustomerAcceptance::foreign_try_from)
                 .transpose()?,
-            original_payment_mit_category,
-            original_payment_off_session: value.original_payment_off_session,
+            mit_category,
+            off_session: value.off_session,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
@@ -12146,24 +12144,22 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceReverseRequest>
     fn foreign_try_from(
         value: grpc_api_types::payments::PaymentServiceReverseRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
-        let original_payment_setup_future_usage =
-            optional_future_usage(value.original_payment_setup_future_usage())?;
-        let original_payment_mit_category =
-            optional_mit_category(value.original_payment_mit_category());
+        let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
+        let mit_category = optional_mit_category(value.mit_category());
         let capture_method = Some(CaptureMethod::foreign_try_from(value.capture_method())?);
         Ok(Self {
             network_transaction_id: value.network_transaction_id,
             network_transaction_link_id: value.network_transaction_link_id,
-            original_payment_additional_payment_data: value
-                .original_payment_additional_payment_data
+            additional_payment_data: value
+                .additional_payment_data
                 .and_then(Option::<AdditionalPaymentData>::foreign_from),
-            original_payment_setup_future_usage,
-            original_payment_customer_acceptance: value
-                .original_payment_customer_acceptance
+            setup_future_usage,
+            customer_acceptance: value
+                .customer_acceptance
                 .map(mandates::CustomerAcceptance::foreign_try_from)
                 .transpose()?,
-            original_payment_mit_category,
-            original_payment_off_session: value.original_payment_off_session,
+            mit_category,
+            off_session: value.off_session,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
@@ -13923,10 +13919,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
         value: grpc_api_types::payments::PaymentServiceCaptureRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let capture_method = Some(CaptureMethod::foreign_try_from(value.capture_method())?);
-        let original_payment_setup_future_usage =
-            optional_future_usage(value.original_payment_setup_future_usage())?;
-        let original_payment_mit_category =
-            optional_mit_category(value.original_payment_mit_category());
+        let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
+        let mit_category = optional_mit_category(value.mit_category());
 
         let connector_transaction_id =
             ResponseId::ConnectorTransactionId(value.connector_transaction_id);
@@ -13951,16 +13945,16 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
         Ok(Self {
             network_transaction_id: value.network_transaction_id,
             network_transaction_link_id: value.network_transaction_link_id,
-            original_payment_additional_payment_data: value
-                .original_payment_additional_payment_data
+            additional_payment_data: value
+                .additional_payment_data
                 .and_then(Option::<AdditionalPaymentData>::foreign_from),
-            original_payment_setup_future_usage,
-            original_payment_customer_acceptance: value
-                .original_payment_customer_acceptance
+            setup_future_usage,
+            customer_acceptance: value
+                .customer_acceptance
                 .map(mandates::CustomerAcceptance::foreign_try_from)
                 .transpose()?,
-            original_payment_mit_category,
-            original_payment_off_session: value.original_payment_off_session,
+            mit_category,
+            off_session: value.off_session,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)

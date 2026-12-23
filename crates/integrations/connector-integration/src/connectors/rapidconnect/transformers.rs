@@ -1142,15 +1142,15 @@ macro_rules! original_payment_from {
                 Self {
                     network_transaction_id: request.network_transaction_id.as_ref(),
                     network_transaction_link_id: request.network_transaction_link_id.as_ref(),
-                    additional_payment_data: request.original_payment_additional_payment_data.as_ref(),
-                    off_session: request.original_payment_off_session.unwrap_or(false),
+                    additional_payment_data: request.additional_payment_data.as_ref(),
+                    off_session: request.off_session.unwrap_or(false),
                     // Follow-up requests carry no setup_mandate_details.
                     customer_initiated_mandate: is_customer_initiated_mandate(
-                        request.original_payment_customer_acceptance.as_ref(),
+                        request.customer_acceptance.as_ref(),
                         None,
-                        request.original_payment_setup_future_usage,
+                        request.setup_future_usage,
                     ),
-                    mit_category: request.original_payment_mit_category.clone(),
+                    mit_category: request.mit_category.clone(),
                 }
             }
         }
