@@ -95,34 +95,15 @@ pub(crate) fn convert_optional_country_alpha2(
 /// gRPC enums reserve variant 0 for "unspecified", which the wire uses to mean the
 /// caller did not set the field at all. Running that variant through
 /// `foreign_try_from` would turn an unset field into a deliberate choice, so it
-/// becomes `None` here instead. These two exist so that decision lives in one place
-/// rather than being restated in every request conversion that happens to need it.
+/// becomes `None` here instead. This keeps that decision in one place rather than
+/// restating it in every request conversion that needs it; infallible enums use
+/// `impl_enum_foreign_from!` (`ForeignFrom<Proto> for Option<Domain>`) instead.
 fn optional_future_usage(
     value: grpc_payment_types::FutureUsage,
 ) -> Result<Option<common_enums::FutureUsage>, error_stack::Report<IntegrationError>> {
     match value {
         grpc_payment_types::FutureUsage::Unspecified => Ok(None),
         set => Ok(Some(common_enums::FutureUsage::foreign_try_from(set)?)),
-    }
-}
-
-fn optional_mit_category(
-    value: grpc_payment_types::MitCategory,
-) -> Option<common_enums::MitCategory> {
-    match value {
-        grpc_payment_types::MitCategory::Unspecified => None,
-        set => Some(common_enums::MitCategory::foreign_from(set)),
-    }
-}
-
-fn optional_client_platform(
-    value: grpc_payment_types::ClientPlatform,
-) -> Option<common_enums::ClientPlatform> {
-    match value {
-        grpc_payment_types::ClientPlatform::Unspecified => None,
-        grpc_payment_types::ClientPlatform::Web => Some(common_enums::ClientPlatform::Web),
-        grpc_payment_types::ClientPlatform::Ios => Some(common_enums::ClientPlatform::Ios),
-        grpc_payment_types::ClientPlatform::Android => Some(common_enums::ClientPlatform::Android),
     }
 }
 
@@ -5350,6 +5331,19 @@ impl_enum_foreign_from! {
         PremiumCustomer => PremiumCustomer,
         NonPremiumCustomer => NonPremiumCustomer,
     },
+    // Unspecified means unset; the bare MitCategory conversion would turn it into Unscheduled.
+    MitCategory => MitCategory {
+        RecurringMit => Recurring,
+        SubscriptionMit => Subscription,
+        InstallmentMit => Installment,
+        UnscheduledMit => Unscheduled,
+        ResubmissionMit => Resubmission,
+    },
+    ClientPlatform => ClientPlatform {
+        Web => Web,
+        Ios => Ios,
+        Android => Android,
+    },
 }
 
 impl ForeignTryFrom<grpc_payment_types::DomainData> for connector_types::DomainData {
@@ -6395,7 +6389,9 @@ impl<
             connector_feature_data,
             connector_testing_data,
             payment_channel,
-            client_platform: optional_client_platform(value.client_platform),
+            client_platform: Option::<common_enums::ClientPlatform>::foreign_from(
+                value.client_platform,
+            ),
             enable_partial_authorization: value.enable_partial_authorization,
             locale: value.locale.clone(),
             continue_redirection_url: value
@@ -6602,7 +6598,9 @@ impl<
                 })?,
             integrity_object: None,
             payment_channel,
-            client_platform: value.client_platform.and_then(optional_client_platform),
+            client_platform: value
+                .client_platform
+                .and_then(Option::<common_enums::ClientPlatform>::foreign_from),
             enable_partial_authorization: value.enable_partial_authorization,
             enable_account_name_verification: value.enable_account_name_verification,
             locale: value.locale.clone(),
@@ -12077,7 +12075,7 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
         value: PaymentServiceVoidRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
-        let mit_category = optional_mit_category(value.mit_category());
+        let mit_category = Option::<common_enums::MitCategory>::foreign_from(value.mit_category());
         let amount = value
             .amount
             .map(|a| {
@@ -12145,7 +12143,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceReverseRequest>
         value: grpc_api_types::payments::PaymentServiceReverseRequest,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
-        let mit_category = optional_mit_category(value.mit_category());
+        let mit_category = Option::<common_enums::MitCategory>::foreign_from(value.mit_category());
         let capture_method = Some(CaptureMethod::foreign_try_from(value.capture_method())?);
         Ok(Self {
             network_transaction_id: value.network_transaction_id,
@@ -13920,7 +13918,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let capture_method = Some(CaptureMethod::foreign_try_from(value.capture_method())?);
         let setup_future_usage = optional_future_usage(value.setup_future_usage())?;
-        let mit_category = optional_mit_category(value.mit_category());
+        let mit_category = Option::<common_enums::MitCategory>::foreign_from(value.mit_category());
 
         let connector_transaction_id =
             ResponseId::ConnectorTransactionId(value.connector_transaction_id);
@@ -14793,7 +14791,8 @@ impl<
                 });
 
         let payment_channel = optional_payment_channel(value.payment_channel())?;
-        let client_platform = optional_client_platform(value.client_platform());
+        let client_platform =
+            Option::<common_enums::ClientPlatform>::foreign_from(value.client_platform());
 
         let mit_category = match value.mit_category() {
             grpc_payment_types::MitCategory::Unspecified => None,
