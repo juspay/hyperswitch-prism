@@ -6322,10 +6322,12 @@ message ReddotConfig {
   SecretString mid = 1;
   // RDP merchant secret key, used to build request signatures.
   SecretString secret = 2;
+  reserved 3;
+  reserved "acquirer_cybersource";
   // Optional acquirer enum string (case-insensitive): "CYBERSOURCE" or "OTHERS".
   // Absent or empty is accepted and behaves like OTHERS (no bill_to_* fields sent).
   // When CYBERSOURCE (CyberSource-acquired MID), bill_to_* fields are sent to RDP.
-  optional string acquirer = 3;
+  optional string acquirer = 4;
   optional string base_url = 50;
 }
 
