@@ -4752,8 +4752,7 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                             "Legacy RedDot auth cannot specify acquirer".to_string(),
                         ),
                         suggested_action: Some(
-                            "Use typed RedDot config with mid, secret, and acquirer"
-                                .to_string(),
+                            "Use typed RedDot config with mid, secret, and acquirer".to_string(),
                         ),
                         ..Default::default()
                     },

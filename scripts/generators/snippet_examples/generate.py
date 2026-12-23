@@ -209,6 +209,8 @@ def _generate_connector_config_rust(connector_name: str) -> str:
                 f'                {field_name}: std::collections::HashMap::from([("USD".to_string(), '
                 f'hyperswitch_masking::Secret::new("YOUR_USD_{field_name.upper()}".to_string()))]),'
             )
+        elif (config_name, field_name) == ('ReddotConfig', 'acquirer'):
+            field_lines.append('                acquirer: Some("CYBERSOURCE".to_string()),  // CYBERSOURCE or OTHERS')
         elif field_type == 'string':
             field_lines.append(f'                {field_name}: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls')
         elif field_type == 'bool':
@@ -257,6 +259,8 @@ def _generate_connector_config_python(connector_name: str) -> str:
             field_lines.append(
                 f'            {field_name}={{"USD": payment_methods_pb2.SecretString(value="YOUR_USD_{field_name.upper()}")}},'
             )
+        elif (config_name, field_name) == ("ReddotConfig", "acquirer"):
+            field_lines.append('            acquirer="CYBERSOURCE",')
         elif field_type == "string":
             field_lines.append(f'            {field_name}="YOUR_{field_name.upper()}",')
         elif field_type == "bool":
@@ -311,6 +315,8 @@ def _generate_connector_config_typescript(
             field_lines.append(
                 f"            {camel}: {{ USD: {{ value: 'YOUR_USD_{field_name.upper()}' }} }},"
             )
+        elif (config_name, field_name) == ("ReddotConfig", "acquirer"):
+            field_lines.append("            acquirer: 'CYBERSOURCE',")
         elif field_type == "string":
             field_lines.append(f"            {camel}: 'YOUR_{field_name.upper()}',")
         elif field_type == "bool":
@@ -364,6 +370,8 @@ def _generate_connector_config_kotlin(connector_name: str, indent: str = "    ")
             field_lines.append(
                 f'{i}            .put{pascal}("USD", SecretString.newBuilder().setValue("YOUR_USD_{field_name.upper()}").build())'
             )
+        elif (config_name, field_name) == ("ReddotConfig", "acquirer"):
+            field_lines.append(f'{i}            .setAcquirer("CYBERSOURCE")')
         elif field_type == "string":
             field_lines.append(f"{i}            .{setter}(\"YOUR_{field_name.upper()}\")")
         elif field_type == "bool":
