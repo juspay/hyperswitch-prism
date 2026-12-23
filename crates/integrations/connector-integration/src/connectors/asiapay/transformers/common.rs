@@ -206,7 +206,7 @@ pub(super) fn parse_echoed_amount(
 }
 
 /// AsiaPay `actionType`: Query calls use `orderApi.jsp`, while OnlineReversal
-/// refunds use `orderApi.jsp`. serde renames match the wire values exactly.
+/// refunds use `onlineApi.jsp`. serde renames match the wire values exactly.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum AsiapayActionType {
     #[serde(rename = "Query")]
