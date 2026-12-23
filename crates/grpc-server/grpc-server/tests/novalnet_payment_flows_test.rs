@@ -157,6 +157,7 @@ async fn test_health() {
 
 // Test payment authorization with auto capture
 #[tokio::test]
+#[ignore = "requires a working Novalnet sandbox account"]
 async fn test_payment_authorization_auto_capture() {
     grpc_test!(client, PaymentServiceClient<Channel>, {
         // Create the payment authorization request
