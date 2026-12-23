@@ -3,8 +3,8 @@ name: Proto checks
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
-    paths:
-      - "**.proto"
+  merge_group:
+    types: [checks_requested]
 
 concurrency:
   group: proto-checks-${{ github.ref }}
@@ -12,12 +12,15 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   proto-checks:
     name: Proto checks (lint + breaking)
-    if: "!github.event.pull_request.draft"
+    if: github.event_name == 'merge_group' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -25,40 +28,64 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # The required job must report even when there is no Protobuf work.
+      - name: Detect proto changes
+        id: proto-changes
+        shell: bash
+        run: |
+          git diff --name-only --no-renames "${BASE_SHA:?Missing comparison base}" HEAD -- '*.proto' > "$RUNNER_TEMP/proto-changes"
+          if [ -s "$RUNNER_TEMP/proto-changes" ]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'No .proto files changed. Skipping Buf.'
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install buf
+        if: steps.proto-changes.outputs.changed == 'true'
         uses: bufbuild/buf-action@v1.7.0
         with:
           setup_only: true
 
       - name: buf lint
+        if: steps.proto-changes.outputs.changed == 'true'
         run: buf lint
 
       - name: buf breaking change check
-        id: buf-breaking
-        continue-on-error: true
+        if: steps.proto-changes.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          QUEUE_HEAD_REF: ${{ github.event.merge_group.head_ref }}
         run: |
-          BASE_REF="${GITHUB_BASE_REF:?GITHUB_BASE_REF is not set — this job must run on pull_request events only}"
-          git fetch origin "refs/heads/${BASE_REF}:refs/heads/${BASE_REF}"
-          buf breaking --against ".git#branch=${BASE_REF}" --against-config scripts/ci/buf-breaking-baseline.yaml
+          result=0
+          buf breaking --against ".git#ref=${BASE_SHA}" --against-config scripts/ci/buf-breaking-baseline.yaml || result=$?
+          if [ "$result" -eq 0 ]; then
+            exit 0
+          fi
+          # Buf uses exit code 100 for check violations. Other errors must fail even on approved PRs.
+          if [ "$result" -ne 100 ]; then
+            exit "$result"
+          fi
 
-      - name: Breaking change approved via label
-        if: steps.buf-breaking.outcome == 'failure' && contains(github.event.pull_request.labels.*.name, 'proto-breaking-approved')
-        run: |
-          echo "::warning::Breaking proto changes approved via 'proto-breaking-approved' label. Checklist: (1) PR description links the consumer migration PR (HS / Euler). (2) Migration PR is already merged and deployed to all active envs. (3) Removed field numbers are listed under 'reserved' in the proto."
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            # A queue revision can contain several PRs. Its ref names only the last PR.
+            queue_ref=${QUEUE_HEAD_REF#refs/heads/}
+            queue_commit_count=$(git rev-list --count "${BASE_SHA}..HEAD")
+            if [[ ! "$queue_ref" =~ ^gh-readonly-queue/.+/pr-([0-9]+)-[[:xdigit:]]+$ ]] ||
+              [ "$queue_commit_count" != 1 ]; then
+              echo '::error::The proto exception can only be verified for a single-PR queue revision. Queue the breaking PR first.'
+              exit 1
+            fi
+            PR_NUMBER=${BASH_REMATCH[1]}
+          fi
 
-      - name: Fail on unapproved breaking change
-        if: steps.buf-breaking.outcome == 'failure' && !contains(github.event.pull_request.labels.*.name, 'proto-breaking-approved')
-        run: |
-          echo "::error::Breaking proto changes detected and not approved."
-          echo ""
-          echo "Options:"
-          echo "  1. Keep changes backward-compatible:"
-          echo "       Add the new field alongside the old one; mark old as [deprecated=true]."
-          echo "       Remove it in a follow-up PR once consumers have migrated."
-          echo ""
-          echo "  2. Intentional removal (consumers already migrated):"
-          echo "       Add the 'proto-breaking-approved' label to this PR."
-          echo "       Use 'proto!:' as the PR title type."
-          echo "       Link the consumer migration PR in the PR description."
-          echo "       Ensure removed field numbers appear under 'reserved'."
-          exit 1
+          approved=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER:?Missing PR number}" \
+            --jq 'any(.labels[]; .name == "proto-breaking-approved")')
+          if [ "$approved" = true ]; then
+            echo "::warning::Breaking proto changes approved via the proto-breaking-approved label on PR #${PR_NUMBER}. Verify the consumer migration is deployed and retired fields are reserved."
+          else
+            echo "::error::Breaking proto changes on PR #${PR_NUMBER} require the proto-breaking-approved label. Prefer an additive change while consumers migrate."
+            exit 1
+          fi
