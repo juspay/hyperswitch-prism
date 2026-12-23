@@ -514,21 +514,8 @@ message CompositeVoidRequest {
   // Deprecated: use split_settlement instead. Legacy split payment configuration.
   optional SplitPaymentsDetails split_payments = 15 [deprecated = true];
 
-  // Original payment details, forwarded to the connector request.
-  // Network transaction id the original payment returned.
-  optional string network_transaction_id = 16;
-  // Network transaction link id the original payment returned.
-  optional string network_transaction_link_id = 17;
-  // Payment method details saved from the original authorization.
-  optional AdditionalPaymentData additional_payment_data = 18;
-  // Future usage the original payment set up.
-  optional FutureUsage setup_future_usage = 19;
-  // Customer acceptance given on the original payment.
-  optional CustomerAcceptance customer_acceptance = 20;
-  // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 21;
-  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
-  optional bool off_session = 22;
+  // Data from the original authorization this Void cancels.
+  optional OriginalAuthorizationData original_authorization_data = 16;
 }
 
 // Response message for composite void flow.
@@ -604,21 +591,8 @@ message CompositeCaptureRequest {
   // Total amount authorized for the payment, including incremental authorizations.
   optional Money payment_amount = 22;
 
-  // Original payment details, forwarded to the connector request.
-  // Network transaction id the original payment returned.
-  optional string network_transaction_id = 23;
-  // Network transaction link id the original payment returned.
-  optional string network_transaction_link_id = 24;
-  // Payment method details saved from the original authorization.
-  optional AdditionalPaymentData additional_payment_data = 25;
-  // Future usage the original payment set up.
-  optional FutureUsage setup_future_usage = 26;
-  // Customer acceptance given on the original payment.
-  optional CustomerAcceptance customer_acceptance = 27;
-  // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 28;
-  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
-  optional bool off_session = 29;
+  // Data from the original authorization this Capture settles.
+  optional OriginalAuthorizationData original_authorization_data = 23;
 }
 
 // Response message for composite capture flow.

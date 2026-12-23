@@ -1137,21 +1137,29 @@ struct OriginalPayment<'a> {
 }
 
 macro_rules! original_payment_from {
-    ($($request:ty),+) => {$(
+    ($($request:ty),+ $(,)?) => {$(
         impl<'a> From<&'a $request> for OriginalPayment<'a> {
             fn from(request: &'a $request) -> Self {
+                let details = request.original_authorization_data.as_ref();
                 Self {
-                    network_transaction_id: request.network_transaction_id.as_ref(),
-                    network_transaction_link_id: request.network_transaction_link_id.as_ref(),
-                    additional_payment_data: request.additional_payment_data.as_ref(),
-                    off_session: request.off_session.unwrap_or(false),
+                    network_transaction_id: details
+                        .and_then(|details| details.network_transaction_id.as_ref()),
+                    network_transaction_link_id: details
+                        .and_then(|details| details.network_transaction_link_id.as_ref()),
+                    additional_payment_data: details
+                        .and_then(|details| details.additional_payment_data.as_ref()),
+                    off_session: details
+                        .and_then(|details| details.off_session)
+                        .unwrap_or(false),
                     // Follow-up requests carry no setup_mandate_details.
-                    customer_initiated_mandate: is_customer_initiated_mandate(
-                        request.customer_acceptance.as_ref(),
-                        None,
-                        request.setup_future_usage,
-                    ),
-                    mit_category: request.mit_category.clone(),
+                    customer_initiated_mandate: details.is_some_and(|details| {
+                        is_customer_initiated_mandate(
+                            details.customer_acceptance.as_ref(),
+                            None,
+                            details.setup_future_usage,
+                        )
+                    }),
+                    mit_category: details.and_then(|details| details.mit_category.clone()),
                 }
             }
         }
@@ -1161,7 +1169,7 @@ macro_rules! original_payment_from {
 original_payment_from!(
     PaymentsCaptureData,
     PaymentVoidData,
-    PaymentsCancelPostCaptureData
+    PaymentsCancelPostCaptureData,
 );
 
 impl OriginalPayment<'_> {

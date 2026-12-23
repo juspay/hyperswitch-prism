@@ -3133,6 +3133,25 @@ message PaymentServiceGetResponse {
 }
 
 // Request message for voiding a payment
+// Data from the original authorization that a subsequent transaction (capture, void, reversal) must send back.
+// Named for the card network rule (Visa, Mastercard) that subsequent transactions repeat the original authorization's data.
+message OriginalAuthorizationData {
+  // Network transaction id returned on the authorization.
+  optional string network_transaction_id = 1;
+  // Network transaction link id returned on the authorization (e.g. Mastercard TLID).
+  optional string network_transaction_link_id = 2;
+  // Payment method details saved from the authorization (auth code, payment checks).
+  optional AdditionalPaymentData additional_payment_data = 3;
+  // Future usage the authorization was sent with, to tell whether it was a customer-initiated mandate.
+  optional FutureUsage setup_future_usage = 4;
+  // Customer acceptance given on the authorization.
+  optional CustomerAcceptance customer_acceptance = 5;
+  // MIT category the authorization declared, for card-on-file schedule indicators.
+  optional MitCategory mit_category = 6;
+  // Whether the authorization was a merchant-initiated charge on a stored credential.
+  optional bool off_session = 7;
+}
+
 message PaymentServiceVoidRequest {
   // Identification
   optional string merchant_void_id = 1;
@@ -3171,21 +3190,8 @@ message PaymentServiceVoidRequest {
   // Original payment method, for connectors that require it again on void (e.g. Worldpay RAFT).
   optional PaymentMethod payment_method = 14;
 
-  // Network transaction id returned on the original authorization.
-  optional string network_transaction_id = 15;
-  // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
-  optional string network_transaction_link_id = 16;
-  // Payment method details saved from the original authorization (auth code, payment checks).
-  optional AdditionalPaymentData additional_payment_data = 17;
-  // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
-  optional FutureUsage setup_future_usage = 18;
-  // Customer acceptance given on the original payment.
-  optional CustomerAcceptance customer_acceptance = 19;
-
-  // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 20;
-  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
-  optional bool off_session = 21;
+  // Data from the original authorization this Void cancels.
+  optional OriginalAuthorizationData original_authorization_data = 15;
 }
 
 // Response message for a payment void operation
@@ -3278,21 +3284,8 @@ message PaymentServiceReverseRequest {
   // State Information
   optional ConnectorState state = 13;
 
-  // Network transaction id returned on the original authorization.
-  optional string network_transaction_id = 14;
-  // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
-  optional string network_transaction_link_id = 15;
-  // Payment method details saved from the original authorization (auth code, payment checks).
-  optional AdditionalPaymentData additional_payment_data = 16;
-  // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
-  optional FutureUsage setup_future_usage = 17;
-  // Customer acceptance given on the original payment.
-  optional CustomerAcceptance customer_acceptance = 18;
-
-  // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 19;
-  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
-  optional bool off_session = 20;
+  // Data from the original authorization this reversal cancels.
+  optional OriginalAuthorizationData original_authorization_data = 14;
 }
 
 // Response message for reversing a captured payment if not yet settled (similar
@@ -3538,21 +3531,8 @@ message PaymentServiceCaptureRequest {
   // For connectors that must send the authorized amount again on capture (e.g. Rapid Connect TotalAuthAmt).
   optional Money payment_amount = 21;
 
-  // Network transaction id returned on the original authorization.
-  optional string network_transaction_id = 22;
-  // Network transaction link id returned on the original authorization (e.g. Mastercard TLID).
-  optional string network_transaction_link_id = 23;
-  // Payment method details saved from the original authorization (auth code, payment checks).
-  optional AdditionalPaymentData additional_payment_data = 24;
-  // Future usage of the original payment, to tell whether it was a customer-initiated mandate.
-  optional FutureUsage setup_future_usage = 25;
-  // Customer acceptance given on the original payment.
-  optional CustomerAcceptance customer_acceptance = 26;
-
-  // MIT category the original payment declared, for card-on-file schedule indicators.
-  optional MitCategory mit_category = 27;
-  // The off_session the original payment was sent with: charged later on a stored credential, without the customer.
-  optional bool off_session = 28;
+  // Data from the original authorization this Capture settles.
+  optional OriginalAuthorizationData original_authorization_data = 22;
 }
 
 // Response message for a payment capture operation
