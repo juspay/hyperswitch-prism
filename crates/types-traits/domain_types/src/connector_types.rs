@@ -182,9 +182,11 @@ pub enum ConnectorEnum {
     Ecommpay,
     Payhound,
     Revpay,
+    Asiapay,
     Fire,
     Kgp,
     Ipay,
+    Pingpong,
 }
 
 // snake case for enum variants
@@ -1319,6 +1321,18 @@ impl PaymentFlowData {
             })
     }
 
+    /// The dialling code on the payment-method billing phone.
+    pub fn get_optional_billing_phone_country_code(&self) -> Option<String> {
+        self.address
+            .get_payment_method_billing()
+            .and_then(|address| {
+                address
+                    .phone
+                    .as_ref()
+                    .and_then(|phone| phone.country_code.clone())
+            })
+    }
+
     pub fn get_optional_billing_email(&self) -> Option<Email> {
         self.address
             .get_payment_method_billing()
@@ -1901,6 +1915,18 @@ impl<T: PaymentMethodDataTypes> PaymentsAuthorizeData<T> {
     /// Customer name if present, masked.
     pub fn get_optional_customer_name(&self) -> Option<Secret<String>> {
         self.customer_name.clone().map(Secret::new)
+    }
+    /// Customer phone number, without the country code.
+    pub fn get_optional_customer_phone_number(&self) -> Option<Secret<String>> {
+        self.customer
+            .as_ref()
+            .and_then(|customer| customer.customer_phone_number.clone())
+    }
+    /// Customer phone dialling code.
+    pub fn get_optional_customer_phone_country_code(&self) -> Option<String> {
+        self.customer
+            .as_ref()
+            .and_then(|customer| customer.customer_phone_country_code.clone())
     }
     pub fn get_optional_customer_document_details(&self) -> Option<CustomerDocumentDetails> {
         self.customer_document_details.clone()
@@ -4662,6 +4688,7 @@ impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for PaymentMethodData
                 payment_method_data::WalletData::AliPayQr(_) => Self::AliPayQr,
                 payment_method_data::WalletData::AliPayRedirect(_) => Self::AliPayRedirect,
                 payment_method_data::WalletData::AliPayHkRedirect(_) => Self::AliPayHkRedirect,
+                payment_method_data::WalletData::AliPayHkQr(_) => Self::AliPayHkQr,
                 payment_method_data::WalletData::MomoRedirect(_) => Self::MomoRedirect,
                 payment_method_data::WalletData::KakaoPayRedirect(_) => Self::KakaoPayRedirect,
                 payment_method_data::WalletData::GoPayRedirect(_) => Self::GoPayRedirect,
@@ -4672,6 +4699,7 @@ impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for PaymentMethodData
                     Self::ApplePayThirdPartySdk
                 }
                 payment_method_data::WalletData::DanaRedirect {} => Self::DanaRedirect,
+                payment_method_data::WalletData::LinePayRedirect {} => Self::LinePayRedirect,
                 payment_method_data::WalletData::GrabpayRedirect {} => Self::GrabpayRedirect,
                 payment_method_data::WalletData::GooglePay(_) => Self::GooglePay,
                 payment_method_data::WalletData::GooglePayRedirect(_) => Self::GooglePayRedirect,
@@ -4714,6 +4742,16 @@ impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for PaymentMethodData
                 }
                 payment_method_data::WalletData::Skrill(_) => Self::Skrill,
                 payment_method_data::WalletData::Neteller(_) => Self::Neteller,
+                payment_method_data::WalletData::PaypayRedirect(_) => Self::PaypayRedirect,
+                payment_method_data::WalletData::NaverpayRedirect(_) => Self::NaverpayRedirect,
+                payment_method_data::WalletData::TruemoneyWalletRedirect(_) => {
+                    Self::TruemoneyWalletRedirect
+                }
+                payment_method_data::WalletData::RabbitLinePayRedirect(_) => {
+                    Self::RabbitLinePayRedirect
+                }
+                payment_method_data::WalletData::TruemoneyWalletQr(_) => Self::TruemoneyWalletQr,
+                payment_method_data::WalletData::RabbitLinePayQr(_) => Self::RabbitLinePayQr,
             },
             PaymentMethodData::PayLater(pay_later_data) => match pay_later_data {
                 payment_method_data::PayLaterData::KlarnaRedirect { .. } => Self::KlarnaRedirect,
@@ -6810,9 +6848,11 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Ecommpay(_) => Ok(Self::Payment(ConnectorEnum::Ecommpay)),
             AuthType::Payhound(_) => Ok(Self::Payment(ConnectorEnum::Payhound)),
             AuthType::Revpay(_) => Ok(Self::Payment(ConnectorEnum::Revpay)),
+            AuthType::Asiapay(_) => Ok(Self::Payment(ConnectorEnum::Asiapay)),
             AuthType::Fire(_) => Ok(Self::Payment(ConnectorEnum::Fire)),
             AuthType::Kgp(_) => Ok(Self::Payment(ConnectorEnum::Kgp)),
             AuthType::Ipay(_) => Ok(Self::Payment(ConnectorEnum::Ipay)),
+            AuthType::Pingpong(_) => Ok(Self::Payment(ConnectorEnum::Pingpong)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),
             AuthType::TsysTransit(_) => Ok(Self::Payment(ConnectorEnum::TsysTransit)),
             AuthType::GlobalpaymentsRealex(_) => {

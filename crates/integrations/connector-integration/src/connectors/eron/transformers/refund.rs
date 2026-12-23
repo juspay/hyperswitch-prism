@@ -17,22 +17,21 @@ use super::*;
 ///   would make Eron POST refund notifications at an endpoint that cannot parse
 ///   them. Refund state is resolved by RSync instead.
 /// * `bank_account` — documented as *"Required for refunds to bank accounts
-///   (**not** for credit card refunds)"*. WebPay's Eron `payment_type` is
-///   `CREDIT_CARD`, so the credit-card branch applies and no bank account
-///   exists to send. This is the one assumption in this flow that could not be
-///   confirmed from the documentation; if it is wrong Eron answers HTTP 400
-///   `804 MISSING_BANK_ACCOUNT`, which is cheap and unambiguous. Guessing a
-///   bank account instead would send money to the wrong place.
+///   (**not** for credit card refunds)"*. No UCS refund field carries one.
 ///
-///   A local bank-transfer deposit (SPEI, Pix, ...) *does* need a bank account
-///   to be refunded, and no UCS refund field carries one, so those refunds are
-///   not supported. Hyperswitch rejects them before calling UCS (its Eron
-///   `local_bank_transfer` refunds are `NotSupported`); this flow rejects them
-///   locally too — see the guard below. `RefundsData` carries no payment method
-///   *type*, only an optional `payment_method_data`, so the guard fires only
-///   when the caller populated `PaymentServiceRefundRequest.payment_method`.
-///   Without it the refund is still attempted and Eron answers
-///   `804 MISSING_BANK_ACCOUNT`.
+/// Neither payment method Eron serves today is refundable, and both are
+/// rejected locally — see the guard below:
+///
+/// * WebPay (`CardRedirect`): Eron supports no refunds for any Chile payment
+///   method, WebPay included (confirmed by Eron).
+/// * Local bank transfer (TR, SPEI, Pix, ...): Eron refunds it to a bank
+///   account and needs `bank_account`.
+///
+/// Hyperswitch rejects both before calling UCS (its Eron refunds are
+/// `NotSupported`). `RefundsData` carries no payment method *type*, only an
+/// optional `payment_method_data`, so the guard fires only when the caller
+/// populated `PaymentServiceRefundRequest.payment_method`; without it the
+/// refund reaches Eron, which rejects it.
 #[derive(Debug, Serialize)]
 pub struct EronRefundRequest {
     /// Typed `integer` by the OpenAPI, so it is serialised unquoted.
@@ -73,41 +72,42 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let router_data = &item.router_data;
         let request = &router_data.request;
 
-        // --- Guard: local bank-transfer deposits ------------------------------
-        // Eron refunds a bank-transfer deposit to a bank account and needs
-        // `bank_account` to do it; no UCS refund field carries one, so the call
-        // can only come back as `804 MISSING_BANK_ACCOUNT`. Hyperswitch already
-        // blocks these upstream — this is the independent UCS-side guard, for
-        // any other caller and for the day that upstream rule changes.
-        //
-        // `payment_method` is optional on `PaymentServiceRefundRequest`, so a
-        // caller that omits it is not blocked here and still gets Eron's `804`.
-        // Refusing every refund that omits it would break WebPay refunds, which
-        // are supported.
-        if let Some(PaymentMethodData::BankTransfer(bank_transfer_data)) =
-            request.payment_method_data.as_ref()
-        {
-            if matches!(
-                bank_transfer_data.deref(),
-                BankTransferData::LocalBankTransfer { .. }
-            ) {
-                return Err(error_stack::report!(IntegrationError::NotSupported {
-                    message: "refunding a LocalBankTransfer deposit (Eron returns it to a \
-                              bank account and requires bank_account, which no UCS refund field \
-                              carries)"
-                        .to_string(),
-                    connector: "eron",
-                    context: IntegrationErrorContext {
-                        suggested_action: Some(
-                            "Refund a Eron local bank transfer out of band, through the \
-                             Eron dashboard or support, where the payer's bank account can \
-                             be supplied."
-                                .to_string(),
-                        ),
-                        ..Default::default()
-                    },
-                }));
+        // --- Guard: deposits Eron cannot refund -------------------------------
+        // Hyperswitch already blocks these upstream; this is the independent
+        // UCS-side guard, for any other caller. `payment_method` is optional on
+        // `PaymentServiceRefundRequest`, so a caller that omits it is not
+        // blocked here and gets Eron's own rejection instead.
+        let unsupported = match request.payment_method_data.as_ref() {
+            Some(PaymentMethodData::CardRedirect(_)) => Some((
+                "refunding a WebPay deposit (Eron supports no refunds for Chile payment \
+                 methods)",
+                "Share the deposit_id and the refund reason with Eron support, who review \
+                 Chile refunds case by case.",
+            )),
+            Some(PaymentMethodData::BankTransfer(bank_transfer_data))
+                if matches!(
+                    bank_transfer_data.deref(),
+                    BankTransferData::LocalBankTransfer { .. }
+                ) =>
+            {
+                Some((
+                    "refunding a LocalBankTransfer deposit (Eron returns it to a bank account \
+                     and requires bank_account, which no UCS refund field carries)",
+                    "Refund a Eron local bank transfer out of band, through the Eron \
+                     dashboard or support, where the payer's bank account can be supplied.",
+                ))
             }
+            _ => None,
+        };
+        if let Some((message, suggested_action)) = unsupported {
+            return Err(error_stack::report!(IntegrationError::NotSupported {
+                message: message.to_string(),
+                connector: "eron",
+                context: IntegrationErrorContext {
+                    suggested_action: Some(suggested_action.to_string()),
+                    ..Default::default()
+                },
+            }));
         }
 
         // `connector_transaction_id` holds exactly what Authorize wrote into

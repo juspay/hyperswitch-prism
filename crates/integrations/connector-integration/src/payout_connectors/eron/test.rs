@@ -7,6 +7,7 @@ use domain_types::{
     connector_flow::PayoutEligibility,
     connector_types::{
         ConnectorEnum, ConnectorVariant, EventType, PayoutConnectorEnum, RequestDetails,
+        WebhookResourceReference,
     },
     payment_address::{Address, AddressDetails},
     payment_method_data::DefaultPCIHolder,
@@ -812,10 +813,34 @@ fn webhook_returns_false_for_invalid_signatures() {
 }
 
 #[test]
-fn shared_webhook_rejects_deposits_and_ambiguous_payloads() {
+fn shared_webhook_routes_deposits_away_and_rejects_ambiguous_payloads() {
     let data = crate::types::ConnectorData::<DefaultPCIHolder>::get_connector_by_name(
         &ConnectorEnum::Eron,
     );
+    // JSON deposit notifications are payment events, never payouts.
+    for payload in [
+        json!({"deposit_id": 42}).to_string(),
+        json!({"deposit_id": 42, "external_id": "payment_123", "control": "ABC"}).to_string(),
+    ] {
+        let mut request = notification("payment_123");
+        request.body = payload.into_bytes();
+        assert_eq!(
+            data.connector
+                .get_event_type(request.clone())
+                .expect("event"),
+            EventType::PaymentIntentProcessing
+        );
+        assert!(matches!(
+            data.connector
+                .get_webhook_event_reference(request.clone())
+                .expect("reference"),
+            Some(WebhookResourceReference::Payment(_))
+        ));
+        assert!(data
+            .connector
+            .process_payout_webhook(request, None, Some(config()))
+            .is_err());
+    }
     let valid = notification("payment_123");
     let form = String::from_utf8(valid.body.clone()).expect("form");
     let ambiguous = form
@@ -824,8 +849,6 @@ fn shared_webhook_rejects_deposits_and_ambiguous_payloads() {
         .collect::<Vec<_>>()
         .join("&");
     for payload in [
-        json!({"deposit_id": 42}).to_string(),
-        json!({"deposit_id": 42, "external_id": "payment_123", "control": "ABC"}).to_string(),
         ambiguous.clone(),
         format!("{ambiguous}&deposit_id=42"),
         format!("{form}&deposit_id=42"),
@@ -1217,7 +1240,7 @@ fn webhook_reference_preserves_the_attempt_used_for_transfer_and_get() {
             .expect("payout reference");
         assert!(matches!(
             reference,
-            domain_types::connector_types::WebhookResourceReference::Payout(reference)
+            WebhookResourceReference::Payout(reference)
                 if reference.merchant_payout_id.as_deref() == Some(attempt_id)
                     && reference.connector_payout_id.is_none()
         ));

@@ -8,18 +8,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  authorize:
-    uses: $/.github/workflows/authorize-release.yml
-    # The membership check authenticates with a GitHub app token minted
-    # from the secrets below and never uses GITHUB_TOKEN.
-    permissions: {}
-    secrets:
-      HYPERSWITCH_BOT_APP_ID: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
-      HYPERSWITCH_BOT_APP_PRIVATE_KEY: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
-
   create_tag:
+    environment: hotfix
     runs-on: ubuntu-latest
-    needs: [authorize]
     # Checkout and the commit/tag push both authenticate with a hyperswitch-bot
     # app token; `contents: read` is only so that
     # taiki-e/install-action can use GITHUB_TOKEN for its release downloads
@@ -45,7 +36,7 @@ jobs:
           token: ${{ steps.generate_app_token.outputs.token }}
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@v2.90.12
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: git-cliff
           checksum: true

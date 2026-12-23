@@ -166,19 +166,27 @@ test(
 
     const repeatIntent = await report.step(
       "Create the repeat payment intent",
-      () =>
-        payments.createPayment("repeat-payment-intent", {
+      async () => {
+        const response = await payments.createPayment("repeat-payment-intent", {
           profile_id: merchant.profileId,
           amount: 4000,
           currency: "USD",
           confirm: false,
+          payment_method: null,
+          payment_method_type: null,
           authentication_type: "no_three_ds",
           capture_method: "automatic",
           customer_id: createdCustomer.customer_id,
           description: "Synthetic saved-card repeat payment",
           merchant_order_reference_id: createReference("order"),
           return_url: testReturnUrl,
-        }),
+        });
+        expect(response).toMatchObject({
+          status: "requires_payment_method", amount: 4000, currency: "USD",
+          customer_id: createdCustomer.customer_id,
+        });
+        return response;
+      },
     );
 
     const repeated = await report.step(
