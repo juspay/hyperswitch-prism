@@ -1,5 +1,7 @@
 name: Release a stable version
 
+run-name: Release ${{ inputs.calver_tag }} ${{ inputs.dry_run == false && '(publish)' || '(dry run)' }}
+
 on:
   workflow_dispatch:
     inputs:
@@ -20,19 +22,10 @@ concurrency:
 permissions: {}
 
 jobs:
-  authorize:
-    uses: $/.github/workflows/authorize-release.yml
-    # The membership check authenticates with a GitHub app token minted
-    # from the secrets below and never uses GITHUB_TOKEN.
-    permissions: {}
-    secrets:
-      HYPERSWITCH_BOT_APP_ID: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
-      HYPERSWITCH_BOT_APP_PRIVATE_KEY: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
-
   tag-release:
     name: Bump version, tag, and generate changelog
+    environment: release
     runs-on: ubuntu-latest
-    needs: [authorize]
     outputs:
       version: ${{ steps.version.outputs.version }}
       previous_tag: ${{ steps.version.outputs.previous_tag }}
@@ -41,9 +34,9 @@ jobs:
     steps:
       - name: Generate GitHub app token
         id: generate_app_token
-        uses: actions/create-github-app-token@v2.2.2
+        uses: actions/create-github-app-token@v3.4.0
         with:
-          app-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
+          client-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
           private-key: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
           permission-contents: write
           repositories: ${{ github.event.repository.name }}
@@ -61,7 +54,7 @@ jobs:
           fi
 
       - name: Checkout repository at CalVer tag
-        uses: actions/checkout@v4.4.0
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           ref: ${{ inputs.calver_tag }}
@@ -69,13 +62,13 @@ jobs:
           token: ${{ steps.generate_app_token.outputs.token }}
 
       - name: Install cocogitto
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: cocogitto@6.3.0
           checksum: true
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: git-cliff
           checksum: true
@@ -150,7 +143,7 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload release notes artifact
-        uses: actions/upload-artifact@v4.6.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: release-notes
           path: release-notes.md
@@ -217,15 +210,16 @@ jobs:
   # does not create a new workflow run.
   publish-sdks:
     name: Publish SDKs
+    environment: release
     runs-on: ubuntu-latest
     needs: [tag-release]
     if: ${{ inputs.dry_run == false && needs.tag-release.result == 'success' }}
     steps:
       - name: Generate GitHub app token
         id: generate_app_token
-        uses: actions/create-github-app-token@v2.2.2
+        uses: actions/create-github-app-token@v3.4.0
         with:
-          app-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
+          client-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
           private-key: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
           permission-actions: write
           permission-contents: read

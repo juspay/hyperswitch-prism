@@ -9,7 +9,7 @@ use crate::utils::{
 };
 use common_utils::metadata::MaskedMetadata;
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use payouts::payouts_types::PayoutFlowData;
 
 const PROXY_CARD_NUMBER_TEMPLATE: &str = "{{$card_number}}";
@@ -38,7 +38,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -179,6 +179,7 @@ impl crate::utils::ForeignFrom<common_enums::PayoutStatus>
             common_enums::PayoutStatus::RequiresVendorAccountCreation => {
                 Self::RequiresVendorAccountCreation
             }
+            common_enums::PayoutStatus::ManualReview => Self::ManualReview,
         }
     }
 }
@@ -682,6 +683,44 @@ impl ForeignTryFrom<grpc_api_types::payouts::TrustlyBankTransferPayout>
                 .bank_number
                 .map(|n| ::hyperswitch_masking::Secret::new(n.peek().to_string())),
             bank_country_code,
+        })
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payouts::TesBankTransferPayout>
+    for payouts::payout_method_data::TesBankTransfer
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        tes: grpc_api_types::payouts::TesBankTransferPayout,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            bank_account_number: tes.bank_account_number.ok_or_else(|| {
+                error_stack::report!(IntegrationError::MissingRequiredField {
+                    field_name: "payout_method_data.tes.bank_account_number",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "TES requires a Chilean bank account number".into()
+                        ),
+                        ..Default::default()
+                    },
+                })
+            })?,
+            bank_code: tes.bank_code,
+            bank_account_type: tes
+                .bank_account_type
+                .map(common_enums::BankType::foreign_try_from)
+                .transpose()
+                .change_context(IntegrationError::InvalidDataFormat {
+                    field_name: "payout_method_data.tes.bank_account_type",
+                    context: IntegrationErrorContext {
+                        additional_context: Some("Invalid TES bank account type".into()),
+                        ..Default::default()
+                    },
+                })?,
+            account_holder_name: tes.account_holder_name,
+            tax_id: tes.tax_id,
         })
     }
 }
@@ -1372,6 +1411,11 @@ impl ForeignTryFrom<grpc_api_types::payouts::PayoutMethod>
                     payouts::payout_method_data::SepaBankTransfer::foreign_try_from(sepa)?,
                 )))
             }
+            grpc_api_types::payouts::payout_method::PayoutMethodData::Tes(tes) => {
+                Ok(Self::Bank(payouts::payout_method_data::Bank::Tes(
+                    payouts::payout_method_data::TesBankTransfer::foreign_try_from(tes)?,
+                )))
+            }
             grpc_api_types::payouts::payout_method::PayoutMethodData::Pix(pix) => {
                 Ok(Self::Bank(payouts::payout_method_data::Bank::Pix(
                     payouts::payout_method_data::PixBankTransfer::foreign_try_from(pix)?,
@@ -1464,6 +1508,30 @@ impl ForeignTryFrom<grpc_api_types::payouts::PayoutMethod>
                     payouts::payout_method_data::Passthrough::foreign_try_from(passthrough)?,
                 ))
             }
+            grpc_api_types::payouts::payout_method::PayoutMethodData::GiftCard(gift_card) => {
+                let gift_card_type = gift_card.gift_card_type.ok_or_else(|| {
+                    error_stack::report!(IntegrationError::MissingRequiredField {
+                        field_name: "gift_card_type",
+                        context: IntegrationErrorContext {
+                            additional_context: Some(
+                                "Gift card payout brand is required".to_owned(),
+                            ),
+                            ..Default::default()
+                        },
+                    })
+                })?;
+                match gift_card_type {
+                    grpc_api_types::payouts::gift_card_payout_data::GiftCardType::PaysafeCard(
+                        paysafe_card,
+                    ) => Ok(Self::GiftCard(
+                        payouts::payout_method_data::GiftCardPayout::PaySafeCard(
+                            payouts::payout_method_data::PaysafeCardPayout {
+                                paysafecard_account_id: paysafe_card.paysafecard_account_id,
+                            },
+                        ),
+                    )),
+                }
+            }
         }
     }
 }
@@ -1528,6 +1596,9 @@ impl ForeignTryFrom<grpc_api_types::payouts::SourceBankData> for payouts::payout
             }
             grpc_api_types::payouts::source_bank_data::SourceBankData::Ted(ted) => Ok(Self::Ted(
                 payouts::payout_method_data::TedBankTransfer::foreign_try_from(ted)?,
+            )),
+            grpc_api_types::payouts::source_bank_data::SourceBankData::Tes(tes) => Ok(Self::Tes(
+                payouts::payout_method_data::TesBankTransfer::foreign_try_from(tes)?,
             )),
         }
     }
@@ -1822,6 +1893,16 @@ impl ForeignTryFrom<grpc_api_types::payments::Customer> for payouts::payouts_typ
             })
             .transpose()?;
 
+        let date_of_birth = customer
+            .date_of_birth
+            .map(|date_of_birth| {
+                Secret::<time::Date>::foreign_try_from((
+                    date_of_birth.expose(),
+                    "customer.date_of_birth",
+                ))
+            })
+            .transpose()?;
+
         Ok(Self {
             name: customer.name,
             email,
@@ -1829,6 +1910,7 @@ impl ForeignTryFrom<grpc_api_types::payments::Customer> for payouts::payouts_typ
             connector_customer_id: customer.connector_customer_id,
             phone_number: customer.phone_number,
             phone_country_code: customer.phone_country_code,
+            date_of_birth,
         })
     }
 }
@@ -2276,6 +2358,11 @@ where
             .map(payouts::payouts_types::PayoutVendorAccountDetails::foreign_try_from)
             .transpose()?;
 
+        let sender_details = value
+            .sender_details
+            .map(crate::connector_types::SenderDetails::foreign_try_from)
+            .transpose()?;
+
         Ok(Self {
             merchant_payout_id: value.merchant_payout_id.clone(),
             amount: common_utils::types::MinorUnit::new(amount.minor_amount),
@@ -2287,6 +2374,7 @@ where
             customer,
             address,
             vendor_account_details,
+            sender_details,
         })
     }
 }
@@ -2397,7 +2485,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2442,7 +2530,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2487,7 +2575,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2532,7 +2620,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_quote_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2577,7 +2665,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2622,7 +2710,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -2667,7 +2755,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,
@@ -3241,7 +3329,7 @@ impl
             connectors: connectors.into(),
             vault_headers: crate::types::extract_headers_from_metadata(metadata),
             connector_request_reference_id: extract_connector_request_reference_id(
-                &value.merchant_payout_id,
+                &value.merchant_request_id,
             ),
             raw_connector_response: None,
             connector_response_headers: None,

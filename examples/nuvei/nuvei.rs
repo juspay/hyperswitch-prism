@@ -297,6 +297,7 @@ pub fn build_refund_request(connector_transaction_id: &str) -> PaymentServiceRef
             currency: Currency::Usd.into(),
         }),
         reason: Some("customer_request".to_string()), // Reason for the refund.
+        connector_order_id: Some("connector_order_id".to_string()), // Connector-side identifier for the original payment that this refund targets.
         ..Default::default()
     }
 }

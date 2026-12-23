@@ -25,6 +25,9 @@ type = "grpc"
 host = "0.0.0.0"
 port = 8080
 
+[health]
+proxy_probe_url = "https://api.stripe.com/healthcheck"
+
 [proxy]
 idle_pool_connection_timeout = 90
 connector_request_timeout = 30
@@ -33,14 +36,20 @@ bypass_urls = ["localhost", "local"]
 
 [connectors]
 peachpayments_v2.base_url = "https://app.next.peachpayments.com/api"
+pingpong.base_url = "https://acquirer-payment.pingpongx.com"
+# fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host
+fire.base_url = "https://api.fire.com"
+fire.secondary_base_url = "https://securebankpay.com"
+ipay.base_url = "https://ecclients.btrl.ro"
 revpay.base_url = "https://mpg.revpay.com.my"
+asiapay.base_url = "https://www.paydollar.com/b2c2"
 betterpayment.base_url = "https://api.betterpayment.de"
 ecommpay.base_url = "https://api.ecommpay.com/"
 kgp.base_url = "https://api.omise.co/"
 kgp.secondary_base_url = "https://vault.omise.co/"
 payhere.base_url = "https://www.payhere.lk"
 travelhub.base_url = "https://prod.travel.worldline-solutions.com/travelhub"
-d24.base_url = "https://api.directa24.com"
+eron.base_url = "https://api.eroninternational.com"
 elavon_pg.base_url = "https://api.eu.convergepay.com"
 citigate.base_url = "https://gw.cgate.tech"
 paynearme.base_url = "https://api.paynearme.com/json-api"
@@ -120,6 +129,7 @@ razorpay.base_url = "https://api.razorpay.com/"
 razorpayv2.base_url = "https://api.razorpay.com/"
 fiserv.base_url = "https://cert.api.fiservapps.com/"
 elavon.base_url = "https://api.convergepay.com/VirtualMerchant/"
+elavon.secondary_base_url = "https://gw.fraud.elavon.com"
 xendit.base_url = "https://api.xendit.co"
 checkout.base_url = "https://{{optional_client_id}}api.checkout.com"
 authorizedotnet.base_url = "https://api.authorize.net/xml/v1/request.api"
@@ -144,7 +154,7 @@ braintree.base_url = "https://payments.braintree-api.com/graphql"
 volt.base_url = "https://gateway.volt.io"
 volt.secondary_base_url = "https://api.volt.io"
 calida.base_url = "https://app.eorder.reloadhero.com/"
-cryptopay.base_url = "https://business.cryptopay.me/"
+cryptopay.base_url = "https://business.cryptopay.me"
 helcim.base_url = "https://api.helcim.com/"
 dlocal.base_url = "https://api.dlocal.com/"
 placetopay.base_url = "https://checkout.placetopay.com/rest/gateway"
@@ -229,7 +239,7 @@ keys = ["x-request-id","x-merchant-id","x-lineage-ids","x-reference-id","x-conne
 
 # Connectors that require an external API call for webhook source verification
 [webhook_source_verification_call] # comma-separated list of connector names (case-insensitive)
-connectors_with_webhook_source_verification_call = "paypal, truelayer"
+connectors_with_webhook_source_verification_call = "paypal, truelayer, fire"
 
 [connector_response_masking]
 enabled = false

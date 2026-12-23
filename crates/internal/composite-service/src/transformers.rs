@@ -17,10 +17,10 @@ use grpc_api_types::payments::{
     PaymentMethodAuthenticationServicePostAuthenticateResponse,
     PaymentMethodAuthenticationServicePreAuthenticateRequest,
     PaymentMethodAuthenticationServicePreAuthenticateResponse, PaymentMethodServiceCreateRequest,
-    PaymentMethodServiceEligibilityRequest, PaymentMethodServiceGetRequest,
-    PaymentMethodServiceRechargeRequest, PaymentMethodServiceTokenizeRequest,
-    PaymentMethodServiceTokenizeResponse, PaymentServiceAuthorizeRequest,
-    PaymentServiceCaptureRequest, PaymentServiceCreateOrderRequest,
+    PaymentMethodServiceEligibilityRequest, PaymentMethodServiceGetAccountDetailsRequest,
+    PaymentMethodServiceGetRequest, PaymentMethodServiceRechargeRequest,
+    PaymentMethodServiceTokenizeRequest, PaymentMethodServiceTokenizeResponse,
+    PaymentServiceAuthorizeRequest, PaymentServiceCaptureRequest, PaymentServiceCreateOrderRequest,
     PaymentServiceCreateOrderResponse, PaymentServiceGetRequest, PaymentServiceRefundRequest,
     PaymentServiceVerifyRedirectResponseResponse, PaymentServiceVoidRequest,
     RefundServiceGetRequest,
@@ -176,6 +176,8 @@ impl
             // customer and store-for-later intent the Authorize does.
             customer: item.customer.clone(),
             setup_future_usage: item.setup_future_usage,
+            return_url: item.return_url.clone(),
+            description: item.description.clone(),
         }
     }
 }
@@ -384,6 +386,7 @@ impl
             enable_avs_check: item.enable_avs_check,
             enable_account_name_verification: item.enable_account_name_verification,
             purpose_of_payment: item.purpose_of_payment.clone(),
+            payment_expiry: item.payment_expiry,
         }
     }
 }
@@ -438,6 +441,7 @@ impl
             is_overcapture_enabled: item.is_overcapture_enabled,
             enable_partial_authorization: item.enable_partial_authorization,
             connector_transaction_id: item.connector_transaction_id.clone(),
+            additional_connector_details: item.additional_connector_details.clone(),
             merchant_transaction_id: item.merchant_transaction_id.clone(),
             encoded_data: item.encoded_data.clone(),
             capture_method: item.capture_method,
@@ -1372,6 +1376,7 @@ impl
             enable_avs_check: request.enable_avs_check,
             enable_account_name_verification: request.enable_account_name_verification,
             purpose_of_payment: request.purpose_of_payment.clone(),
+            payment_expiry: request.payment_expiry,
         }
     }
 }
@@ -1472,6 +1477,7 @@ impl
             billing_document_data: item.billing_document_data.clone(),
             shipping_document_data: item.shipping_document_data.clone(),
             domain_data: item.domain_data.clone(),
+            device_data_handling: item.device_data_handling,
         }
     }
 }
@@ -1643,6 +1649,35 @@ impl
             timestamp: item.timestamp,
             state: resolved_state,
             connector_feature_data: item.connector_feature_data.clone(),
+        }
+    }
+}
+
+// Build account details directly from the composite payload, using the same
+// caller-token/tokenize-response precedence as the Get request.
+impl
+    ForeignFrom<(
+        &CompositePaymentMethodGetRequest,
+        Option<&PaymentMethodServiceTokenizeResponse>,
+    )> for PaymentMethodServiceGetAccountDetailsRequest
+{
+    fn foreign_from(
+        (item, tokenize_response): (
+            &CompositePaymentMethodGetRequest,
+            Option<&PaymentMethodServiceTokenizeResponse>,
+        ),
+    ) -> Self {
+        Self {
+            merchant_payment_method_id: item.merchant_payment_method_id.clone(),
+            connector_payment_method_id: item.connector_payment_method_id.clone(),
+            connector_feature_data: item.connector_feature_data.clone(),
+            metadata: item.metadata.clone(),
+            test_mode: item.test_mode,
+            payment_method_type: item.payment_method_type,
+            payment_method_token: get_payment_method_token(
+                item.payment_method_token.clone(),
+                tokenize_response,
+            ),
         }
     }
 }

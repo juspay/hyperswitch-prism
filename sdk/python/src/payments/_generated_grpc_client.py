@@ -290,11 +290,18 @@ class GrpcPaymentMethodClient:
             req, payment_pb2.PaymentMethodServiceCreateResponse,
         )
     def payment_method_get(self, req: payment_pb2.PaymentMethodServiceGetRequest) -> payment_pb2.PaymentMethodServiceGetResponse:
-        """PaymentMethodService.Get — Retrieve payment method details from the payment processor."""
+        """PaymentMethodService.Get — Retrieve payment instrument details and credentials from the payment processor."""
         return _call_grpc(
             self._ffi, self._config,
             "payment_method/payment_method_get",
             req, payment_pb2.PaymentMethodServiceGetResponse,
+        )
+    def get_account_details(self, req: payment_pb2.PaymentMethodServiceGetAccountDetailsRequest) -> payment_pb2.PaymentMethodServiceGetAccountDetailsResponse:
+        """PaymentMethodService.GetAccountDetails — Retrieve provider-reported details of the account associated with a payment method, such as registered names and contact details. Does not verify ownership."""
+        return _call_grpc(
+            self._ffi, self._config,
+            "payment_method/get_account_details",
+            req, payment_pb2.PaymentMethodServiceGetAccountDetailsResponse,
         )
     def refresh(self, req: payment_pb2.PaymentMethodServiceRefreshRequest) -> payment_pb2.PaymentMethodServiceRefreshResponse:
         """PaymentMethodService.Refresh — Refresh a payment method the caller already holds in full. The request carries the instrument itself, not a reference to it: use Refresh when you own the complete payment method details and the provider exposes an endpoint that evaluates them."""

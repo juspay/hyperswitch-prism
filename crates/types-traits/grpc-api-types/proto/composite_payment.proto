@@ -178,6 +178,10 @@ message CompositeAuthorizeRequest {
 
   // Merchant's identifier for a previously stored payment method.
   optional string merchant_payment_method_id = 72;
+
+  // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
+  // PaymentServiceAuthorizeRequest.
+  optional uint64 payment_expiry = 73;
 }
 
 // Status of the composite authorize flow — indicates whether the flow is complete or needs a redirect.
@@ -339,6 +343,8 @@ message CompositeGetRequest {
   // Indicates if partial authorization is enabled. When true, a connector-reported
   // amount lower than the requested amount is not treated as an integrity failure.
   optional bool enable_partial_authorization = 23;
+
+  optional AdditionalConnectorDetails additional_connector_details = 24;
 }
 
 // Response message for composite get flow.
@@ -682,6 +688,8 @@ message CompositePaymentMethodGetResponse {
   optional MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse access_token_response = 1;
   optional PaymentMethodServiceGetResponse get_response = 2;
   optional PaymentMethodServiceTokenizeResponse tokenize_response = 3;
+  // Separate account-details result; present when requested, supported, and a response is received.
+  optional PaymentMethodServiceGetAccountDetailsResponse get_account_details_response = 4;
 }
 
 // Request message for composite payment method recharge flow.
@@ -934,6 +942,10 @@ message CompositeVerifyRedirectResponseRequest {
 
   // Merchant account details supplied by the caller for authorization after redirect verification.
   optional MerchantDetails merchant_details = 67;
+
+  // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
+  // PaymentServiceAuthorizeRequest for authorization after redirect verification.
+  optional uint64 payment_expiry = 68;
 }
 
 // Response message for composite verify redirect response flow.

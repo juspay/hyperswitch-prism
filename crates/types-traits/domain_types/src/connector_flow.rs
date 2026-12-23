@@ -127,6 +127,9 @@ pub struct CreatePaymentMethod;
 #[derive(Debug, Clone)]
 pub struct GetPaymentMethod;
 
+#[derive(Debug, Clone)]
+pub struct GetPaymentMethodAccountDetails;
+
 /// Refresh a stored payment method and return what the provider says changed.
 #[derive(Debug, Clone)]
 pub struct RefreshPaymentMethod;
@@ -196,6 +199,7 @@ pub enum FlowName {
     Recharge,
     CreatePaymentMethod,
     GetPaymentMethod,
+    GetPaymentMethodAccountDetails,
     RefreshPaymentMethod,
     PreRiskCheck,
     PostRiskCheck,

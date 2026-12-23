@@ -21,17 +21,17 @@ permissions:
 # ─────────────────────────────────────────────────────────────────────────────
 # Job dependency graph:
 #
-#   changes ─┬─ typos              (always, ~8s)
-#            ├─ auto-fix           (PR only: format + generate + docs → bot commit if needed)
-#            │   ├─ check          (if rust changed AND auto-fix didn't push, ~11min)
-#            │   ├─ test           (parallel with check, ~15min)
-#            │   └─ sdk-build      (if sdk/rust-core/proto changed: build SDK binaries once)
-#            │       └─ sdk-test   (matrix: gRPC + FFI per SDK + mock, all parallel)
-#            └─ ci-gate            (always — single required status check)
+#   changes ─┬─ typos                 (always, ~8s)
+#            ├─ verify-generated-code (PR only: format + generate + docs → fail if stale)
+#            ├─ check                 (if rust changed, ~11min)
+#            ├─ test                  (parallel with check, ~15min)
+#            ├─ sdk-build             (if sdk/rust-core/proto changed: build SDK binaries once)
+#            │   └─ sdk-test          (matrix: gRPC + FFI per SDK + mock, all parallel)
+#            └─ ci-gate               (always — single required status check)
 #
-# Auto-fix runs first on PRs: formats code + generates docs. If changes are
-# found, it commits them and the remaining jobs SKIP (a new CI run triggers
-# on the bot commit with clean code). If no changes needed, checks proceed.
+# verify-generated-code runs on PRs: it formats code + regenerates SDK bindings
+# and docs, and fails if the working tree is not clean afterwards. If no
+# changes are needed, checks proceed.
 # check and test run in PARALLEL with separate caches (faster wall clock).
 # sdk-build compiles all SDK binaries in ONE cargo invocation so both
 # external-services feature variants (ffi without injector-client, grpc-server
@@ -69,13 +69,13 @@ jobs:
       spec-modified-connectors: ${{ steps.spec-modified-connectors.outputs.list }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4.4.0
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - name: Detect changed paths
-        uses: dorny/paths-filter@v3.0.4
+        uses: dorny/paths-filter@v4.0.3
         id: filter
         with:
           list-files: json
@@ -361,7 +361,7 @@ jobs:
           'ubuntu-latest' || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4.4.0
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -380,7 +380,7 @@ jobs:
           'ubuntu-latest' || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4.4.0
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -395,7 +395,7 @@ jobs:
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: Swatinem/rust-cache@v2.7.8
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: "ci-clippy"
 
@@ -407,17 +407,17 @@ jobs:
           RUSTFLAGS: "-D warnings"
         run: cargo +stable clippy --all-features --all-targets --profile release-fast
 
-  # ── Auto-fix (formatting + docs) ─────────────────────────────────────────
-  # On PRs: auto-format code and regenerate docs, commit if changes found.
-  # If a commit is pushed, remaining jobs skip — the new push triggers fresh CI.
+  # ── Verify generated code (formatting + docs + SDK bindings) ──────────────
+  # On PRs: regenerate formatting, SDK bindings and docs, and fail if the
+  # working tree is not clean afterwards. Contributors run the same commands
+  # locally and push the results themselves.
   # On push/merge_group: not applicable (code should already be clean from PR).
-  auto-fix:
-    name: Auto-fix (format + docs + generate)
+  verify-generated-code:
+    name: Verify generated code is up to date
     needs: changes
     if: >-
       github.event_name == 'pull_request' &&
       !github.event.pull_request.draft &&
-      github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name &&
       (needs.changes.outputs.any-rs == 'true' ||
        needs.changes.outputs.docs-trigger == 'true' ||
        needs.changes.outputs.sdk == 'true' ||
@@ -426,27 +426,12 @@ jobs:
       ${{ github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name != github.repository &&
           'ubuntu-latest' || 'ubuntu-24.04' }}
-    permissions:
-      contents: write
-    outputs:
-      pushed: ${{ steps.commit.outputs.pushed }}
     steps:
-      - name: Generate bot token
-        id: generate_token
-        uses: actions/create-github-app-token@v1.12.0
-        with:
-          app-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
-          permission-contents: write
-          repositories: ${{ github.event.repository.name }}
-          private-key: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
-
-      - name: Checkout PR branch
-        uses: actions/checkout@v4.4.0
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.ref }}
-          token: ${{ steps.generate_token.outputs.token }}
 
       - name: Install Rust (nightly for fmt)
         uses: dtolnay/rust-toolchain@master
@@ -462,7 +447,7 @@ jobs:
       - name: Set stable as default toolchain
         run: rustup default stable
 
-      - uses: Swatinem/rust-cache@v2.7.8
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: "ci-release-fast"
           cache-targets: true
@@ -473,18 +458,18 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Python
-        uses: actions/setup-python@v5.6.0
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.11"
 
       - name: Setup Java
-        uses: actions/setup-java@v4.9.1
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: "17"
           distribution: "temurin"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4.4.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
@@ -512,7 +497,7 @@ jobs:
       - name: Restore docs binaries cache
         id: field-probe-cache-restore
         if: needs.changes.outputs.docs-trigger == 'true' || needs.changes.outputs.ci == 'true'
-        uses: actions/cache/restore@v4.3.0
+        uses: actions/cache/restore@v6.1.0
         with:
           path: |
             target/x86_64-unknown-linux-gnu/release-fast/field-probe
@@ -534,7 +519,7 @@ jobs:
         if: >-
           (needs.changes.outputs.docs-trigger == 'true' || needs.changes.outputs.ci == 'true') &&
           steps.field-probe-cache-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4.3.0
+        uses: actions/cache/save@v6.1.0
         with:
           path: |
             target/x86_64-unknown-linux-gnu/release-fast/field-probe
@@ -564,39 +549,21 @@ jobs:
           ./target/x86_64-unknown-linux-gnu/release-fast/field-probe || true
           make docs SKIP_PROBE=1
 
-      - name: Check for changes and commit
-        id: commit
-        env:
-          PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
+      - name: Verify no changes needed
         run: |
-          git config user.name 'hyperswitch-bot[bot]'
-          git config user.email '148525504+hyperswitch-bot[bot]@users.noreply.github.com'
-
-          git add -A
-
-          if git diff --cached --quiet; then
-            echo "✅ No auto-fix changes needed"
-            echo "pushed=false" >> $GITHUB_OUTPUT
+          if git diff --exit-code --quiet; then
+            echo "✅ Generated code is up to date"
           else
-            echo "📝 Auto-fix changes detected:"
-            git diff --cached --stat
-
-            git commit -m "chore: auto-fix formatting and generated code
-
-          Auto-applied by CI:
-          - cargo +nightly fmt --all
-          - make -C sdk generate (if applicable)
-          - make docs (if applicable)
-
-          This commit was automatically generated by GitHub Actions."
-
-            git push "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD
-            echo "✅ Auto-fix committed — new CI run will trigger on clean code"
-            echo "pushed=true" >> $GITHUB_OUTPUT
+            echo "::error::Generated code is out of date. Run the following locally, then commit and push the results:"
+            echo "::error::  cargo +nightly fmt --all"
+            echo "::error::  make -C sdk generate PROFILE=release-fast"
+            echo "::error::  make docs SKIP_PROBE=1"
+            git diff --stat
+            exit 1
           fi
 
   # ── Formatting Check (non-PR events only) ──────────────────────────────
-  # On push/merge_group, auto-fix doesn't run (no PR branch to commit to).
+  # On push/merge_group, verify-generated-code doesn't run (no PR to check).
   # This lightweight check ensures unformatted code never lands on main.
   formatting:
     name: Check formatting
@@ -611,7 +578,7 @@ jobs:
           'ubuntu-latest' || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4.4.0
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -628,14 +595,10 @@ jobs:
 
   check:
     name: Compilation Check
-    needs: [changes, auto-fix]
-    # Run if rust/proto/CI files changed AND auto-fix succeeded without pushing.
-    # Skip if auto-fix pushed (new CI run incoming) or if auto-fix failed.
-    # 'success() || skipped' handles non-PR events where auto-fix is skipped.
+    needs: changes
+    # Run if rust/proto/CI files changed.
     if: >-
       !github.event.pull_request.draft &&
-      (success() || needs.auto-fix.result == 'skipped') &&
-      needs.auto-fix.outputs.pushed != 'true' &&
       (needs.changes.outputs.any-rust == 'true' ||
        needs.changes.outputs.proto == 'true' ||
        needs.changes.outputs.ci == 'true')
@@ -653,7 +616,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4.4.0
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -667,7 +630,7 @@ jobs:
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: Swatinem/rust-cache@v2.7.8
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: "ci-rust"
 
@@ -692,16 +655,13 @@ jobs:
 
   test:
     name: Run Tests
-    needs: [changes, auto-fix]
+    needs: changes
     permissions:
       contents: read
       pull-requests: write
-    # Run if rust/proto/CI files changed AND auto-fix succeeded without pushing.
-    # Skip if auto-fix pushed (new CI run incoming) or if auto-fix failed.
+    # Run if rust/proto/CI files changed.
     if: >-
       !github.event.pull_request.draft &&
-      (success() || needs.auto-fix.result == 'skipped') &&
-      needs.auto-fix.outputs.pushed != 'true' &&
       (needs.changes.outputs.any-rust == 'true' ||
        needs.changes.outputs.proto == 'true' ||
        needs.changes.outputs.ci == 'true')
@@ -727,7 +687,7 @@ jobs:
 
       - name: Checkout code
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: actions/checkout@v4.4.0
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -743,38 +703,33 @@ jobs:
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: Swatinem/rust-cache@v2.7.8
+      - uses: Swatinem/rust-cache@v2.9.3
         if: ${{ env.RUN_TESTS == 'true' }}
         with:
           shared-key: "ci-rust"
 
+      - name: Limit Cargo build parallelism
+        if: ${{ env.RUN_TESTS == 'true' }}
+        # Set this after restore because rust-cache includes CARGO_* in its key.
+        run: echo "CARGO_BUILD_JOBS=2" >> "$GITHUB_ENV"
+
       - name: Install nextest
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: nextest
           checksum: true
 
-      - name: Download Encrypted Connector Credentials from S3 and Decrypt
+      - name: Download connector test credentials
         if: ${{ env.RUN_TESTS == 'true' }}
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.CONNECTOR_CREDS_AWS_ACCESS_KEY_ID }}
-          AWS_REGION: ${{ secrets.CONNECTOR_CREDS_AWS_REGION }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.CONNECTOR_CREDS_AWS_SECRET_ACCESS_KEY }}
-          CONNECTOR_AUTH_PASSPHRASE: ${{ secrets.CONNECTOR_AUTH_PASSPHRASE }}
-          CONNECTOR_CREDS_S3_BUCKET_URI: ${{ secrets.CONNECTOR_CREDS_S3_BUCKET_URI}}
-          DESTINATION_FILE_NAME: "creds.json.gpg"
-          # Proto-native ConnectorSpecificConfig shape — the same file the
-          # connector-service report pipeline reads. Both consumers now expect
-          # it: the harness loader, and the grpc-server tests via
-          # credential_utils, which forward it as x-connector-config.
-          S3_SOURCE_FILE_NAME: "f8582244-69ea-4837-9089-ec2e1aee0d3b.json.gpg"
-        shell: bash
-        run: |
-          mkdir -p ".github/secrets" ".github/test"
-
-          aws s3 cp "${CONNECTOR_CREDS_S3_BUCKET_URI}/${S3_SOURCE_FILE_NAME}" ".github/secrets/${DESTINATION_FILE_NAME}"
-          gpg --quiet --batch --yes --decrypt --passphrase="${CONNECTOR_AUTH_PASSPHRASE}" --output ".github/test/creds.json" ".github/secrets/${DESTINATION_FILE_NAME}"
+        uses: $/.github/actions/download-connector-credentials
+        with:
+          aws-access-key-id: ${{ secrets.CONNECTOR_CREDS_AWS_ACCESS_KEY_ID }}
+          aws-region: ${{ secrets.CONNECTOR_CREDS_AWS_REGION }}
+          aws-secret-access-key: ${{ secrets.CONNECTOR_CREDS_AWS_SECRET_ACCESS_KEY }}
+          passphrase: ${{ secrets.CONNECTOR_AUTH_PASSPHRASE }}
+          bucket-uri: ${{ secrets.CONNECTOR_CREDS_S3_BUCKET_URI }}
+          destination: .github/test/creds.json
 
       - name: Set connector credentials path in environment
         if: ${{ env.RUN_TESTS == 'true' }}
@@ -793,21 +748,26 @@ jobs:
 
       - name: Free up disk space
         if: ${{ env.RUN_TESTS == 'true' }}
+        shell: bash
         run: |
-          echo "Before cleanup:"
-          df -h
-          du -sh target 2>/dev/null || echo "No target dir"
-          # Aggressive target cleanup - keep only essentials
-          rm -rf target/debug
-          rm -rf target/incremental
-          find target -name "*.rlib" -size +50M -delete 2>/dev/null || true
-          # System cleanup
+          minimum_free_kib=$((30 * 1024 * 1024))
+          available_kib() { df -Pk . | awk 'NR == 2 { print $4 }'; }
+
+          df -h .
+          if (( $(available_kib) >= minimum_free_kib )); then
+            echo 'Preserving build artifacts. At least 30 GiB is available.'
+            exit 0
+          fi
+
+          # Reclaim caches before discarding compiled dependencies.
+          rm -rf target/debug/incremental
           sudo apt-get clean
-          sudo rm -rf /var/cache/apt/archives
           npm cache clean --force 2>/dev/null || true
-          echo "After cleanup:"
-          df -h
-          du -sh target 2>/dev/null || echo "No target dir"
+          if (( $(available_kib) < minimum_free_kib )); then
+            echo 'Removing debug build artifacts to make room for the test build.'
+            rm -rf target/debug
+          fi
+          df -h .
 
       - name: Run Tests
         if: ${{ env.RUN_TESTS == 'true' }}
@@ -864,7 +824,7 @@ jobs:
 
       - name: Set up Node for browser worker checks
         if: ${{ env.RUN_TESTS == 'true' && (needs.changes.outputs.connector == 'true' || needs.changes.outputs.rust-core == 'true' || needs.changes.outputs.proto == 'true' || needs.changes.outputs.certification-inputs == 'true') }}
-        uses: actions/setup-node@v4.4.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24.22.1"
 
@@ -930,7 +890,7 @@ jobs:
       # summary and in a PR comment. It certifies once that entry is removed.
       - name: Comment unproven connector declarations on the PR
         if: ${{ github.event_name == 'pull_request' && steps.verify-new-connectors.outputs.unproven == 'true' }}
-        uses: actions/github-script@v7.1.0
+        uses: actions/github-script@v9.0.0
         env:
           UNPROVEN_FILE: ${{ runner.temp }}/unproven.txt
         with:
@@ -969,11 +929,9 @@ jobs:
 
   sdk-build:
     name: Build SDK Binaries
-    needs: [changes, auto-fix]
+    needs: changes
     if: >-
       !github.event.pull_request.draft &&
-      (success() || needs.auto-fix.result == 'skipped') &&
-      needs.auto-fix.outputs.pushed != 'true' &&
       (needs.changes.outputs.sdk == 'true' ||
        needs.changes.outputs.rust-core == 'true' ||
        needs.changes.outputs.proto == 'true' ||
@@ -993,7 +951,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4.4.0
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -1008,7 +966,7 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Python
-        uses: actions/setup-python@v5.6.0
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.11"
 
@@ -1018,7 +976,7 @@ jobs:
 
       - name: Restore SDK binaries cache
         id: sdk-cache-restore
-        uses: actions/cache/restore@v4.3.0
+        uses: actions/cache/restore@v6.1.0
         with:
           path: |
             target/*/*/libconnector_service_ffi.so
@@ -1032,7 +990,7 @@ jobs:
             target/*/*/smoke-test-webhook
           key: ${{ steps.cache-key.outputs.key }}
 
-      - uses: Swatinem/rust-cache@v2.7.8
+      - uses: Swatinem/rust-cache@v2.9.3
         if: steps.sdk-cache-restore.outputs.cache-hit != 'true'
         with:
           shared-key: "ci-release-fast"
@@ -1056,7 +1014,7 @@ jobs:
 
       - name: Save SDK binaries cache
         if: steps.sdk-cache-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4.3.0
+        uses: actions/cache/save@v6.1.0
         with:
           path: |
             target/*/*/libconnector_service_ffi.so
@@ -1080,7 +1038,7 @@ jobs:
   sdk-test:
     name: SDK Tests (${{ matrix.name }})
     needs: [sdk-build]
-    if: needs.sdk-build.result == 'success'
+    if: ${{ !cancelled() && needs.sdk-build.result == 'success' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name != github.repository &&
@@ -1118,10 +1076,14 @@ jobs:
     env:
       RUSTFLAGS: "-D warnings"
       PROFILE: release-fast
+      RUN_LIVE_SDK_TESTS: >-
+        ${{ github.event_name != 'pull_request' ||
+            (github.event.pull_request.head.repo.full_name == github.repository &&
+             github.actor != 'dependabot[bot]') }}
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4.4.0
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -1137,19 +1099,19 @@ jobs:
 
       - name: Setup Java
         if: matrix.java
-        uses: actions/setup-java@v4.9.1
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: "17"
           distribution: "temurin"
 
       - name: Setup Python
-        uses: actions/setup-python@v5.6.0
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.11"
 
       - name: Setup Node.js
         if: matrix.node
-        uses: actions/setup-node@v4.4.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
@@ -1158,7 +1120,7 @@ jobs:
             sdk/tests/package.json
 
       - name: Cache pip dependencies
-        uses: actions/cache@v4.3.0
+        uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ hashFiles('sdk/python/requirements.txt') }}
@@ -1180,7 +1142,7 @@ jobs:
         run: python3 scripts/generators/code/generate.py --lang rust
 
       - name: Restore SDK binaries cache
-        uses: actions/cache/restore@v4.3.0
+        uses: actions/cache/restore@v6.1.0
         with:
           path: |
             target/*/*/libconnector_service_ffi.so
@@ -1195,29 +1157,36 @@ jobs:
           key: ${{ needs.sdk-build.outputs.cache-key }}
           fail-on-cache-miss: true
 
-      - name: Create connector credentials
-        shell: bash
-        env:
-          CONNECTOR_SPECIFIC_AUTH: ${{ secrets.CONNECTOR_SPECIFIC_AUTH }}
-        run: |
-          if [[ -n "${CONNECTOR_SPECIFIC_AUTH}" ]]; then
-            echo "${CONNECTOR_SPECIFIC_AUTH}" > creds.json
-            echo "Connector credentials created"
-          else
-            echo "No CONNECTOR_SPECIFIC_AUTH secret found, running in dry-run mode"
-          fi
+      - name: Set up mock connector credentials
+        if: matrix.name == 'Mock'
+        run: cp creds_dummy.json creds.json
+
+      - name: Download connector test credentials
+        if: matrix.name != 'Mock' && env.RUN_LIVE_SDK_TESTS == 'true'
+        uses: $/.github/actions/download-connector-credentials
+        with:
+          aws-access-key-id: ${{ secrets.CONNECTOR_CREDS_AWS_ACCESS_KEY_ID }}
+          aws-region: ${{ secrets.CONNECTOR_CREDS_AWS_REGION }}
+          aws-secret-access-key: ${{ secrets.CONNECTOR_CREDS_AWS_SECRET_ACCESS_KEY }}
+          passphrase: ${{ secrets.CONNECTOR_AUTH_PASSPHRASE }}
+          bucket-uri: ${{ secrets.CONNECTOR_CREDS_S3_BUCKET_URI }}
+          destination: creds.json
+
+      - name: Skip live SDK tests without access to connector credentials
+        if: matrix.name != 'Mock' && env.RUN_LIVE_SDK_TESTS == 'false'
+        run: echo 'Live SDK tests require connector credentials.'
 
       - name: Run ${{ matrix.name }} tests
+        if: matrix.name == 'Mock' || env.RUN_LIVE_SDK_TESTS == 'true'
         shell: bash
         run: ${{ matrix.run }}
 
   # ── CI Gate ───────────────────────────────────────────────────────────────
-  # Single required status check. Passes if all jobs succeeded, were skipped,
-  # or if auto-fix pushed a commit (new CI run will validate clean code).
+  # Single required status check. Passes if all jobs succeeded or were skipped.
   ci-gate:
     name: CI Result
     if: always()
-    needs: [typos, clippy, formatting, auto-fix, check, test, sdk-build, sdk-test]
+    needs: [typos, clippy, formatting, verify-generated-code, check, test, sdk-build, sdk-test]
     runs-on: >-
       ${{ github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name != github.repository &&
@@ -1228,37 +1197,28 @@ jobs:
           TYPOS: ${{ needs.typos.result }}
           CLIPPY: ${{ needs.clippy.result }}
           FORMATTING: ${{ needs.formatting.result }}
-          AUTO_FIX: ${{ needs.auto-fix.result }}
+          VERIFY_GENERATED: ${{ needs.verify-generated-code.result }}
           CHECK: ${{ needs.check.result }}
           TEST: ${{ needs.test.result }}
           SDK_BUILD: ${{ needs.sdk-build.result }}
           SDK_TEST: ${{ needs.sdk-test.result }}
-          AUTO_FIX_PUSHED: ${{ needs.auto-fix.outputs.pushed }}
         run: |
           echo "Job results:"
-          echo "  typos:         ${TYPOS}"
-          echo "  clippy:        ${CLIPPY}"
-          echo "  formatting:    ${FORMATTING}"
-          echo "  auto-fix:      ${AUTO_FIX}"
-          echo "  check:         ${CHECK}"
-          echo "  test:          ${TEST}"
-          echo "  sdk-build:     ${SDK_BUILD}"
-          echo "  sdk-test:      ${SDK_TEST}"
-          echo "  auto-fix pushed: ${AUTO_FIX_PUSHED}"
+          echo "  typos:            ${TYPOS}"
+          echo "  clippy:           ${CLIPPY}"
+          echo "  formatting:       ${FORMATTING}"
+          echo "  verify-generated-code: ${VERIFY_GENERATED}"
+          echo "  check:            ${CHECK}"
+          echo "  test:             ${TEST}"
+          echo "  sdk-build:        ${SDK_BUILD}"
+          echo "  sdk-test:         ${SDK_TEST}"
           echo ""
-
-          # If auto-fix pushed a commit, this run is stale — pass unconditionally.
-          # The new CI run on the bot commit will validate everything.
-          if [[ "${AUTO_FIX_PUSHED}" == "true" ]]; then
-            echo "✅ Auto-fix committed changes — new CI run will validate clean code"
-            exit 0
-          fi
 
           results=(
             "${TYPOS}"
             "${CLIPPY}"
             "${FORMATTING}"
-            "${AUTO_FIX}"
+            "${VERIFY_GENERATED}"
             "${CHECK}"
             "${TEST}"
             "${SDK_BUILD}"

@@ -701,6 +701,7 @@ enum WebhookEventType {
   PAYOUT_CREATED = 34;    // Payout created
   PAYOUT_EXPIRED = 35;    // Payout expired
   PAYOUT_REVERSED = 36;   // Payout reversed
+  PAYOUT_REVIEW_REQUIRED = 47; // Payout requires manual review
 
   // Recovery events
   RECOVERY_PAYMENT_FAILURE = 37; // Recovery payment failure
@@ -872,7 +873,7 @@ enum Connector {
   JPMORGAN_ORBITAL = 141;
   TRAVELHUB = 142;
   PAYNEARME = 143;
-  D24 = 144;
+  ERON = 144;
   PAYDOTCOM = 145;
   NSURE = 146;
   GLOBALPAYMENTS_HEARTLAND = 147;
@@ -888,7 +889,11 @@ enum Connector {
   PAYHOUND = 157;
   REVPAY = 158;
   KGP = 159;
-  PEACHPAYMENTS_V2 = 160;
+  FIRE = 160;
+  IPAY = 161;
+  ASIAPAY = 162;
+  PINGPONG = 163;
+  PEACHPAYMENTS_V2 = 164;
 }
 
 // Payment method types
@@ -1047,11 +1052,17 @@ enum PaymentMethodType {
   TAMARA_BNPL = 143;
   BOOST_WALLET = 144; // BOOST is already the connector enum value.
   ALI_PAY_PLUS_WALLET = 145; // Alipay+ cross-border wallet payment method.
-  FLOAT = 146;
-  PAYFLEX = 147;
-  HAPPY_PAY = 148;
-  PEACH_EFT = 149;
-  MASTERPASS = 150;
+  TES = 146; // Chilean electronic bank transfer payout.
+  LINE_PAY_WALLET = 147; // LINE Pay wallet redirect payment method.
+  PAYPAY_WALLET = 148; // PayPay
+  NAVERPAY_WALLET = 149; // Naver Pay
+  TRUEMONEY_WALLET = 150; // TrueMoney Wallet
+  RABBIT_LINE_PAY_WALLET = 151; // Rabbit LINE Pay
+  FLOAT = 152;
+  PAYFLEX = 153;
+  HAPPY_PAY = 154;
+  PEACH_EFT = 155;
+  MASTERPASS = 156;
 }
 
 // Product type enumeration
@@ -1190,7 +1201,10 @@ message CartesBancairesParams {
   string cb_exemption = 2;
 
   // Cartes Bancaires risk score assigned during 3DS authentication.
-  int32 cb_score = 3;
+  optional int32 cb_score = 3;
+
+  // EMV 3DS transStatusReason from the authentication result.
+  optional string transaction_status_reason = 5;
 }
 
 // Network-level parameters for 3DS processing
@@ -2814,6 +2828,10 @@ message PaymentServiceAuthorizeRequest {
 
   // Merchant account context supplied by the caller.
   optional MerchantDetails merchant_details = 64;
+
+  // Payment-request expiry, in Unix epoch seconds. Connectors that support an
+  // expiry on the payment request (e.g. Fire) send it to the connector.
+  optional uint64 payment_expiry = 65;
 }
 
 // Customer risk-assessment signals supplied by the merchant, used by
@@ -2995,6 +3013,9 @@ message PaymentServiceGetRequest {
   // Indicates if partial authorization is enabled. When true, a connector-reported
   // amount lower than the requested amount is not treated as an integrity failure.
   optional bool enable_partial_authorization = 21;
+
+  // Connector details from authorization, used to scope a payment lookup.
+  optional AdditionalConnectorDetails additional_connector_details = 22;
 }
 
 // Settlement phase reported by the connector on PaymentServiceGetResponse.
@@ -3568,6 +3589,10 @@ message PaymentServiceCreateOrderRequest {
   // Future Usage
   optional FutureUsage setup_future_usage =
       11; // Store-for-later intent of the payment this order is created for. OFF_SESSION when the payment method will be stored for merchant-initiated charges.
+
+  // URLs and Description
+  optional string return_url = 12;  // Browser landing URL after a redirect or 3DS challenge
+  optional string description = 13; // Description of the order
 }
 
 // Response message for create order operation
@@ -3975,6 +4000,9 @@ message PaymentServiceSetupRecurringRequest {
 
   // Purpose of payment for the selected connector (Checkout.com).
   optional string purpose_of_payment = 47;
+
+  // Request address verification for supported connectors.
+  optional bool enable_avs_check = 48;
 }
 
 // Response message for a mandate setup operation
@@ -4813,6 +4841,18 @@ message PaymentMethodServiceGetRequest {
   optional string payment_method_token = 9;  // PaymentMethod Token Information
 }
 
+// Request account details associated with a payment method, such as registered holder names.
+message PaymentMethodServiceGetAccountDetailsRequest {
+  optional string merchant_payment_method_id = 1; // Merchant reference for the payment instrument
+  optional string connector_payment_method_id = 2; // Connector account reference.
+
+  optional SecretString connector_feature_data = 3; // Connector-specific metadata for the transaction
+  optional SecretString metadata = 4; // Additional metadata for the connector
+  optional bool test_mode = 5; // Whether to use the connector test environment
+  PaymentMethodType payment_method_type = 6; // PaymentMethodType enum (CARD, WALLET, UPI, etc.)
+  optional string payment_method_token = 7;  // Connector token used to retrieve associated account details
+}
+
 message PaymentMethodServiceGetResponse {
   optional string merchant_payment_method_id = 1; // Merchant's reference ID for the payment method
   optional string connector_payment_method_id = 2; // Connector-issued payment method ID (incase of wallet_detail it is connector_wallet_id)
@@ -4833,6 +4873,25 @@ message PaymentMethodServiceGetResponse {
   optional SecretString typed_connector_response = 11;
   optional SecretString raw_connector_request = 10;
   optional SecretString typed_connector_request = 12;
+}
+
+// Associated account details reside in the matching payment_method_details branch.
+message PaymentMethodServiceGetAccountDetailsResponse {
+  optional string merchant_payment_method_id = 1; // Merchant's reference ID for the payment method
+  optional string connector_payment_method_id = 2; // Connector reference associated with the returned account details
+
+  PaymentMethodDetails payment_method_details = 3; // details of the Payment method
+
+  // Error Information
+  optional ErrorInfo error = 4;
+  uint32 status_code = 5;
+  map<string, string> response_headers = 6;
+
+  // Raw Response/Request for debugging
+  optional SecretString raw_connector_response = 7;
+  optional SecretString typed_connector_response = 9;
+  optional SecretString raw_connector_request = 8;
+  optional SecretString typed_connector_request = 10;
 }
 
 // Refresh a stored card against the network updater.
@@ -4946,6 +5005,7 @@ message BankAccount {
     BankAccountDetailsSepa sepa = 9;             // EU SEPA
   }
   optional string bank_name = 10;                // Name of the financial institution
+  repeated SecretString account_holder_names = 11; // BankAccount holder names
 }
 
 // ACH bank account details (United States)
@@ -6152,6 +6212,8 @@ message MerchanteConfig {
 message WorldpayraftConfig {
   SecretString license = 1;
   SecretString merchant_id = 2;
+  SecretString stp_bank_id = 3;
+  SecretString stp_terminal_id = 4;
   optional string base_url = 50;
 }
 
@@ -6205,12 +6267,14 @@ message TravelhubConfig {
   optional string base_url = 50;
 }
 
-message D24Config {
-  // Directa24 API Key -- sent verbatim in the X-Login header
+message EronConfig {
+  // Eron API Key -- sent verbatim in the X-Login header
   SecretString api_key = 1;
-  // Directa24 read-only API Key -- X-Login on read-only GET endpoints
+  // Eron read-only API Key -- required (credentials are rejected without it)
+  // but never sent: every Eron call, deposit and refund status included,
+  // sends api_key as X-Login. Kept for wire compatibility.
   SecretString key1 = 2;
-  // Directa24 API Signature -- HMAC key only, never transmitted
+  // Eron API Signature -- HMAC key only, never transmitted
   SecretString api_secret = 3;
   optional string base_url = 50;
 }
@@ -6320,6 +6384,30 @@ message RevpayConfig {
   optional string base_url = 50;
 }
 
+enum AsiapaySecureHashAlgorithm {
+  ASIAPAY_SECURE_HASH_ALGORITHM_UNSPECIFIED = 0;
+  SHA1 = 1;
+  SHA256 = 2;
+}
+
+message AsiapayConfig {
+  // AsiaPay merchant ID; sent as the `merchantId` request parameter on every
+  // payment and merchant-API call.
+  SecretString merchant_id = 1;
+  // Merchant API login ID (Capture / Void / Refund / Query calls).
+  SecretString login_id = 2;
+  // Merchant API password.
+  SecretString password = 3;
+  // Secure Hash secret: signs the payment request (`secureHash`) and verifies
+  // the data-feed (webhook) hash. Never sent on the wire.
+  SecretString secure_hash_secret = 4;
+  // Secure Hash algorithm of the merchant account (AsiaPay panel setting).
+  // Required explicitly: missing or UNSPECIFIED values are rejected instead
+  // of inferring the gateway's SHA-1 default.
+  optional AsiapaySecureHashAlgorithm secure_hash_algorithm = 5;
+  optional string base_url = 50;
+}
+
 message KgpConfig {
   // KGP/OMISE secret key (`skey_...`) used for charges, captures, reversals, and refunds.
   SecretString api_key = 1;
@@ -6329,6 +6417,49 @@ message KgpConfig {
   optional string base_url = 50;
   // KGP/OMISE vault host used for tokenization, normally `https://vault.omise.co/`.
   optional string secondary_base_url = 51;
+}
+
+// Fire (fire.com) open banking. Protected API calls use a short-lived Bearer
+// access token obtained from POST /business/v1/apps/accesstokens.
+message FireConfig {
+  // Fire API application Client ID, sent as `clientId` in the access-token request.
+  SecretString client_id = 1;
+  // Fire API application Client Key. Never sent on the wire: the access-token
+  // request carries `clientSecret` = hex(SHA-256(nonce || client_key)).
+  SecretString client_key = 2;
+  // Fire API application Refresh Token, sent as `refreshToken` in the
+  // access-token request (grant type `AccessToken`).
+  SecretString refresh_token = 3;
+  // ICAN (fire.com account identifier) of the merchant's Fire account that
+  // receives the funds; sent as `icanTo` when creating a payment request.
+  // Must be a numeric string; a non-numeric value fails the Authorize request.
+  SecretString ican_to = 4;
+  // The preprod (HS256) webhook signing secret is not a typed field: send it
+  // as a raw `webhook_secret` key in this connector's X-Connector-Config entry
+  // and the gRPC sanity layer moves it into HandleEvent's `webhook_secrets`.
+  // Overrides the Fire API host from config (e.g. https://api-preprod.fire.com).
+  optional string base_url = 50;
+}
+
+message IpayConfig {
+  // iPay merchant API username, issued by Banca Transylvania.
+  // Sent with the password as HTTP Basic auth on every request.
+  SecretString username = 1;
+  // iPay merchant API password, paired with the username for HTTP Basic auth.
+  SecretString password = 2;
+  // Optional host-only override (e.g. https://ecclients-sandbox.btrl.ro); defaults to the env config.
+  optional string base_url = 50;
+}
+
+message PingpongConfig {
+  // PingPong merchant account ID (envelope field `accId`).
+  SecretString acc_id = 1;
+  // PingPong client identifier (envelope field `clientId`).
+  SecretString client_id = 2;
+  // Signing salt for SHA256(payload-signature). Never sent on the wire.
+  SecretString secret_salt = 3;
+  // Optional host-only override; defaults to the env config.
+  optional string base_url = 50;
 }
 
 // Peach Payments Orchestration API (independent from the BankInt Peachpayments connector).
@@ -6676,8 +6807,8 @@ message ConnectorSpecificConfig {
     TravelhubConfig travelhub = 153;
     // PAYNEARME = 143
     PaynearmeConfig paynearme = 154;
-    // D24 = 144
-    D24Config d24 = 155;
+    // ERON = 144
+    EronConfig eron = 155;
     // PAYDOTCOM = 145
     PaydotcomConfig paydotcom = 156;
     // NSURE = 146
@@ -6710,8 +6841,16 @@ message ConnectorSpecificConfig {
     NetceteraConfig netcetera = 170;
     // KGP = 159
     KgpConfig kgp = 171;
-    // PEACHPAYMENTS_V2 = 160
-    PeachpaymentsV2Config peachpayments_v2 = 172;
+    // FIRE = 160
+    FireConfig fire = 172;
+    // IPAY = 161
+    IpayConfig ipay = 173;
+    // ASIAPAY = 162
+    AsiapayConfig asiapay = 174;
+    // PINGPONG = 163
+    PingpongConfig pingpong = 175;
+    // PEACHPAYMENTS_V2 = 164
+    PeachpaymentsV2Config peachpayments_v2 = 176;
   }
 }
 

@@ -65,6 +65,9 @@ message PayoutEnums {
     // Terminal refusal by the processor (e.g. Verification-of-Payee no-match /
     // could-not-verify). Distinct from INELIGIBLE, which is non-terminal.
     NOT_PERMITTED = 14;
+    // Non-terminal: payout awaits manual acceptance or rejection. Mirrors
+    // Refunds' REFUND_MANUAL_REVIEW; HyperSwitch maps this to RequiresReview.
+    MANUAL_REVIEW = 15;
   }
 
   enum PayoutRecipientType {
@@ -221,6 +224,24 @@ message PixBankTransferPayout {
   optional SecretString account_holder_name = 8;
 }
 
+// Chilean electronic bank transfer; distinct from Brazilian TED and PIX.
+message TesBankTransferPayout {
+  // Beneficiary account number supplied by the merchant/orchestrator; 6–16 digits,
+  // preserving leading zeros for Chilean bank accounts.
+  SecretString bank_account_number = 1;
+  // Beneficiary bank's 3-digit Chilean SBIF code (e.g. "001"), supplied by the
+  // merchant/orchestrator from the provider's supported bank list.
+  optional string bank_code = 2;
+  // Beneficiary account type supplied by the merchant/orchestrator (e.g. checking
+  // or savings); the connector maps this enum to the provider's account-type code.
+  optional BankType bank_account_type = 3;
+  // Beneficiary's account holder name, supplied by the merchant/orchestrator
+  // as registered with the beneficiary bank.
+  optional SecretString account_holder_name = 4;
+  // Chilean beneficiary ID / RUN / RUT, supplied by the merchant/orchestrator.
+  optional SecretString tax_id = 5;
+}
+
 message PixKeyBankTransferPayout {
   // The PIX key (e.g., CPF, CNPJ, Email, Phone, or Random Key)
   SecretString pix_key = 1;
@@ -355,6 +376,18 @@ message Passthrough {
   optional SecretString psp_customer_id = 3;
 }
 
+message GiftCardPayoutData {
+  // The brand of gift card the payout targets
+  oneof gift_card_type {
+    PaysafeCardData paysafe_card = 1;
+  }
+}
+
+message PaysafeCardData {
+  // Paysafecard account ID, used to identify the consumer's account for payout.
+  optional SecretString paysafecard_account_id = 1;
+}
+
 // PayoutMethod represents a payout instrument used to process a payout
 // It contains a oneof field with all possible payout method
 message PayoutMethod {
@@ -399,6 +432,11 @@ message PayoutMethod {
     // Populated by the orchestrator with opaque external-vault aliases; UCS injects the resolved card data.
     CardProxyPayout card_proxy = 20;
     GooglePayDecrypt google_pay_decrypt = 21;
+
+    // GIFT CARDS
+    GiftCardPayoutData gift_card = 22;
+    // BANK TRANSFER METHODS
+    TesBankTransferPayout tes = 23;
   }
 }
 
@@ -414,6 +452,7 @@ message SourceBankData {
     PayshapProxyBankTransferPayout payshap_proxy = 8;
     TrustlyBankTransferPayout trustly = 9;
     TedBankTransferPayout ted = 10;
+    TesBankTransferPayout tes = 11;
  }
 }
 // ============================================================================
@@ -721,6 +760,8 @@ message PayoutServiceCreateRecipientRequest {
   optional string merchant_request_id = 8;
   // Vendor (business) and individual (KYC) onboarding details, e.g. Stripe Connect
   optional PayoutVendorAccountDetails vendor_account_details = 9;
+  // Funding party supplied on the payout, for connectors that consume sender identity directly
+  optional SenderDetails sender_details = 10;
 }
 
 // Vendor account details required to onboard a recipient with a connector

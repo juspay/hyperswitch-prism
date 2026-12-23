@@ -154,7 +154,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Saferpay => Box::new(connectors::Saferpay::<T>::new()),
             ConnectorEnum::Travelhub => Box::new(connectors::Travelhub::<T>::new()),
             ConnectorEnum::Paynearme => Box::new(connectors::Paynearme::<T>::new()),
-            ConnectorEnum::D24 => Box::new(connectors::D24::<T>::new()),
+            ConnectorEnum::Eron => Box::new(connectors::Eron::<T>::new()),
             ConnectorEnum::Paydotcom => Box::new(connectors::Paydotcom::<T>::new()),
             ConnectorEnum::ElavonPg => Box::new(connectors::ElavonPg::<T>::new()),
             ConnectorEnum::GlobalpaymentsRealex => {
@@ -166,9 +166,13 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             ConnectorEnum::Betterpayment => Box::new(connectors::Betterpayment::<T>::new()),
             ConnectorEnum::Reddot => Box::new(connectors::Reddot::<T>::new()),
             ConnectorEnum::Ecommpay => Box::new(connectors::Ecommpay::<T>::new()),
+            ConnectorEnum::Asiapay => Box::new(connectors::Asiapay::<T>::new()),
             ConnectorEnum::Payhound => Box::new(connectors::Payhound::<T>::new()),
+            ConnectorEnum::Fire => Box::new(connectors::Fire::<T>::new()),
             ConnectorEnum::Kgp => Box::new(connectors::Kgp::<T>::new()),
             ConnectorEnum::PeachpaymentsV2 => Box::new(connectors::PeachpaymentsV2::<T>::new()),
+            ConnectorEnum::Ipay => Box::new(connectors::Ipay::<T>::new()),
+            ConnectorEnum::Pingpong => Box::new(connectors::Pingpong::<T>::new()),
         }
     }
 }
@@ -256,6 +260,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
 
     fn convert_connector(connector_name: PayoutConnectorEnum) -> BoxedPayoutConnector<T> {
         match connector_name {
+            PayoutConnectorEnum::Eron => Box::new(payout_connectors::EronPayouts::<T>::new()),
             PayoutConnectorEnum::Nuvei => Box::new(payout_connectors::NuveiPayouts::<T>::new()),
             PayoutConnectorEnum::Checkout => {
                 Box::new(payout_connectors::CheckoutPayouts::<T>::new())
@@ -283,6 +288,7 @@ impl<T: PaymentMethodDataTypes + Debug + Default + Send + Sync + 'static + serde
             PayoutConnectorEnum::GotymeSanlam => {
                 Box::new(payout_connectors::GotymeSanlamPayouts::<T>::new())
             }
+            PayoutConnectorEnum::Paysafe => Box::new(payout_connectors::PaysafePayouts::<T>::new()),
         }
     }
 }

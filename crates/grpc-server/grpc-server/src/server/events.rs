@@ -71,7 +71,7 @@ impl EventService for EventServiceImpl {
             message_ = "Golden Log Line (incoming)",
             response_time = tracing::field::Empty,
             tenant_id = tracing::field::Empty,
-            flow = FlowName::IncomingWebhook.to_string(),
+            flow = FlowName::IncomingWebhookParse.to_string(),
             flow_specific_fields.status = tracing::field::Empty,
         )
     )]
@@ -89,7 +89,7 @@ impl EventService for EventServiceImpl {
             request,
             &service_name,
             config,
-            FlowName::IncomingWebhook,
+            FlowName::IncomingWebhookParse,
             RequestData::from_grpc_request_unauthenticated,
             |request_data| {
                 Box::pin(async move {
@@ -146,7 +146,7 @@ impl EventService for EventServiceImpl {
         fields(
             name = common_utils::consts::NAME,
             service_name = tracing::field::Empty,
-            service_method = FlowName::IncomingWebhook.to_string(),
+            service_method = "HandleEvent",
             request_body = tracing::field::Empty,
             response_body = tracing::field::Empty,
             error_message = tracing::field::Empty,
@@ -157,7 +157,7 @@ impl EventService for EventServiceImpl {
             message_ = "Golden Log Line (incoming)",
             response_time = tracing::field::Empty,
             tenant_id = tracing::field::Empty,
-            flow = FlowName::IncomingWebhook.to_string(),
+            flow = FlowName::IncomingWebhookHandle.to_string(),
             flow_specific_fields.status = tracing::field::Empty,
         )
     )]
@@ -175,7 +175,7 @@ impl EventService for EventServiceImpl {
             request,
             &service_name,
             config.clone(),
-            FlowName::IncomingWebhook,
+            FlowName::IncomingWebhookHandle,
             RequestData::from_grpc_request_unauthenticated,
             |request_data| {
                 let service_name_clone = service_name.clone();
@@ -185,7 +185,7 @@ impl EventService for EventServiceImpl {
                     let connector = metadata_payload.connector.clone().as_payment().ok_or_else(|| {
                         ucs_env::error::GrpcError::from(
                             domain_types::errors::IntegrationError::FlowNotSupported {
-                                flow: FlowName::IncomingWebhook.to_string(),
+                                flow: FlowName::IncomingWebhookHandle.to_string(),
                                 connector: metadata_payload.connector.get_connector_name(),
                                 context: domain_types::errors::IntegrationErrorContext {
                                     suggested_action: Some(
@@ -236,7 +236,12 @@ impl EventService for EventServiceImpl {
                         .requires_external_webhook_verification(config
                             .webhook_source_verification_call
                             .connectors_with_webhook_source_verification_call
-                            .as_ref());
+                            .as_ref())
+                        && connector_data
+                            .connector
+                            .requires_external_webhook_verification_for_body(
+                                &request_details.body,
+                            );
 
                     let source_verified = if requires_external_verification {
                         verify_webhook_source_external(
@@ -281,6 +286,7 @@ impl EventService for EventServiceImpl {
                         source_verified,
                         payload.merchant_event_id,
                         event_context,
+                        config.common.return_typed_connector_data,
                     )
                     .to_grpc_error()?;
 
@@ -1089,7 +1095,7 @@ async fn verify_webhook_source_external(
         connector_name: connector_data.connector.id(),
         service_name,
         service_type: utils::service_type_str(&config.server.type_),
-        flow_name: FlowName::IncomingWebhook,
+        flow_name: FlowName::IncomingWebhookHandle,
         event_config: &config.events,
         runtime_metadata: &config.runtime_metadata,
         request_id: &metadata_payload.request_id,

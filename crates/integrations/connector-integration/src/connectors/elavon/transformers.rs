@@ -1,24 +1,38 @@
 use std::collections::HashMap;
 
-use common_enums::{AttemptStatus, AuthorizationStatus, CaptureMethod, Currency, FutureUsage};
-use common_utils::{consts::NO_ERROR_CODE, types::StringMajorUnit};
+use base64::Engine;
+use common_enums::{
+    AttemptStatus, AuthorizationStatus, CaptureMethod, Currency, FutureUsage, TransactionStatus,
+};
+use common_utils::{
+    consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
+    types::{SemanticVersion, StringMajorUnit},
+};
 use domain_types::{
     connector_flow::{
-        Authorize, Capture, IncrementalAuthorization, PSync, RSync, Refund, RepeatPayment,
-        SetupMandate, Void, VoidPC,
+        Authorize, Capture, IncrementalAuthorization, PSync, PostAuthenticate, PreAuthenticate,
+        RSync, Refund, RepeatPayment, ServerAuthenticationToken, SetupMandate, Void, VoidPC,
     },
     connector_types::{
-        MandateReference, MandateReferenceId, PaymentFlowData, PaymentVoidData,
+        EventType, MandateReference, MandateReferenceId, PaymentFlowData, PaymentVoidData,
         PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
-        PaymentsIncrementalAuthorizationData, PaymentsResponseData, PaymentsSyncData,
-        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
-        ResponseId as DomainResponseId, SetupMandateRequestData,
+        PaymentsIncrementalAuthorizationData, PaymentsPostAuthenticateData,
+        PaymentsPreAuthenticateData, PaymentsResponseData, PaymentsSyncData, RefundFlowData,
+        RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
+        ResponseId as DomainResponseId, ServerAuthenticationTokenRequestData,
+        ServerAuthenticationTokenResponseData, SetupMandateRequestData,
     },
-    payment_address::PaymentAddress,
-    payment_method_data::{Card, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber},
+    errors::WebhookError,
+    merchant_authentication_flow_data::MerchantAuthenticationFlowData,
+    payment_address::{AddressDetails, PaymentAddress},
+    payment_method_data::{
+        Card, GpayTokenizationData, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber,
+        WalletData,
+    },
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
     router_request_types::AuthenticationData,
+    router_response_types::RedirectForm,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret, WithoutType};
@@ -207,7 +221,7 @@ pub struct ElavonThreeDsFields {
     pub ssl_dir_server_tran_id: Option<String>,
     pub ssl_3ds_server_trans_id: Option<String>,
     pub ssl_3ds_message_version: Option<String>,
-    pub ssl_3ds_trans_status: Option<common_enums::TransactionStatus>,
+    pub ssl_3ds_trans_status: Option<TransactionStatus>,
 }
 
 /// Converge accepts only 5 (authenticated), 6 (attempted) and 7 (not authenticated). Its
@@ -282,7 +296,7 @@ pub struct CardPaymentRequest<
     pub ssl_card_number: RawCardNumber<T>,
     pub ssl_exp_date: Secret<String>,
     pub ssl_cvv2cvc2: Option<Secret<String>>,
-    pub ssl_cvv2cvc2_indicator: Option<i32>,
+    pub ssl_cvv2cvc2_indicator: Option<CvvIndicator>,
     pub ssl_first_name: Option<Secret<String>>,
     pub ssl_last_name: Option<Secret<String>>,
     pub ssl_email: Option<common_utils::pii::Email>,
@@ -305,12 +319,202 @@ pub struct CardPaymentRequest<
     pub three_ds: Option<ElavonThreeDsFields>,
 }
 
+/// `ccsale` or `ccauthonly` carrying an encrypted Google Pay payload, which Converge decrypts
+/// itself.
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct WalletPaymentRequest {
+    pub ssl_transaction_type: TransactionType,
+    pub ssl_account_id: Secret<String>,
+    pub ssl_user_id: Secret<String>,
+    pub ssl_pin: Secret<String>,
+    pub ssl_vendor_id: Option<Secret<String>>,
+    pub ssl_amount: StringMajorUnit,
+    pub ssl_transaction_source: &'static str,
+    /// Google Pay `paymentData` JSON; `tokenizationData.token` stays a JSON string.
+    pub ssl_google_pay: Secret<String>,
+    pub ssl_email: Option<common_utils::pii::Email>,
+    pub ssl_first_name: Option<Secret<String>>,
+    pub ssl_last_name: Option<Secret<String>>,
+    pub ssl_avs_address: Option<Secret<String>>,
+    pub ssl_avs_zip: Option<Secret<String>>,
+    pub ssl_customer_code: Option<String>,
+    pub ssl_invoice_number: Option<String>,
+    pub ssl_add_token: Option<&'static str>,
+    pub ssl_get_token: Option<&'static str>,
+    pub ssl_cit_mit_cof_indicator: Option<CofIndicator>,
+    /// 3DS results run elsewhere, which Elavon recommends for `PAN_ONLY` Google Pay.
+    #[serde(flatten)]
+    pub three_ds: Option<ElavonThreeDsFields>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum ElavonPaymentsRequest<
     T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
 > {
     Card(CardPaymentRequest<T>),
+    Wallet(WalletPaymentRequest),
+}
+
+/// Elavon's wallet samples send `X_HPP`; the Google Pay schema requires a value.
+/// `ssl_cvv2cvc2_indicator`: whether a card security code is sent.
+/// <https://developer.elavon.com/products/xml-api/v1/supported-transaction-input-fields>
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CvvIndicator {
+    Bypassed,
+    Present,
+}
+
+impl CvvIndicator {
+    fn from_card<T: PaymentMethodDataTypes>(card: &Card<T>) -> Self {
+        if card.card_cvc.peek().is_empty() {
+            Self::Bypassed
+        } else {
+            Self::Present
+        }
+    }
+}
+
+impl Serialize for CvvIndicator {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(match self {
+            Self::Bypassed => 0,
+            Self::Present => 1,
+        })
+    }
+}
+
+const WALLET_TRANSACTION_SOURCE: &str = "X_HPP";
+
+fn elavon_wallet_not_supported(
+    message: &str,
+    reason: &str,
+) -> error_stack::Report<IntegrationError> {
+    report!(IntegrationError::NotSupported {
+        message: message.to_string(),
+        connector: "Elavon",
+        context: IntegrationErrorContext {
+            additional_context: Some(reason.to_string()),
+            ..Default::default()
+        },
+    })
+}
+
+/// The Google Pay `PaymentData` object Converge reads from `ssl_google_pay`.
+/// <https://developer.elavon.com/products/xml-api/v1/wallets>
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ElavonGooglePayPaymentData<'a> {
+    api_version_minor: u8,
+    api_version: u8,
+    payment_method_data: ElavonGooglePayPaymentMethodData<'a>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ElavonGooglePayPaymentMethodData<'a> {
+    description: &'a str,
+    #[serde(rename = "type")]
+    pm_type: &'a str,
+    info: ElavonGooglePayCardInfo<'a>,
+    tokenization_data: ElavonGooglePayTokenizationData<'a>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ElavonGooglePayCardInfo<'a> {
+    card_network: &'a str,
+    card_details: &'a str,
+    billing_address: Option<ElavonGooglePayBillingAddress>,
+}
+
+#[derive(Debug, Serialize)]
+struct ElavonGooglePayTokenizationData<'a> {
+    #[serde(rename = "type")]
+    token_type: &'static str,
+    token: &'a str,
+}
+
+/// Google Pay's `Address` object. Converge reads a Google Pay payment's address only from
+/// here, not from `ssl_avs_address`/`ssl_avs_zip`: without `countryCode` it rejects the payment
+/// with a bare `GooglePay` error, and AVS terminals also need `address1` and `postalCode`.
+/// Hyperswitch moves Google's billing address into the payment's billing address, so it is
+/// rebuilt from that. `sortingCode` is left out: Converge approves without it.
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ElavonGooglePayBillingAddress {
+    name: Option<Secret<String>>,
+    address1: Option<Secret<String>>,
+    address2: Option<Secret<String>>,
+    address3: Option<Secret<String>>,
+    locality: Option<Secret<String>>,
+    administrative_area: Option<Secret<String>>,
+    country_code: Option<common_enums::CountryAlpha2>,
+    postal_code: Option<Secret<String>>,
+}
+
+impl From<&AddressDetails> for ElavonGooglePayBillingAddress {
+    fn from(billing: &AddressDetails) -> Self {
+        Self {
+            name: billing.get_optional_full_name(),
+            address1: billing.get_optional_line1(),
+            address2: billing.get_optional_line2(),
+            address3: billing.line3.clone(),
+            locality: billing.get_optional_city(),
+            administrative_area: billing.get_optional_state(),
+            country_code: billing.get_optional_country(),
+            postal_code: billing.get_optional_zip(),
+        }
+    }
+}
+
+/// Returns the `ssl_google_pay` payload. Converge decrypts Google Pay itself and has no field
+/// for a pre-decrypted DPAN and cryptogram, so only the encrypted token passes.
+pub(super) fn get_google_pay_payload(
+    wallet: &WalletData,
+    billing: Option<&AddressDetails>,
+) -> Result<Secret<String>, error_stack::Report<IntegrationError>> {
+    match wallet {
+        WalletData::GooglePay(google_pay) => match &google_pay.tokenization_data {
+            GpayTokenizationData::Encrypted(encrypted) => {
+                let payment_data = ElavonGooglePayPaymentData {
+                    api_version_minor: 0,
+                    api_version: 2,
+                    payment_method_data: ElavonGooglePayPaymentMethodData {
+                        description: &google_pay.description,
+                        pm_type: &google_pay.pm_type,
+                        info: ElavonGooglePayCardInfo {
+                            card_network: &google_pay.info.card_network,
+                            card_details: &google_pay.info.card_details,
+                            billing_address: billing.map(ElavonGooglePayBillingAddress::from),
+                        },
+                        tokenization_data: ElavonGooglePayTokenizationData {
+                            token_type: "PAYMENT_GATEWAY",
+                            token: &encrypted.token,
+                        },
+                    },
+                };
+                serde_json::to_string(&payment_data)
+                    .map(Secret::new)
+                    .change_context(IntegrationError::RequestEncodingFailed {
+                        context: Default::default(),
+                    })
+            }
+            GpayTokenizationData::Decrypted(_) => Err(elavon_wallet_not_supported(
+                "Pre-decrypted Google Pay",
+                "Converge decrypts Google Pay itself from `ssl_google_pay` and has no field \
+                 for a pre-decrypted DPAN and cryptogram. Send the encrypted \
+                 PAYMENT_GATEWAY token.",
+            )),
+        },
+        _ => Err(report!(IntegrationError::NotImplemented(
+            crate::utils::get_unimplemented_payment_method_error_message("Elavon"),
+            Default::default()
+        ))),
+    }
 }
 
 fn get_avs_details_from_payment_address(
@@ -415,11 +619,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     &router_data.resource_common_data.address,
                 ));
 
-                let cvv_indicator = if card.card_cvc.peek().is_empty() {
-                    Some(0)
-                } else {
-                    Some(1)
-                };
+                let cvv_indicator = Some(CvvIndicator::from_card(card));
 
                 let customer_id_str = request_data
                     .customer_id
@@ -492,6 +692,95 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 };
                 tracing::debug!(?card_req, "Elavon Card Payment Request");
                 Ok(Self::Card(card_req))
+            }
+            PaymentMethodData::Wallet(ref wallet) => {
+                let router_data = &item.router_data;
+                let request_data = &router_data.request;
+                let billing = router_data
+                    .resource_common_data
+                    .address
+                    .get_payment_billing()
+                    .as_ref()
+                    .and_then(|billing| billing.address.as_ref());
+                let google_pay = get_google_pay_payload(wallet, billing)?;
+
+                let transaction_type = match request_data.capture_method {
+                    Some(CaptureMethod::Automatic) | None => TransactionType::CcSale,
+                    Some(CaptureMethod::Manual) => TransactionType::CcAuthOnly,
+                    Some(other_capture_method) => {
+                        Err(report!(IntegrationError::FlowNotSupported {
+                            flow: format!("Capture method: {other_capture_method:?}"),
+                            connector: "Elavon".to_string(),
+                            context: IntegrationErrorContext {
+                                additional_context: Some(
+                                    "Elavon Google Pay payments support Automatic (ccsale) \
+                                     and Manual (ccauthonly) capture"
+                                        .to_string(),
+                                ),
+                                ..Default::default()
+                            },
+                        }))?
+                    }
+                };
+                let save_card = matches!(
+                    request_data.setup_future_usage,
+                    Some(FutureUsage::OnSession | FutureUsage::OffSession)
+                );
+                let save_flag = save_card.then_some("Y");
+
+                let auth_type = ElavonAuthType::try_from(&router_data.connector_config)?;
+                let common = &router_data.resource_common_data;
+                let (avs_address, avs_zip) =
+                    get_avs_details_from_payment_address(Some(&common.address));
+                let amount = item
+                    .connector
+                    .amount_converter
+                    .convert(&request_data.money)
+                    .change_context(IntegrationError::AmountConversionFailed {
+                        context: IntegrationErrorContext {
+                            additional_context: Some(format!(
+                                "Failed to convert minor amount {} {} to major unit \
+                                 for Elavon Authorize request",
+                                request_data.money.amount(),
+                                request_data.currency
+                            )),
+                            ..Default::default()
+                        },
+                    })?;
+
+                // Never log this request: it carries the wallet payload.
+                Ok(Self::Wallet(WalletPaymentRequest {
+                    ssl_transaction_type: transaction_type,
+                    ssl_account_id: auth_type.ssl_merchant_id,
+                    ssl_user_id: auth_type.ssl_user_id,
+                    ssl_pin: auth_type.ssl_pin,
+                    ssl_vendor_id: auth_type.ssl_vendor_id,
+                    ssl_amount: amount,
+                    ssl_transaction_source: WALLET_TRANSACTION_SOURCE,
+                    ssl_google_pay: google_pay,
+                    ssl_email: request_data.email.clone(),
+                    ssl_first_name: common.get_optional_billing_first_name(),
+                    ssl_last_name: common.get_optional_billing_last_name(),
+                    ssl_avs_address: avs_address,
+                    ssl_avs_zip: avs_zip,
+                    ssl_customer_code: request_data
+                        .customer_id
+                        .as_ref()
+                        .map(|c| fit_to_length(c.get_string_repr(), CUSTOMER_CODE_MAX_LENGTH)),
+                    ssl_invoice_number: Some(fit_to_length(
+                        &common.connector_request_reference_id,
+                        INVOICE_NUMBER_MAX_LENGTH,
+                    )),
+                    ssl_add_token: save_flag,
+                    ssl_get_token: save_flag,
+                    ssl_cit_mit_cof_indicator: save_card.then_some(CofIndicator::ConsumerAdHoc),
+                    // Sent when the caller supplies results; not required for three_ds, because
+                    // Converge decrypts the token and the PAN never reaches a 3DS leg here.
+                    three_ds: get_three_ds_fields(
+                        request_data.authentication_data.as_ref(),
+                        false,
+                    )?,
+                }))
             }
             _ => Err(report!(IntegrationError::NotImplemented(
                 "Only card payments are supported for Elavon".to_string(),
@@ -2171,10 +2460,12 @@ pub struct ElavonSetupMandateRequest<
     pub ssl_user_id: Secret<String>,
     pub ssl_pin: Secret<String>,
     pub ssl_vendor_id: Option<Secret<String>>,
-    pub ssl_card_number: RawCardNumber<T>,
-    pub ssl_exp_date: Secret<String>,
-    pub ssl_cvv2cvc2: Secret<String>,
-    pub ssl_cvv2cvc2_indicator: i32,
+    pub ssl_card_number: Option<RawCardNumber<T>>,
+    pub ssl_exp_date: Option<Secret<String>>,
+    pub ssl_cvv2cvc2: Option<Secret<String>>,
+    pub ssl_cvv2cvc2_indicator: Option<CvvIndicator>,
+    pub ssl_transaction_source: Option<&'static str>,
+    pub ssl_google_pay: Option<Secret<String>>,
     pub ssl_avs_address: Option<Secret<String>>,
     pub ssl_avs_zip: Option<Secret<String>>,
     pub ssl_first_name: Option<Secret<String>>,
@@ -2237,15 +2528,28 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }));
         }
 
-        let card = match &request_data.payment_method_data {
-            PaymentMethodData::Card(card) => card,
+        let auth_type = ElavonAuthType::try_from(&router_data.connector_config)?;
+        let common = &router_data.resource_common_data;
+        let (avs_address, avs_zip) = get_avs_details_from_payment_address(Some(&common.address));
+
+        // ccgettoken verifies and saves a raw card or a Google Pay card (Converge decrypts it).
+        let (card, google_pay) = match &request_data.payment_method_data {
+            PaymentMethodData::Card(card) => (Some(card), None),
+            PaymentMethodData::Wallet(wallet @ WalletData::GooglePay(_)) => {
+                let billing = common
+                    .address
+                    .get_payment_billing()
+                    .as_ref()
+                    .and_then(|billing| billing.address.as_ref());
+                (None, Some(get_google_pay_payload(wallet, billing)?))
+            }
             _ => {
                 return Err(report!(IntegrationError::NotImplemented(
-                    "Only card payments are supported for Elavon SetupMandate".to_string(),
+                    "Only cards and Google Pay are supported for Elavon SetupMandate".to_string(),
                     IntegrationErrorContext {
                         additional_context: Some(
-                            "Elavon SetupMandate (ccgettoken) verifies and saves a raw card; \
-                             other payment methods cannot be saved this way"
+                            "Elavon SetupMandate (ccgettoken) verifies and saves a raw card or \
+                             a Google Pay card; other payment methods cannot be saved this way"
                                 .to_string(),
                         ),
                         ..Default::default()
@@ -2253,11 +2557,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )))
             }
         };
-
-        let auth_type = ElavonAuthType::try_from(&router_data.connector_config)?;
-        let common = &router_data.resource_common_data;
-        let (avs_address, avs_zip) = get_avs_details_from_payment_address(Some(&common.address));
-        let (first_name, last_name) = get_first_and_last_name(common, card);
+        let (first_name, last_name) = match card {
+            Some(card) => get_first_and_last_name(common, card),
+            None => (
+                common.get_optional_billing_first_name(),
+                common.get_optional_billing_last_name(),
+            ),
+        };
 
         Ok(Self {
             ssl_transaction_type: TransactionType::CcGetToken,
@@ -2265,10 +2571,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             ssl_user_id: auth_type.ssl_user_id,
             ssl_pin: auth_type.ssl_pin,
             ssl_vendor_id: auth_type.ssl_vendor_id,
-            ssl_card_number: card.card_number.clone(),
-            ssl_exp_date: get_card_exp_date(card),
-            ssl_cvv2cvc2: card.card_cvc.clone(),
-            ssl_cvv2cvc2_indicator: 1,
+            ssl_card_number: card.map(|card| card.card_number.clone()),
+            ssl_exp_date: card.map(get_card_exp_date),
+            ssl_cvv2cvc2: card.map(|card| card.card_cvc.clone()),
+            ssl_cvv2cvc2_indicator: card.map(CvvIndicator::from_card),
+            ssl_transaction_source: google_pay.is_some().then_some(WALLET_TRANSACTION_SOURCE),
+            ssl_google_pay: google_pay,
             ssl_avs_address: avs_address,
             ssl_avs_zip: avs_zip,
             ssl_first_name: first_name,
@@ -2634,6 +2942,967 @@ impl TryFrom<ResponseRouterData<ElavonIncrementalAuthorizationResponse, Self>>
                 }),
                 ..router_data
             }),
+        }
+    }
+}
+
+// Elavon 3D Secure 2 through Elavon's own 3DS Server, server to server.
+//
+// Converge's XML API cannot authenticate a card itself: it takes the results of a 3DS run on
+// the payment (`ssl_eci_ind`, `ssl_3dsecure_value`, ...). Elavon runs that 3DS on its 3DS
+// Server (`secondary_base_url`), reached with the bearer token Converge issues for the
+// terminal through `EFSTOKEN`:
+//
+// 1. `ServerAuthenticationToken`: `EFSTOKEN` on `processxml.do` returns `ssl_3ds2_token`.
+// 2. `PreAuthenticate`: `POST /3ds2/authenticate`. `transStatus` Y or A is a frictionless
+//    result; C returns the ACS challenge (`acsURL` + `creq`) to post from the browser.
+// 3. `PostAuthenticate`: after the ACS posts `cres` back, `GET
+//    /3ds2/challenge_result/{threeDSServerTransID}` returns the challenge result.
+// 4. `Authorize` sends the result on `ccsale`/`ccauthonly`.
+//
+// <https://developer.elavon.com/products/xml-api/v1/3d-secure-2>
+// <https://developer.elavon.com/products/3dsecure2/v1/server-to-server-steps>
+
+/// Converge's 3DS2 server protocol range. `messageVersion` must not exceed the end version.
+const CLIENT_START_PROTOCOL_VERSION: &str = "2.1.0";
+const CLIENT_END_PROTOCOL_VERSION: &str = "2.2.0";
+/// Browser-based payment authentication.
+const DEVICE_CHANNEL_BROWSER: &str = "02";
+const MESSAGE_CATEGORY_PAYMENT: &str = "01";
+const TRANS_TYPE_GOODS_AND_SERVICES: &str = "01";
+const AUTHENTICATION_IND_PAYMENT: &str = "01";
+const CHALLENGE_IND_NO_PREFERENCE: &str = "01";
+/// The 3DS Method (device fingerprint) was not run.
+const THREE_DS_COMP_IND_UNAVAILABLE: &str = "U";
+/// Used when Converge returns no expiry with the EFS token. The token lives about 10 minutes.
+const DEFAULT_EFS_TOKEN_EXPIRY_SECONDS: i64 = 590;
+
+// ---- ServerAuthenticationToken: EFSTOKEN ----
+
+#[derive(Debug, Serialize)]
+pub struct ElavonEfsTokenRequest {
+    ssl_transaction_type: &'static str,
+    ssl_account_id: Secret<String>,
+    ssl_user_id: Secret<String>,
+    ssl_pin: Secret<String>,
+    ssl_vendor_id: Option<Secret<String>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct XMLEfsTokenRequest(pub HashMap<String, Secret<String, WithoutType>>);
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        ElavonRouterData<
+            RouterDataV2<
+                ServerAuthenticationToken,
+                MerchantAuthenticationFlowData,
+                ServerAuthenticationTokenRequestData,
+                ServerAuthenticationTokenResponseData,
+            >,
+            T,
+        >,
+    > for XMLEfsTokenRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        item: ElavonRouterData<
+            RouterDataV2<
+                ServerAuthenticationToken,
+                MerchantAuthenticationFlowData,
+                ServerAuthenticationTokenRequestData,
+                ServerAuthenticationTokenResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let auth = ElavonAuthType::try_from(&item.router_data.connector_config)?;
+        let request = ElavonEfsTokenRequest {
+            ssl_transaction_type: "EFSTOKEN",
+            ssl_account_id: auth.ssl_merchant_id,
+            ssl_user_id: auth.ssl_user_id,
+            ssl_pin: auth.ssl_pin,
+            ssl_vendor_id: auth.ssl_vendor_id,
+        };
+        to_xmldata(&request, "EFSTOKEN").map(Self)
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ElavonEfsTokenResponse {
+    #[serde(default)]
+    pub ssl_3ds2_token: Option<Secret<String>>,
+    #[serde(default)]
+    pub ssl_3ds2_exp: Option<String>,
+    #[serde(default)]
+    pub ssl_3ds2_error: Option<String>,
+    #[serde(default, rename = "errorCode")]
+    pub error_code: Option<String>,
+    #[serde(default, rename = "errorName")]
+    pub error_name: Option<String>,
+    #[serde(default, rename = "errorMessage")]
+    pub error_message: Option<String>,
+}
+
+impl TryFrom<ResponseRouterData<ElavonEfsTokenResponse, Self>>
+    for RouterDataV2<
+        ServerAuthenticationToken,
+        MerchantAuthenticationFlowData,
+        ServerAuthenticationTokenRequestData,
+        ServerAuthenticationTokenResponseData,
+    >
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<ElavonEfsTokenResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let response = item.response;
+        // Every Elavon card payment fetches this token, because the caller decides per payment
+        // method rather than per 3DS payment. On a terminal without 3DS2, Converge answers with
+        // `ssl_3ds2_error` and no token: that must not fail a payment that does not use 3DS, so
+        // an empty token is cached instead. The 3DS legs refuse an empty token with a clear error.
+        // Gateway errors (bad credentials, bad PIN) also come back as HTTP 200, with `errorCode`
+        // and no `ssl_3ds2_*` field; those fail the token call.
+        let token = response
+            .ssl_3ds2_token
+            .filter(|token| !token.peek().trim().is_empty());
+        if token.is_none() && response.ssl_3ds2_error.is_none() {
+            return Ok(Self {
+                response: Err(ErrorResponse {
+                    status_code: item.http_code,
+                    code: response
+                        .error_code
+                        .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+                    message: response
+                        .error_message
+                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+                    reason: response.error_name,
+                    ..Default::default()
+                }),
+                ..item.router_data
+            });
+        }
+        let expires_in = response
+            .ssl_3ds2_exp
+            .as_deref()
+            .and_then(|exp| exp.trim().parse::<i64>().ok())
+            .filter(|exp| *exp > 0)
+            .unwrap_or(DEFAULT_EFS_TOKEN_EXPIRY_SECONDS);
+        Ok(Self {
+            response: Ok(ServerAuthenticationTokenResponseData {
+                access_token: token.unwrap_or_else(|| Secret::new(String::new())),
+                token_type: Some("Bearer".to_string()),
+                expires_in: Some(expires_in),
+            }),
+            ..item.router_data
+        })
+    }
+}
+
+/// `Authorization: Bearer <EFS token>` for the 3DS Server.
+pub(super) fn get_bearer_token(
+    access_token: Option<&ServerAuthenticationTokenResponseData>,
+) -> Result<String, error_stack::Report<IntegrationError>> {
+    access_token
+        .map(|token| token.access_token.peek().trim().to_string())
+        .filter(|token| !token.is_empty())
+        .map(|token| format!("Bearer {token}"))
+        .ok_or_else(|| {
+            report!(IntegrationError::FailedToObtainAuthType {
+                context: IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Ask Elavon to enable 3D Secure 2 (Fraud Services) on the Converge \
+                         terminal; until then EFSTOKEN returns no token."
+                            .to_string(),
+                    ),
+                    additional_context: Some(
+                        "Elavon 3DS needs the EFSTOKEN bearer token from the \
+                         ServerAuthenticationToken flow, and none is available."
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })
+        })
+}
+
+/// The 3DS Server's base URL (`secondary_base_url`).
+pub(super) fn get_three_ds_base_url(
+    connectors: &domain_types::types::Connectors,
+) -> Result<String, error_stack::Report<IntegrationError>> {
+    connectors
+        .elavon
+        .secondary_base_url
+        .as_ref()
+        .filter(|url| !url.is_empty())
+        .map(|url| url.trim_end_matches('/').to_string())
+        .ok_or_else(|| {
+            report!(IntegrationError::FailedToObtainIntegrationUrl {
+                context: IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Set connectors.elavon.secondary_base_url to Elavon's 3DS Server \
+                         (https://uat.gw.fraud.eu.elavonaws.com for test, \
+                         https://gw.fraud.elavon.com for production)."
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })
+        })
+}
+
+// ---- PreAuthenticate: /3ds2/authenticate ----
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElavonThreeDsAuthenticateRequest<
+    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
+> {
+    message_id: String,
+    client_start_protocol_version: &'static str,
+    client_end_protocol_version: &'static str,
+    #[serde(rename = "aReq")]
+    a_req: ElavonAReq<T>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElavonAReq<
+    T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
+> {
+    message_version: &'static str,
+    device_channel: &'static str,
+    message_category: &'static str,
+    trans_type: &'static str,
+    #[serde(rename = "threeDSRequestorAuthenticationInd")]
+    three_ds_requestor_authentication_ind: &'static str,
+    #[serde(rename = "threeDSRequestorChallengeInd")]
+    three_ds_requestor_challenge_ind: &'static str,
+    #[serde(rename = "threeDSCompInd")]
+    three_ds_comp_ind: &'static str,
+    acct_number: RawCardNumber<T>,
+    card_expiry_date: Secret<String>,
+    cardholder_name: Secret<String>,
+    purchase_amount: String,
+    purchase_currency: String,
+    purchase_exponent: String,
+    purchase_date: String,
+    email: Option<common_utils::pii::Email>,
+    bill_addr_line1: Option<Secret<String>>,
+    bill_addr_line2: Option<Secret<String>>,
+    bill_addr_city: Option<Secret<String>>,
+    bill_addr_post_code: Option<Secret<String>>,
+    bill_addr_state: Option<Secret<String>>,
+    bill_addr_country: Option<String>,
+    #[serde(rename = "notificationURL")]
+    notification_url: String,
+    browser_accept_header: String,
+    #[serde(rename = "browserIP")]
+    browser_ip: Secret<String, common_utils::pii::IpAddress>,
+    browser_java_enabled: bool,
+    browser_javascript_enabled: bool,
+    browser_language: String,
+    browser_color_depth: String,
+    browser_screen_height: String,
+    browser_screen_width: String,
+    #[serde(rename = "browserTZ")]
+    browser_tz: String,
+    browser_user_agent: String,
+}
+
+fn missing_field(field_name: &'static str, action: &str) -> error_stack::Report<IntegrationError> {
+    report!(IntegrationError::MissingRequiredField {
+        field_name,
+        context: IntegrationErrorContext {
+            suggested_action: Some(action.to_string()),
+            ..Default::default()
+        },
+    })
+}
+
+/// EMV 3DS `purchaseDate`: UTC, `YYYYMMDDHHMMSS`.
+fn get_purchase_date() -> Result<String, error_stack::Report<IntegrationError>> {
+    common_utils::date_time::format_date(
+        common_utils::date_time::now(),
+        common_utils::date_time::DateFormat::YYYYMMDDHHmmss,
+    )
+    .change_context(IntegrationError::RequestEncodingFailed {
+        context: IntegrationErrorContext {
+            additional_context: Some(
+                "Could not format the EMV 3DS purchaseDate (YYYYMMDDHHMMSS)".to_string(),
+            ),
+            ..Default::default()
+        },
+    })
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        ElavonRouterData<
+            RouterDataV2<
+                PreAuthenticate,
+                PaymentFlowData,
+                PaymentsPreAuthenticateData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for ElavonThreeDsAuthenticateRequest<T>
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        item: ElavonRouterData<
+            RouterDataV2<
+                PreAuthenticate,
+                PaymentFlowData,
+                PaymentsPreAuthenticateData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let request = &item.router_data.request;
+        let common = &item.router_data.resource_common_data;
+
+        let card = match request.payment_method_data.as_ref() {
+            Some(PaymentMethodData::Card(card)) => card,
+            _ => {
+                return Err(report!(IntegrationError::NotImplemented(
+                    "Elavon 3DS authenticates card payments only".to_string(),
+                    IntegrationErrorContext {
+                        additional_context: Some(format!(
+                            "PreAuthenticate received payment method {:?} ({:?})",
+                            common.payment_method,
+                            request.payment_method_type.or(common.payment_method_type)
+                        )),
+                        ..Default::default()
+                    }
+                )))
+            }
+        };
+
+        // Visa's ACS rejects an AReq without a cardholder name.
+        let cardholder_name = card
+            .card_holder_name
+            .clone()
+            .or_else(|| common.get_optional_billing_full_name())
+            .ok_or_else(|| {
+                missing_field(
+                    "card.card_holder_name",
+                    "Elavon 3DS needs the cardholder name: send card_holder_name or a \
+                     billing first name.",
+                )
+            })?;
+
+        let exp_year = card.get_card_expiry_year_2_digit()?;
+        let card_expiry_date = Secret::new(format!(
+            "{}{:0>2}",
+            exp_year.peek(),
+            card.card_exp_month.peek()
+        ));
+
+        let browser_info = request.browser_info.as_ref().ok_or_else(|| {
+            missing_field(
+                "browser_info",
+                "Elavon 3DS is a browser flow: send the shopper's browser_info.",
+            )
+        })?;
+
+        let notification_url = request
+            .continue_redirection_url
+            .as_ref()
+            .map(|url| url.to_string())
+            .ok_or_else(|| {
+                missing_field(
+                    "continue_redirection_url",
+                    "Elavon 3DS posts the challenge result (cres) to this URL.",
+                )
+            })?;
+
+        let currency = request.money.currency();
+        let billing = common
+            .address
+            .get_payment_billing()
+            .as_ref()
+            .and_then(|billing| billing.address.as_ref());
+
+        Ok(Self {
+            // Optional, 1-50 characters; the payment's reference ties retries together.
+            message_id: fit_to_length(&common.connector_request_reference_id, 50),
+            client_start_protocol_version: CLIENT_START_PROTOCOL_VERSION,
+            client_end_protocol_version: CLIENT_END_PROTOCOL_VERSION,
+            a_req: ElavonAReq {
+                message_version: CLIENT_END_PROTOCOL_VERSION,
+                device_channel: DEVICE_CHANNEL_BROWSER,
+                message_category: MESSAGE_CATEGORY_PAYMENT,
+                trans_type: TRANS_TYPE_GOODS_AND_SERVICES,
+                three_ds_requestor_authentication_ind: AUTHENTICATION_IND_PAYMENT,
+                three_ds_requestor_challenge_ind: CHALLENGE_IND_NO_PREFERENCE,
+                three_ds_comp_ind: THREE_DS_COMP_IND_UNAVAILABLE,
+                acct_number: card.card_number.clone(),
+                card_expiry_date,
+                cardholder_name,
+                purchase_amount: request.money.amount().get_amount_as_i64().to_string(),
+                purchase_currency: currency.iso_4217().to_string(),
+                purchase_exponent: currency
+                    .number_of_digits_after_decimal_point()
+                    .change_context(IntegrationError::InvalidDataFormat {
+                        field_name: "currency",
+                        context: IntegrationErrorContext {
+                            additional_context: Some(format!(
+                                "{currency} has no minor-unit exponent for purchaseExponent"
+                            )),
+                            ..Default::default()
+                        },
+                    })?
+                    .to_string(),
+                purchase_date: get_purchase_date()?,
+                email: request
+                    .email
+                    .clone()
+                    .or_else(|| common.get_optional_billing_email()),
+                bill_addr_line1: billing.and_then(|b| b.line1.clone()),
+                bill_addr_line2: billing.and_then(|b| b.line2.clone()),
+                bill_addr_city: billing.and_then(|b| b.city.clone()),
+                bill_addr_post_code: billing.and_then(|b| b.zip.clone()),
+                // EMV: the ISO 3166-2 subdivision code, at most 3 characters. A state that does
+                // not reduce to one is left out rather than failing the authentication.
+                bill_addr_state: billing
+                    .and_then(|b| b.to_state_code_as_optional().ok().flatten())
+                    .filter(|code| (1..=3).contains(&code.peek().len())),
+                bill_addr_country: billing.and_then(|b| b.country).map(|country| {
+                    format!("{:03}", common_enums::CountryAlpha2::to_numeric(country))
+                }),
+                notification_url,
+                browser_accept_header: browser_info.get_accept_header()?,
+                browser_ip: browser_info.get_ip_address()?,
+                browser_java_enabled: browser_info.get_java_enabled()?,
+                browser_javascript_enabled: browser_info.get_java_script_enabled()?,
+                browser_language: browser_info.get_language()?,
+                browser_color_depth: browser_info.get_color_depth()?.to_string(),
+                browser_screen_height: browser_info.get_screen_height()?.to_string(),
+                browser_screen_width: browser_info.get_screen_width()?.to_string(),
+                browser_tz: browser_info.get_time_zone()?.to_string(),
+                browser_user_agent: browser_info.get_user_agent()?,
+            },
+        })
+    }
+}
+
+/// An EMV 3DS error message, which the 3DS Server returns with HTTP 200.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElavonThreeDsError {
+    pub error_code: Option<String>,
+    pub error_component: Option<String>,
+    pub error_description: Option<String>,
+    pub error_detail: Option<String>,
+    #[serde(rename = "threeDSServerTransID")]
+    pub three_ds_server_trans_id: Option<String>,
+}
+
+impl ElavonThreeDsError {
+    fn into_error_response(self, status_code: u16) -> ErrorResponse {
+        ErrorResponse {
+            status_code,
+            code: self.error_code.unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+            message: self
+                .error_description
+                .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+            reason: self.error_detail,
+            // An EMV error message is an integration problem, not an issuer decision.
+            attempt_status: None,
+            connector_transaction_id: self.three_ds_server_trans_id,
+            network_decline_code: None,
+            network_advice_code: None,
+            network_error_message: None,
+            typed_connector_response: None,
+            raw_connector_response: None,
+            raw_connector_request: None,
+            typed_connector_request: None,
+        }
+    }
+}
+
+/// The authentication result fields shared by the ARes and the RReq.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElavonThreeDsResult {
+    pub message_version: Option<String>,
+    #[serde(rename = "threeDSServerTransID")]
+    pub three_ds_server_trans_id: String,
+    #[serde(rename = "dsTransID")]
+    pub ds_trans_id: Option<String>,
+    #[serde(rename = "acsTransID")]
+    pub acs_trans_id: Option<String>,
+    pub trans_status: TransactionStatus,
+    pub trans_status_reason: Option<String>,
+    pub authentication_value: Option<Secret<String>>,
+    pub eci: Option<String>,
+    #[serde(rename = "acsURL")]
+    pub acs_url: Option<String>,
+    pub acs_reference_number: Option<String>,
+}
+
+impl ElavonThreeDsResult {
+    pub(super) fn authentication_data(&self) -> AuthenticationData {
+        let authentication_stage = match self.trans_status {
+            TransactionStatus::ChallengeRequired => {
+                common_enums::AuthenticationStage::ChallengePending
+            }
+            _ if self.is_authenticated() => common_enums::AuthenticationStage::ReadyToAuthorize,
+            _ => common_enums::AuthenticationStage::Failed,
+        };
+        AuthenticationData {
+            authentication_stage: Some(authentication_stage),
+            acs_signed_content: None,
+            acs_reference_number: self.acs_reference_number.clone(),
+            directory_server_id: None,
+            scheme_id: None,
+            trans_status: Some(self.trans_status.clone()),
+            eci: self.eci.clone(),
+            cavv: self.authentication_value.clone(),
+            threeds_server_transaction_id: Some(self.three_ds_server_trans_id.clone()),
+            message_version: self
+                .message_version
+                .as_deref()
+                .and_then(|version| version.parse::<SemanticVersion>().ok()),
+            ds_trans_id: self.ds_trans_id.clone(),
+            acs_transaction_id: self.acs_trans_id.clone(),
+            ucaf_collection_indicator: None,
+            transaction_id: None,
+            network_params: None,
+            exemption_indicator: None,
+            created_at: None,
+            challenge_code: None,
+            challenge_cancel: None,
+            challenge_code_reason: None,
+            message_extension: None,
+            authentication_type: None,
+        }
+    }
+
+    /// Y and A carry a CAVV the payment can use; N, R, U and the rest do not.
+    fn is_authenticated(&self) -> bool {
+        matches!(
+            self.trans_status,
+            TransactionStatus::Success | TransactionStatus::NotVerified
+        )
+    }
+
+    fn failure(&self, status_code: u16) -> ErrorResponse {
+        ErrorResponse {
+            status_code,
+            code: match self.trans_status {
+                TransactionStatus::Success => "Y",
+                TransactionStatus::Failure => "N",
+                TransactionStatus::VerificationNotPerformed => "U",
+                TransactionStatus::NotVerified => "A",
+                TransactionStatus::Rejected => "R",
+                TransactionStatus::ChallengeRequired => "C",
+                TransactionStatus::ChallengeRequiredDecoupledAuthentication => "D",
+                TransactionStatus::InformationOnly => "I",
+                TransactionStatus::SecurePaymentConfirmationRequired => "S",
+            }
+            .to_string(),
+            message: "3DS authentication failed".to_string(),
+            reason: self
+                .trans_status_reason
+                .as_ref()
+                .map(|reason| format!("transStatusReason {reason}")),
+            attempt_status: Some(FlowStatus::Payment(AttemptStatus::AuthenticationFailed)),
+            connector_transaction_id: Some(self.three_ds_server_trans_id.clone()),
+            network_decline_code: None,
+            network_advice_code: None,
+            network_error_message: None,
+            typed_connector_response: None,
+            raw_connector_response: None,
+            raw_connector_request: None,
+            typed_connector_request: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum ElavonThreeDsAuthenticateResponse {
+    Result {
+        #[serde(rename = "aRes")]
+        a_res: ElavonThreeDsResult,
+        creq: Option<String>,
+    },
+    Error {
+        error: ElavonThreeDsError,
+    },
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<ElavonThreeDsAuthenticateResponse, Self>>
+    for RouterDataV2<
+        PreAuthenticate,
+        PaymentFlowData,
+        PaymentsPreAuthenticateData<T>,
+        PaymentsResponseData,
+    >
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<ElavonThreeDsAuthenticateResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let http_code = item.http_code;
+        let (status, response) = match item.response {
+            ElavonThreeDsAuthenticateResponse::Error { error } => (
+                item.router_data.resource_common_data.status,
+                Err(error.into_error_response(http_code)),
+            ),
+            ElavonThreeDsAuthenticateResponse::Result { a_res, creq } => {
+                let resource_id = Some(DomainResponseId::ConnectorTransactionId(
+                    a_res.three_ds_server_trans_id.clone(),
+                ));
+                let reference_id = Some(a_res.three_ds_server_trans_id.clone());
+                match (&a_res.trans_status, a_res.acs_url.clone(), creq) {
+                    (TransactionStatus::ChallengeRequired, Some(acs_url), Some(creq)) => (
+                        AttemptStatus::AuthenticationPending,
+                        Ok(PaymentsResponseData::PreAuthenticateResponse {
+                            resource_id,
+                            authentication_data: Some(a_res.authentication_data()),
+                            redirection_data: Some(Box::new(RedirectForm::Form {
+                                endpoint: acs_url,
+                                method: common_utils::request::Method::Post,
+                                form_fields: HashMap::from([("creq".to_string(), creq)]),
+                            })),
+                            connector_response_reference_id: reference_id,
+                            status_code: http_code,
+                        }),
+                    ),
+                    (TransactionStatus::ChallengeRequired, _, _) => {
+                        return Err(report!(ConnectorError::ResponseDeserializationFailed {
+                            context: domain_types::errors::ResponseTransformationErrorContext {
+                                http_status_code: Some(http_code),
+                                additional_context: Some(
+                                    "Elavon returned transStatus C without acsURL and creq"
+                                        .to_string(),
+                                ),
+                            },
+                        }))
+                    }
+                    _ if a_res.is_authenticated() => (
+                        AttemptStatus::AuthenticationSuccessful,
+                        Ok(PaymentsResponseData::PreAuthenticateResponse {
+                            resource_id,
+                            authentication_data: Some(a_res.authentication_data()),
+                            redirection_data: None,
+                            connector_response_reference_id: reference_id,
+                            status_code: http_code,
+                        }),
+                    ),
+                    _ => (
+                        AttemptStatus::AuthenticationFailed,
+                        Err(a_res.failure(http_code)),
+                    ),
+                }
+            }
+        };
+        Ok(Self {
+            resource_common_data: PaymentFlowData {
+                status,
+                ..item.router_data.resource_common_data
+            },
+            response,
+            ..item.router_data
+        })
+    }
+}
+
+// ---- PostAuthenticate: /3ds2/challenge_result/{threeDSServerTransID} ----
+
+#[derive(Debug, Deserialize)]
+struct ElavonCRes {
+    #[serde(rename = "threeDSServerTransID")]
+    three_ds_server_trans_id: String,
+}
+
+/// Reads `threeDSServerTransID` from the `cres` the ACS posted back: a base64url JSON CRes.
+pub(super) fn get_three_ds_server_trans_id<T: PaymentMethodDataTypes>(
+    request: &PaymentsPostAuthenticateData<T>,
+) -> Result<String, error_stack::Report<IntegrationError>> {
+    let missing_cres = || {
+        missing_field(
+            "redirect_response",
+            "Send the cres the ACS posted back in redirect_response.payload.",
+        )
+    };
+    let payload = request
+        .get_redirect_response_payload()
+        .map_err(|_| missing_cres())?;
+    let payload = payload.expose();
+    let cres = payload
+        .as_str()
+        .or_else(|| payload.get("cres").and_then(|value| value.as_str()))
+        .ok_or_else(missing_cres)?;
+    let cres_id = get_three_ds_server_trans_id_from_cres(cres)?;
+    check_cres_belongs_to_authentication(
+        &cres_id,
+        request
+            .authentication_data
+            .as_ref()
+            .and_then(|data| data.threeds_server_transaction_id.as_deref()),
+    )?;
+    Ok(cres_id)
+}
+
+/// A `cres` replayed from another challenge on the same terminal would pull that result's
+/// CAVV/ECI onto this payment, so its ID must match the one PreAuthenticate started.
+pub(super) fn check_cres_belongs_to_authentication(
+    cres_id: &str,
+    started_id: Option<&str>,
+) -> Result<(), error_stack::Report<IntegrationError>> {
+    match started_id {
+        Some(started_id) if started_id != cres_id => {
+            Err(report!(IntegrationError::InvalidDataFormat {
+                field_name: "redirect_response.payload.cres",
+                context: IntegrationErrorContext {
+                    additional_context: Some(format!(
+                        "cres threeDSServerTransID {cres_id} does not match the \
+                         authentication started for this payment ({started_id})"
+                    )),
+                    ..Default::default()
+                },
+            }))
+        }
+        _ => Ok(()),
+    }
+}
+
+pub(super) fn get_three_ds_server_trans_id_from_cres(
+    cres: &str,
+) -> Result<String, error_stack::Report<IntegrationError>> {
+    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(cres.trim().trim_end_matches('='))
+        .change_context(IntegrationError::InvalidDataFormat {
+            field_name: "redirect_response.payload.cres",
+            context: IntegrationErrorContext {
+                additional_context: Some("cres is not base64url".to_string()),
+                ..Default::default()
+            },
+        })?;
+    serde_json::from_slice::<ElavonCRes>(&decoded)
+        .map(|cres| cres.three_ds_server_trans_id)
+        .change_context(IntegrationError::InvalidDataFormat {
+            field_name: "redirect_response.payload.cres",
+            context: IntegrationErrorContext {
+                additional_context: Some("cres carries no threeDSServerTransID".to_string()),
+                ..Default::default()
+            },
+        })
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum ElavonThreeDsChallengeResultResponse {
+    Result(ElavonThreeDsResult),
+    Error { error: ElavonThreeDsError },
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<ElavonThreeDsChallengeResultResponse, Self>>
+    for RouterDataV2<
+        PostAuthenticate,
+        PaymentFlowData,
+        PaymentsPostAuthenticateData<T>,
+        PaymentsResponseData,
+    >
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<ElavonThreeDsChallengeResultResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let http_code = item.http_code;
+        let (status, response) = match item.response {
+            ElavonThreeDsChallengeResultResponse::Error { error } => (
+                item.router_data.resource_common_data.status,
+                Err(error.into_error_response(http_code)),
+            ),
+            ElavonThreeDsChallengeResultResponse::Result(result) if result.is_authenticated() => (
+                AttemptStatus::AuthenticationSuccessful,
+                Ok(PaymentsResponseData::PostAuthenticateResponse {
+                    authentication_data: Some(result.authentication_data()),
+                    connector_response_reference_id: Some(result.three_ds_server_trans_id),
+                    status_code: http_code,
+                }),
+            ),
+            ElavonThreeDsChallengeResultResponse::Result(result) => (
+                AttemptStatus::AuthenticationFailed,
+                Err(result.failure(http_code)),
+            ),
+        };
+        Ok(Self {
+            resource_common_data: PaymentFlowData {
+                status,
+                ..item.router_data.resource_common_data
+            },
+            response,
+            ..item.router_data
+        })
+    }
+}
+
+const THREE_DS_ERROR_BODY_MAX_CHARS: usize = 512;
+
+/// Error body for a non-2xx answer from the 3DS Server (bad or expired token, bad request).
+pub(super) fn build_three_ds_error_response(
+    res: &domain_types::router_response_types::Response,
+) -> ErrorResponse {
+    #[derive(Deserialize)]
+    struct Body {
+        error: ElavonThreeDsError,
+    }
+    match serde_json::from_slice::<Body>(&res.response) {
+        Ok(body) => body.error.into_error_response(res.status_code),
+        Err(_) => ErrorResponse {
+            status_code: res.status_code,
+            code: NO_ERROR_CODE.to_string(),
+            message: "Elavon 3DS Server error".to_string(),
+            // A gateway error page can be large HTML; keep the start.
+            reason: Some(
+                String::from_utf8_lossy(&res.response)
+                    .chars()
+                    .take(THREE_DS_ERROR_BODY_MAX_CHARS)
+                    .collect(),
+            ),
+            // An expired token (401) or a 5xx is not an issuer decision.
+            attempt_status: None,
+            connector_transaction_id: None,
+            network_decline_code: None,
+            network_advice_code: None,
+            network_error_message: None,
+            typed_connector_response: None,
+            raw_connector_response: None,
+            raw_connector_request: None,
+            typed_connector_request: None,
+        },
+    }
+}
+
+// ---- Incoming webhooks: Converge Export Script ----
+
+/// A Converge Export Script post: the transaction's result fields, form-encoded (ISO-8859-1),
+/// sent after every transaction on the terminal. Fields not read here are ignored.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ElavonExportWebhook {
+    // Absent on error exports (`errorCode`/`errorMessage` only).
+    pub ssl_txn_id: Option<String>,
+    pub ssl_transaction_type: Option<ElavonExportTransactionType>,
+    pub ssl_result: Option<String>,
+    pub ssl_result_message: Option<String>,
+}
+
+/// `ssl_transaction_type` as Converge reports it: the bare name (`SALE`) or the request name
+/// (`ccsale`, either case).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum ElavonExportTransactionType {
+    #[serde(rename = "SALE", alias = "ccsale", alias = "CCSALE")]
+    Sale,
+    #[serde(rename = "AUTHONLY", alias = "ccauthonly", alias = "CCAUTHONLY")]
+    AuthOnly,
+    #[serde(rename = "COMPLETE", alias = "cccomplete", alias = "CCCOMPLETE")]
+    Complete,
+    #[serde(rename = "RETURN", alias = "ccreturn", alias = "CCRETURN")]
+    Return,
+    #[serde(rename = "DELETE", alias = "ccdelete", alias = "CCDELETE")]
+    Delete,
+    // A VOID (`ccvoid` of an unsettled sale) and a FORCE (`ccforce`, a standalone voice-auth
+    // sale) carry their own `ssl_txn_id`, which is not a payment's connector transaction id,
+    // so neither can be matched to a payment.
+    #[serde(other)]
+    Other,
+}
+
+impl ElavonExportWebhook {
+    /// Converge reports `ssl_result` 0 for an approval and a non-zero value for a decline.
+    /// Gateway errors carry `errorCode` and no `ssl_result`; they leave the payment as it was.
+    fn is_approved(&self) -> bool {
+        self.ssl_result.as_deref().map(str::trim) == Some("0")
+    }
+
+    fn has_result(&self) -> bool {
+        self.ssl_result
+            .as_deref()
+            .is_some_and(|result| !result.trim().is_empty())
+    }
+
+    pub fn transaction_type(&self) -> ElavonExportTransactionType {
+        self.ssl_transaction_type
+            .unwrap_or(ElavonExportTransactionType::Other)
+    }
+
+    pub fn transaction_id(&self) -> Result<String, error_stack::Report<WebhookError>> {
+        self.ssl_txn_id
+            .clone()
+            .filter(|id| !id.trim().is_empty())
+            .ok_or_else(|| report!(WebhookError::WebhookReferenceIdNotFound))
+            .attach_printable("elavon webhook: the export has no ssl_txn_id")
+    }
+
+    pub fn event_type(&self) -> EventType {
+        if self.transaction_id().is_err() || !self.has_result() {
+            return EventType::IncomingWebhookEventUnspecified;
+        }
+        match (self.transaction_type(), self.is_approved()) {
+            (ElavonExportTransactionType::Sale, true) => EventType::PaymentIntentSuccess,
+            (ElavonExportTransactionType::Sale, false) => EventType::PaymentIntentFailure,
+            (ElavonExportTransactionType::AuthOnly, true) => {
+                EventType::PaymentIntentAuthorizationSuccess
+            }
+            (ElavonExportTransactionType::AuthOnly, false) => {
+                EventType::PaymentIntentAuthorizationFailure
+            }
+            (ElavonExportTransactionType::Complete, true) => EventType::PaymentIntentCaptureSuccess,
+            (ElavonExportTransactionType::Complete, false) => {
+                EventType::PaymentIntentCaptureFailure
+            }
+            (ElavonExportTransactionType::Return, true) => EventType::RefundSuccess,
+            (ElavonExportTransactionType::Return, false) => EventType::RefundFailure,
+            (ElavonExportTransactionType::Delete, true) => EventType::PaymentIntentCancelled,
+            (ElavonExportTransactionType::Delete, false) => EventType::PaymentIntentCancelFailure,
+            (ElavonExportTransactionType::Other, _) => EventType::IncomingWebhookEventUnspecified,
+        }
+    }
+
+    pub fn payment_status(&self) -> Result<AttemptStatus, error_stack::Report<WebhookError>> {
+        Ok(match (self.transaction_type(), self.is_approved()) {
+            (ElavonExportTransactionType::Sale | ElavonExportTransactionType::Complete, true) => {
+                AttemptStatus::Charged
+            }
+            (ElavonExportTransactionType::Sale, false) => AttemptStatus::Failure,
+            (ElavonExportTransactionType::AuthOnly, true) => AttemptStatus::Authorized,
+            (ElavonExportTransactionType::AuthOnly, false) => AttemptStatus::AuthorizationFailed,
+            (ElavonExportTransactionType::Complete, false) => AttemptStatus::CaptureFailed,
+            (ElavonExportTransactionType::Delete, true) => AttemptStatus::Voided,
+            (ElavonExportTransactionType::Delete, false) => AttemptStatus::VoidFailed,
+            (ElavonExportTransactionType::Return | ElavonExportTransactionType::Other, _) => {
+                return Err(report!(WebhookError::WebhookEventTypeNotFound))
+                    .attach_printable("elavon webhook: the export is not a payment transaction");
+            }
+        })
+    }
+
+    pub fn refund_status(
+        &self,
+    ) -> Result<common_enums::RefundStatus, error_stack::Report<WebhookError>> {
+        match self.transaction_type() {
+            ElavonExportTransactionType::Return if self.is_approved() => {
+                Ok(common_enums::RefundStatus::Success)
+            }
+            ElavonExportTransactionType::Return => Ok(common_enums::RefundStatus::Failure),
+            _ => Err(report!(WebhookError::WebhookEventTypeNotFound))
+                .attach_printable("elavon webhook: the export is not a refund"),
         }
     }
 }

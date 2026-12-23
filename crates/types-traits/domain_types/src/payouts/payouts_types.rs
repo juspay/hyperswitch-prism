@@ -1,7 +1,7 @@
 use super::payout_method_data::{Bank, PayoutMethodData};
 use crate::{
     connector_types::{
-        ConnectorResponseHeaders, RawConnectorRequestResponse,
+        ConnectorResponseHeaders, RawConnectorRequestResponse, SenderDetails,
         ServerAuthenticationTokenResponseData,
     },
     errors::{IntegrationError, IntegrationErrorContext},
@@ -223,6 +223,24 @@ pub enum PayoutFundsTransferType {
 }
 
 impl<T: PaymentMethodDataTypes> PayoutTransferRequest<T> {
+    pub fn get_customer(&self) -> Result<&PayoutCustomer, Error> {
+        self.customer
+            .as_ref()
+            .ok_or_else(missing_field_err("customer"))
+    }
+
+    pub fn get_webhook_url(&self) -> Result<&str, Error> {
+        self.webhook_url
+            .as_deref()
+            .ok_or_else(missing_field_err("webhook_url"))
+    }
+
+    pub fn get_payout_method_data(&self) -> Result<&PayoutMethodData<T>, Error> {
+        self.payout_method_data
+            .as_ref()
+            .ok_or_else(missing_field_err("payout_method_data"))
+    }
+
     pub fn get_billing(&self) -> Result<&Address, Error> {
         self.address
             .as_ref()
@@ -386,6 +404,7 @@ pub struct PayoutCustomer {
     pub connector_customer_id: Option<String>,
     pub phone_number: Option<Secret<String>>,
     pub phone_country_code: Option<String>,
+    pub date_of_birth: Option<Secret<time::Date>>,
 }
 
 impl PayoutCustomer {
@@ -527,6 +546,9 @@ pub struct PayoutCreateRecipientRequest<T: PaymentMethodDataTypes = DefaultPCIHo
     pub address: Option<PayoutAddress>,
     pub customer: Option<PayoutCustomer>,
     pub vendor_account_details: Option<PayoutVendorAccountDetails>,
+    /// The funding party supplied on the payout, preserved for connectors that consume the
+    /// sender identity rather than the normalized vendor details.
+    pub sender_details: Option<SenderDetails>,
 }
 
 /// Day, month and year parts of a date of birth.
@@ -541,8 +563,9 @@ pub enum PayoutAccountType {
 }
 
 #[derive(Debug, Clone, Default)]
-/// Caller-normalized common party/account data. UCS never consumes SenderDetails.
-/// The flow determines the role: funding party for transfer, account party for enrollment.
+/// Caller-normalized common party/account data. The flow determines the role: funding party
+/// for transfer, account party for enrollment. Connectors that need the original funding
+/// party identity read `PayoutCreateRecipientRequest::sender_details` instead.
 pub struct PayoutVendorAccountDetails {
     pub vendor_details: Option<PayoutVendorDetails>,
     pub individual_details: Option<PayoutIndividualDetails>,
@@ -608,6 +631,14 @@ impl<T: PaymentMethodDataTypes> PayoutCreateRecipientRequest<T> {
         self.vendor_account_details
             .as_ref()
             .and_then(|v| v.individual_details.as_ref())
+    }
+
+    /// Date of birth of the individual funding the payout, when supplied as sender details.
+    pub fn get_sender_date_of_birth(&self) -> Option<&Secret<time::Date>> {
+        match self.sender_details.as_ref()? {
+            SenderDetails::Individual(individual) => individual.date_of_birth.as_ref(),
+            SenderDetails::Corporate(_) => None,
+        }
     }
 
     pub fn get_phone(&self) -> Option<Secret<String>> {

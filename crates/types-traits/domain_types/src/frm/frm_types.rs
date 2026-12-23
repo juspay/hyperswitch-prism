@@ -115,6 +115,22 @@ pub struct PreRiskCheckRequest {
     /// Domain-specific order context (travel, hotel, airline…) as a typed
     /// object.
     pub domain_data: Option<DomainData>,
+    /// Whether device data is part of the risk evaluation. `None` keeps
+    /// today's behavior (same as [`DeviceDataHandling::Include`]).
+    pub device_data_handling: Option<DeviceDataHandling>,
+}
+
+/// Whether device data (IP, user agent, device-collection session) is part of
+/// the risk evaluation for an order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DeviceDataHandling {
+    /// Device data is sent when available (today's behavior).
+    #[default]
+    Include,
+    /// Device-less by design (MOTO / call-center entry): no device data is
+    /// sent. Each connector maps this to its own no-device semantics
+    /// (Kount: `?excludeDevice=true` and device fields omitted from the body).
+    Exclude,
 }
 
 /// Response data for pre-risk check

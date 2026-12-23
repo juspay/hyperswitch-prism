@@ -129,8 +129,8 @@
         "error": "Kgp (Omise) charges require a card token is not supported by kgp. Only card token / card id is accepted on POST /charges."
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Kgp (Omise) charges require a card token is not supported by kgp. Only card token / card id is accepted on POST /charges."
       },
       "EVoucher": {
         "status": "not_supported",
@@ -566,7 +566,22 @@
     },
     "handle_event": {
       "default": {
-        "status": "not_implemented"
+        "status": "supported",
+        "proto_request": {
+          "merchant_event_id": "probe_event_001",
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{}"
+        }
       }
     },
     "incremental_authorization": {

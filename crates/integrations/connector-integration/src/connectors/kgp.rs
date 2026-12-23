@@ -13,7 +13,7 @@ pub mod transformers;
 use std::fmt::Debug;
 
 use base64::Engine;
-use common_enums::CurrencyUnit;
+use common_enums::{AttemptStatus, CurrencyUnit, RefundStatus};
 use common_utils::types::MinorUnit;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
@@ -25,10 +25,12 @@ use common_utils::{
 use domain_types::{
     connector_flow::{Authorize, Capture, PSync, PaymentMethodToken, RSync, Refund, Void},
     connector_types::{
-        ConnectorWebhookSecrets, EventType, PaymentFlowData, PaymentMethodTokenResponse,
-        PaymentMethodTokenizationData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCaptureData,
-        PaymentsResponseData, PaymentsSyncData, RedirectDetailsResponse, RefundFlowData,
-        RefundSyncData, RefundsData, RefundsResponseData, RequestDetails, WebhookResourceReference,
+        ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData,
+        PaymentMethodTokenResponse, PaymentMethodTokenizationData, PaymentVoidData,
+        PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData,
+        RedirectDetailsResponse, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
+        RefundsData, RefundsResponseData, RequestDetails, ResponseId, WebhookDetailsResponse,
+        WebhookResourceReference,
     },
     errors::{self, IntegrationError},
     payment_method_data::PaymentMethodDataTypes,
@@ -357,6 +359,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         payment_method: common_enums::PaymentMethod,
         payment_method_type: Option<common_enums::PaymentMethodType>,
         _is_wallet_decrypted_network_token: bool,
+        _payment_method_data: Option<
+            &domain_types::payment_method_data::PaymentMethodData<
+                domain_types::payment_method_data::DefaultPCIHolder,
+            >,
+        >,
     ) -> bool {
         payment_method == common_enums::PaymentMethod::Card
             && payment_method_type == Some(common_enums::PaymentMethodType::Card)
@@ -424,16 +431,23 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
 
         let key = event.key.unwrap_or_default();
-        let status = event.data.as_ref().and_then(|d| d.status.as_deref());
+        let status = event.data.as_ref().and_then(|data| data.status.as_ref());
 
         // Omise keys: charge.create | charge.complete | charge.capture |
         // charge.expire | charge.fail | refund.create | refund.close | refund.fail.
         if key.starts_with("charge.create") || key.starts_with("charge.complete") {
             match status {
-                Some("successful") => Ok(EventType::PaymentIntentSuccess),
-                Some("failed") | Some("expired") => Ok(EventType::PaymentIntentFailure),
-                Some("reversed") => Ok(EventType::PaymentIntentCancelled),
-                _ => Ok(EventType::PaymentIntentProcessing),
+                Some(kgp::KgpWebhookStatus::Successful) => Ok(EventType::PaymentIntentSuccess),
+                Some(kgp::KgpWebhookStatus::Failed | kgp::KgpWebhookStatus::Expired) => {
+                    Ok(EventType::PaymentIntentFailure)
+                }
+                Some(kgp::KgpWebhookStatus::Reversed) => Ok(EventType::PaymentIntentCancelled),
+                Some(
+                    kgp::KgpWebhookStatus::Closed
+                    | kgp::KgpWebhookStatus::Pending
+                    | kgp::KgpWebhookStatus::Unknown(_),
+                )
+                | None => Ok(EventType::PaymentIntentProcessing),
             }
         } else if key.starts_with("charge.capture") {
             Ok(EventType::PaymentIntentCaptureSuccess)
@@ -459,6 +473,123 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let event: kgp::KgpWebhookEvent = serde_json::from_slice(&request.body)
             .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
         Ok(kgp::kgp_webhook_reference(&event))
+    }
+
+    fn process_payment_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+        _event_context: Option<EventContext>,
+    ) -> Result<WebhookDetailsResponse, error_stack::Report<errors::WebhookError>> {
+        let event: kgp::KgpWebhookEvent = serde_json::from_slice(&request.body)
+            .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
+        let data = event
+            .data
+            .ok_or_else(|| error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed))?;
+        let status = match data.status {
+            Some(kgp::KgpWebhookStatus::Successful) if data.paid.unwrap_or(false) => {
+                AttemptStatus::Charged
+            }
+            Some(kgp::KgpWebhookStatus::Successful) if data.authorized.unwrap_or(false) => {
+                AttemptStatus::Authorized
+            }
+            Some(kgp::KgpWebhookStatus::Failed | kgp::KgpWebhookStatus::Expired) => {
+                AttemptStatus::Failure
+            }
+            Some(kgp::KgpWebhookStatus::Reversed) => AttemptStatus::Voided,
+            Some(
+                kgp::KgpWebhookStatus::Successful
+                | kgp::KgpWebhookStatus::Closed
+                | kgp::KgpWebhookStatus::Pending
+                | kgp::KgpWebhookStatus::Unknown(_),
+            )
+            | None => AttemptStatus::Pending,
+        };
+        let money = data
+            .amount
+            .zip(data.currency)
+            .map(|(amount, currency)| {
+                domain_types::utils::convert_back_amount_to_money_for_webhook(
+                    &common_utils::types::MinorUnitForConnector,
+                    amount,
+                    currency,
+                )
+            })
+            .transpose()?;
+        let connector_transaction_id = data.id.clone();
+        let connector_request_reference_id = data
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("txn_id").cloned());
+
+        Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: money.clone(),
+            resource_id: connector_transaction_id
+                .clone()
+                .map(ResponseId::ConnectorTransactionId),
+            status,
+            connector_response_reference_id: connector_transaction_id,
+            connector_request_reference_id,
+            mandate_reference: None,
+            error_code: data.failure_code,
+            error_message: data.failure_message,
+            error_reason: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            status_code: 200,
+            response_headers: None,
+            captured_money: if status == AttemptStatus::Charged {
+                money
+            } else {
+                None
+            },
+            network_txn_id: None,
+            payment_method_update: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+        })
+    }
+
+    fn process_refund_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<RefundWebhookDetailsResponse, error_stack::Report<errors::WebhookError>> {
+        let event: kgp::KgpWebhookEvent = serde_json::from_slice(&request.body)
+            .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
+        let data = event
+            .data
+            .ok_or_else(|| error_stack::report!(errors::WebhookError::WebhookBodyDecodingFailed))?;
+        let status = match data.status {
+            Some(kgp::KgpWebhookStatus::Closed) => RefundStatus::Success,
+            Some(kgp::KgpWebhookStatus::Failed) => RefundStatus::Failure,
+            Some(
+                kgp::KgpWebhookStatus::Successful
+                | kgp::KgpWebhookStatus::Expired
+                | kgp::KgpWebhookStatus::Reversed
+                | kgp::KgpWebhookStatus::Pending
+                | kgp::KgpWebhookStatus::Unknown(_),
+            )
+            | None => RefundStatus::Pending,
+        };
+
+        Ok(RefundWebhookDetailsResponse {
+            raw_connector_status: None,
+            connector_refund_id: data.id,
+            merchant_transaction_id: data
+                .metadata
+                .as_ref()
+                .and_then(|metadata| metadata.get("refund_id").cloned()),
+            status,
+            connector_response_reference_id: data.charge,
+            error_code: data.failure_code,
+            error_message: data.failure_message,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            status_code: 200,
+            response_headers: None,
+        })
     }
 }
 

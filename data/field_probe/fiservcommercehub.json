@@ -281,7 +281,7 @@
       },
       "DuitNow": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: Fiserv CommerceHub supports only Card, CardWithNoCvc, CardDetailsForNetworkTransactionId, NetworkToken, ApplePay (pre-decrypted), and GooglePay (pre-decrypted). Received an unsupported payment method type for the Authorize flow"
       },
       "EVoucher": {
         "status": "not_implemented",
@@ -1025,13 +1025,12 @@
             "accept-language": "en",
             "api-key": "probe_key",
             "auth-token-type": "HMAC",
-            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
             "client-request-id": "00000000-0000-0000-0000-000000000000",
             "content-type": "application/json",
             "timestamp": "0000000000",
             "via": "HyperSwitch"
           },
-          "body": "{\"amount\":{\"currency\":\"USD\",\"total\":10.0},\"source\":{\"sourceType\":\"PaymentCard\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"encryptionBlockFields\":\"card.cardData:16,card.nameOnCard:8,card.expirationMonth:2,card.expirationYear:4,card.securityCode:13\"}},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"transactionDetails\":{\"captureFlag\":true,\"merchantTransactionId\":\"probe_proxy_txn_001\"},\"transactionInteraction\":{\"origin\":\"ECOM\"}}"
+          "body": "{\"amount\":{\"currency\":\"USD\",\"total\":10.0},\"source\":{\"sourceType\":\"PaymentCard\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"{{$card_number}}John Doe032030{{$card_cvc}}\",\"encryptionBlockFields\":\"card.cardData:{{$card_number | byte_length}},card.nameOnCard:8,card.expirationMonth:2,card.expirationYear:4,card.securityCode:{{$card_cvc | byte_length}}\"}},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"transactionDetails\":{\"captureFlag\":true,\"merchantTransactionId\":\"probe_proxy_txn_001\"},\"transactionInteraction\":{\"origin\":\"ECOM\"}}"
         }
       }
     },
@@ -1076,13 +1075,12 @@
             "accept-language": "en",
             "api-key": "probe_key",
             "auth-token-type": "HMAC",
-            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
             "client-request-id": "00000000-0000-0000-0000-000000000000",
             "content-type": "application/json",
             "timestamp": "0000000000",
             "via": "HyperSwitch"
           },
-          "body": "{\"source\":{\"sourceType\":\"PaymentCard\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"encryptionBlockFields\":\"card.cardData:16,card.nameOnCard:8,card.expirationMonth:2,card.expirationYear:4,card.securityCode:13\"}},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"transactionDetails\":{\"merchantTransactionId\":\"probe_proxy_mandate_001\",\"accountVerification\":true},\"transactionInteraction\":{\"origin\":\"ECOM\"},\"storedCredentials\":{\"initiator\":\"CARD_HOLDER\",\"sequence\":\"FIRST\"}}"
+          "body": "{\"source\":{\"sourceType\":\"PaymentCard\",\"encryptionData\":{\"keyId\":\"probe_key_id\",\"encryptionType\":\"RSA\",\"encryptionBlock\":\"{{$card_number}}John Doe032030{{$card_cvc}}\",\"encryptionBlockFields\":\"card.cardData:{{$card_number | byte_length}},card.nameOnCard:8,card.expirationMonth:2,card.expirationYear:4,card.securityCode:{{$card_cvc | byte_length}}\"}},\"merchantDetails\":{\"merchantId\":\"probe_merchant\",\"terminalId\":\"probe_id\"},\"transactionDetails\":{\"merchantTransactionId\":\"probe_proxy_mandate_001\",\"accountVerification\":true},\"transactionInteraction\":{\"origin\":\"ECOM\"},\"storedCredentials\":{\"initiator\":\"CARD_HOLDER\",\"sequence\":\"FIRST\"}}"
         }
       }
     },

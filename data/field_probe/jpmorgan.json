@@ -261,8 +261,8 @@
         "error": "Payment method not supported is not supported by Jpmorgan"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Payment method not supported is not supported by Jpmorgan"
       },
       "EVoucher": {
         "status": "not_supported",
@@ -1023,8 +1023,8 @@
     },
     "reverse": {
       "default": {
-        "status": "error",
-        "error": "Stuck on field: amount.currency — Missing required field: amount.currency"
+        "status": "not_supported",
+        "error": "void_post_capture flow not supported by jpmorgan connector"
       }
     },
     "setup_recurring": {

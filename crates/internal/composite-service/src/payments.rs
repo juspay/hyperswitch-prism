@@ -395,6 +395,17 @@ where
             .flatten();
         let is_wallet_decrypted_network_token =
             is_wallet_payload_decrypted_network_token(payload.payment_method.as_ref());
+        let payment_method_data = payload
+            .payment_method
+            .clone()
+            .map(
+                domain_types::payment_method_data::PaymentMethodData::<
+                    domain_types::payment_method_data::DefaultPCIHolder,
+                >::foreign_try_from,
+            )
+            .transpose()
+            .ok()
+            .flatten();
         let should_tokenize = ConnectorData::<
             domain_types::payment_method_data::DefaultPCIHolder,
         >::get_connector_by_name(connector)
@@ -403,6 +414,7 @@ where
                 payment_method,
                 payment_method_type,
                 is_wallet_decrypted_network_token,
+                payment_method_data.as_ref(),
             );
 
         match should_tokenize {

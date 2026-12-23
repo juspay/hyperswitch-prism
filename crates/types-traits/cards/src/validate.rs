@@ -1,9 +1,5 @@
 use std::{collections::HashMap, fmt, ops::Deref, str::FromStr, sync::LazyLock};
 
-use common_utils::{
-    consts::{MAX_CARD_NUMBER_LENGTH, MIN_CARD_NUMBER_LENGTH},
-    date_time, ValidationError,
-};
 use error_stack::report;
 use hyperswitch_masking::{PeekInterface, Strategy, StrongSecret, WithType};
 use regex::Regex;
@@ -12,6 +8,22 @@ use serde::{
     Deserialize, Deserializer, Serialize,
 };
 use thiserror::Error;
+
+const MIN_CARD_NUMBER_LENGTH: usize = 8;
+const MAX_CARD_NUMBER_LENGTH: usize = 19;
+
+/// Errors from card-network and expiry validation.
+#[derive(Debug, Error)]
+pub enum CardValidationError {
+    #[error("Invalid regex expression")]
+    InvalidNetworkPattern,
+    #[error("invalid card expiration month")]
+    InvalidExpirationMonth,
+    #[error("invalid year")]
+    InvalidCurrentYear,
+    #[error("invalid card expiration year")]
+    InvalidExpirationYear,
+}
 
 #[derive(Debug, Deserialize, Serialize, Error)]
 #[error("{0}")]
@@ -47,7 +59,7 @@ impl CardNumber {
             .rev()
             .collect::<String>()
     }
-    pub fn is_cobadged_card(&self) -> Result<bool, error_stack::Report<ValidationError>> {
+    pub fn is_cobadged_card(&self) -> Result<bool, error_stack::Report<CardValidationError>> {
         /// Regex to identify card networks
         static CARD_NETWORK_REGEX: LazyLock<HashMap<&str, Result<Regex, regex::Error>>> =
             LazyLock::new(|| {
@@ -86,9 +98,7 @@ impl CardNumber {
         for regex in CARD_NETWORK_REGEX.values() {
             let card_regex = match regex.as_ref() {
                 Ok(regex) => Ok(regex),
-                Err(_) => Err(report!(ValidationError::InvalidValue {
-                    message: "Invalid regex expression".into(),
-                })),
+                Err(_) => Err(report!(CardValidationError::InvalidNetworkPattern)),
             }?;
 
             if card_regex.is_match(&card_number_str) {
@@ -501,14 +511,12 @@ impl PartialEq for CardExpirationMonth {
 impl Eq for CardExpirationMonth {}
 
 impl TryFrom<u8> for CardExpirationMonth {
-    type Error = error_stack::Report<ValidationError>;
+    type Error = error_stack::Report<CardValidationError>;
     fn try_from(month: u8) -> Result<Self, Self::Error> {
         if (1..=12).contains(&month) {
             Ok(Self(StrongSecret::new(month)))
         } else {
-            Err(report!(ValidationError::InvalidValue {
-                message: "invalid card expiration month".to_string()
-            }))
+            Err(report!(CardValidationError::InvalidExpirationMonth))
         }
     }
 }
@@ -541,20 +549,15 @@ impl PartialEq for CardExpirationYear {
 impl Eq for CardExpirationYear {}
 
 impl TryFrom<u16> for CardExpirationYear {
-    type Error = error_stack::Report<ValidationError>;
+    type Error = error_stack::Report<CardValidationError>;
     fn try_from(year: u16) -> Result<Self, Self::Error> {
-        let curr_year = u16::try_from(date_time::now().year()).map_err(|_| {
-            report!(ValidationError::InvalidValue {
-                message: "invalid year".to_string()
-            })
-        })?;
+        let curr_year = u16::try_from(time::OffsetDateTime::now_utc().year())
+            .map_err(|_| report!(CardValidationError::InvalidCurrentYear))?;
 
         if year >= curr_year {
             Ok(Self(StrongSecret::<u16>::new(year)))
         } else {
-            Err(report!(ValidationError::InvalidValue {
-                message: "invalid card expiration year".to_string()
-            }))
+            Err(report!(CardValidationError::InvalidExpirationYear))
         }
     }
 }
