@@ -420,6 +420,7 @@ fn payment_source<T: PaymentMethodDataTypes>(
         }
         PaymentMethodData::CardWithNoCvc(_)
         | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+        | PaymentMethodData::WalletProxy(_)
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
         | PaymentMethodData::CardRedirect(_)
         | PaymentMethodData::PayLater(_)
@@ -468,6 +469,7 @@ fn wallet_source<T: PaymentMethodDataTypes>(
         WalletData::AliPayQr(_)
         | WalletData::AliPayRedirect(_)
         | WalletData::AliPayHkRedirect(_)
+        | WalletData::AliPayHkQr(_)
         | WalletData::AliPayPlusRedirect {}
         | WalletData::BluecodeRedirect {}
         | WalletData::BoostRedirect {}
@@ -479,6 +481,7 @@ fn wallet_source<T: PaymentMethodDataTypes>(
         | WalletData::ApplePayRedirect(_)
         | WalletData::ApplePayThirdPartySdk(_)
         | WalletData::DanaRedirect {}
+        | WalletData::LinePayRedirect {}
         | WalletData::GrabpayRedirect {}
         | WalletData::GooglePayRedirect(_)
         | WalletData::GooglePayThirdPartySdk(_)
@@ -512,7 +515,13 @@ fn wallet_source<T: PaymentMethodDataTypes>(
         | WalletData::SatispayIntent(_)
         | WalletData::SatispayQr(_)
         | WalletData::Skrill(_)
-        | WalletData::Neteller(_) => Err(unimplemented_payment_method(
+        | WalletData::Neteller(_)
+        | WalletData::PaypayRedirect(_)
+        | WalletData::NaverpayRedirect(_)
+        | WalletData::TruemoneyWalletRedirect(_)
+        | WalletData::TruemoneyWalletQr(_)
+        | WalletData::RabbitLinePayRedirect(_)
+        | WalletData::RabbitLinePayQr(_) => Err(unimplemented_payment_method(
             SALE_DOC_URL,
             "Ecommpay Gate wallets are implemented for Apple Pay and Google Pay only",
         )),
@@ -1136,6 +1145,7 @@ impl<T: PaymentMethodDataTypes + fmt::Debug + Sync + Send + 'static + Serialize>
             PaymentMethodData::Wallet(_)
             | PaymentMethodData::CardWithNoCvc(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
             | PaymentMethodData::CardRedirect(_)
             | PaymentMethodData::PayLater(_)
@@ -1486,6 +1496,7 @@ fn stored_card<T: PaymentMethodDataTypes>(
         ),
         PaymentMethodData::Wallet(_)
         | PaymentMethodData::CardWithNoCvc(_)
+        | PaymentMethodData::WalletProxy(_)
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
         | PaymentMethodData::CardRedirect(_)
         | PaymentMethodData::PayLater(_)

@@ -1893,6 +1893,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | WalletData::CashappQr(_)
             | WalletData::Mifinity(_)
             | WalletData::BluecodeRedirect { .. }
+            | WalletData::LinePayRedirect {}
             | WalletData::MbWay(_)
             | WalletData::Satispay(_)
             | WalletData::SatispayIntent(_)
@@ -1911,7 +1912,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::GrabpayRedirect { .. }
             | WalletData::Skrill(_)
-            | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::Neteller(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
+            | WalletData::AliPayHkQr(_)
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePayRedirect(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 ("payment_method").into(),
                 Default::default(),
             )
@@ -2671,9 +2679,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 .and_then(|net| net.cartes_bancaires.as_ref());
 
                             (
-                                cartes_params.as_ref().map(|cb| cb.cavv_algorithm.clone()),
-                                cartes_params.as_ref().map(|cb| cb.cb_exemption.clone()),
-                                cartes_params.as_ref().map(|cb| cb.cb_score.to_string()),
+                                cartes_params.and_then(|cb| cb.cavv_algorithm.clone()),
+                                cartes_params.map(|cb| cb.cb_exemption.clone()),
+                                cartes_params
+                                    .and_then(|cb| cb.cb_score)
+                                    .map(|score| score.to_string()),
                             )
                         }
                         _ => (None, None, None),
@@ -4259,6 +4269,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | PaymentMethodData::Upi(_)
                 | PaymentMethodData::OpenBanking(_)
                 | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+                | PaymentMethodData::WalletProxy(_)
                 | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
                 | PaymentMethodData::CardWithNoCvc(_)
                 | PaymentMethodData::MobilePayment(_) => Err(IntegrationError::NotImplemented(
@@ -5972,6 +5983,7 @@ pub enum WebhookEventCode {
     Authorisation,
     AuthorisationAdjustment,
     Cancellation,
+    Expire,
     Capture,
     CaptureFailed,
     Refund,
@@ -6171,7 +6183,7 @@ pub(crate) fn get_adyen_payment_webhook_event(
             }
         }
         WebhookEventCode::CaptureFailed => Ok(AttemptStatus::CaptureFailed),
-        WebhookEventCode::OfferClosed => Ok(AttemptStatus::Expired),
+        WebhookEventCode::OfferClosed | WebhookEventCode::Expire => Ok(AttemptStatus::Expired),
         _ => Err(WebhookError::WebhookProcessingFailed),
     }
 }
@@ -6262,7 +6274,9 @@ pub(crate) fn get_adyen_webhook_event_type(
             }
         }
         WebhookEventCode::CaptureFailed => Ok(EventType::PaymentIntentCaptureFailure),
-        WebhookEventCode::OfferClosed => Ok(EventType::PaymentIntentExpired),
+        WebhookEventCode::OfferClosed | WebhookEventCode::Expire => {
+            Ok(EventType::PaymentIntentExpired)
+        }
         WebhookEventCode::Refund | WebhookEventCode::CancelOrRefund => {
             if is_success_scenario(&is_success) {
                 Ok(EventType::RefundSuccess)
@@ -7380,6 +7394,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | PaymentMethodData::Upi(_)
                 | PaymentMethodData::OpenBanking(_)
                 | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+                | PaymentMethodData::WalletProxy(_)
                 | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
                 | PaymentMethodData::NetworkToken(_)
                 | PaymentMethodData::CardWithNoCvc(_)

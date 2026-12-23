@@ -5,9 +5,9 @@ use common_utils::metadata::{HeaderMaskingConfig, MaskedMetadata};
 use domain_types::{
     connector_types::ConnectorEnum,
     router_data::{
-        ConnectorSpecificConfig, PaysafeAchAccountId, PaysafeApplePayAccountId,
-        PaysafeCardAccountId, PaysafeInteracAccountId, PaysafePaymentMethodDetails,
-        PaysafeRedirectAccountId,
+        AsiapaySecureHashAlgorithm, ConnectorSpecificConfig, PaysafeAchAccountId,
+        PaysafeApplePayAccountId, PaysafeCardAccountId, PaysafeInteracAccountId,
+        PaysafePaymentMethodDetails, PaysafeRedirectAccountId,
     },
 };
 use hyperswitch_masking::Secret;
@@ -867,6 +867,8 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             license: k(),
             merchant_id: k(),
             base_url: None,
+            stp_bank_id: Some(Secret::new("0000".to_string())),
+            stp_terminal_id: Some(Secret::new("001".to_string())),
         },
         ConnectorEnum::Payhound => ConnectorSpecificConfig::Payhound {
             api_key: k(),
@@ -901,7 +903,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             merchant_id: k(),
             base_url: None,
         },
-        ConnectorEnum::D24 => ConnectorSpecificConfig::D24 {
+        ConnectorEnum::Eron => ConnectorSpecificConfig::Eron {
             api_key: k(),
             key1: k(),
             api_secret: k(),
@@ -939,6 +941,14 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             secret_key: k(),
             base_url: None,
         },
+        ConnectorEnum::Asiapay => ConnectorSpecificConfig::Asiapay {
+            merchant_id: k(),
+            login_id: k(),
+            password: k(),
+            secure_hash_secret: k(),
+            secure_hash_algorithm: Some(AsiapaySecureHashAlgorithm::Sha1),
+            base_url: None,
+        },
         ConnectorEnum::Fire => ConnectorSpecificConfig::Fire {
             client_id: k(),
             client_key: k(),
@@ -957,5 +967,12 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             password: p(),
             base_url: None,
         },
+        ConnectorEnum::Pingpong => ConnectorSpecificConfig::Pingpong {
+            acc_id: id(),
+            client_id: k(),
+            secret_salt: s(),
+            base_url: None,
+        },
+
     }
 }

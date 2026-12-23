@@ -4,40 +4,50 @@ pub mod transformers;
 
 use std::fmt::Debug;
 
+use base64::Engine;
 use bytes::Bytes;
 use common_utils::{
-    errors::CustomResult, events, ext_traits::ByteSliceExt, types::StringMajorUnit,
+    consts::BASE64_ENGINE, errors::CustomResult, events, ext_traits::ByteSliceExt,
+    types::StringMajorUnit,
 };
 use domain_types::{
     connector_flow::{
-        Authorize, Capture, IncrementalAuthorization, PSync, RSync, Refund, RepeatPayment,
-        SetupMandate, Void, VoidPC,
+        Authorize, Capture, IncrementalAuthorization, PSync, PostAuthenticate, PreAuthenticate,
+        RSync, Refund, RepeatPayment, ServerAuthenticationToken, SetupMandate, Void, VoidPC,
     },
     connector_types::{
-        ConnectorSpecifications, PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData,
+        ConnectorSpecifications, ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData,
+        PaymentVoidData, PaymentWebhookReference, PaymentsAuthorizeData,
         PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsIncrementalAuthorizationData,
-        PaymentsResponseData, PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData,
-        RefundsResponseData, RepeatPaymentData, SetupMandateRequestData,
+        PaymentsPostAuthenticateData, PaymentsPreAuthenticateData, PaymentsResponseData,
+        PaymentsSyncData, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
+        RefundWebhookReference, RefundsData, RefundsResponseData, RepeatPaymentData,
+        RequestDetails, ResponseId, ServerAuthenticationTokenRequestData,
+        ServerAuthenticationTokenResponseData, SetupMandateRequestData, WebhookDetailsResponse,
+        WebhookResourceReference,
     },
+    merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::PaymentMethodDataTypes,
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
     types::Connectors,
 };
-use hyperswitch_masking::Maskable;
+use hyperswitch_masking::{Mask, Maskable};
 use interfaces::{
     api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2, connector_types,
     decode::BodyDecoding, verification::SourceVerification,
 };
 use serde::Serialize;
 use transformers::{
-    self as elavon, ElavonCaptureResponse, ElavonIncrementalAuthorizationResponse,
-    ElavonPSyncResponse, ElavonPaymentsResponse, ElavonRSyncResponse, ElavonRefundResponse,
-    ElavonRepeatPaymentResponse, ElavonSetupMandateResponse, ElavonVoidPCResponse,
-    ElavonVoidResponse, XMLCaptureRequest, XMLElavonRequest, XMLIncrementalAuthorizationRequest,
-    XMLPSyncRequest, XMLRSyncRequest, XMLRefundRequest, XMLRepeatPaymentRequest,
-    XMLSetupMandateRequest, XMLVoidPCRequest, XMLVoidRequest,
+    self as elavon, ElavonCaptureResponse, ElavonEfsTokenResponse,
+    ElavonIncrementalAuthorizationResponse, ElavonPSyncResponse, ElavonPaymentsResponse,
+    ElavonRSyncResponse, ElavonRefundResponse, ElavonRepeatPaymentResponse,
+    ElavonSetupMandateResponse, ElavonThreeDsAuthenticateRequest,
+    ElavonThreeDsAuthenticateResponse, ElavonThreeDsChallengeResultResponse, ElavonVoidPCResponse,
+    ElavonVoidResponse, XMLCaptureRequest, XMLEfsTokenRequest, XMLElavonRequest,
+    XMLIncrementalAuthorizationRequest, XMLPSyncRequest, XMLRSyncRequest, XMLRefundRequest,
+    XMLRepeatPaymentRequest, XMLSetupMandateRequest, XMLVoidPCRequest, XMLVoidRequest,
 };
 
 use super::macros;
@@ -46,9 +56,12 @@ use crate::{
 };
 use domain_types::errors::ConnectorError;
 use domain_types::errors::IntegrationError;
+use domain_types::errors::WebhookError;
+use error_stack::{Report, ResultExt};
 
 pub(crate) mod headers {
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
+    pub(crate) const AUTHORIZATION: &str = "Authorization";
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -94,6 +107,64 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ValidationTrait for Elavon<T>
 {
+    // `should_do_access_token` stays false: only the 3DS legs use the EFSTOKEN bearer, which
+    // the caller passes in `state.access_token`, and Converge's own XML flows need none. Turning
+    // it on would make every card flow, including captures and voids of wallet payments, demand
+    // a token. The 3DS legs refuse a missing or empty token with a clear error (`get_bearer_token`).
+
+    fn next_authentication_step(
+        &self,
+        auth_type: common_enums::AuthenticationType,
+        payment_method: common_enums::PaymentMethod,
+        redirect_state: connector_types::RedirectState,
+        completed_step: Option<connector_types::AuthenticationStep>,
+        _payment_method_data: Option<
+            &domain_types::payment_method_data::PaymentMethodData<
+                domain_types::payment_method_data::DefaultPCIHolder,
+            >,
+        >,
+        authentication_data: Option<&domain_types::router_request_types::AuthenticationData>,
+    ) -> connector_types::AuthenticationStep {
+        use connector_types::{AuthenticationStep, RedirectState};
+        // 3DS results run elsewhere go straight on the payment.
+        if auth_type != common_enums::AuthenticationType::ThreeDs
+            || payment_method != common_enums::PaymentMethod::Card
+            || authentication_data.is_some_and(|data| {
+                // A challenge ARes echoed back carries dsTransID but no CAVV yet: it still
+                // needs PostAuthenticate, not the payment.
+                data.has_external_authentication()
+                    && data.authentication_stage
+                        != Some(common_enums::AuthenticationStage::ChallengePending)
+            })
+        {
+            return AuthenticationStep::Authorize;
+        }
+        match (redirect_state, completed_step) {
+            (_, Some(AuthenticationStep::PostAuthenticate)) => AuthenticationStep::Authorize,
+            (RedirectState::InitialRequest, None) => AuthenticationStep::PreAuthenticate,
+            // Frictionless: /3ds2/authenticate returned Y or A with no challenge.
+            (RedirectState::InitialRequest, Some(AuthenticationStep::PreAuthenticate)) => {
+                AuthenticationStep::Authorize
+            }
+            // The ACS posted cres back: read the challenge result.
+            (RedirectState::RedirectWithParams | RedirectState::RedirectWithoutParams, _) => {
+                AuthenticationStep::PostAuthenticate
+            }
+            _ => AuthenticationStep::Authorize,
+        }
+    }
+}
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::ServerAuthentication for Elavon<T>
+{
+}
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentPreAuthenticateV2<T> for Elavon<T>
+{
+}
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentPostAuthenticateV2<T> for Elavon<T>
+{
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentCapture for Elavon<T>
@@ -118,6 +189,123 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Elavon<T>
 {
+    /// The Export Script has no signature; its only credential is the optional basic auth set
+    /// on the terminal, stored as the webhook secret `username:password`. No secret or no
+    /// `Authorization` header is `Ok(false)`, so the payment is synced rather than trusted.
+    fn verify_webhook_source(
+        &self,
+        request: RequestDetails,
+        connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<bool, Report<WebhookError>> {
+        let Some(secrets) = connector_webhook_secret.filter(|s| !s.secret.is_empty()) else {
+            return Ok(false);
+        };
+        let Some(authorization) = request.headers.get("authorization") else {
+            return Ok(false);
+        };
+        let expected = format!("Basic {}", BASE64_ENGINE.encode(&secrets.secret));
+        // Same constant-time compare as Elavon PG; ring 0.17 only renamed the module.
+        #[allow(deprecated)]
+        Ok(ring::constant_time::verify_slices_are_equal(
+            expected.as_bytes(),
+            authorization.trim().as_bytes(),
+        )
+        .is_ok())
+    }
+
+    fn get_event_type(&self, request: RequestDetails) -> Result<EventType, Report<WebhookError>> {
+        Ok(parse_elavon_export(&request)?.event_type())
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Option<WebhookResourceReference>, Report<WebhookError>> {
+        let export = parse_elavon_export(&request)?;
+        Ok(match (export.event_type(), export.transaction_type()) {
+            (EventType::IncomingWebhookEventUnspecified, _) => None,
+            (_, elavon::ElavonExportTransactionType::Return) => {
+                Some(WebhookResourceReference::Refund(RefundWebhookReference {
+                    connector_refund_id: Some(export.transaction_id()?),
+                    merchant_refund_id: None,
+                    connector_transaction_id: None,
+                    merchant_transaction_id: None,
+                }))
+            }
+            _ => Some(WebhookResourceReference::Payment(PaymentWebhookReference {
+                connector_transaction_id: Some(export.transaction_id()?),
+                merchant_transaction_id: None,
+                connector_preprocessing_id: None,
+            })),
+        })
+    }
+
+    fn process_payment_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+        _event_context: Option<EventContext>,
+    ) -> Result<WebhookDetailsResponse, Report<WebhookError>> {
+        let export = parse_elavon_export(&request)?;
+
+        Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
+            resource_id: Some(ResponseId::ConnectorTransactionId(export.transaction_id()?)),
+            status: export.payment_status()?,
+            connector_response_reference_id: None,
+            connector_request_reference_id: None,
+            mandate_reference: None,
+            error_code: None,
+            error_message: None,
+            error_reason: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            status_code: 200,
+            response_headers: None,
+            captured_money: None,
+            network_txn_id: None,
+            payment_method_update: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+        })
+    }
+
+    fn process_refund_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<RefundWebhookDetailsResponse, Report<WebhookError>> {
+        let export = parse_elavon_export(&request)?;
+
+        Ok(RefundWebhookDetailsResponse {
+            raw_connector_status: None,
+            connector_refund_id: Some(export.transaction_id()?),
+            merchant_transaction_id: None,
+            status: export.refund_status()?,
+            connector_response_reference_id: None,
+            error_code: None,
+            error_message: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            status_code: 200,
+            response_headers: None,
+        })
+    }
+
+    fn sample_webhook_body(&self) -> &'static [u8] {
+        b"ssl_txn_id=141226C2B-A79F3CA6-ACF9-42E2-BB46-A3F3CB9BA4A9&ssl_transaction_type=SALE&ssl_result=0&ssl_result_message=APPROVAL&ssl_amount=5.00"
+    }
+}
+
+/// Converge's Export Script posts form-encoded ISO-8859-1; bytes that are not UTF-8 are
+/// decoded lossily, which leaves the ASCII `ssl_*` fields read here intact.
+fn parse_elavon_export(
+    request: &RequestDetails,
+) -> Result<elavon::ElavonExportWebhook, Report<WebhookError>> {
+    serde_urlencoded::from_bytes(&request.body)
+        .change_context(WebhookError::WebhookBodyDecodingFailed)
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::VerifyRedirectResponse for Elavon<T>
@@ -300,6 +488,23 @@ macros::create_all_prerequisites!(
             request_body: XMLIncrementalAuthorizationRequest,
             response_body: ElavonIncrementalAuthorizationResponse,
             router_data: RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>,
+        ),
+        (
+            flow: ServerAuthenticationToken,
+            request_body: XMLEfsTokenRequest,
+            response_body: ElavonEfsTokenResponse,
+            router_data: RouterDataV2<ServerAuthenticationToken, MerchantAuthenticationFlowData, ServerAuthenticationTokenRequestData, ServerAuthenticationTokenResponseData>,
+        ),
+        (
+            flow: PreAuthenticate,
+            request_body: ElavonThreeDsAuthenticateRequest<T>,
+            response_body: ElavonThreeDsAuthenticateResponse,
+            router_data: RouterDataV2<PreAuthenticate, PaymentFlowData, PaymentsPreAuthenticateData<T>, PaymentsResponseData>,
+        ),
+        (
+            flow: PostAuthenticate,
+            response_body: ElavonThreeDsChallengeResultResponse,
+            router_data: RouterDataV2<PostAuthenticate, PaymentFlowData, PaymentsPostAuthenticateData<T>, PaymentsResponseData>,
         )
     ],
     amount_converters: [
@@ -657,6 +862,140 @@ macros::macro_connector_implementation!(
     }
 );
 
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Elavon,
+    curl_request: FormUrlEncoded(XMLEfsTokenRequest),
+    curl_response: ElavonEfsTokenResponse,
+    flow_name: ServerAuthenticationToken,
+    resource_common_data: MerchantAuthenticationFlowData,
+    flow_request: ServerAuthenticationTokenRequestData,
+    flow_response: ServerAuthenticationTokenResponseData,
+    http_method: Post,
+    preprocess_response: true,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<ServerAuthenticationToken, MerchantAuthenticationFlowData, ServerAuthenticationTokenRequestData, ServerAuthenticationTokenResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<ServerAuthenticationToken, MerchantAuthenticationFlowData, ServerAuthenticationTokenRequestData, ServerAuthenticationTokenResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            Ok(format!(
+                "{}processxml.do",
+                req.resource_common_data.connectors.elavon.base_url
+            ))
+        }
+    }
+);
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [],
+    connector: Elavon,
+    curl_request: Json(ElavonThreeDsAuthenticateRequest<T>),
+    curl_response: ElavonThreeDsAuthenticateResponse,
+    flow_name: PreAuthenticate,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsPreAuthenticateData<T>,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<PreAuthenticate, PaymentFlowData, PaymentsPreAuthenticateData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            Ok(vec![
+                (headers::CONTENT_TYPE.to_string(), "application/json".to_string().into()),
+                (
+                    headers::AUTHORIZATION.to_string(),
+                    elavon::get_bearer_token(req.resource_common_data.access_token.as_ref())?
+                        .into_masked(),
+                ),
+            ])
+        }
+
+        fn get_content_type(&self) -> &'static str {
+            "application/json"
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<PreAuthenticate, PaymentFlowData, PaymentsPreAuthenticateData<T>, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            Ok(format!(
+                "{}/3ds2/authenticate",
+                elavon::get_three_ds_base_url(&req.resource_common_data.connectors)?
+            ))
+        }
+
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            _event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            Ok(elavon::build_three_ds_error_response(&res))
+        }
+    }
+);
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [],
+    connector: Elavon,
+    curl_response: ElavonThreeDsChallengeResultResponse,
+    flow_name: PostAuthenticate,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsPostAuthenticateData<T>,
+    flow_response: PaymentsResponseData,
+    http_method: Get,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<PostAuthenticate, PaymentFlowData, PaymentsPostAuthenticateData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            Ok(vec![(
+                headers::AUTHORIZATION.to_string(),
+                elavon::get_bearer_token(req.resource_common_data.access_token.as_ref())?
+                    .into_masked(),
+            )])
+        }
+
+        fn get_content_type(&self) -> &'static str {
+            "application/json"
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<PostAuthenticate, PaymentFlowData, PaymentsPostAuthenticateData<T>, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            Ok(format!(
+                "{}/3ds2/challenge_result/{}",
+                elavon::get_three_ds_base_url(&req.resource_common_data.connectors)?,
+                elavon::get_three_ds_server_trans_id(&req.request)?
+            ))
+        }
+
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            _event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            Ok(elavon::build_three_ds_error_response(&res))
+        }
+    }
+);
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> ConnectorSpecifications
     for Elavon<T>
 {
@@ -676,12 +1015,9 @@ macros::macro_connector_flow_status_impls!(
         Accept,
         SubmitEvidence,
         DefendDispute,
-        PreAuthenticate,
         Authenticate,
-        PostAuthenticate,
         ClientAuthenticationToken,
         ServerSessionAuthenticationToken,
-        ServerAuthenticationToken,
         CreateConnectorCustomer,
         GetConnectorCustomer,
     ],

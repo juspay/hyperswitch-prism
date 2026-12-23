@@ -1572,6 +1572,7 @@ pub enum PaymentMethodType {
     Indomaret,
     Klarna,
     KakaoPay,
+    LinePay,
     LocalBankRedirect,
     MandiriVa,
     Knet,
@@ -1646,12 +1647,17 @@ pub enum PaymentMethodType {
     IndonesianBankTransfer,
     Skrill,
     Neteller,
+    Paypay,
+    Naverpay,
+    TruemoneyWallet,
+    RabbitLinePay,
     Boost,
     Paysera,
     Paymaya,
     Payhere,
     QwikcilverWallet,
     Ted,
+    Tes,
 }
 
 impl PaymentMethodType {
@@ -1669,8 +1675,13 @@ impl PaymentMethodType {
             Self::WeChatPay => "WeChat Pay".to_string(),
             Self::WeChatPayQr => "WeChat Pay QR".to_string(),
             Self::KakaoPay => "Kakao Pay".to_string(),
+            Self::LinePay => "LINE Pay".to_string(),
             Self::GoPay => "GoPay".to_string(),
             Self::Gcash => "GCash".to_string(),
+            Self::Paypay => "PayPay".to_string(),
+            Self::Naverpay => "Naver Pay".to_string(),
+            Self::TruemoneyWallet => "TrueMoney Wallet".to_string(),
+            Self::RabbitLinePay => "Rabbit LINE Pay".to_string(),
             _ => format!("{self:?}"),
         }
     }
@@ -1821,6 +1832,9 @@ pub enum PayoutStatus {
     RequiresPayoutMethodData,
     RequiresFulfillment,
     RequiresVendorAccountCreation,
+    /// Non-terminal: payout awaits manual acceptance or rejection. Mirrors
+    /// [`RefundStatus::ManualReview`].
+    ManualReview,
 }
 
 #[derive(

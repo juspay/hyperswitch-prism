@@ -1434,10 +1434,10 @@ dependencies = [
 [[package]]
 name = "common_enums"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.18.1#cee63488964f0af36f3992509da8af9137c81c91"
 dependencies = [
  "hyperswitch_masking",
- "router_derive 0.1.0 (git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1)",
+ "router_derive 0.1.0 (git+https://github.com/juspay/hyperswitch?tag=2026.12.18.1)",
  "serde",
  "serde_json",
  "smithy",
@@ -1450,7 +1450,7 @@ dependencies = [
 [[package]]
 name = "common_utils"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.18.1#cee63488964f0af36f3992509da8af9137c81c91"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
@@ -1484,6 +1484,7 @@ dependencies = [
  "serde_json",
  "serde_urlencoded",
  "strum 0.26.3",
+ "subtle",
  "thiserror 1.0.69",
  "time",
  "url",
@@ -1602,6 +1603,7 @@ dependencies = [
  "serde_qs",
  "serde_urlencoded",
  "serde_with",
+ "sha1 0.10.6",
  "sha2",
  "strum 0.26.3",
  "thiserror 1.0.69",
@@ -3684,6 +3686,7 @@ dependencies = [
  "ucs_common_utils",
  "ucs_env",
  "ucs_interface_common",
+ "url",
  "uuid",
 ]
 
@@ -4341,7 +4344,7 @@ dependencies = [
 [[package]]
 name = "injector"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.18.1#cee63488964f0af36f3992509da8af9137c81c91"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6769,7 +6772,7 @@ dependencies = [
 [[package]]
 name = "router_derive"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.18.1#cee63488964f0af36f3992509da8af9137c81c91"
 dependencies = [
  "indexmap 2.13.0",
  "proc-macro2",
@@ -6782,7 +6785,7 @@ dependencies = [
 [[package]]
 name = "router_env"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.18.1#cee63488964f0af36f3992509da8af9137c81c91"
 dependencies = [
  "actix-web",
  "cargo_metadata 0.18.1",
@@ -7516,7 +7519,7 @@ checksum = "b7c388c1b5e93756d0c740965c41e8822f866621d41acbdf6336a6a168f8840c"
 [[package]]
 name = "smithy"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.18.1#cee63488964f0af36f3992509da8af9137c81c91"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7527,7 +7530,7 @@ dependencies = [
 [[package]]
 name = "smithy-core"
 version = "0.1.0"
-source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.09.1#9c15a366b442d55de83ce50afb3d443f06f2bf99"
+source = "git+https://github.com/juspay/hyperswitch?tag=2026.12.18.1#cee63488964f0af36f3992509da8af9137c81c91"
 dependencies = [
  "proc-macro2",
  "serde",
@@ -8702,6 +8705,7 @@ dependencies = [
  "nanoid",
  "once_cell",
  "openssl",
+ "opentelemetry 0.32.0",
  "quick-xml",
  "rand 0.8.8",
  "rdkafka",
