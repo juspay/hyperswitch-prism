@@ -67,6 +67,7 @@ connectors_with_webhook_source_verification_call = "paypal, truelayer, fire"
 
 [connectors]
 pingpong.base_url = "https://sandbox-acquirer-payment.pingpongx.com"
+ecpay.base_url = "https://payment-stage.ecpay.com.tw"
 # fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host
 fire.base_url = "https://api-preprod.fire.com"
 fire.secondary_base_url = "https://preprod.securebankpay.com"

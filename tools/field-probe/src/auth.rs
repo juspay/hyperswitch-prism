@@ -974,5 +974,12 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             base_url: None,
         },
 
+        ConnectorEnum::Ecpay => ConnectorSpecificConfig::Ecpay {
+            merchant_id: k(),
+            hash_key: k(),
+            hash_iv: k(),
+            credit_check_code: k(),
+            base_url: None,
+        },
     }
 }

@@ -1306,6 +1306,13 @@ pub enum ConnectorSpecificConfig {
         secret_salt: Secret<String>,
         base_url: Option<String>,
     },
+    Ecpay {
+        merchant_id: Secret<String>,
+        hash_key: Secret<String>,
+        hash_iv: Secret<String>,
+        credit_check_code: Secret<String>,
+        base_url: Option<String>,
+    },
 }
 
 /// Config-patch key for a `ConnectorSpecificConfig` variant.
@@ -1796,6 +1803,12 @@ impl ConnectorSpecificConfig {
                 acc_id,
                 client_id,
                 secret_salt
+            },
+            Ecpay {
+                merchant_id,
+                hash_key,
+                hash_iv,
+                credit_check_code
             },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
@@ -2386,6 +2399,12 @@ impl ConnectorSpecificConfig {
                     acc_id,
                     client_id,
                     secret_salt
+                },
+                Ecpay {
+                    merchant_id,
+                    hash_key,
+                    hash_iv,
+                    credit_check_code
                 },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
@@ -3287,6 +3306,13 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 client_id: pingpong.client_id.ok_or_else(err)?,
                 secret_salt: pingpong.secret_salt.ok_or_else(err)?,
                 base_url: pingpong.base_url,
+            }),
+            AuthType::Ecpay(ecpay) => Ok(Self::Ecpay {
+                merchant_id: ecpay.merchant_id.ok_or_else(err)?,
+                hash_key: ecpay.hash_key.ok_or_else(err)?,
+                hash_iv: ecpay.hash_iv.ok_or_else(err)?,
+                credit_check_code: ecpay.credit_check_code.ok_or_else(err)?,
+                base_url: ecpay.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4868,6 +4894,25 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         acc_id: api_key.clone(),
                         client_id: key1.clone(),
                         secret_salt: api_secret.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Ecpay => match auth {
+                    // ECPay signs every request in the body; nothing travels in headers.
+                    // The legacy 4-slot `MultiAuthKey` shape maps onto ECPay's credentials:
+                    // api_key = MerchantID, key1 = HashKey, api_secret = HashIV,
+                    // key2 = CreditCheckCode.
+                    ConnectorAuthType::MultiAuthKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                        key2,
+                    } => Ok(Self::Ecpay {
+                        merchant_id: api_key.clone(),
+                        hash_key: key1.clone(),
+                        hash_iv: api_secret.clone(),
+                        credit_check_code: key2.clone(),
                         base_url: None,
                     }),
                     _ => Err(err().into()),

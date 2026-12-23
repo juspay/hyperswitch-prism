@@ -490,6 +490,7 @@ pub struct Connectors {
     pub kgp: ConnectorParams,
     pub ipay: ConnectorParams,
     pub pingpong: ConnectorParams,
+    pub ecpay: ConnectorParams,
 }
 
 #[derive(Clone, Deserialize, Serialize, Debug, Default, PartialEq, config_patch_derive::Patch)]
@@ -1028,6 +1029,7 @@ impl Connectors {
             }
             ConnectorEnum::Ipay => patched.ipay.apply(params_patch),
             ConnectorEnum::Pingpong => patched.pingpong.apply(params_patch),
+            ConnectorEnum::Ecpay => patched.ecpay.apply(params_patch),
         }
 
         Ok(patched)

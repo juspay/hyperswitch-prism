@@ -1,0 +1,59 @@
+{
+  "_webhook_config": {
+    "signature_algorithm": "CheckMacValue: SHA-256 over every received field except CheckMacValue, sorted case-insensitively, wrapped in HashKey=...&...&HashIV=..., .NET-URL-encoded and lower-cased; uppercase hex (https://developers.ecpay.com.tw/?p=2902)",
+    "signature_location": "body field CheckMacValue (application/x-www-form-urlencoded payload)",
+    "note": "payment_succeeded is a notification captured verbatim from payment-stage.ecpay.com.tw (public test merchant 3002607, 2026-11-30, NeedExtraPaidInfo=Y). payment_failed and payment_pending change only RtnCode/RtnMsg of that capture and are re-signed with the public stage HashKey/HashIV, because the stage environment cannot produce a declined payment. invalid_signature replaces CheckMacValue with zeros. Bodies are base64 for the proto bytes field."
+  },
+  "payment_succeeded": {
+    "grpc_req": {
+      "request_details": {
+        "method": "HTTP_METHOD_POST",
+        "uri": "/webhooks/ecpay",
+        "headers": {
+          "content-type": "application/x-www-form-urlencoded"
+        },
+        "body": "QWxpcGF5SUQ9JkFsaXBheVRyYWRlTm89JmFtb3VudD0xMDAmQVRNQWNjQmFuaz0mQVRNQWNjTm89JmF1dGhfY29kZT03Nzc3NzcmY2FyZDRubz0yMjIyJmNhcmQ2bm89NDMxMTk1JkN1c3RvbUZpZWxkMT0mQ3VzdG9tRmllbGQyPSZDdXN0b21GaWVsZDM9JkN1c3RvbUZpZWxkND0mZWNpPTAmRXhlY1RpbWVzPSZGcmVxdWVuY3k9Jmd3c3I9MTQ4MTA2NTcmTWVyY2hhbnRJRD0zMDAyNjA3Jk1lcmNoYW50VHJhZGVObz1IU1FyYXpvV0hHNnRhQXd0YTlUZCZQYXlGcm9tPSZQYXltZW50RGF0ZT0yMDI2LzExLzMwIDIzOjEzOjEyJlBheW1lbnRObz0mUGF5bWVudFR5cGU9Q3JlZGl0X0NyZWRpdENhcmQmUGF5bWVudFR5cGVDaGFyZ2VGZWU9MyZQZXJpb2RBbW91bnQ9JlBlcmlvZFR5cGU9JnByb2Nlc3NfZGF0ZT0yMDI2LzExLzMwIDIzOjEzOjEyJnJlZF9kYW49MCZyZWRfZGVfYW10PTAmcmVkX29rX2FtdD0wJnJlZF95ZXQ9MCZSdG5Db2RlPTEmUnRuTXNnPeS6pOaYk+aIkOWKnyZTaW11bGF0ZVBhaWQ9MCZzdGFlZD0wJnN0YWdlPTAmc3Rhc3Q9MCZTdG9yZUlEPSZUZW5wYXlUcmFkZU5vPSZUb3RhbFN1Y2Nlc3NBbW91bnQ9JlRvdGFsU3VjY2Vzc1RpbWVzPSZUcmFkZUFtdD0xMDAmVHJhZGVEYXRlPTIwMjYvMTEvMzAgMjM6MTI6NDAmVHJhZGVObz0yNjExMzAyMzEyNDA1NjQ4JldlYkFUTUFjY0Jhbms9JldlYkFUTUFjY05vPSZXZWJBVE1CYW5rTmFtZT0mQ2hlY2tNYWNWYWx1ZT03QjdCODVFRkFEOEYwNDVERDMyQzE2RDgzQjg3NDZGMjdFNENGNzA2RTI3N0M1RTAyQTBBNTM3ODA0RUFFMjgw"
+      },
+      "merchant_event_id": "ecpay_webhook_payment_succeeded"
+    }
+  },
+  "payment_pending": {
+    "grpc_req": {
+      "request_details": {
+        "method": "HTTP_METHOD_POST",
+        "uri": "/webhooks/ecpay",
+        "headers": {
+          "content-type": "application/x-www-form-urlencoded"
+        },
+        "body": "QWxpcGF5SUQ9JkFsaXBheVRyYWRlTm89JmFtb3VudD0xMDAmQVRNQWNjQmFuaz0mQVRNQWNjTm89JmF1dGhfY29kZT03Nzc3NzcmY2FyZDRubz0yMjIyJmNhcmQ2bm89NDMxMTk1JkN1c3RvbUZpZWxkMT0mQ3VzdG9tRmllbGQyPSZDdXN0b21GaWVsZDM9JkN1c3RvbUZpZWxkND0mZWNpPTAmRXhlY1RpbWVzPSZGcmVxdWVuY3k9Jmd3c3I9MTQ4MTA2NTcmTWVyY2hhbnRJRD0zMDAyNjA3Jk1lcmNoYW50VHJhZGVObz1IU1FyYXpvV0hHNnRhQXd0YTlUZCZQYXlGcm9tPSZQYXltZW50RGF0ZT0yMDI2LzExLzMwIDIzOjEzOjEyJlBheW1lbnRObz0mUGF5bWVudFR5cGU9Q3JlZGl0X0NyZWRpdENhcmQmUGF5bWVudFR5cGVDaGFyZ2VGZWU9MyZQZXJpb2RBbW91bnQ9JlBlcmlvZFR5cGU9JnByb2Nlc3NfZGF0ZT0yMDI2LzExLzMwIDIzOjEzOjEyJnJlZF9kYW49MCZyZWRfZGVfYW10PTAmcmVkX29rX2FtdD0wJnJlZF95ZXQ9MCZSdG5Db2RlPTEwMzAwMDY2JlJ0bk1zZz3kuqTmmJPku5jmrL7ntZDmnpzlvoXnorroqo3kuK0mU2ltdWxhdGVQYWlkPTAmc3RhZWQ9MCZzdGFnZT0wJnN0YXN0PTAmU3RvcmVJRD0mVGVucGF5VHJhZGVObz0mVG90YWxTdWNjZXNzQW1vdW50PSZUb3RhbFN1Y2Nlc3NUaW1lcz0mVHJhZGVBbXQ9MTAwJlRyYWRlRGF0ZT0yMDI2LzExLzMwIDIzOjEyOjQwJlRyYWRlTm89MjYxMTMwMjMxMjQwNTY0OCZXZWJBVE1BY2NCYW5rPSZXZWJBVE1BY2NObz0mV2ViQVRNQmFua05hbWU9JkNoZWNrTWFjVmFsdWU9RURFRTNGQTlGRjcxOUI0NTg3QTdFQ0JGQkNGMjBCRTg4Qjc3OEMwNjBDNDQ5MTYyRDgzQzdFODgyMjQ3MjU0RQ=="
+      },
+      "merchant_event_id": "ecpay_webhook_payment_pending"
+    }
+  },
+  "payment_failed": {
+    "grpc_req": {
+      "request_details": {
+        "method": "HTTP_METHOD_POST",
+        "uri": "/webhooks/ecpay",
+        "headers": {
+          "content-type": "application/x-www-form-urlencoded"
+        },
+        "body": "QWxpcGF5SUQ9JkFsaXBheVRyYWRlTm89JmFtb3VudD0xMDAmQVRNQWNjQmFuaz0mQVRNQWNjTm89JmF1dGhfY29kZT03Nzc3NzcmY2FyZDRubz0yMjIyJmNhcmQ2bm89NDMxMTk1JkN1c3RvbUZpZWxkMT0mQ3VzdG9tRmllbGQyPSZDdXN0b21GaWVsZDM9JkN1c3RvbUZpZWxkND0mZWNpPTAmRXhlY1RpbWVzPSZGcmVxdWVuY3k9Jmd3c3I9MTQ4MTA2NTcmTWVyY2hhbnRJRD0zMDAyNjA3Jk1lcmNoYW50VHJhZGVObz1IU1FyYXpvV0hHNnRhQXd0YTlUZCZQYXlGcm9tPSZQYXltZW50RGF0ZT0yMDI2LzExLzMwIDIzOjEzOjEyJlBheW1lbnRObz0mUGF5bWVudFR5cGU9Q3JlZGl0X0NyZWRpdENhcmQmUGF5bWVudFR5cGVDaGFyZ2VGZWU9MyZQZXJpb2RBbW91bnQ9JlBlcmlvZFR5cGU9JnByb2Nlc3NfZGF0ZT0yMDI2LzExLzMwIDIzOjEzOjEyJnJlZF9kYW49MCZyZWRfZGVfYW10PTAmcmVkX29rX2FtdD0wJnJlZF95ZXQ9MCZSdG5Db2RlPTEwMTAwMjQ4JlJ0bk1zZz3mi5LntZXkuqTmmJMmU2ltdWxhdGVQYWlkPTAmc3RhZWQ9MCZzdGFnZT0wJnN0YXN0PTAmU3RvcmVJRD0mVGVucGF5VHJhZGVObz0mVG90YWxTdWNjZXNzQW1vdW50PSZUb3RhbFN1Y2Nlc3NUaW1lcz0mVHJhZGVBbXQ9MTAwJlRyYWRlRGF0ZT0yMDI2LzExLzMwIDIzOjEyOjQwJlRyYWRlTm89MjYxMTMwMjMxMjQwNTY0OCZXZWJBVE1BY2NCYW5rPSZXZWJBVE1BY2NObz0mV2ViQVRNQmFua05hbWU9JkNoZWNrTWFjVmFsdWU9OEM2RERCN0E0OEZGNzNDNzkyOERBMDBCMEQ4NjI5NDBERjRDRDlDMDA2NTU0NUYzMDk2RkIwQzAxRjVEQTFCRQ=="
+      },
+      "merchant_event_id": "ecpay_webhook_payment_failed"
+    }
+  },
+  "invalid_signature": {
+    "grpc_req": {
+      "request_details": {
+        "method": "HTTP_METHOD_POST",
+        "uri": "/webhooks/ecpay",
+        "headers": {
+          "content-type": "application/x-www-form-urlencoded"
+        },
+        "body": "QWxpcGF5SUQ9JkFsaXBheVRyYWRlTm89JmFtb3VudD0xMDAmQVRNQWNjQmFuaz0mQVRNQWNjTm89JmF1dGhfY29kZT03Nzc3NzcmY2FyZDRubz0yMjIyJmNhcmQ2bm89NDMxMTk1JkN1c3RvbUZpZWxkMT0mQ3VzdG9tRmllbGQyPSZDdXN0b21GaWVsZDM9JkN1c3RvbUZpZWxkND0mZWNpPTAmRXhlY1RpbWVzPSZGcmVxdWVuY3k9Jmd3c3I9MTQ4MTA2NTcmTWVyY2hhbnRJRD0zMDAyNjA3Jk1lcmNoYW50VHJhZGVObz1IU1FyYXpvV0hHNnRhQXd0YTlUZCZQYXlGcm9tPSZQYXltZW50RGF0ZT0yMDI2LzExLzMwIDIzOjEzOjEyJlBheW1lbnRObz0mUGF5bWVudFR5cGU9Q3JlZGl0X0NyZWRpdENhcmQmUGF5bWVudFR5cGVDaGFyZ2VGZWU9MyZQZXJpb2RBbW91bnQ9JlBlcmlvZFR5cGU9JnByb2Nlc3NfZGF0ZT0yMDI2LzExLzMwIDIzOjEzOjEyJnJlZF9kYW49MCZyZWRfZGVfYW10PTAmcmVkX29rX2FtdD0wJnJlZF95ZXQ9MCZSdG5Db2RlPTEmUnRuTXNnPeS6pOaYk+aIkOWKnyZTaW11bGF0ZVBhaWQ9MCZzdGFlZD0wJnN0YWdlPTAmc3Rhc3Q9MCZTdG9yZUlEPSZUZW5wYXlUcmFkZU5vPSZUb3RhbFN1Y2Nlc3NBbW91bnQ9JlRvdGFsU3VjY2Vzc1RpbWVzPSZUcmFkZUFtdD0xMDAmVHJhZGVEYXRlPTIwMjYvMTEvMzAgMjM6MTI6NDAmVHJhZGVObz0yNjExMzAyMzEyNDA1NjQ4JldlYkFUTUFjY0Jhbms9JldlYkFUTUFjY05vPSZXZWJBVE1CYW5rTmFtZT0mQ2hlY2tNYWNWYWx1ZT0wMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw"
+      },
+      "merchant_event_id": "ecpay_webhook_invalid_signature"
+    }
+  }
+}
