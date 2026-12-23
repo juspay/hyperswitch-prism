@@ -27,7 +27,7 @@ use domain_types::{
     errors::{self, IntegrationError, IntegrationErrorContext, WebhookError},
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::PaymentMethodDataTypes,
-    router_data::{ConnectorSpecificConfig, ErrorResponse},
+    router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
     types::{
@@ -489,7 +489,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
 }
 
 macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector_default_implementations: [get_content_type],
     connector: Grabpay,
     curl_request: Json(GrabpayAuthenticateRequest),
     curl_response: GrabpayAuthenticateResponse,
@@ -538,6 +538,25 @@ macros::macro_connector_implementation!(
         ) -> CustomResult<String, IntegrationError> {
             let base_url = self.connector_base_url_payments(req);
             Ok(format!("{base_url}{CHARGE_INIT_PATH}"))
+        }
+
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            let status_code = res.status_code;
+            let mut error_response =
+                self.build_error_response(res, event_builder, connector_config)?;
+            // Authenticate runs inside composite-service's loop, which only breaks on
+            // redirection_data or a terminal payment status; surface HTTP errors as
+            // terminal so failed /charge/init calls do not loop until request timeout.
+            error_response.attempt_status = Some(FlowStatus::Payment(match status_code {
+                401 | 403 => enums::AttemptStatus::AuthenticationFailed,
+                _ => enums::AttemptStatus::Failure,
+            }));
+            Ok(error_response)
         }
 
     }
