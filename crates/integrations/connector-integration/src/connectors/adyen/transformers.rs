@@ -1900,6 +1900,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | WalletData::SatispayQr(_)
             | WalletData::Wero(_)
             | WalletData::LazyPayRedirect(_)
+            | WalletData::Masterpass {}
             | WalletData::PhonePeRedirect(_)
             | WalletData::BillDeskRedirect(_)
             | WalletData::CashfreeRedirect(_)
@@ -2226,6 +2227,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | BankTransferData::BacsBankTransfer {}
             | BankTransferData::MultibancoBankTransfer {}
             | BankTransferData::Pse {}
+            | BankTransferData::PeachEft {}
             | BankTransferData::LocalBankTransfer { .. }
             | BankTransferData::InstantBankTransfer {}
             | BankTransferData::IndonesianBankTransfer { .. }
@@ -2549,7 +2551,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     })?;
                 Ok(Self::AlmaPayLater)
             }
-            PayLaterData::TamaraRedirect { .. } => Err(IntegrationError::NotImplemented(
+            PayLaterData::TamaraRedirect { .. }
+            | PayLaterData::FloatRedirect { .. }
+            | PayLaterData::PayflexRedirect { .. }
+            | PayLaterData::HappyPayRedirect { .. }
+            | PayLaterData::PayjustnowRedirect { .. } => Err(IntegrationError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("Adyen"),
                 Default::default(),
             )

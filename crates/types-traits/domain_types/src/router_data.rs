@@ -1295,6 +1295,18 @@ pub enum ConnectorSpecificConfig {
         base_url: Option<String>,
         secondary_base_url: Option<String>,
     },
+    /// Peach Payments Orchestration API credentials. This is independent of
+    /// the classic/BankInt `Peachpayments` connector variant. The no-3DS profile is
+    /// required only for no-3DS Authorize requests and may be absent for all other flows.
+    PeachpaymentsV2 {
+        threeds_profile_id: Secret<String>,
+        no_threeds_profile_id: Option<Secret<String>>,
+        publishable_key: Secret<String>,
+        merchant_id: Secret<String>,
+        payment_response_hash_key: Secret<String>,
+        api_key: Secret<String>,
+        base_url: Option<String>,
+    },
     Ipay {
         username: Secret<String>,
         password: Secret<String>,
@@ -1331,6 +1343,7 @@ fn connector_patch_key(variant: &str) -> String {
         "GlobalpaymentsHeartland" => "globalpayments_heartland",
         "ElavonPg" => "elavon_pg",
         "GlobalpaymentsRealex" => "globalpayments_realex",
+        "PeachpaymentsV2" => "peachpayments_v2",
         "ClearSaleBr" => "clearsale_br",
         other => return other.to_ascii_lowercase(),
     }
@@ -1791,6 +1804,14 @@ impl ConnectorSpecificConfig {
                 base_url
             },
             Kgp { api_key },
+            PeachpaymentsV2 {
+                threeds_profile_id,
+                no_threeds_profile_id,
+                publishable_key,
+                merchant_id,
+                payment_response_hash_key,
+                api_key
+            },
             Ipay { username, password },
             Pingpong {
                 acc_id,
@@ -2381,6 +2402,14 @@ impl ConnectorSpecificConfig {
                     base_url
                 },
                 Kgp { api_key },
+                PeachpaymentsV2 {
+                    threeds_profile_id,
+                    no_threeds_profile_id,
+                    publishable_key,
+                    merchant_id,
+                    payment_response_hash_key,
+                    api_key
+                },
                 Ipay { username, password },
                 Pingpong {
                     acc_id,
@@ -3276,6 +3305,17 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 public_key: kgp.public_key,
                 base_url: kgp.base_url,
                 secondary_base_url: kgp.secondary_base_url,
+            }),
+            AuthType::PeachpaymentsV2(peachpayments_v2) => Ok(Self::PeachpaymentsV2 {
+                threeds_profile_id: peachpayments_v2.threeds_profile_id.ok_or_else(err)?,
+                no_threeds_profile_id: peachpayments_v2.no_threeds_profile_id,
+                publishable_key: peachpayments_v2.publishable_key.ok_or_else(err)?,
+                merchant_id: peachpayments_v2.merchant_id.ok_or_else(err)?,
+                payment_response_hash_key: peachpayments_v2
+                    .payment_response_hash_key
+                    .ok_or_else(err)?,
+                api_key: peachpayments_v2.api_key.ok_or_else(err)?,
+                base_url: peachpayments_v2.base_url,
             }),
             AuthType::Ipay(ipay) => Ok(Self::Ipay {
                 username: ipay.username.ok_or_else(err)?,
@@ -4852,6 +4892,22 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
+                ConnectorEnum::PeachpaymentsV2 => {
+                    Err(errors::IntegrationError::FailedToObtainAuthType {
+                        context: crate::errors::IntegrationErrorContext {
+                            additional_context: Some(
+                                "Legacy connector auth cannot represent Peach Payments V2 credentials and dual-profile configuration"
+                                    .to_string(),
+                            ),
+                            suggested_action: Some(
+                                "Use typed PeachpaymentsV2 config with flat snake_case credentials"
+                                    .to_string(),
+                            ),
+                            ..Default::default()
+                        },
+                    }
+                    .into())
+                }
                 ConnectorEnum::Ipay => match auth {
                     ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ipay {
                         username: key1.clone(),

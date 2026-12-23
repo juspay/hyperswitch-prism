@@ -185,6 +185,7 @@ pub enum ConnectorEnum {
     Asiapay,
     Fire,
     Kgp,
+    PeachpaymentsV2,
     Ipay,
     Pingpong,
 }
@@ -4728,6 +4729,7 @@ impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for PaymentMethodData
                 payment_method_data::WalletData::SatispayQr(_) => Self::Satispay,
                 payment_method_data::WalletData::Wero(_) => Self::Wero,
                 payment_method_data::WalletData::LazyPayRedirect(_) => Self::LazyPayRedirect,
+                payment_method_data::WalletData::Masterpass {} => Self::Masterpass,
                 payment_method_data::WalletData::PhonePeRedirect(_) => Self::PhonePeRedirect,
                 payment_method_data::WalletData::BillDeskRedirect(_) => Self::BillDeskRedirect,
                 payment_method_data::WalletData::CashfreeRedirect(_) => Self::CashfreeRedirect,
@@ -4765,6 +4767,12 @@ impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for PaymentMethodData
                 payment_method_data::PayLaterData::AlmaRedirect {} => Self::AlmaRedirect,
                 payment_method_data::PayLaterData::TamaraRedirect {} => Self::TamaraRedirect,
                 payment_method_data::PayLaterData::AtomeRedirect {} => Self::AtomeRedirect,
+                payment_method_data::PayLaterData::FloatRedirect {} => Self::FloatRedirect,
+                payment_method_data::PayLaterData::PayflexRedirect {} => Self::PayflexRedirect,
+                payment_method_data::PayLaterData::HappyPayRedirect {} => Self::HappyPayRedirect,
+                payment_method_data::PayLaterData::PayjustnowRedirect {} => {
+                    Self::PayjustnowRedirect
+                }
             },
             PaymentMethodData::BankRedirect(bank_redirect_data) => match bank_redirect_data {
                 payment_method_data::BankRedirectData::BancontactCard { .. } => {
@@ -4870,6 +4878,7 @@ impl<T: PaymentMethodDataTypes> From<PaymentMethodData<T>> for PaymentMethodData
                 payment_method_data::BankTransferData::IndonesianBankTransfer { .. } => {
                     Self::IndonesianBankTransfer
                 }
+                payment_method_data::BankTransferData::PeachEft {} => Self::PeachEft,
             },
             PaymentMethodData::Crypto(_) => Self::Crypto,
             PaymentMethodData::MandatePayment => Self::MandatePayment,
@@ -6851,6 +6860,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Asiapay(_) => Ok(Self::Payment(ConnectorEnum::Asiapay)),
             AuthType::Fire(_) => Ok(Self::Payment(ConnectorEnum::Fire)),
             AuthType::Kgp(_) => Ok(Self::Payment(ConnectorEnum::Kgp)),
+            AuthType::PeachpaymentsV2(_) => Ok(Self::Payment(ConnectorEnum::PeachpaymentsV2)),
             AuthType::Ipay(_) => Ok(Self::Payment(ConnectorEnum::Ipay)),
             AuthType::Pingpong(_) => Ok(Self::Payment(ConnectorEnum::Pingpong)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),

@@ -66,6 +66,7 @@ psync = "GW_TXN_SYNC"
 connectors_with_webhook_source_verification_call = "paypal, truelayer, fire"
 
 [connectors]
+peachpayments_v2.base_url = "https://app.sandbox-next.peachpayments.com/api"
 pingpong.base_url = "https://sandbox-acquirer-payment.pingpongx.com"
 # fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host
 fire.base_url = "https://api-preprod.fire.com"
