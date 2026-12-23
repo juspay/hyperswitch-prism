@@ -168,7 +168,7 @@ macros::create_all_prerequisites!(
             &req.resource_common_data.connectors.asiapay.base_url
         }
 
-        /// Refund (`orderApi.jsp`) mutation responses are URL-encoded
+        /// Refund (`onlineApi.jsp`) mutation responses are URL-encoded
         /// `k=v&...` bodies. Re-encode them as JSON for the flow
         /// response deserializers. Authorize no longer reaches this hook: it
         /// is a local native-form flow with no outbound gateway response.
@@ -237,7 +237,7 @@ macros::macro_connector_implementation!(
             req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
         ) -> CustomResult<String, errors::IntegrationError> {
             let base_url = self.connector_base_url_refunds(req);
-            Ok(format!("{base_url}/eng/merchant/api/orderApi.jsp"))
+            Ok(format!("{base_url}/eng/merchant/api/onlineApi.jsp"))
         }
     }
 );

@@ -19,6 +19,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.23.0
+
+### Features
+
+- **connector:** Add reddot preauthorization ([#3079](https://github.com/juspay/connector-service/pull/3079)) ([`a9541be`](https://github.com/juspay/connector-service/commit/a9541bed45596365b8215b4c5d5b61dc867fac3e))
+
+### Bug Fixes
+
+- **santander:**
+  - Add source account and routing fields to TED payouts ([#3108](https://github.com/juspay/connector-service/pull/3108)) ([`452ec78`](https://github.com/juspay/connector-service/commit/452ec7819781ee583f64322ef3bf12e27359520c))
+  - Avoid inferring payout failure from HTTP errors ([#3113](https://github.com/juspay/connector-service/pull/3113)) ([`dbcae36`](https://github.com/juspay/connector-service/commit/dbcae3696139f47836f58d1c2bc65a7061a66a4b))
+
+### Testing
+
+- **e2e:** Add Checkout card payment coverage ([#3083](https://github.com/juspay/connector-service/pull/3083)) ([`c2c1a42`](https://github.com/juspay/connector-service/commit/c2c1a42b38ea97d47a76ed3572b68b719d4b401c))
+
+**Full Changelog:** [`2026.12.21.1...2026.12.23.0`](https://github.com/juspay/connector-service/compare/2026.12.21.1...2026.12.23.0)
+
+- - -
+
+## 2026.12.21.1
+
+### Bug Fixes
+
+- **connector:**
+  - [Rapyd] Sign vault card authorizations after substitution ([#3061](https://github.com/juspay/connector-service/pull/3061)) ([`af4bb4e`](https://github.com/juspay/connector-service/commit/af4bb4e8258f800171a8611b3b04eeddcffd1621))
+  - [AsiaPay] remove refund sync money checks ([#3099](https://github.com/juspay/connector-service/pull/3099)) ([`45edd19`](https://github.com/juspay/connector-service/commit/45edd197c9ef972555fb3ba1dc3947bb713df733))
+- **tamara:** Locale support for tamara ([#3090](https://github.com/juspay/connector-service/pull/3090)) ([`5289f12`](https://github.com/juspay/connector-service/commit/5289f12bf37b43c432c6a0678cad493a87ed2776))
+
+**Full Changelog:** [`2026.12.21.0...2026.12.21.1`](https://github.com/juspay/connector-service/compare/2026.12.21.0...2026.12.21.1)
+
+- - -
+
 ## 2026.12.21.0
 
 ### Features

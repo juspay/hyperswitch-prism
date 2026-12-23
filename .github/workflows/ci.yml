@@ -708,9 +708,14 @@ jobs:
         with:
           shared-key: "ci-rust"
 
+      - name: Limit Cargo build parallelism
+        if: ${{ env.RUN_TESTS == 'true' }}
+        # Set this after restore because rust-cache includes CARGO_* in its key.
+        run: echo "CARGO_BUILD_JOBS=2" >> "$GITHUB_ENV"
+
       - name: Install nextest
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.12
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: nextest
           checksum: true
@@ -743,21 +748,26 @@ jobs:
 
       - name: Free up disk space
         if: ${{ env.RUN_TESTS == 'true' }}
+        shell: bash
         run: |
-          echo "Before cleanup:"
-          df -h
-          du -sh target 2>/dev/null || echo "No target dir"
-          # Aggressive target cleanup - keep only essentials
-          rm -rf target/debug
-          rm -rf target/incremental
-          find target -name "*.rlib" -size +50M -delete 2>/dev/null || true
-          # System cleanup
+          minimum_free_kib=$((30 * 1024 * 1024))
+          available_kib() { df -Pk . | awk 'NR == 2 { print $4 }'; }
+
+          df -h .
+          if (( $(available_kib) >= minimum_free_kib )); then
+            echo 'Preserving build artifacts. At least 30 GiB is available.'
+            exit 0
+          fi
+
+          # Reclaim caches before discarding compiled dependencies.
+          rm -rf target/debug/incremental
           sudo apt-get clean
-          sudo rm -rf /var/cache/apt/archives
           npm cache clean --force 2>/dev/null || true
-          echo "After cleanup:"
-          df -h
-          du -sh target 2>/dev/null || echo "No target dir"
+          if (( $(available_kib) < minimum_free_kib )); then
+            echo 'Removing debug build artifacts to make room for the test build.'
+            rm -rf target/debug
+          fi
+          df -h .
 
       - name: Run Tests
         if: ${{ env.RUN_TESTS == 'true' }}

@@ -186,12 +186,12 @@ pub fn compute_asiapay_webhook_secure_hash(
 }
 
 /// Resolve the data feed's `Amt`/`Cur` pair into `Money` (major-unit string →
-/// `MinorUnit` via the connector's own StringMajorUnit converter — the same
-/// inverse direction `parse_echoed_amount` uses for the flow responses).
+/// `MinorUnit` via the connector's own StringMajorUnit converter).
 /// `Ok(None)` when a key is absent, or when `Cur` is a code outside the
-/// supported currency table: a webhook feed must never hard-fail amount
-/// bookkeeping, and PSync stays the amount authority. An `Amt` that IS present
-/// (with a known currency) but unparsable is genuinely corrupt →
+/// supported currency table: a webhook feed must never hard-fail merely because
+/// optional money is unavailable or its numeric currency code is unsupported.
+/// An `Amt` that IS present (with a known currency) but unparsable is genuinely
+/// corrupt →
 /// `WebhookAmountConversionFailed`.
 pub fn parse_asiapay_webhook_amount(
     amt: Option<&str>,

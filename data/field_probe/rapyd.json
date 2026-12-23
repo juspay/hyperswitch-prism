@@ -923,7 +923,6 @@
             "access_key": "probe_key",
             "content-type": "application/json",
             "salt": "probeSaltVal0001",
-            "signature": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
             "timestamp": "0000000000",
             "via": "HyperSwitch"
           },
