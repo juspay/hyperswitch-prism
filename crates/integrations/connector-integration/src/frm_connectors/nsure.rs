@@ -292,6 +292,33 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::FrmPaymentOutcomeV2 for Nsure<T>
 {
+    fn validate_frm_notification(
+        &self,
+        request: &FrmPaymentOutcomeRequest,
+    ) -> CustomResult<(), IntegrationError> {
+        if transformers::NsureTransactionStatus::from_attempt_status(
+            request.payment_status,
+            request.frm_decision,
+        )
+        .is_some()
+        {
+            return Ok(());
+        }
+        Err(IntegrationError::MissingRequiredField {
+            field_name: "payment_status",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "nSure needs a terminal payment outcome to close out the \
+                     transaction; intermediate statuses are acknowledged without \
+                     forwarding to the connector"
+                        .to_owned(),
+                ),
+                suggested_action: None,
+                doc_url: None,
+            },
+        }
+        .into())
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>

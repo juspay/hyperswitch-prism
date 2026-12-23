@@ -966,6 +966,20 @@ pub trait FrmPaymentOutcomeV2:
     FrmPaymentOutcomeResponse,
 >
 {
+    /// Pre-flight check before dispatching an FRM payment outcome notification.
+    ///
+    /// Connectors whose status-update API only accepts terminal outcomes (e.g.
+    /// ClearSale: PGA / PGR, Nsure: fundsCaptured / rejected / …) override
+    /// this to reject intermediate payment statuses (`Pending`, `Authorized`,
+    /// `Authorizing`, …). When the check fails the handler acknowledges the
+    /// notification with 200 OK and skips the outbound connector call — the
+    /// same pattern as [`PaymentSyncV2::validate_psync_reference_id`].
+    fn validate_frm_notification(
+        &self,
+        _request: &FrmPaymentOutcomeRequest,
+    ) -> CustomResult<(), domain_types::errors::IntegrationError> {
+        Ok(())
+    }
 }
 
 pub trait FrmRefundProcessedV2:
