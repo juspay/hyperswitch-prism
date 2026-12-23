@@ -43,4 +43,4 @@ mod refund;
 mod rsync;
 mod webhooks;
 
-pub use self::{authorize::*, common::*, psync::*, refund::*, rsync::*, webhooks::*};
+pub use self::{authorize::*, common::*, refund::*, webhooks::*};

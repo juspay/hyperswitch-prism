@@ -956,6 +956,7 @@ default_impl_get_payment_method_v2!(
     Reddot,
 );
 default_impl_get_payment_method_account_details_v2!(
+    PeachpaymentsV2,
     Pingpong,
     Fire,
     Ipay,
