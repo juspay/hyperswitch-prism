@@ -827,14 +827,15 @@ pub(super) fn saved_card_network(
                 ),
             })
         })?;
-    network
-        .parse::<CardNetwork>()
-        .change_context(IntegrationError::InvalidDataFormat {
+    // Wallets save upper-case names (Google Pay "VISA"); CardNetwork's serde aliases accept them.
+    serde_json::from_value::<CardNetwork>(network.to_ascii_uppercase().into()).change_context(
+        IntegrationError::InvalidDataFormat {
             field_name: ADDITIONAL_CARD_NETWORK,
             context: error_context(
                 "the original payment's card network is not a known card network",
             ),
-        })
+        },
+    )
 }
 
 /// Saved expiry as YYYYMM; a two-digit year is in the 2000s.
