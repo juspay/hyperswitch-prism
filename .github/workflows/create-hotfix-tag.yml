@@ -36,7 +36,7 @@ jobs:
           token: ${{ steps.generate_app_token.outputs.token }}
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@v2.90.12
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: git-cliff
           checksum: true
