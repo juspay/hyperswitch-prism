@@ -7,6 +7,7 @@ import {
   createCustomerAcceptance,
 } from "../../../test-data/index.js";
 import { scenarioFromFile } from "../../catalog.js";
+import { WALLET_PAYMENT_AMOUNT, WALLET_RECURRING_AMOUNT } from "../wallet-constants.js";
 import { test, applePayData } from "./apple-pay-fixture.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -31,8 +32,8 @@ test.use({ scenario });
 test(scenario.title, async ({
   connector, merchant, payments, applePayPayload, report, databaseEvidence, expected,
 }) => {
-  const setupAmount = 10900;
-  const recurringAmount = 2500;
+  const setupAmount = WALLET_PAYMENT_AMOUNT;
+  const recurringAmount = WALLET_RECURRING_AMOUNT;
   const customer = createCustomer();
   const customerAcceptance = createCustomerAcceptance();
 

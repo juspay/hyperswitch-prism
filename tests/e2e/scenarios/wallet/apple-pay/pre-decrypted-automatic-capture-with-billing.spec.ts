@@ -8,6 +8,7 @@ import {
   createReference,
 } from "../../../test-data/index.js";
 import { scenarioFromFile } from "../../catalog.js";
+import { WALLET_PAYMENT_AMOUNT } from "../wallet-constants.js";
 import { test, applePayData } from "./apple-pay-fixture.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -32,12 +33,12 @@ test.use({ scenario });
 test(scenario.title, async ({
   connector, merchant, payments, applePayPayload, report, databaseEvidence,
 }) => {
-  const amount = 10900;
+  const amount = WALLET_PAYMENT_AMOUNT;
   const billingAddress = createAddress();
   const shippingAddress = createAddress({ line1: "2" });
   const customer = createCustomer();
   const phone = { number: customer.phone, country_code: customer.phone_country_code };
-  const orderDetails = [createOrderItem({ quantity: 1, amount: 10900 })];
+  const orderDetails = [createOrderItem({ quantity: 1, amount: WALLET_PAYMENT_AMOUNT })];
   const orderReference = createReference("order");
   const metadata = { order_type: "one_time", payment_journey: "apple_pay" };
 

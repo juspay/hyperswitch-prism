@@ -118,6 +118,11 @@ function resolveCredentialEntry(
       (candidate) =>
         isObject(candidate) && isObject(candidate.connector_account_details),
     );
+    if (entries.length > 1) {
+      throw new Error(
+        `Multiple HS credential entries for ${key}; set credentialEntry in its connector definition`,
+      );
+    }
     entry = entries[0];
   }
 

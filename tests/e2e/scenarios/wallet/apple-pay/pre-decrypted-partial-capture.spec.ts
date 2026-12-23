@@ -6,6 +6,7 @@ import {
   createContact,
 } from "../../../test-data/index.js";
 import { scenarioFromFile } from "../../catalog.js";
+import { WALLET_CAPTURE_AMOUNT, WALLET_PAYMENT_AMOUNT } from "../wallet-constants.js";
 import { test, applePayData } from "./apple-pay-fixture.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -30,8 +31,8 @@ test.use({ scenario });
 test(scenario.title, async ({
   merchant, payments, applePayPayload, report, databaseEvidence, expected,
 }) => {
-  const amount = 10900;
-  const captureAmount = 5000;
+  const amount = WALLET_PAYMENT_AMOUNT;
+  const captureAmount = WALLET_CAPTURE_AMOUNT;
   const contact = createContact();
 
   const payment = await report.step("Authorize the Apple Pay payment", async () => {

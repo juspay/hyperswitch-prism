@@ -6,6 +6,7 @@ import {
   createContact,
 } from "../../../test-data/index.js";
 import { scenarioFromFile } from "../../catalog.js";
+import { WALLET_PAYMENT_AMOUNT } from "../wallet-constants.js";
 import { test, googlePayData } from "./google-pay-fixture.js";
 
 const scenario = scenarioFromFile(import.meta.url, {
@@ -30,7 +31,7 @@ test.use({ scenario });
 test(scenario.title, async ({
   connector, merchant, payments, googlePayPayload, report, databaseEvidence, expected,
 }) => {
-  const amount = 10900;
+  const amount = WALLET_PAYMENT_AMOUNT;
   const contact = createContact();
 
   const payment = await report.step("Authorize the Google Pay payment", async () => {

@@ -3,6 +3,7 @@ import {
   connectorFromFile,
 } from "../../framework/connector.js";
 import type { ScenarioId } from "../../scenarios/catalog.js";
+import { walletExclusions } from "../../scenarios/wallet/wallet-exclusions.js";
 
 const asynchronousCapture = {
   expectations: {
@@ -47,72 +48,10 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     submitSelector: "#buttonSubmit",
   },
   exclude: {
-    "wallet/apple-pay/pre-decrypted-automatic-capture-create-confirm": {
-      reason: "Apple Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/apple-pay/pre-decrypted-automatic-capture-with-billing": {
-      reason: "Apple Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/apple-pay/pre-decrypted-automatic-capture-without-billing": {
-      reason: "Apple Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/apple-pay/pre-decrypted-refund-after-capture": {
-      reason: "Apple Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/apple-pay/pre-decrypted-cit-setup-then-mit-recurring": {
-      reason: "Apple Pay sandbox device-token payload not validated for this connector.",
-    },
-
-    "wallet/apple-pay/pre-decrypted-manual-capture-then-capture": {
-      reason: "Apple Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/apple-pay/pre-decrypted-partial-capture": {
-      reason: "Apple Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/apple-pay/pre-decrypted-void-before-capture": {
-      reason: "Apple Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/apple-pay/pre-decrypted-partial-refund": {
-      reason: "Apple Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/apple-pay/pre-decrypted-create-then-confirm": {
-      reason: "Apple Pay sandbox device-token payload not validated for this connector.",
-    },
+    ...walletExclusions,
     "wallet/google-pay/pre-decrypted-automatic-capture-create-confirm": {
       reason:
         "The Adyen sandbox declined the available Google Pay device-token payload with an expiry error. This variant has no validated replacement payload.",
-    },
-    "wallet/google-pay/pre-decrypted-automatic-capture-with-billing": {
-      reason:
-        "Google Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/google-pay/pre-decrypted-automatic-capture-without-billing": {
-      reason:
-        "Google Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/google-pay/pre-decrypted-refund-after-capture": {
-      reason:
-        "Google Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/google-pay/pre-decrypted-cit-setup-then-mit-recurring": {
-      reason:
-        "Google Pay sandbox device-token payload not validated for this connector.",
-    },
-
-    "wallet/google-pay/pre-decrypted-manual-capture-then-capture": {
-      reason: "Google Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/google-pay/pre-decrypted-partial-capture": {
-      reason: "Google Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/google-pay/pre-decrypted-void-before-capture": {
-      reason: "Google Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/google-pay/pre-decrypted-partial-refund": {
-      reason: "Google Pay sandbox device-token payload not validated for this connector.",
-    },
-    "wallet/google-pay/pre-decrypted-create-then-confirm": {
-      reason: "Google Pay sandbox device-token payload not validated for this connector.",
     },
     "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
       reason:
