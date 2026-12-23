@@ -422,19 +422,23 @@ fn authorize_cybersource_requires_billing_and_serializes_bill_to_fields() {
     let mut data = authorize_data();
     data.connector_config = config_with_acquirer(Some("Cybersource"));
 
-    let error = ReddotAuthorizeRequest::try_from(ReddotRouterData {
+    let result = ReddotAuthorizeRequest::try_from(ReddotRouterData {
         connector: Reddot::<DefaultPCIHolder>::new().clone(),
         router_data: data.clone(),
-    })
-    .err()
-    .expect("CyberSource requires a billing address");
-    assert!(matches!(
-        error.current_context(),
-        IntegrationError::MissingRequiredField {
-            field_name: "billing.address",
-            ..
-        }
-    ));
+    });
+    assert!(
+        matches!(
+            result,
+            Err(error) if matches!(
+                error.current_context(),
+                IntegrationError::MissingRequiredField {
+                    field_name: "billing.address",
+                    ..
+                }
+            )
+        ),
+        "CyberSource requires a billing address"
+    );
 
     data.resource_common_data.address = billing_address();
     let body = serde_json::to_value(authorize_request(data)).unwrap();
