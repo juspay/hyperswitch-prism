@@ -162,20 +162,11 @@ fn resolve_reddot_order_id(
 
 /// Acquiring bank behind a RedDot MID, mirrored from the MGA `acquirer`
 /// account detail (same shape as MPGS's acquirer enum).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString)]
+#[strum(serialize_all = "UPPERCASE", ascii_case_insensitive)]
 pub enum ReddotAcquirer {
     Cybersource,
     Others,
-}
-
-impl ReddotAcquirer {
-    fn parse(value: &str) -> Option<Self> {
-        match value.to_ascii_lowercase().as_str() {
-            "cybersource" => Some(Self::Cybersource),
-            "others" => Some(Self::Others),
-            _ => None,
-        }
-    }
 }
 
 /// Red Dot Payment (RDP) credentials.
@@ -213,7 +204,7 @@ impl TryFrom<&ConnectorSpecificConfig> for ReddotAuthType {
                 secret: secret.to_owned(),
                 acquirer: match acquirer.as_deref() {
                     None | Some("") => None,
-                    Some(value) => Some(ReddotAcquirer::parse(value).ok_or_else(|| {
+                    Some(value) => Some(value.parse::<ReddotAcquirer>().ok().ok_or_else(|| {
                         error_stack::report!(IntegrationError::InvalidDataFormat {
                             field_name: "acquirer",
                             context: errors::IntegrationErrorContext {
