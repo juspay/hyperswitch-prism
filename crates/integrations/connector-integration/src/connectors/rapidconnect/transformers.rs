@@ -3145,9 +3145,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let account_number = source.required_account_number()?;
         let payment_checks = saved_payment_checks(card_info);
         // FirstAuthAmt and TotalAuthAmt (UMF 3.3.3) are the authorized amount; revisit with incremental auth.
-        let authorized_money = request.payment_money.as_ref().ok_or_else(|| {
+        let authorized_money = request.total_authorized_money.as_ref().ok_or_else(|| {
             error_stack::report!(IntegrationError::MissingRequiredField {
-                field_name: "payment_amount",
+                field_name: "total_authorized_amount",
                 context: error_context(
                     "a Completion sends the authorized amount as FirstAuthAmt and TotalAuthAmt"
                 ),

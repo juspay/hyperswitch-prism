@@ -13963,8 +13963,8 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
                 .map(connector_types::DomainData::foreign_try_from)
                 .transpose()?,
             capture_money: amount.clone(),
-            payment_money: value
-                .payment_amount
+            total_authorized_money: value
+                .total_authorized_amount
                 .map(crate::money::from_proto_money)
                 .transpose()?,
             currency: amount.currency(),

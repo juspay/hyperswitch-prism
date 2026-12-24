@@ -4023,8 +4023,8 @@ pub struct PaymentsCaptureData {
     pub payment_method_data:
         Option<payment_method_data::PaymentMethodData<payment_method_data::DefaultPCIHolder>>,
     pub capture_money: Money,
-    /// Total amount authorized for the payment, including incremental authorizations.
-    pub payment_money: Option<Money>,
+    /// Total amount authorized so far: the initial authorization plus any incremental authorizations.
+    pub total_authorized_money: Option<Money>,
     pub currency: Currency,
     pub connector_transaction_id: ResponseId,
     pub multiple_capture_data: Option<MultipleCaptureRequestData>,
@@ -4061,7 +4061,7 @@ impl Default for PaymentsCaptureData {
                 MinorUnit::default(),
                 Default::default(),
             ),
-            payment_money: Default::default(),
+            total_authorized_money: Default::default(),
             original_authorization_data: Default::default(),
             currency: Default::default(),
             connector_transaction_id: Default::default(),

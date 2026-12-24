@@ -38,7 +38,7 @@
           "context_map": {
             "amount_to_capture.minor_amount": "req.amount.minor_amount",
             "amount_to_capture.currency": "req.amount.currency",
-            "payment_amount": "req.amount",
+            "total_authorized_amount": "req.amount",
             "payment_method": "req.payment_method",
             "original_authorization_data.additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
           }

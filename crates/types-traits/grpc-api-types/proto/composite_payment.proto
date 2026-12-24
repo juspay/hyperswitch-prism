@@ -588,8 +588,8 @@ message CompositeCaptureRequest {
   // data) and forwarded to PaymentServiceCaptureRequest for connector processing.
   optional DomainData domain_data = 21;
 
-  // Total amount authorized for the payment, including incremental authorizations.
-  optional Money payment_amount = 22;
+  // Total amount authorized so far: the initial authorization plus any incremental authorizations.
+  optional Money total_authorized_amount = 22;
 
   // Data from the original authorization this Capture settles.
   optional OriginalAuthorizationData original_authorization_data = 23;

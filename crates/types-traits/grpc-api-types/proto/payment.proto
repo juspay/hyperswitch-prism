@@ -3527,9 +3527,9 @@ message PaymentServiceCaptureRequest {
   // data) and forwarded by the composite capture flow to the connector.
   optional DomainData domain_data = 20;
 
-  // Total amount authorized for the payment, including any incremental authorizations.
-  // For connectors that must send the authorized amount again on capture (e.g. Rapid Connect TotalAuthAmt).
-  optional Money payment_amount = 21;
+  // Total amount authorized so far: the initial authorization plus any incremental authorizations.
+  // For connectors that must send it again on capture (e.g. Rapid Connect TotalAuthAmt).
+  optional Money total_authorized_amount = 21;
 
   // Data from the original authorization this Capture settles.
   optional OriginalAuthorizationData original_authorization_data = 22;

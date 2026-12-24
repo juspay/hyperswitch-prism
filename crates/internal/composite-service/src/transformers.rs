@@ -897,7 +897,7 @@ impl
             order_tax_amount: item.order_tax_amount,
             split_payments: item.split_payments.clone(),
             currency_conversion_data: item.currency_conversion_data.clone(),
-            payment_amount: item.payment_amount,
+            total_authorized_amount: item.total_authorized_amount,
             original_authorization_data: item.original_authorization_data.clone(),
         }
     }
