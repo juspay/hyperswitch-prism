@@ -701,6 +701,7 @@ enum WebhookEventType {
   PAYOUT_CREATED = 34;    // Payout created
   PAYOUT_EXPIRED = 35;    // Payout expired
   PAYOUT_REVERSED = 36;   // Payout reversed
+  PAYOUT_REVIEW_REQUIRED = 47; // Payout requires manual review
 
   // Recovery events
   RECOVERY_PAYMENT_FAILURE = 37; // Recovery payment failure
@@ -872,7 +873,7 @@ enum Connector {
   JPMORGAN_ORBITAL = 141;
   TRAVELHUB = 142;
   PAYNEARME = 143;
-  D24 = 144;
+  ERON = 144;
   PAYDOTCOM = 145;
   NSURE = 146;
   GLOBALPAYMENTS_HEARTLAND = 147;
@@ -890,6 +891,8 @@ enum Connector {
   KGP = 159;
   FIRE = 160;
   IPAY = 161;
+  ASIAPAY = 162;
+  PINGPONG = 163;
 }
 
 // Payment method types
@@ -1048,6 +1051,12 @@ enum PaymentMethodType {
   TAMARA_BNPL = 143;
   BOOST_WALLET = 144; // BOOST is already the connector enum value.
   ALI_PAY_PLUS_WALLET = 145; // Alipay+ cross-border wallet payment method.
+  TES = 146; // Chilean electronic bank transfer payout.
+  LINE_PAY_WALLET = 147; // LINE Pay wallet redirect payment method.
+  PAYPAY_WALLET = 148; // PayPay
+  NAVERPAY_WALLET = 149; // Naver Pay
+  TRUEMONEY_WALLET = 150; // TrueMoney Wallet
+  RABBIT_LINE_PAY_WALLET = 151; // Rabbit LINE Pay
 }
 
 // Product type enumeration
@@ -1186,7 +1195,10 @@ message CartesBancairesParams {
   string cb_exemption = 2;
 
   // Cartes Bancaires risk score assigned during 3DS authentication.
-  int32 cb_score = 3;
+  optional int32 cb_score = 3;
+
+  // EMV 3DS transStatusReason from the authentication result.
+  optional string transaction_status_reason = 5;
 }
 
 // Network-level parameters for 3DS processing
@@ -2995,6 +3007,9 @@ message PaymentServiceGetRequest {
   // Indicates if partial authorization is enabled. When true, a connector-reported
   // amount lower than the requested amount is not treated as an integrity failure.
   optional bool enable_partial_authorization = 21;
+
+  // Connector details from authorization, used to scope a payment lookup.
+  optional AdditionalConnectorDetails additional_connector_details = 22;
 }
 
 // Settlement phase reported by the connector on PaymentServiceGetResponse.
@@ -3979,6 +3994,9 @@ message PaymentServiceSetupRecurringRequest {
 
   // Purpose of payment for the selected connector (Checkout.com).
   optional string purpose_of_payment = 47;
+
+  // Request address verification for supported connectors.
+  optional bool enable_avs_check = 48;
 }
 
 // Response message for a mandate setup operation
@@ -6188,6 +6206,8 @@ message MerchanteConfig {
 message WorldpayraftConfig {
   SecretString license = 1;
   SecretString merchant_id = 2;
+  SecretString stp_bank_id = 3;
+  SecretString stp_terminal_id = 4;
   optional string base_url = 50;
 }
 
@@ -6241,12 +6261,14 @@ message TravelhubConfig {
   optional string base_url = 50;
 }
 
-message D24Config {
-  // Directa24 API Key -- sent verbatim in the X-Login header
+message EronConfig {
+  // Eron API Key -- sent verbatim in the X-Login header
   SecretString api_key = 1;
-  // Directa24 read-only API Key -- X-Login on read-only GET endpoints
+  // Eron read-only API Key -- required (credentials are rejected without it)
+  // but never sent: every Eron call, deposit and refund status included,
+  // sends api_key as X-Login. Kept for wire compatibility.
   SecretString key1 = 2;
-  // Directa24 API Signature -- HMAC key only, never transmitted
+  // Eron API Signature -- HMAC key only, never transmitted
   SecretString api_secret = 3;
   optional string base_url = 50;
 }
@@ -6322,9 +6344,12 @@ message ReddotConfig {
   SecretString mid = 1;
   // RDP merchant secret key, used to build request signatures.
   SecretString secret = 2;
-  // Required true/false string (case-insensitive); invalid values are rejected.
-  // When true (CyberSource-acquired MID), bill_to_* fields are sent to RDP.
-  string acquirer_cybersource = 3;
+  reserved 3;
+  reserved "acquirer_cybersource";
+  // Optional acquirer enum string (case-insensitive): "CYBERSOURCE" or "OTHERS".
+  // Absent or empty is accepted and behaves like OTHERS (no bill_to_* fields sent).
+  // When CYBERSOURCE (CyberSource-acquired MID), bill_to_* fields are sent to RDP.
+  optional string acquirer = 4;
   optional string base_url = 50;
 }
 
@@ -6353,6 +6378,30 @@ message RevpayConfig {
   // Defaults to "1" when omitted: revPAY issues merchant key #1 first
   // (spec Appendix D) and single-key accounts always use index 1.
   optional SecretString key_index = 3;
+  optional string base_url = 50;
+}
+
+enum AsiapaySecureHashAlgorithm {
+  ASIAPAY_SECURE_HASH_ALGORITHM_UNSPECIFIED = 0;
+  SHA1 = 1;
+  SHA256 = 2;
+}
+
+message AsiapayConfig {
+  // AsiaPay merchant ID; sent as the `merchantId` request parameter on every
+  // payment and merchant-API call.
+  SecretString merchant_id = 1;
+  // Merchant API login ID (Capture / Void / Refund / Query calls).
+  SecretString login_id = 2;
+  // Merchant API password.
+  SecretString password = 3;
+  // Secure Hash secret: signs the payment request (`secureHash`) and verifies
+  // the data-feed (webhook) hash. Never sent on the wire.
+  SecretString secure_hash_secret = 4;
+  // Secure Hash algorithm of the merchant account (AsiaPay panel setting).
+  // Required explicitly: missing or UNSPECIFIED values are rejected instead
+  // of inferring the gateway's SHA-1 default.
+  optional AsiapaySecureHashAlgorithm secure_hash_algorithm = 5;
   optional string base_url = 50;
 }
 
@@ -6396,6 +6445,17 @@ message IpayConfig {
   // iPay merchant API password, paired with the username for HTTP Basic auth.
   SecretString password = 2;
   // Optional host-only override (e.g. https://ecclients-sandbox.btrl.ro); defaults to the env config.
+  optional string base_url = 50;
+}
+
+message PingpongConfig {
+  // PingPong merchant account ID (envelope field `accId`).
+  SecretString acc_id = 1;
+  // PingPong client identifier (envelope field `clientId`).
+  SecretString client_id = 2;
+  // Signing salt for SHA256(payload-signature). Never sent on the wire.
+  SecretString secret_salt = 3;
+  // Optional host-only override; defaults to the env config.
   optional string base_url = 50;
 }
 
@@ -6733,8 +6793,8 @@ message ConnectorSpecificConfig {
     TravelhubConfig travelhub = 153;
     // PAYNEARME = 143
     PaynearmeConfig paynearme = 154;
-    // D24 = 144
-    D24Config d24 = 155;
+    // ERON = 144
+    EronConfig eron = 155;
     // PAYDOTCOM = 145
     PaydotcomConfig paydotcom = 156;
     // NSURE = 146
@@ -6769,8 +6829,12 @@ message ConnectorSpecificConfig {
     KgpConfig kgp = 171;
     // FIRE = 160
     FireConfig fire = 172;
-    // IPAY = 159
+    // IPAY = 161
     IpayConfig ipay = 173;
+    // ASIAPAY = 162
+    AsiapayConfig asiapay = 174;
+    // PINGPONG = 163
+    PingpongConfig pingpong = 175;
   }
 }
 

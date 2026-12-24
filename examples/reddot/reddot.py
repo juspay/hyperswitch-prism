@@ -20,7 +20,7 @@ _default_config = sdk_config_pb2.ConnectorConfig(
         reddot=payment_pb2.ReddotConfig(
             mid=payment_methods_pb2.SecretString(value="YOUR_MID"),
             secret=payment_methods_pb2.SecretString(value="YOUR_SECRET"),
-            acquirer_cybersource="YOUR_ACQUIRER_CYBERSOURCE",
+            acquirer="CYBERSOURCE",
             base_url="YOUR_BASE_URL",
         ),
     ),

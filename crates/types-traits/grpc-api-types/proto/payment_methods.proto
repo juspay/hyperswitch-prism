@@ -55,6 +55,7 @@ message PaymentMethod {
     CardRedirect card_redirect = 4;                     // Card redirect flow
     CardDetailsWithNoCvc card_with_no_cvc = 5;          // Card payment where CVC is not required
     ProxyCardDetails card_proxy = 7;                         // Generic card proxy payment
+    WalletProxyDetails wallet_proxy = 196;                   // Apple Pay / Google Pay vaulted by the external vault (proxy-filled network token)
     TokenPaymentMethodType token = 8;                   // Payment tokens
     
     // ============================================================================
@@ -106,16 +107,19 @@ message PaymentMethod {
     SkrillRedirectWallet skrill_redirect = 174;          // Skrill
     PayseraRedirectWallet paysera_redirect = 175;        // Paysera
     PaymayaRedirectWallet paymaya_redirect = 186;      // Paymaya Redirect
-
-    // --- DIRECT WALLETS --- (server-to-server; wallet id rides on the payment_method itself)
-    QwikcilverDirectWallet qwikcilver_wallet_direct = 185; // Qwikcilver / Pine Labs stored-value wallet
-
-    // --- GRABPAY WALLET ---
     GrabpayRedirectWallet grabpay_redirect = 187;          // GrabPay one-time-charge redirect wallet
     NetellerRedirectWallet neteller_redirect = 188;      // Neteller
+    LinePayRedirectWallet line_pay_redirect = 197;           // LINE Pay
     PayhereRedirectWallet payhere_redirect = 189;        // PayHere redirect wallet
     BoostRedirectWallet boost_redirect = 194;            // Axiata Boost
     AliPayPlusRedirectWallet ali_pay_plus_redirect = 195; // Alipay+ hosted checkout
+    PaypayRedirectWallet paypay_redirect = 198;          // PayPay
+    NaverpayRedirectWallet naverpay_redirect = 199;      // Naver Pay
+    TruemoneyRedirectWallet truemoney_wallet_redirect = 200; // TrueMoney Wallet
+    RabbitLinePayRedirectWallet rabbit_line_pay_redirect = 201;    // Rabbit LINE Pay
+
+    // --- DIRECT WALLETS --- (server-to-server; wallet id rides on the payment_method itself)
+    QwikcilverDirectWallet qwikcilver_wallet_direct = 185; // Qwikcilver / Pine Labs stored-value wallet
 
     // --- DEPRECATED REDIRECT WALLETS ---
     RevolutPayWallet revolut_pay = 181;                   // Revolut Pay
@@ -129,6 +133,9 @@ message PaymentMethod {
     WeChatPayQrWallet we_chat_pay_qr = 179;               // WeChat Pay QR
     SwishQrWallet swish_qr = 180;                         // Swish QR
     SatispayQr satispay_qr = 191;                         // Satispay QR (scan-to-pay)
+    TruemoneyQrWallet truemoney_wallet_qr = 202;         // TrueMoney Wallet merchant-displayed QR
+    RabbitLinePayQrWallet rabbit_line_pay_qr = 203;     // Rabbit LINE Pay merchant-displayed QR
+    AliPayHKQrWallet ali_pay_hk_qr = 204;                 // AliPay HK QR
 
     // --- DEEPLINK / INTENT WALLETS ---
     // User redirects to wallet's app to complete payment
@@ -243,6 +250,7 @@ message PaymentMethod {
 
 message GrabpayRedirectWallet {}
 message PayhereRedirectWallet {}
+message LinePayRedirectWallet {}
 
 // ============================================================================
 // PAYMENT METHOD CATEGORIES
@@ -339,6 +347,47 @@ message ProxyCardDetails {
   optional string card_issuing_country_alpha2 = 9;
   optional string bank_code = 10;
   optional string nick_name = 11;
+}
+
+// Apple Pay / Google Pay held in an external vault. The token fields are vault tokens (the
+// Hyperswitch vault retrieval token, or per-field aliases for a proxy vault such as VGS) that the
+// vault fills into the connector request.
+message WalletProxyDetails {
+  oneof wallet {
+    WalletProxyApplePayDetails apple_pay = 1;
+    WalletProxyGooglePayDetails google_pay = 2;
+  }
+}
+
+// Apple Pay held in an external vault; mirrors the decrypted Apple Pay payment data.
+message WalletProxyApplePayDetails {
+  SecretString application_primary_account_number = 1;      // Required. Vault token for the DPAN
+  SecretString application_expiration_month = 2;            // Required. Vault token for the expiry month (MM)
+  SecretString application_expiration_year = 3;             // Required. Vault token for the expiry year (YYYY)
+  SecretString online_payment_cryptogram = 4;               // Required. Vault token for the one-time cryptogram
+  optional SecretString eci_indicator = 5;                  // Vault token for the ECI; absent when the wallet has none
+  optional SecretString device_manufacturer_identifier = 6; // Vault token for the device manufacturer identifier; absent when not sent
+  optional string transaction_identifier = 7;               // Apple Pay transaction identifier (plain, not a vault token)
+  // Plain display values, not vault tokens. Hyperswitch sets them from the token's unencrypted
+  // `paymentMethod` (network, and the last 4 characters of displayName) so a connector that needs the
+  // card brand or last digits can send them; no connector reads them yet.
+  optional CardNetwork card_network = 8;
+  optional string last4 = 9;
+}
+
+// Google Pay held in an external vault; mirrors the decrypted Google Pay payment data.
+message WalletProxyGooglePayDetails {
+  SecretString application_primary_account_number = 1;  // Required. Vault token for the DPAN
+  SecretString card_exp_month = 2;                       // Required. Vault token for the expiry month (MM)
+  SecretString card_exp_year = 3;                        // Required. Vault token for the expiry year (YYYY)
+  SecretString cryptogram = 4;                           // Required. Vault token for the one-time cryptogram
+  optional SecretString eci_indicator = 5;               // Vault token for the ECI; absent when the wallet has none
+  optional SecretString auth_method = 6;                 // Vault token for the auth method (PAN_ONLY or CRYPTOGRAM_3DS); absent when not sent
+  // Plain display values, not vault tokens. Hyperswitch sets them from the token's unencrypted `info`
+  // (card_network and card_details) so a connector that needs the card brand or last digits can send
+  // them; no connector reads them yet.
+  optional CardNetwork card_network = 7;
+  optional string last4 = 8;
 }
 
 message CardNumberType {
@@ -528,6 +577,11 @@ message AliPayWallet {
 // Alipay Hong Kong - Hong Kong version of Alipay
 message AliPayHKRedirectWallet {
   // Fields will be added as needed for Alipay HK integration
+}
+
+// Alipay Hong Kong QR - merchant-displayed QR code payment
+message AliPayHKQrWallet {
+  // Fields will be added as needed for Alipay HK QR integration
 }
 
 // WeChat Pay - Chinese digital wallet service by Tencent
@@ -776,6 +830,32 @@ message SkrillRedirectWallet {
 message NetellerRedirectWallet {
   // Consumer email is sourced from billing details.
 }
+
+// PayPay Redirect - Japanese QR/redirect wallet
+message PaypayRedirectWallet {
+  // Fields will be added as needed for PayPay integration
+}
+
+// Naver Pay Redirect - South Korean wallet
+message NaverpayRedirectWallet {
+  // Fields will be added as needed for Naver Pay integration
+}
+
+// TrueMoney Wallet Redirect - Thai wallet
+message TruemoneyRedirectWallet {
+  // Fields will be added as needed for TrueMoney Wallet integration
+}
+
+// Rabbit LINE Pay Redirect - Thai wallet
+message RabbitLinePayRedirectWallet {
+  // Fields will be added as needed for Rabbit LINE Pay integration
+}
+
+// TrueMoney Wallet QR - merchant displays the gateway QR payload.
+message TruemoneyQrWallet {}
+
+// Rabbit LINE Pay QR - merchant displays the gateway QR payload.
+message RabbitLinePayQrWallet {}
 
 // Paysera Redirect - European digital wallet and payment service
 message PayseraRedirectWallet {

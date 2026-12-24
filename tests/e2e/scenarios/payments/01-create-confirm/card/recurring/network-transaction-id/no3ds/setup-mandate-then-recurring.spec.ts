@@ -16,9 +16,9 @@ import { request } from "../../../../../../../framework/request.js";
 const scenario = scenarioFromFile(import.meta.url, {
   title: "No3DS card recurring payment — card details with network transaction ID",
   description:
-    "Make a customer-initiated card payment for future off-session use, obtain the real network transaction reference recorded by HS, then make a merchant-initiated recurring payment using the same card details and that reference.",
+    "Make a customer-initiated card payment for future off-session use, obtain the network transaction reference returned by HS, then make a merchant-initiated recurring payment using the same card details and that reference.",
   verifies:
-    "Verify the initial payment succeeds and records a nonempty network transaction reference; then verify a distinct off-session payment succeeds through the card-with-NTI path without using a connector mandate or a network token.",
+    "Verify the initial payment succeeds and returns a nonempty network transaction ID; then verify a distinct off-session payment succeeds through the card-with-NTI path without using a connector mandate or a network token.",
   requirements: {
     connectorAccount: {
       paymentMethodsEnabled: [
@@ -181,22 +181,29 @@ test(
       setupPayment.network_transaction_id,
       "network_transaction_id",
     );
+    const transactionLinkId = setupPayment.network_transaction_link_id == null
+      ? null
+      : requiredString(
+          setupPayment.network_transaction_link_id,
+          "network_transaction_link_id",
+        );
     const recordedReference = await databaseEvidence.readNetworkTransactionReference(
       setupPayment.payment_id,
     );
     await report.check(
       "Recorded network transaction reference",
       {
-        actual: {
-          networkTransactionIdPresent: nonempty(
-            recordedReference.networkTransactionId,
-          ),
-          matchesPaymentResponse:
-            recordedReference.networkTransactionId === networkTransactionId,
-        },
+        actual: "evidenceUnavailable" in recordedReference
+          ? recordedReference
+          : {
+              networkTransactionIdMatches:
+                recordedReference.networkTransactionId === networkTransactionId,
+              transactionLinkIdMatches:
+                recordedReference.transactionLinkId === transactionLinkId,
+            },
         expected: {
-          networkTransactionIdPresent: true,
-          matchesPaymentResponse: true,
+          networkTransactionIdMatches: true,
+          transactionLinkIdMatches: true,
         },
       },
       ({ actual, expected }) => expect(actual).toEqual(expected),
@@ -215,8 +222,8 @@ test(
           card_exp_year: card.card_exp_year,
           card_holder_name: card.card_holder_name,
           network_transaction_id: networkTransactionId,
-          ...(recordedReference.transactionLinkId
-            ? { transaction_link_id: recordedReference.transactionLinkId }
+          ...(transactionLinkId
+            ? { transaction_link_id: transactionLinkId }
             : {}),
         };
         const response = await payments.createPayment("card-with-nti-recurring", request("payments/card-recurring-payment.json", {
@@ -363,11 +370,11 @@ test(
   },
 );
 
-function nonempty(value: unknown): boolean {
+function nonempty(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
 function requiredString(value: unknown, field: string): string {
   if (!nonempty(value)) throw new Error(`Response must contain ${field}`);
-  return value as string;
+  return value;
 }

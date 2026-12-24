@@ -322,8 +322,8 @@ pub use self::travelhub::Travelhub;
 pub mod paynearme;
 pub use self::paynearme::Paynearme;
 
-pub mod d24;
-pub use self::d24::D24;
+pub mod eron;
+pub use self::eron::Eron;
 pub mod paydotcom;
 pub use self::paydotcom::Paydotcom;
 pub mod elavon_pg;
@@ -349,6 +349,10 @@ pub use self::reddot::Reddot;
 
 pub mod ecommpay;
 pub use self::ecommpay::Ecommpay;
+
+pub mod asiapay;
+pub use self::asiapay::Asiapay;
+
 pub mod payhound;
 pub use self::payhound::Payhound;
 
@@ -359,3 +363,6 @@ pub use self::kgp::Kgp;
 
 pub mod ipay;
 pub use self::ipay::Ipay;
+
+pub mod pingpong;
+pub use self::pingpong::Pingpong;

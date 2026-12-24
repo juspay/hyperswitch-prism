@@ -209,12 +209,16 @@ def _generate_connector_config_rust(connector_name: str) -> str:
                 f'                {field_name}: std::collections::HashMap::from([("USD".to_string(), '
                 f'hyperswitch_masking::Secret::new("YOUR_USD_{field_name.upper()}".to_string()))]),'
             )
+        elif (config_name, field_name) == ('ReddotConfig', 'acquirer'):
+            field_lines.append('                acquirer: Some("CYBERSOURCE".to_string()),  // CYBERSOURCE or OTHERS')
         elif field_type == 'string':
             field_lines.append(f'                {field_name}: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls')
         elif field_type == 'bool':
             field_lines.append(f'                {field_name}: Some(false),  // Feature flag')
         elif field_type == 'CountryAlpha2':
             field_lines.append(f'                {field_name}: Some(CountryAlpha2::Is.into()),  // Replace with the country assigned during onboarding')
+        elif field_type == 'AsiapaySecureHashAlgorithm':
+            field_lines.append(f'                {field_name}: Some(AsiapaySecureHashAlgorithm::Sha1.into()),  // SHA1 or SHA256; must match the merchant panel setting')
     
     if not field_lines:
         return None
@@ -255,12 +259,16 @@ def _generate_connector_config_python(connector_name: str) -> str:
             field_lines.append(
                 f'            {field_name}={{"USD": payment_methods_pb2.SecretString(value="YOUR_USD_{field_name.upper()}")}},'
             )
+        elif (config_name, field_name) == ("ReddotConfig", "acquirer"):
+            field_lines.append('            acquirer="CYBERSOURCE",')
         elif field_type == "string":
             field_lines.append(f'            {field_name}="YOUR_{field_name.upper()}",')
         elif field_type == "bool":
             field_lines.append(f'            {field_name}=False,')
         elif field_type == "CountryAlpha2":
             field_lines.append(f'            {field_name}=payment_methods_pb2.CountryAlpha2.Value("IS"),  # Replace with the country assigned during onboarding')
+        elif field_type == "AsiapaySecureHashAlgorithm":
+            field_lines.append(f'            {field_name}=payment_pb2.AsiapaySecureHashAlgorithm.Value("SHA1"),  # SHA1 or SHA256; must match the merchant panel setting')
 
     if field_lines:
         fields_str = "\n".join(field_lines)
@@ -307,12 +315,16 @@ def _generate_connector_config_typescript(
             field_lines.append(
                 f"            {camel}: {{ USD: {{ value: 'YOUR_USD_{field_name.upper()}' }} }},"
             )
+        elif (config_name, field_name) == ("ReddotConfig", "acquirer"):
+            field_lines.append("            acquirer: 'CYBERSOURCE',")
         elif field_type == "string":
             field_lines.append(f"            {camel}: 'YOUR_{field_name.upper()}',")
         elif field_type == "bool":
             field_lines.append(f"            {camel}: false,")
         elif field_type == "CountryAlpha2":
             field_lines.append(f"            {camel}: types.CountryAlpha2.IS, // Replace with the country assigned during onboarding")
+        elif field_type == "AsiapaySecureHashAlgorithm":
+            field_lines.append(f"            {camel}: types.AsiapaySecureHashAlgorithm.SHA1, // SHA1 or SHA256; must match the merchant panel setting")
 
     if field_lines:
         fields_str = "\n".join(field_lines)
@@ -358,12 +370,16 @@ def _generate_connector_config_kotlin(connector_name: str, indent: str = "    ")
             field_lines.append(
                 f'{i}            .put{pascal}("USD", SecretString.newBuilder().setValue("YOUR_USD_{field_name.upper()}").build())'
             )
+        elif (config_name, field_name) == ("ReddotConfig", "acquirer"):
+            field_lines.append(f'{i}            .setAcquirer("CYBERSOURCE")')
         elif field_type == "string":
             field_lines.append(f"{i}            .{setter}(\"YOUR_{field_name.upper()}\")")
         elif field_type == "bool":
             field_lines.append(f"{i}            .{setter}(false)")
         elif field_type == "CountryAlpha2":
             field_lines.append(f"{i}            .{setter}(types.PaymentMethods.CountryAlpha2.IS) // Replace with the country assigned during onboarding")
+        elif field_type == "AsiapaySecureHashAlgorithm":
+            field_lines.append(f"{i}            .{setter}(types.Payment.AsiapaySecureHashAlgorithm.SHA1) // SHA1 or SHA256; must match the merchant panel setting")
 
     if field_lines:
         fields_str = "\n".join(field_lines)
@@ -2704,29 +2720,6 @@ _KT_FLOW_STATUS_BLOCK: dict[str, str] = {
 }
 
 
-def _preprocess_kt_payload(flow_key: str, proto_req: dict) -> dict:
-    """Fix probe data encodings that are invalid for Kotlin builder generation.
-
-    Specifically, oneof group names (e.g. mandate_id_type in MandateReference) appear as
-    extra nesting levels in probe JSON but have no corresponding builder in the Kotlin API.
-    """
-    if flow_key == "recurring_charge" and "connector_recurring_payment_id" in proto_req:
-        cri = proto_req["connector_recurring_payment_id"]
-        if isinstance(cri, dict) and "mandate_id_type" in cri:
-            mit = cri["mandate_id_type"]
-            if isinstance(mit, dict) and "connector_mandate_id" in mit:
-                # Rewrite: { mandate_id_type: { connector_mandate_id: val } }
-                # →        { connector_mandate_id: { connector_mandate_id: val } }
-                processed = dict(proto_req)
-                processed["connector_recurring_payment_id"] = {
-                    "connector_mandate_id": {
-                        "connector_mandate_id": mit["connector_mandate_id"],
-                    }
-                }
-                return processed
-    return proto_req
-
-
 # Proto primitive type names — fields of these types use direct Kotlin assignment
 _KOTLIN_PRIMITIVES = frozenset({
     "string", "bool", "int32", "int64", "uint32", "uint64",
@@ -3527,8 +3520,7 @@ def render_consolidated_kotlin(
                 f"}}"
             )
         else:
-            processed_req = _preprocess_kt_payload(flow_key, proto_req)
-            body_lines = _kotlin_payload_lines(processed_req, grpc_req, message_schemas, indent=2)
+            body_lines = _kotlin_payload_lines(proto_req, grpc_req, message_schemas, indent=2)
             body       = "\n".join(body_lines)
             func_blocks.append(
                 f"// Flow: {svc}.{rpc_name}{pm_part}\n"

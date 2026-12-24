@@ -444,3 +444,25 @@ fn non_payment_event_does_not_require_full_body_amount() {
         EventType::DisputeOpened
     );
 }
+
+#[test]
+fn source_with_unmodelled_card_values_still_parses() {
+    use super::transformers::{CheckoutCardType, Source};
+    use crate::utils::MaybeUnknown;
+
+    // Production HE_00: a value outside the closed enums failed the whole payment response.
+    let source: Result<Source, _> = serde_json::from_value(json!({
+        "card_type": "FLEET",
+        "card_category": "GOVERNMENT",
+        "issuer_country": "XK",
+    }));
+    assert!(source.is_ok());
+
+    let known: MaybeUnknown<CheckoutCardType> =
+        serde_json::from_value(json!("DEFERRED DEBIT")).expect("known card type");
+    assert_eq!(known.known_cloned(), Some(CheckoutCardType::DeferredDebit));
+    let unknown: MaybeUnknown<CheckoutCardType> =
+        serde_json::from_value(json!("FLEET")).expect("unknown card type");
+    assert_eq!(unknown, MaybeUnknown::Unknown(json!("FLEET")));
+    assert_eq!(unknown.known_cloned(), None);
+}

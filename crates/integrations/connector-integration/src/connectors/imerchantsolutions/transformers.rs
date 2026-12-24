@@ -402,7 +402,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 }
                 WalletData::AliPayRedirect(_)
                 | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
                 | WalletData::DanaRedirect {} | WalletData::GrabpayRedirect {}
+                | WalletData::LinePayRedirect {}
                 | WalletData::GcashRedirect(_)
                 | WalletData::GoPayRedirect(_)
                 | WalletData::KakaoPayRedirect(_)
@@ -443,6 +445,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::QwikcilverWalletDirect(_)
                 | WalletData::Skrill(_)
                 | WalletData::Neteller(_)
+                | WalletData::PaypayRedirect(_)
+                | WalletData::NaverpayRedirect(_)
+                | WalletData::TruemoneyWalletRedirect(_) | WalletData::TruemoneyWalletQr(_)
+                | WalletData::RabbitLinePayRedirect(_) | WalletData::RabbitLinePayQr(_)
                 | WalletData::PaymayaRedirect(_)
                 | WalletData::AliPayPlusRedirect {}
                 | WalletData::BoostRedirect {}
@@ -476,6 +482,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | PaymentMethodData::CardWithNoCvc(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::PaymentMethodToken(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
                 Err(errors::IntegrationError::NotImplemented(
                     utils::get_unimplemented_payment_method_error_message("Imerchantsolutions"),
