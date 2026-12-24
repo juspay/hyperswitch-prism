@@ -340,6 +340,10 @@ wire_code_enum!(
         Approved => "000",
         PartiallyApproved => "002",
         ApprovedVip => "003",
+        /// UMF 23.1: an approval, but only on a $0 Verification or an Online Refund.
+        NoReasonToDecline => "785",
+        /// UMF 23.1: still being processed, so the outcome is unknown.
+        RequestInProgress => "923",
         /// UMF 25.2: needs a timeout reversal, so the outcome is unknown.
         IssuerTimedOut => "911",
     }

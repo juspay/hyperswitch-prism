@@ -1,5 +1,8 @@
 use super::*;
 
+pub type RapidconnectSetupMandateRequest = RapidconnectRequest<GmfCreditRequest>;
+pub type RapidconnectSetupMandateResponse = DatawireResponse;
+
 // =============================================================================
 // SETUP MANDATE REQUEST: $0 Verification that creates the mandate
 // =============================================================================
@@ -217,83 +220,51 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectSetupMand
             router_data
         };
 
-        match gmf_message(&item.response, http_code)? {
-            Err(not_answered) => Ok(failed_router_data(item.router_data, not_answered)),
-            Ok(GmfMessage::Reversal(_)) => {
-                Err(error_stack::report!(utils::response_deserialization_fail(
-                    http_code,
-                    "rapidconnect: ReversalResponse to a Verification",
-                )))
-            }
-            Ok(GmfMessage::Reject(reject)) => Ok(failed_router_data(
-                item.router_data,
-                declined(
-                    FailureKind::Failed,
-                    reject.response.as_ref(),
-                    None,
-                    "RejectResponse without RespGrp",
-                ),
-            )),
-            Ok(GmfMessage::Credit(credit)) => {
-                let response_code = credit
-                    .response
-                    .as_ref()
-                    .and_then(|group| group.response_code.as_ref())
-                    .ok_or_else(|| {
-                        error_stack::report!(utils::response_deserialization_fail(
-                            http_code,
-                            "rapidconnect: CreditResponse without RespGrp/RespCode",
-                        ))
-                    })?;
-                match approved_status(response_code, AuthorizationKind::Verification) {
-                    Some(status) => {
-                        let verified = approved_money(credit, http_code)?;
-                        let connector_response = credit
-                            .connector_response(&router_data.request.payment_method_data)
-                            .change_context(utils::response_handling_fail_for_connector(
-                                http_code,
-                                CONNECTOR_NAME,
-                            ))?;
-                        Ok(Self {
-                            resource_common_data: PaymentFlowData {
-                                status,
-                                connector_response: Some(connector_response),
-                                ..router_data.resource_common_data.clone()
-                            },
-                            request: SetupMandateRequestData {
-                                integrity_object: Some(SetupMandateIntegrityObject {
-                                    amount: Some(verified.amount()),
-                                    currency: verified.currency(),
-                                }),
-                                ..router_data.request.clone()
-                            },
-                            // RepeatPayment runs on the brand NTID; Rapid Connect keeps no mandate id.
-                            response: Ok(PaymentsResponseData::TransactionResponse {
-                                resource_id: ResponseId::ConnectorTransactionId(reference_id),
-                                redirection_data: None,
-                                connector_metadata: None,
-                                mandate_reference: None,
-                                network_txn_id: credit.network_transaction_id(),
-                                network_txn_link_id: credit.network_transaction_link_id(),
-                                connector_response_reference_id: None,
-                                incremental_authorization_allowed: None,
-                                splits: None,
-                                status_code: http_code,
-                                payment_account_reference: None,
-                            }),
-                            ..item.router_data
-                        })
-                    }
-                    None => Ok(failed_router_data(
-                        item.router_data,
-                        declined(
-                            failure_kind(response_code),
-                            credit.response.as_ref(),
-                            credit.merchant_advice_code(),
-                            "CreditResponse without RespGrp",
-                        ),
-                    )),
-                }
+        match approved_message(&item.response, http_code, ExpectedMessage::Credit, |code| {
+            approved_status(code, AuthorizationKind::Verification)
+        })? {
+            Err(failed) => Ok(failed_router_data(item.router_data, failed)),
+            Ok(Approved {
+                message: credit,
+                status,
+                ..
+            }) => {
+                let verified = approved_money(credit, http_code)?;
+                let connector_response = credit
+                    .connector_response(&router_data.request.payment_method_data)
+                    .change_context(utils::response_handling_fail_for_connector(
+                        http_code,
+                        CONNECTOR_NAME,
+                    ))?;
+                Ok(Self {
+                    resource_common_data: PaymentFlowData {
+                        status,
+                        connector_response: Some(connector_response),
+                        ..router_data.resource_common_data.clone()
+                    },
+                    request: SetupMandateRequestData {
+                        integrity_object: Some(SetupMandateIntegrityObject {
+                            amount: Some(verified.amount()),
+                            currency: verified.currency(),
+                        }),
+                        ..router_data.request.clone()
+                    },
+                    // RepeatPayment runs on the brand NTID; Rapid Connect keeps no mandate id.
+                    response: Ok(PaymentsResponseData::TransactionResponse {
+                        resource_id: ResponseId::ConnectorTransactionId(reference_id),
+                        redirection_data: None,
+                        connector_metadata: None,
+                        mandate_reference: None,
+                        network_txn_id: credit.network_transaction_id(),
+                        network_txn_link_id: credit.network_transaction_link_id(),
+                        connector_response_reference_id: None,
+                        incremental_authorization_allowed: None,
+                        splits: None,
+                        status_code: http_code,
+                        payment_account_reference: None,
+                    }),
+                    ..item.router_data
+                })
             }
         }
     }

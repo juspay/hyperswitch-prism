@@ -1,7 +1,7 @@
 //! Rapid Connect request wire types. Fields follow the gmfV15.04 XSD element order.
 
 use common_enums::Currency;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use serde::Serialize;
 use serde_with::skip_serializing_none;
 
@@ -62,6 +62,22 @@ pub struct DatawirePayload {
     /// The rendered GMF document; holds card data.
     #[serde(rename = "$text")]
     pub gmf: Secret<String>,
+}
+
+// ===== Request sent per flow =====
+
+/// The typed GMF (masked when logged) and the rendered Datawire XML that is sent.
+#[derive(Debug, Serialize)]
+pub struct RapidconnectRequest<G> {
+    pub(super) gmf: G,
+    #[serde(skip)]
+    pub(super) xml: Secret<String>,
+}
+
+impl<G> RapidconnectRequest<G> {
+    pub fn xml(&self) -> String {
+        self.xml.peek().clone()
+    }
 }
 
 // ===== GMF credit request =====

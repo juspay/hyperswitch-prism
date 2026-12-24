@@ -897,11 +897,6 @@ impl CardTypeCode for domain_types::utils::CardIssuer {
     }
 }
 
-/// Card network from an Apple Pay or Google Pay network name ("MasterCard", "AMEX"), case-insensitive.
-pub fn card_network_from_wallet(network: &str) -> Option<common_enums::CardNetwork> {
-    serde_json::from_value(Value::String(network.to_uppercase())).ok()
-}
-
 impl CardTypeCode for common_enums::CardNetwork {
     fn type_code(&self) -> Option<&'static str> {
         match self {

@@ -1,20 +1,11 @@
 use super::*;
 
+pub type RapidconnectCaptureRequest = RapidconnectRequest<GmfCreditRequest>;
+pub type RapidconnectCaptureResponse = DatawireResponse;
+
 // =============================================================================
 // CAPTURE REQUEST: Completion
 // =============================================================================
-
-/// UMF 3.2.4 / 3.2.7: the Authorization's AVS and CCV results, saved by Hyperswitch as payment checks.
-pub(super) fn saved_payment_checks(
-    card_info: Option<&AdditionalCardInfo>,
-) -> Option<PaymentChecks> {
-    card_info
-        .and_then(|info| info.payment_checks.clone())
-        .map(|checks| PaymentChecks {
-            avs_result_code: checks.avs_result_code,
-            cvv_result_code: checks.cvv_result_code.map(CvvResult::from),
-        })
-}
 
 impl PaymentSource {
     /// Discover-network wallets repeat DiscAuthType 1 without the cryptogram; other wallets send none.
@@ -108,7 +99,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 })
             })?;
         let account_number = source.required_account_number()?;
-        let payment_checks = saved_payment_checks(card_info);
+        // UMF 3.2.4 / 3.2.7: the Authorization's AVS and CCV results, saved by Hyperswitch as payment checks.
+        let payment_checks = card_info.and_then(|info| info.payment_checks.clone());
         // FirstAuthAmt and TotalAuthAmt (UMF 3.3.3) are the authorized amount; revisit with incremental auth.
         let authorized_money = request.total_authorized_money.as_ref().ok_or_else(|| {
             error_stack::report!(IntegrationError::MissingRequiredField {
@@ -181,7 +173,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         .and_then(|checks| checks.avs_result_code.clone()),
                     cvv_indicator: None,
                     cvv: None,
-                    cvv_result: payment_checks.and_then(|checks| checks.cvv_result_code),
+                    cvv_result: payment_checks
+                        .and_then(|checks| checks.cvv_result_code)
+                        .map(CvvResult::from),
                 },
                 additional_amounts: vec![
                     authorized_amount_group(AdditionalAmountType::FirstAuthAmt),
@@ -209,14 +203,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     }),
                 }),
                 customer_info: None,
-                original_authorization: Some(OriginalAuthorizationGroup {
-                    auth_id: Some(auth_id),
-                    local_date_time: original_message.local_date_time,
-                    transmission_date_time: original_message.transmission_date_time,
-                    stan: original_message.stan,
-                    // Sent on a Completion as the Authorize stored it.
-                    response_code: String::from(original_message.response_code),
-                }),
+                original_authorization: Some(
+                    original_message.original_authorization_group(Some(auth_id)),
+                ),
             },
         };
 
@@ -237,7 +226,10 @@ pub(super) fn approved_capture_status(response_code: &ResponseCode) -> Option<At
         ResponseCode::Approved | ResponseCode::ApprovedVip => Some(AttemptStatus::Charged),
         // Never requested; the integrity check catches the lower amount.
         ResponseCode::PartiallyApproved => Some(AttemptStatus::PartialCharged),
-        ResponseCode::IssuerTimedOut | ResponseCode::Unrecognized(_) => None,
+        ResponseCode::NoReasonToDecline
+        | ResponseCode::RequestInProgress
+        | ResponseCode::IssuerTimedOut
+        | ResponseCode::Unrecognized(_) => None,
     }
 }
 
@@ -286,90 +278,61 @@ impl TryFrom<ResponseRouterData<RapidconnectCaptureResponse, Self>>
             router_data
         };
 
-        match gmf_message(&item.response, http_code)? {
-            Err(not_answered) => Ok(failed_router_data(item.router_data, not_answered)),
-            Ok(GmfMessage::Reversal(_)) => {
-                Err(error_stack::report!(utils::response_deserialization_fail(
-                    http_code,
-                    "rapidconnect: ReversalResponse to a Completion",
-                )))
-            }
-            Ok(GmfMessage::Reject(reject)) => Ok(failed_router_data(
-                item.router_data,
-                declined(
-                    FailureKind::Failed,
-                    reject.response.as_ref(),
-                    None,
-                    "RejectResponse without RespGrp",
-                ),
-            )),
-            Ok(GmfMessage::Credit(credit)) => {
-                let response_code = credit
-                    .response
-                    .as_ref()
-                    .and_then(|group| group.response_code.as_ref())
-                    .ok_or_else(|| {
-                        error_stack::report!(utils::response_deserialization_fail(
-                            http_code,
-                            "rapidconnect: CreditResponse without RespGrp/RespCode",
-                        ))
-                    })?;
-                match approved_capture_status(response_code) {
-                    Some(status) => {
-                        // The Authorize data unchanged, plus the Completion.
-                        let metadata = RapidconnectAuthMetadata {
-                            completion: Some(credit.completion_message(response_code, http_code)?),
-                            ..RapidconnectAuthMetadata::try_from(
-                                router_data
-                                    .resource_common_data
-                                    .connector_feature_data
-                                    .as_ref(),
-                            )
-                            .map_err(request_failed)?
-                        };
-                        let metadata = serde_json::to_value(metadata).change_context(
-                            utils::response_handling_fail_for_connector(http_code, CONNECTOR_NAME),
-                        )?;
-                        let captured = approved_money(credit, http_code)?;
-                        Ok(Self {
-                            resource_common_data: PaymentFlowData {
-                                status,
-                                captured_money: Some(captured.clone()),
-                                ..router_data.resource_common_data.clone()
-                            },
-                            request: PaymentsCaptureData {
-                                integrity_object: Some(CaptureIntegrityObject {
-                                    amount_to_capture: captured.amount(),
-                                    currency: captured.currency(),
-                                }),
-                                ..router_data.request.clone()
-                            },
-                            response: Ok(PaymentsResponseData::TransactionResponse {
-                                resource_id: ResponseId::ConnectorTransactionId(reference_id),
-                                redirection_data: None,
-                                connector_metadata: Some(metadata),
-                                mandate_reference: None,
-                                network_txn_id: None,
-                                network_txn_link_id: None,
-                                connector_response_reference_id: None,
-                                incremental_authorization_allowed: None,
-                                splits: None,
-                                status_code: http_code,
-                                payment_account_reference: None,
-                            }),
-                            ..item.router_data
-                        })
-                    }
-                    None => Ok(failed_router_data(
-                        item.router_data,
-                        declined(
-                            failure_kind(response_code),
-                            credit.response.as_ref(),
-                            credit.merchant_advice_code(),
-                            "CreditResponse without RespGrp",
-                        ),
-                    )),
-                }
+        match approved_message(
+            &item.response,
+            http_code,
+            ExpectedMessage::Credit,
+            approved_capture_status,
+        )? {
+            Err(failed) => Ok(failed_router_data(item.router_data, failed)),
+            Ok(Approved {
+                message: credit,
+                response_code,
+                status,
+            }) => {
+                // The Authorize data unchanged, plus the Completion.
+                let metadata = RapidconnectAuthMetadata {
+                    completion: Some(credit.completion_message(response_code, http_code)?),
+                    ..RapidconnectAuthMetadata::try_from(
+                        router_data
+                            .resource_common_data
+                            .connector_feature_data
+                            .as_ref(),
+                    )
+                    .map_err(request_failed)?
+                };
+                let metadata = serde_json::to_value(metadata).change_context(
+                    utils::response_handling_fail_for_connector(http_code, CONNECTOR_NAME),
+                )?;
+                let captured = approved_money(credit, http_code)?;
+                Ok(Self {
+                    resource_common_data: PaymentFlowData {
+                        status,
+                        captured_money: Some(captured.clone()),
+                        ..router_data.resource_common_data.clone()
+                    },
+                    request: PaymentsCaptureData {
+                        integrity_object: Some(CaptureIntegrityObject {
+                            amount_to_capture: captured.amount(),
+                            currency: captured.currency(),
+                        }),
+                        ..router_data.request.clone()
+                    },
+                    response: Ok(PaymentsResponseData::TransactionResponse {
+                        resource_id: ResponseId::ConnectorTransactionId(reference_id),
+                        redirection_data: None,
+                        connector_metadata: Some(metadata),
+                        mandate_reference: None,
+                        network_txn_id: None,
+                        network_txn_link_id: None,
+                        connector_response_reference_id: None,
+                        incremental_authorization_allowed: None,
+                        splits: None,
+                        status_code: http_code,
+                        payment_account_reference: None,
+                    }),
+                    ..item.router_data
+                })
             }
         }
     }

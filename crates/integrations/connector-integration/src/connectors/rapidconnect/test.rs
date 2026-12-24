@@ -2,11 +2,14 @@
 #[allow(clippy::expect_used)]
 #[allow(clippy::panic)]
 mod tests {
-    use common_enums::{CardNetwork, ClientPlatform, Currency, MitCategory};
+    use common_enums::{
+        AttemptStatus, CardNetwork, ClientPlatform, Currency, MitCategory, RefundStatus,
+    };
     use common_utils::ext_traits::XmlExt;
     use common_utils::types::Money;
     use domain_types::payment_method_data::{
-        AdditionalCardInfo, Card, DefaultPCIHolder, PaymentMethodData,
+        AdditionalCardInfo, Card, CardDetailsForNetworkTransactionId, DefaultPCIHolder,
+        PaymentMethodData, RawCardNumber,
     };
     use hyperswitch_masking::PeekInterface;
 
@@ -17,10 +20,11 @@ mod tests {
             GmfResponse, RejectResponse, ResponseCode, VisaFundingSource,
         },
         transformers::{
-            currency_from_numeric, reject_card_three_ds, saved_card_network, saved_expiry_date,
-            wallet_network, wire_amount, with_name_verification, CardholderName,
-            MerchantInitiatedPlan, ReferenceNumber, Stan, WalletChannel, WalletNetwork,
-            BILLING_LINE1, BILLING_ZIP, WEBSITE_URL_VISA_DISCOVER,
+            approved_refund_status, approved_status, currency_from_numeric, failure_kind,
+            reject_card_three_ds, saved_card_network, wallet_network, wire_amount,
+            with_name_verification, AuthorizationKind, CardholderName, FailureKind,
+            FollowUpPaymentMethod, MerchantInitiatedPlan, PaymentSource, ReferenceNumber, Stan,
+            WalletChannel, WalletNetwork, BILLING_LINE1, BILLING_ZIP, WEBSITE_URL_VISA_DISCOVER,
         },
     };
 
@@ -279,10 +283,11 @@ mod tests {
     #[test]
     fn saved_expiry_is_yyyymm() {
         let expiry = |month: &str, year: &str| {
-            saved_expiry_date(Some(&saved_card(serde_json::json!({
+            saved_card(serde_json::json!({
                 "card_exp_month": month,
                 "card_exp_year": year,
-            }))))
+            }))
+            .get_expiry_date_as_yyyymm()
         };
         let as_text = |expiry: Option<hyperswitch_masking::Secret<String>>| {
             expiry.map(|expiry| expiry.peek().clone())
@@ -297,7 +302,8 @@ mod tests {
         );
         assert!(expiry("13", "2049").is_err());
         assert!(expiry("01", "202").is_err());
-        assert!(saved_expiry_date(Some(&saved_card(serde_json::json!({}))))
+        assert!(saved_card(serde_json::json!({}))
+            .get_expiry_date_as_yyyymm()
             .expect("absent")
             .is_none());
     }
@@ -306,17 +312,99 @@ mod tests {
     fn wallet_network_names_parse_for_apple_pay_and_google_pay() {
         let parse = |name| wallet_network(name).ok();
         // Apple Pay spellings.
-        assert_eq!(parse("Visa"), Some(WalletNetwork::Visa));
-        assert_eq!(parse("MasterCard"), Some(WalletNetwork::Mastercard));
-        assert_eq!(parse("AmEx"), Some(WalletNetwork::Amex));
-        assert_eq!(parse("Discover"), Some(WalletNetwork::Discover));
-        assert_eq!(parse("JCB"), Some(WalletNetwork::Jcb));
+        assert!(matches!(parse("Visa"), Some(WalletNetwork::Visa)));
+        assert!(matches!(
+            parse("MasterCard"),
+            Some(WalletNetwork::Mastercard)
+        ));
+        assert!(matches!(parse("AmEx"), Some(WalletNetwork::Amex)));
+        assert!(matches!(parse("Discover"), Some(WalletNetwork::Discover)));
+        assert!(matches!(parse("JCB"), Some(WalletNetwork::Jcb)));
         // Google Pay spellings.
-        assert_eq!(parse("MASTERCARD"), Some(WalletNetwork::Mastercard));
-        assert_eq!(parse("AMEX"), Some(WalletNetwork::Amex));
+        assert!(matches!(
+            parse("MASTERCARD"),
+            Some(WalletNetwork::Mastercard)
+        ));
+        assert!(matches!(parse("AMEX"), Some(WalletNetwork::Amex)));
         // Parsed but not a Rapid Connect wallet network, and unknown names.
-        assert_eq!(parse("INTERAC"), None);
-        assert_eq!(parse("chinaUnionPay"), None);
+        assert!(parse("INTERAC").is_none());
+        assert!(parse("chinaUnionPay").is_none());
+    }
+
+    #[test]
+    fn follow_up_reads_the_ntid_card_of_a_merchant_initiated_payment() {
+        let ntid_card: PaymentMethodData<DefaultPCIHolder> =
+            PaymentMethodData::CardDetailsForNetworkTransactionId(
+                CardDetailsForNetworkTransactionId {
+                    card_number: RawCardNumber(
+                        "4111111111111111".parse().expect("test card number"),
+                    ),
+                    card_exp_month: "12".to_string().into(),
+                    card_exp_year: "2030".to_string().into(),
+                    card_issuer: None,
+                    card_network: Some(CardNetwork::Visa),
+                    card_type: None,
+                    card_issuing_country: None,
+                    bank_code: None,
+                    nick_name: None,
+                    card_holder_name: None,
+                },
+            );
+        let source = PaymentSource::try_from(FollowUpPaymentMethod {
+            payment_method: Some(&ntid_card),
+            saved: None,
+        })
+        .expect("a follow-up accepts the NTID card");
+        let PaymentSource::Card(card) = source else {
+            panic!("an NTID card is charged as a card");
+        };
+        assert!(matches!(card.card_type, CardType::Visa));
+        assert_eq!(
+            card.account_number
+                .as_ref()
+                .map(|number| number.peek().as_str()),
+            Some("4111111111111111")
+        );
+        assert_eq!(
+            card.expiry_date
+                .as_ref()
+                .map(|expiry| expiry.peek().as_str()),
+            Some("203012")
+        );
+    }
+
+    #[test]
+    fn no_reason_to_decline_approves_only_a_verification_or_a_refund() {
+        let code = ResponseCode::from("785".to_string());
+        assert_eq!(
+            approved_status(&code, AuthorizationKind::Verification),
+            Some(AttemptStatus::Charged)
+        );
+        assert_eq!(approved_status(&code, AuthorizationKind::Sale), None);
+        assert_eq!(
+            approved_status(&code, AuthorizationKind::Authorization),
+            None
+        );
+        assert_eq!(approved_refund_status(&code), Some(RefundStatus::Success));
+    }
+
+    #[test]
+    fn request_in_progress_and_timeouts_are_unknown_and_duplicates_fail() {
+        let kind = |code: &str| failure_kind(&ResponseCode::from(code.to_string()));
+        assert!(matches!(kind("923"), FailureKind::Unknown));
+        assert!(matches!(kind("911"), FailureKind::Unknown));
+        for duplicate in ["913", "776", "774", "772"] {
+            assert!(
+                matches!(kind(duplicate), FailureKind::Failed),
+                "{duplicate}"
+            );
+        }
+        for code in ["923", "913", "772"] {
+            assert_eq!(
+                approved_refund_status(&ResponseCode::from(code.to_string())),
+                None
+            );
+        }
     }
 
     #[test]

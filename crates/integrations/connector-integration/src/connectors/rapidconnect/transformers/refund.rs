@@ -1,5 +1,8 @@
 use super::*;
 
+pub type RapidconnectRefundRequest = RapidconnectRequest<GmfCreditRequest>;
+pub type RapidconnectRefundResponse = DatawireResponse;
+
 // =============================================================================
 // REFUND REQUEST: standalone online credit
 // =============================================================================
@@ -173,11 +176,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // =============================================================================
 
 /// Refund status for an approved response code; any other code is a failed or unknown outcome.
-pub(super) fn approved_refund_status(response_code: &ResponseCode) -> Option<RefundStatus> {
+pub(in crate::connectors::rapidconnect) fn approved_refund_status(
+    response_code: &ResponseCode,
+) -> Option<RefundStatus> {
     match response_code {
         ResponseCode::Approved | ResponseCode::ApprovedVip => Some(RefundStatus::Success),
+        // Special case for Refund: UMF 23.1 says 785 on an Online Refund is an approval.
+        ResponseCode::NoReasonToDecline => Some(RefundStatus::Success),
         // A refund is never partially approved; Prism has no partial refund status.
         ResponseCode::PartiallyApproved
+        | ResponseCode::RequestInProgress
         | ResponseCode::IssuerTimedOut
         | ResponseCode::Unrecognized(_) => None,
     }
@@ -210,68 +218,39 @@ impl TryFrom<ResponseRouterData<RapidconnectRefundResponse, Self>>
             router_data
         };
 
-        match gmf_message(&item.response, http_code)? {
-            Err(not_answered) => Ok(failed_router_data(item.router_data, not_answered)),
-            Ok(GmfMessage::Reversal(_)) => {
-                Err(error_stack::report!(utils::response_deserialization_fail(
-                    http_code,
-                    "rapidconnect: ReversalResponse to a Refund",
-                )))
-            }
-            Ok(GmfMessage::Reject(reject)) => Ok(failed_router_data(
-                item.router_data,
-                declined(
-                    FailureKind::Failed,
-                    reject.response.as_ref(),
-                    None,
-                    "RejectResponse without RespGrp",
-                ),
-            )),
-            Ok(GmfMessage::Credit(credit)) => {
-                let response_code = credit
-                    .response
-                    .as_ref()
-                    .and_then(|group| group.response_code.as_ref())
-                    .ok_or_else(|| {
-                        error_stack::report!(utils::response_deserialization_fail(
-                            http_code,
-                            "rapidconnect: CreditResponse without RespGrp/RespCode",
-                        ))
-                    })?;
-                match approved_refund_status(response_code) {
-                    Some(refund_status) => {
-                        let refunded = approved_money(credit, http_code)?;
-                        Ok(Self {
-                            resource_common_data: RefundFlowData {
-                                status: refund_status,
-                                ..router_data.resource_common_data.clone()
-                            },
-                            request: RefundsData {
-                                integrity_object: Some(RefundIntegrityObject {
-                                    refund_amount: refunded.amount(),
-                                    currency: refunded.currency(),
-                                }),
-                                ..router_data.request.clone()
-                            },
-                            response: Ok(RefundsResponseData {
-                                connector_refund_id: reference_id,
-                                refund_status,
-                                status_code: http_code,
-                                acquirer_reference_number: None,
-                            }),
-                            ..item.router_data
-                        })
-                    }
-                    None => Ok(failed_router_data(
-                        item.router_data,
-                        declined(
-                            failure_kind(response_code),
-                            credit.response.as_ref(),
-                            credit.merchant_advice_code(),
-                            "CreditResponse without RespGrp",
-                        ),
-                    )),
-                }
+        match approved_message(
+            &item.response,
+            http_code,
+            ExpectedMessage::Credit,
+            approved_refund_status,
+        )? {
+            Err(failed) => Ok(failed_router_data(item.router_data, failed)),
+            Ok(Approved {
+                message: credit,
+                status: refund_status,
+                ..
+            }) => {
+                let refunded = approved_money(credit, http_code)?;
+                Ok(Self {
+                    resource_common_data: RefundFlowData {
+                        status: refund_status,
+                        ..router_data.resource_common_data.clone()
+                    },
+                    request: RefundsData {
+                        integrity_object: Some(RefundIntegrityObject {
+                            refund_amount: refunded.amount(),
+                            currency: refunded.currency(),
+                        }),
+                        ..router_data.request.clone()
+                    },
+                    response: Ok(RefundsResponseData {
+                        connector_refund_id: reference_id,
+                        refund_status,
+                        status_code: http_code,
+                        acquirer_reference_number: None,
+                    }),
+                    ..item.router_data
+                })
             }
         }
     }

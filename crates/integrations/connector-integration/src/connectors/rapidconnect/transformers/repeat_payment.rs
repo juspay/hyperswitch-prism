@@ -1,5 +1,8 @@
 use super::*;
 
+pub type RapidconnectRepeatPaymentRequest = RapidconnectRequest<GmfCreditRequest>;
+pub type RapidconnectRepeatPaymentResponse = DatawireResponse;
+
 // =============================================================================
 // REPEAT PAYMENT REQUEST: merchant-initiated payment on the NTID
 // =============================================================================
@@ -40,7 +43,9 @@ pub(super) fn repeat_payment_card_type(
 }
 
 /// The stored card or decrypted wallet token a RepeatPayment charges; neither has a CVV or cryptogram.
-pub(super) struct RepeatPaymentMethod<'a, T: PaymentMethodDataTypes>(&'a PaymentMethodData<T>);
+pub(super) struct RepeatPaymentMethod<'a, T: PaymentMethodDataTypes>(
+    pub(super) &'a PaymentMethodData<T>,
+);
 
 impl<T: PaymentMethodDataTypes> TryFrom<RepeatPaymentMethod<'_, T>> for PaymentSource {
     type Error = Report<IntegrationError>;
@@ -82,7 +87,26 @@ impl<T: PaymentMethodDataTypes> TryFrom<RepeatPaymentMethod<'_, T>> for PaymentS
                     })),
                 }
             }
-            _ => Err(not_supported(
+            PaymentMethodData::Card(_)
+            | PaymentMethodData::CardWithNoCvc(_)
+            | PaymentMethodData::WalletProxy(_)
+            | PaymentMethodData::CardRedirect(_)
+            | PaymentMethodData::Wallet(_)
+            | PaymentMethodData::PayLater(_)
+            | PaymentMethodData::BankRedirect(_)
+            | PaymentMethodData::BankDebit(_)
+            | PaymentMethodData::BankTransfer(_)
+            | PaymentMethodData::Crypto(_)
+            | PaymentMethodData::MandatePayment
+            | PaymentMethodData::Reward
+            | PaymentMethodData::RealTimePayment(_)
+            | PaymentMethodData::Upi(_)
+            | PaymentMethodData::Voucher(_)
+            | PaymentMethodData::GiftCard(_)
+            | PaymentMethodData::PaymentMethodToken(_)
+            | PaymentMethodData::OpenBanking(_)
+            | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::MobilePayment(_) => Err(not_supported(
                 "RepeatPayment with this payment method".to_string(),
             )),
         }
@@ -333,106 +357,73 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectRepeatPay
             router_data
         };
 
-        match gmf_message(&item.response, http_code)? {
-            Err(not_answered) => Ok(failed_router_data(item.router_data, not_answered)),
-            Ok(GmfMessage::Reversal(_)) => {
-                Err(error_stack::report!(utils::response_deserialization_fail(
-                    http_code,
-                    "rapidconnect: ReversalResponse to a RepeatPayment",
-                )))
-            }
-            Ok(GmfMessage::Reject(reject)) => Ok(failed_router_data(
-                item.router_data,
-                declined(
-                    FailureKind::Failed,
-                    reject.response.as_ref(),
-                    None,
-                    "RejectResponse without RespGrp",
-                ),
-            )),
-            Ok(GmfMessage::Credit(credit)) => {
-                let response_code = credit
-                    .response
-                    .as_ref()
-                    .and_then(|group| group.response_code.as_ref())
-                    .ok_or_else(|| {
-                        error_stack::report!(utils::response_deserialization_fail(
-                            http_code,
-                            "rapidconnect: CreditResponse without RespGrp/RespCode",
-                        ))
-                    })?;
-                match approved_status(response_code, authorization_kind) {
-                    Some(status) => {
-                        let source = PaymentSource::try_from(RepeatPaymentMethod(
-                            &request.payment_method_data,
-                        ))
+        match approved_message(&item.response, http_code, ExpectedMessage::Credit, |code| {
+            approved_status(code, authorization_kind)
+        })? {
+            Err(failed) => Ok(failed_router_data(item.router_data, failed)),
+            Ok(Approved {
+                message: credit,
+                response_code,
+                status,
+            }) => {
+                let source =
+                    PaymentSource::try_from(RepeatPaymentMethod(&request.payment_method_data))
                         .map_err(request_failed)?;
-                        let plan = MerchantInitiatedPlan::try_from(request.mit_category.clone())
-                            .map_err(request_failed)?;
-                        let mandate =
-                            network_mandate(&request.mandate_reference).map_err(request_failed)?;
-                        let metadata = credit.authorization_metadata(
-                            response_code,
-                            SentAuthorizationValues {
-                                ecomm_txn_ind: source.merchant_initiated_ecommerce_indicator(plan),
-                                ucaf_collection: source.merchant_initiated_ucaf_collection(),
-                                wallet_channel: None,
-                            },
-                            http_code,
-                        )?;
-                        let metadata = serde_json::to_value(metadata)
-                            .change_context(handling_failed.clone())?;
-                        let connector_response = credit
-                            .connector_response(&request.payment_method_data)
-                            .change_context(handling_failed)?;
-                        let approved = approved_money(credit, http_code)?;
-                        let (captured_money, capturable_money) = match authorization_kind {
-                            AuthorizationKind::Sale => (Some(approved.clone()), None),
-                            AuthorizationKind::Authorization => (None, Some(approved.clone())),
-                            AuthorizationKind::Verification => (None, None),
-                        };
-                        Ok(Self {
-                            resource_common_data: PaymentFlowData {
-                                status,
-                                captured_money,
-                                capturable_money,
-                                connector_response: Some(connector_response),
-                                ..router_data.resource_common_data.clone()
-                            },
-                            request: RepeatPaymentData {
-                                integrity_object: Some(RepeatPaymentIntegrityObject {
-                                    amount: approved.amount(),
-                                    currency: approved.currency(),
-                                    mandate_reference: mandate.network_transaction_id.clone(),
-                                }),
-                                ..request.clone()
-                            },
-                            response: Ok(PaymentsResponseData::TransactionResponse {
-                                resource_id: ResponseId::ConnectorTransactionId(reference_id),
-                                redirection_data: None,
-                                connector_metadata: Some(metadata),
-                                mandate_reference: None,
-                                network_txn_id: credit.network_transaction_id(),
-                                network_txn_link_id: credit.network_transaction_link_id(),
-                                connector_response_reference_id: None,
-                                incremental_authorization_allowed: None,
-                                splits: None,
-                                status_code: http_code,
-                                payment_account_reference: None,
-                            }),
-                            ..item.router_data
-                        })
-                    }
-                    None => Ok(failed_router_data(
-                        item.router_data,
-                        declined(
-                            failure_kind(response_code),
-                            credit.response.as_ref(),
-                            credit.merchant_advice_code(),
-                            "CreditResponse without RespGrp",
-                        ),
-                    )),
-                }
+                let plan = MerchantInitiatedPlan::try_from(request.mit_category.clone())
+                    .map_err(request_failed)?;
+                let mandate =
+                    network_mandate(&request.mandate_reference).map_err(request_failed)?;
+                let metadata = credit.authorization_metadata(
+                    response_code,
+                    SentAuthorizationValues {
+                        ecomm_txn_ind: source.merchant_initiated_ecommerce_indicator(plan),
+                        ucaf_collection: source.merchant_initiated_ucaf_collection(),
+                        wallet_channel: None,
+                    },
+                    http_code,
+                )?;
+                let metadata =
+                    serde_json::to_value(metadata).change_context(handling_failed.clone())?;
+                let connector_response = credit
+                    .connector_response(&request.payment_method_data)
+                    .change_context(handling_failed)?;
+                let approved = approved_money(credit, http_code)?;
+                let (captured_money, capturable_money) = match authorization_kind {
+                    AuthorizationKind::Sale => (Some(approved.clone()), None),
+                    AuthorizationKind::Authorization => (None, Some(approved.clone())),
+                    AuthorizationKind::Verification => (None, None),
+                };
+                Ok(Self {
+                    resource_common_data: PaymentFlowData {
+                        status,
+                        captured_money,
+                        capturable_money,
+                        connector_response: Some(connector_response),
+                        ..router_data.resource_common_data.clone()
+                    },
+                    request: RepeatPaymentData {
+                        integrity_object: Some(RepeatPaymentIntegrityObject {
+                            amount: approved.amount(),
+                            currency: approved.currency(),
+                            mandate_reference: mandate.network_transaction_id.clone(),
+                        }),
+                        ..request.clone()
+                    },
+                    response: Ok(PaymentsResponseData::TransactionResponse {
+                        resource_id: ResponseId::ConnectorTransactionId(reference_id),
+                        redirection_data: None,
+                        connector_metadata: Some(metadata),
+                        mandate_reference: None,
+                        network_txn_id: credit.network_transaction_id(),
+                        network_txn_link_id: credit.network_transaction_link_id(),
+                        connector_response_reference_id: None,
+                        incremental_authorization_allowed: None,
+                        splits: None,
+                        status_code: http_code,
+                        payment_account_reference: None,
+                    }),
+                    ..item.router_data
+                })
             }
         }
     }

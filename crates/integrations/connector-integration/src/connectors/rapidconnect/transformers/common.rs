@@ -348,11 +348,11 @@ pub(in crate::connectors::rapidconnect) enum WalletNetwork {
     Jcb,
 }
 
-/// The wallet's network name, through the shared card network parser.
+/// The wallet's network name, through the shared CardNetwork parser.
 pub(in crate::connectors::rapidconnect) fn wallet_network(
     network: &str,
 ) -> Result<WalletNetwork, Report<IntegrationError>> {
-    utils::card_network_from_wallet(network)
+    CardNetwork::from_wallet_network(network)
         .ok_or_else(|| not_supported(format!("Wallet card network {network}")))
         .and_then(WalletNetwork::try_from)
 }
@@ -435,15 +435,15 @@ impl TryFrom<CardIssuer> for CardType {
 }
 
 /// Card number and expiry are absent when a follow-up only has additional_payment_data.
-pub(super) struct CardPayment {
-    pub(super) card_type: CardType,
-    pub(super) account_number: Option<Secret<String>>,
-    pub(super) expiry_date: Option<Secret<String>>,
+pub(in crate::connectors::rapidconnect) struct CardPayment {
+    pub(in crate::connectors::rapidconnect) card_type: CardType,
+    pub(in crate::connectors::rapidconnect) account_number: Option<Secret<String>>,
+    pub(in crate::connectors::rapidconnect) expiry_date: Option<Secret<String>>,
     pub(super) cvv: Option<Secret<String>>,
 }
 
 /// The cryptogram is read only by Authorize; the vault drops it after first use.
-pub(super) struct WalletPayment {
+pub(in crate::connectors::rapidconnect) struct WalletPayment {
     pub(super) program: DigitalWalletProgram,
     pub(super) network: WalletNetwork,
     pub(super) account_number: Option<Secret<String>>,
@@ -453,7 +453,7 @@ pub(super) struct WalletPayment {
     pub(super) channel: WalletChannel,
 }
 
-pub(super) enum PaymentSource {
+pub(in crate::connectors::rapidconnect) enum PaymentSource {
     Card(CardPayment),
     Wallet(WalletPayment),
 }
@@ -840,40 +840,6 @@ pub(in crate::connectors::rapidconnect) fn saved_card_network(
     )
 }
 
-/// Saved expiry as YYYYMM; a two-digit year is in the 2000s.
-pub(in crate::connectors::rapidconnect) fn saved_expiry_date(
-    card_info: Option<&AdditionalCardInfo>,
-) -> Result<Option<Secret<String>>, Report<IntegrationError>> {
-    let invalid = |field_name: &'static str| {
-        error_stack::report!(IntegrationError::InvalidDataFormat {
-            field_name,
-            context: error_context(
-                "the saved expiry needs a month of 1-12 and a 2- or 4-digit year"
-            ),
-        })
-    };
-    let Some((month, year)) = card_info.and_then(|info| {
-        info.card_exp_month
-            .as_ref()
-            .zip(info.card_exp_year.as_ref())
-    }) else {
-        return Ok(None);
-    };
-    let month = month
-        .peek()
-        .parse::<u8>()
-        .ok()
-        .filter(|month| (1..=12).contains(month))
-        .ok_or_else(|| invalid("additional_payment_data.card_exp_month"))?;
-    let year = year.peek();
-    let year = match (year.len(), year.chars().all(|c| c.is_ascii_digit())) {
-        (2, true) => format!("20{year}"),
-        (4, true) => year.clone(),
-        _ => return Err(invalid("additional_payment_data.card_exp_year")),
-    };
-    Ok(Some(Secret::new(format!("{year}{month:02}"))))
-}
-
 /// Card details saved from the original payment, for a card or a wallet.
 pub(super) fn saved_card_info(saved: &AdditionalPaymentData) -> Option<&AdditionalCardInfo> {
     match saved {
@@ -893,7 +859,10 @@ impl TryFrom<&AdditionalPaymentData> for PaymentSource {
     fn try_from(saved: &AdditionalPaymentData) -> Result<Self, Self::Error> {
         let card_info = saved_card_info(saved);
         let network = saved_card_network(card_info)?;
-        let expiry_date = saved_expiry_date(card_info)?;
+        let expiry_date = card_info
+            .map(AdditionalCardInfo::get_expiry_date_as_yyyymm)
+            .transpose()?
+            .flatten();
         let wallet = |program: DigitalWalletProgram| -> Result<Self, Self::Error> {
             Ok(Self::Wallet(WalletPayment {
                 program,
@@ -923,9 +892,10 @@ impl TryFrom<&AdditionalPaymentData> for PaymentSource {
 }
 
 /// What a follow-up knows about the payment method.
-pub(super) struct FollowUpPaymentMethod<'a> {
-    pub(super) payment_method: Option<&'a PaymentMethodData<DefaultPCIHolder>>,
-    pub(super) saved: Option<&'a AdditionalPaymentData>,
+pub(in crate::connectors::rapidconnect) struct FollowUpPaymentMethod<'a> {
+    pub(in crate::connectors::rapidconnect) payment_method:
+        Option<&'a PaymentMethodData<DefaultPCIHolder>>,
+    pub(in crate::connectors::rapidconnect) saved: Option<&'a AdditionalPaymentData>,
 }
 
 impl TryFrom<FollowUpPaymentMethod<'_>> for PaymentSource {
@@ -933,7 +903,33 @@ impl TryFrom<FollowUpPaymentMethod<'_>> for PaymentSource {
 
     fn try_from(follow_up: FollowUpPaymentMethod<'_>) -> Result<Self, Self::Error> {
         match (follow_up.payment_method, follow_up.saved) {
-            (Some(payment_method), _) => Self::try_from(payment_method),
+            (Some(payment_method), _) => match payment_method {
+                // After an NTID MIT the follow-up can carry the MIT's card or wallet token.
+                PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+                | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
+                    Self::try_from(RepeatPaymentMethod(payment_method))
+                }
+                PaymentMethodData::Card(_)
+                | PaymentMethodData::CardWithNoCvc(_)
+                | PaymentMethodData::WalletProxy(_)
+                | PaymentMethodData::CardRedirect(_)
+                | PaymentMethodData::Wallet(_)
+                | PaymentMethodData::PayLater(_)
+                | PaymentMethodData::BankRedirect(_)
+                | PaymentMethodData::BankDebit(_)
+                | PaymentMethodData::BankTransfer(_)
+                | PaymentMethodData::Crypto(_)
+                | PaymentMethodData::MandatePayment
+                | PaymentMethodData::Reward
+                | PaymentMethodData::RealTimePayment(_)
+                | PaymentMethodData::Upi(_)
+                | PaymentMethodData::Voucher(_)
+                | PaymentMethodData::GiftCard(_)
+                | PaymentMethodData::PaymentMethodToken(_)
+                | PaymentMethodData::OpenBanking(_)
+                | PaymentMethodData::NetworkToken(_)
+                | PaymentMethodData::MobilePayment(_) => Self::try_from(payment_method),
+            },
             (None, Some(saved)) => Self::try_from(saved),
             (None, None) => Err(error_stack::report!(
                 IntegrationError::MissingRequiredField {
@@ -953,7 +949,7 @@ impl TryFrom<FollowUpPaymentMethod<'_>> for PaymentSource {
 
 /// The message an Authorize or a SetupMandate sends.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum AuthorizationKind {
+pub(in crate::connectors::rapidconnect) enum AuthorizationKind {
     /// Captured later by a Completion.
     Authorization,
     /// Authorized and captured in one message.
@@ -962,20 +958,38 @@ pub(super) enum AuthorizationKind {
     Verification,
 }
 
-// Manual capture sends an Authorization (captured later); automatic capture sends a Sale.
-impl TryFrom<Option<CaptureMethod>> for AuthorizationKind {
+/// The capture methods Rapid Connect supports: captured with the payment, or later by one Completion.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum CaptureTiming {
+    Automatic,
+    Manual,
+}
+
+impl TryFrom<Option<CaptureMethod>> for CaptureTiming {
     type Error = Report<IntegrationError>;
 
     fn try_from(capture_method: Option<CaptureMethod>) -> Result<Self, Self::Error> {
         match capture_method {
             None | Some(CaptureMethod::Automatic | CaptureMethod::SequentialAutomatic) => {
-                Ok(Self::Sale)
+                Ok(Self::Automatic)
             }
-            Some(CaptureMethod::Manual) => Ok(Self::Authorization),
+            Some(CaptureMethod::Manual) => Ok(Self::Manual),
             Some(method @ (CaptureMethod::ManualMultiple | CaptureMethod::Scheduled)) => {
                 Err(not_supported(format!("Capture method {method}")))
             }
         }
+    }
+}
+
+// Manual capture sends an Authorization (captured later); automatic capture sends a Sale.
+impl TryFrom<Option<CaptureMethod>> for AuthorizationKind {
+    type Error = Report<IntegrationError>;
+
+    fn try_from(capture_method: Option<CaptureMethod>) -> Result<Self, Self::Error> {
+        Ok(match CaptureTiming::try_from(capture_method)? {
+            CaptureTiming::Automatic => Self::Sale,
+            CaptureTiming::Manual => Self::Authorization,
+        })
     }
 }
 
@@ -1000,15 +1014,11 @@ impl AuthorizationKind {
     }
 }
 
-/// Recurring, Subscription and Installment plans are scheduled; any other or unknown category is not.
+/// A setup's schedule is its plan's; Resubmission is no plan, so that setup is Unscheduled.
 impl From<Option<MitCategory>> for CardOnFileSchedule {
     fn from(category: Option<MitCategory>) -> Self {
-        match category {
-            Some(MitCategory::Recurring | MitCategory::Subscription | MitCategory::Installment) => {
-                Self::Scheduled
-            }
-            Some(MitCategory::Unscheduled | MitCategory::Resubmission) | None => Self::Unscheduled,
-        }
+        MerchantInitiatedPlan::try_from(category)
+            .map_or(Self::Unscheduled, MerchantInitiatedPlan::schedule)
     }
 }
 
@@ -1728,6 +1738,23 @@ pub struct OriginalMessage {
     pub response_code: ResponseCode,
 }
 
+impl OriginalMessage {
+    /// UMF 7.1: the OrigAuthGrp a Completion or Void sends for this message.
+    pub(super) fn original_authorization_group(
+        self,
+        auth_id: Option<String>,
+    ) -> OriginalAuthorizationGroup {
+        OriginalAuthorizationGroup {
+            auth_id,
+            local_date_time: self.local_date_time,
+            transmission_date_time: self.transmission_date_time,
+            stan: self.stan,
+            // Mandatory on a Void (matrix M; staging RE005 without it), sent on a Completion as stored.
+            response_code: String::from(self.response_code),
+        }
+    }
+}
+
 impl RapidconnectAuthMetadata {
     pub(super) fn authorization(&self) -> OriginalMessage {
         OriginalMessage {
@@ -1815,16 +1842,9 @@ pub struct DiscoverReturnedValues {
     pub transaction_qualifier: Option<String>,
 }
 
-/// AVS and CVV results, stored as payment checks and read back by Capture.
-#[derive(Debug, Serialize, Deserialize)]
-pub(super) struct PaymentChecks {
-    pub(super) avs_result_code: Option<String>,
-    pub(super) cvv_result_code: Option<CvvResult>,
-}
-
 /// Whether a message that did not succeed left the payment unchanged, or its outcome is unknown.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum FailureKind {
+pub(in crate::connectors::rapidconnect) enum FailureKind {
     Failed,
     /// UMF 25.2 / Datawire timeouts: Fiserv may have processed it.
     Unknown,
@@ -1882,6 +1902,96 @@ impl FailedOutcome {
             ..Default::default()
         }
     }
+}
+
+/// The GMF answer a request expects back.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ExpectedMessage {
+    /// CreditRequest answered by a CreditResponse.
+    Credit,
+    /// ReversalRequest answered by a ReversalResponse.
+    Reversal,
+}
+
+impl ExpectedMessage {
+    fn response_name(self) -> &'static str {
+        match self {
+            Self::Credit => "CreditResponse",
+            Self::Reversal => "ReversalResponse",
+        }
+    }
+
+    fn request_name(self) -> &'static str {
+        match self {
+            Self::Credit => "CreditRequest",
+            Self::Reversal => "ReversalRequest",
+        }
+    }
+}
+
+/// An approved answer: the message, its response code and the flow's status.
+pub(super) struct Approved<'a, S> {
+    pub(super) message: &'a CreditResponse,
+    pub(super) response_code: &'a ResponseCode,
+    pub(super) status: S,
+}
+
+/// Shared answer handling; `status` is the flow's approved-status mapping, None meaning declined.
+pub(super) fn approved_message<'a, S>(
+    response: &'a DatawireResponse,
+    http_code: u16,
+    expected: ExpectedMessage,
+    status: impl Fn(&ResponseCode) -> Option<S>,
+) -> Result<Result<Approved<'a, S>, FailedOutcome>, Report<ConnectorError>> {
+    let message = match (expected, gmf_message(response, http_code)?) {
+        (_, Err(not_answered)) => return Ok(Err(not_answered)),
+        (_, Ok(GmfMessage::Reject(reject))) => {
+            return Ok(Err(declined(
+                FailureKind::Failed,
+                reject.response.as_ref(),
+                None,
+                "RejectResponse without RespGrp",
+            )))
+        }
+        (ExpectedMessage::Credit, Ok(GmfMessage::Credit(message)))
+        | (ExpectedMessage::Reversal, Ok(GmfMessage::Reversal(message))) => message,
+        (ExpectedMessage::Credit, Ok(GmfMessage::Reversal(_)))
+        | (ExpectedMessage::Reversal, Ok(GmfMessage::Credit(_))) => {
+            return Err(error_stack::report!(utils::response_deserialization_fail(
+                http_code,
+                format!(
+                    "rapidconnect: unexpected GMF message in answer to a {}",
+                    expected.request_name()
+                ),
+            )))
+        }
+    };
+    let response_code = message
+        .response
+        .as_ref()
+        .and_then(|group| group.response_code.as_ref())
+        .ok_or_else(|| {
+            error_stack::report!(utils::response_deserialization_fail(
+                http_code,
+                format!(
+                    "rapidconnect: {} without RespGrp/RespCode",
+                    expected.response_name()
+                ),
+            ))
+        })?;
+    Ok(match status(response_code) {
+        Some(status) => Ok(Approved {
+            message,
+            response_code,
+            status,
+        }),
+        None => Err(declined(
+            failure_kind(response_code),
+            message.response.as_ref(),
+            message.merchant_advice_code(),
+            &format!("{} without RespGrp", expected.response_name()),
+        )),
+    })
 }
 
 /// Layers 1-2: did Datawire deliver the request and return a GMF answer?
@@ -1993,7 +2103,7 @@ pub(super) fn declined(
 }
 
 /// Layer 3: the attempt status for a Rapid Connect response code.
-pub(super) fn approved_status(
+pub(in crate::connectors::rapidconnect) fn approved_status(
     response_code: &ResponseCode,
     authorization_kind: AuthorizationKind,
 ) -> Option<AttemptStatus> {
@@ -2015,19 +2125,37 @@ pub(super) fn approved_status(
         (ResponseCode::Approved | ResponseCode::ApprovedVip, AuthorizationKind::Verification) => {
             Some(AttemptStatus::Charged)
         }
+        // Special case for SetupMandate only: UMF 23.1 treats 785 on a $0 Verification as an approval.
+        (ResponseCode::NoReasonToDecline, AuthorizationKind::Verification) => {
+            Some(AttemptStatus::Charged)
+        }
         // A $0 Verification has nothing to partially approve.
         (ResponseCode::PartiallyApproved, AuthorizationKind::Verification) => None,
-        (ResponseCode::IssuerTimedOut | ResponseCode::Unrecognized(_), _) => None,
+        (
+            ResponseCode::NoReasonToDecline,
+            AuthorizationKind::Sale | AuthorizationKind::Authorization,
+        ) => None,
+        (
+            ResponseCode::RequestInProgress
+            | ResponseCode::IssuerTimedOut
+            | ResponseCode::Unrecognized(_),
+            _,
+        ) => None,
     }
 }
 
-pub(super) fn failure_kind(response_code: &ResponseCode) -> FailureKind {
+pub(in crate::connectors::rapidconnect) fn failure_kind(
+    response_code: &ResponseCode,
+) -> FailureKind {
     match response_code {
         // UMF 25.2: a timeout reversal is required, so the outcome is unknown.
         ResponseCode::IssuerTimedOut => FailureKind::Unknown,
+        // UMF 23.1: the request is still being processed.
+        ResponseCode::RequestInProgress => FailureKind::Unknown,
         ResponseCode::Approved
         | ResponseCode::PartiallyApproved
         | ResponseCode::ApprovedVip
+        | ResponseCode::NoReasonToDecline
         | ResponseCode::Unrecognized(_) => FailureKind::Failed,
     }
 }
@@ -2134,9 +2262,9 @@ impl CreditResponse {
     }
 
     pub(super) fn payment_checks(&self) -> Result<Option<serde_json::Value>, serde_json::Error> {
-        let checks = self.card.as_ref().map(|card| PaymentChecks {
+        let checks = self.card.as_ref().map(|card| CardPaymentChecks {
             avs_result_code: card.avs_result.clone(),
-            cvv_result_code: card.cvv_result.clone(),
+            cvv_result_code: card.cvv_result.clone().map(String::from),
         });
         checks
             .filter(|checks| checks.avs_result_code.is_some() || checks.cvv_result_code.is_some())

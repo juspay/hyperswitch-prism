@@ -126,7 +126,7 @@ macros::create_all_prerequisites!(
     }
 );
 
-impl<G> GetSoapXml for transformers::RapidconnectRequest<G> {
+impl<G> GetSoapXml for requests::RapidconnectRequest<G> {
     fn to_soap_xml(&self) -> String {
         self.xml()
     }

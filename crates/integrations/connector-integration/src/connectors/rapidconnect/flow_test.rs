@@ -350,6 +350,33 @@ fn response_codes_map_to_the_attempt_status() {
             "911",
             AttemptStatus::Pending,
         ),
+        // UMF 23.1: 785 is an approval only on a $0 Verification or a Refund.
+        (
+            CaptureMethod::Manual,
+            "Authorization",
+            "785",
+            AttemptStatus::Failure,
+        ),
+        (
+            CaptureMethod::Automatic,
+            "Sale",
+            "785",
+            AttemptStatus::Failure,
+        ),
+        // UMF 23.1: 923 is still in progress, so the outcome is unknown.
+        (
+            CaptureMethod::Automatic,
+            "Sale",
+            "923",
+            AttemptStatus::Pending,
+        ),
+        // A duplicate is a failure.
+        (
+            CaptureMethod::Automatic,
+            "Sale",
+            "913",
+            AttemptStatus::Failure,
+        ),
     ] {
         let xml = datawire("OK", Some("000"), Some(&credit_response(txn_type, code)));
         assert_eq!(

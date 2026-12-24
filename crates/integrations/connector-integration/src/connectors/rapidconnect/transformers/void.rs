@@ -2,6 +2,11 @@ use serde_with::skip_serializing_none;
 
 use super::*;
 
+pub type RapidconnectVoidRequest = RapidconnectRequest<GmfReversalRequest>;
+pub type RapidconnectVoidResponse = DatawireResponse;
+pub type RapidconnectVoidPostCaptureRequest = RapidconnectRequest<GmfReversalRequest>;
+pub type RapidconnectVoidPostCaptureResponse = DatawireResponse;
+
 // =============================================================================
 // VOID AND VOID POST CAPTURE REQUEST
 // =============================================================================
@@ -71,15 +76,10 @@ impl TryFrom<Option<CaptureMethod>> for VoidedMessage {
     type Error = Report<IntegrationError>;
 
     fn try_from(capture_method: Option<CaptureMethod>) -> Result<Self, Self::Error> {
-        match capture_method {
-            None | Some(CaptureMethod::Automatic | CaptureMethod::SequentialAutomatic) => {
-                Ok(Self::Sale)
-            }
-            Some(CaptureMethod::Manual) => Ok(Self::Completion),
-            Some(method @ (CaptureMethod::ManualMultiple | CaptureMethod::Scheduled)) => {
-                Err(not_supported(format!("Capture method {method}")))
-            }
-        }
+        Ok(match CaptureTiming::try_from(capture_method)? {
+            CaptureTiming::Automatic => Self::Sale,
+            CaptureTiming::Manual => Self::Completion,
+        })
     }
 }
 
@@ -228,17 +228,12 @@ impl TryFrom<VoidInput<'_>> for RapidconnectRequest<GmfReversalRequest> {
                         message: FollowUpMessage::Void,
                     }),
                 }),
-                original_authorization: OriginalAuthorizationGroup {
-                    // UMF 7.1.1 "should"; sent when Hyperswitch saved the auth code.
-                    auth_id: saved
+                // UMF 7.1.1 "should"; OrigAuthID is sent when Hyperswitch saved the auth code.
+                original_authorization: original_message.original_authorization_group(
+                    saved
                         .and_then(saved_card_info)
                         .and_then(|info| info.auth_code.clone()),
-                    local_date_time: original_message.local_date_time,
-                    transmission_date_time: original_message.transmission_date_time,
-                    stan: original_message.stan,
-                    // Mandatory on a Void (matrix M; staging RE005 without it).
-                    response_code: String::from(original_message.response_code),
-                },
+                ),
             },
         };
 
@@ -356,49 +351,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // VOID AND VOID POST CAPTURE RESPONSE
 // =============================================================================
 
-/// Whether Fiserv approved the reversal; any other answer is a failed or unknown outcome.
-pub(super) fn reversal_outcome(
-    response: &DatawireResponse,
-    http_code: u16,
-) -> Result<Result<(), FailedOutcome>, Report<ConnectorError>> {
-    match gmf_message(response, http_code)? {
-        Err(not_answered) => Ok(Err(not_answered)),
-        Ok(GmfMessage::Reject(reject)) => Ok(Err(declined(
-            FailureKind::Failed,
-            reject.response.as_ref(),
-            None,
-            "RejectResponse without RespGrp",
-        ))),
-        Ok(GmfMessage::Credit(_)) => {
-            Err(error_stack::report!(utils::response_deserialization_fail(
-                http_code,
-                "rapidconnect: CreditResponse to a ReversalRequest",
-            )))
-        }
-        Ok(GmfMessage::Reversal(reversal)) => {
-            let response_code = reversal
-                .response
-                .as_ref()
-                .and_then(|group| group.response_code.as_ref())
-                .ok_or_else(|| {
-                    error_stack::report!(utils::response_deserialization_fail(
-                        http_code,
-                        "rapidconnect: ReversalResponse without RespGrp/RespCode",
-                    ))
-                })?;
-            match response_code {
-                ResponseCode::Approved | ResponseCode::ApprovedVip => Ok(Ok(())),
-                // 002 is never asked for on a Void.
-                ResponseCode::PartiallyApproved
-                | ResponseCode::IssuerTimedOut
-                | ResponseCode::Unrecognized(_) => Ok(Err(declined(
-                    failure_kind(response_code),
-                    reversal.response.as_ref(),
-                    reversal.merchant_advice_code(),
-                    "ReversalResponse without RespGrp",
-                ))),
-            }
-        }
+/// Void status for a response code; None is a declined or unknown outcome.
+pub(super) fn approved_void_status(response_code: &ResponseCode) -> Option<()> {
+    match response_code {
+        ResponseCode::Approved | ResponseCode::ApprovedVip => Some(()),
+        // 002 is never asked for on a Void.
+        ResponseCode::PartiallyApproved
+        | ResponseCode::NoReasonToDecline
+        | ResponseCode::RequestInProgress
+        | ResponseCode::IssuerTimedOut
+        | ResponseCode::Unrecognized(_) => None,
     }
 }
 
@@ -412,8 +374,13 @@ impl TryFrom<ResponseRouterData<RapidconnectVoidResponse, Self>>
     ) -> Result<Self, Self::Error> {
         let http_code = item.http_code;
         let reference_id = item.router_data.request.connector_transaction_id.clone();
-        let (status, response) = match reversal_outcome(&item.response, http_code)? {
-            Ok(()) => (
+        let (status, response) = match approved_message(
+            &item.response,
+            http_code,
+            ExpectedMessage::Reversal,
+            approved_void_status,
+        )? {
+            Ok(_) => (
                 AttemptStatus::Voided,
                 Ok(PaymentsResponseData::TransactionResponse {
                     resource_id: ResponseId::ConnectorTransactionId(reference_id),
@@ -465,8 +432,13 @@ impl TryFrom<ResponseRouterData<RapidconnectVoidPostCaptureResponse, Self>>
                 status_code: http_code,
             };
         // An unknown outcome is a Pending response; an error at HTTP 2xx would read as Failed.
-        let response = match reversal_outcome(&item.response, http_code)? {
-            Ok(()) => Ok(void_status(PostCaptureVoidStatus::Succeeded)),
+        let response = match approved_message(
+            &item.response,
+            http_code,
+            ExpectedMessage::Reversal,
+            approved_void_status,
+        )? {
+            Ok(_) => Ok(void_status(PostCaptureVoidStatus::Succeeded)),
             Err(FailedOutcome {
                 kind: FailureKind::Unknown,
                 ..

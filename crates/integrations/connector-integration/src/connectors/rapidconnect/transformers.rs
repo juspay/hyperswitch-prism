@@ -20,7 +20,7 @@ use domain_types::{
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::{
-        AdditionalCardInfo, AdditionalPaymentData, ApplePayPaymentData,
+        AdditionalCardInfo, AdditionalPaymentData, ApplePayPaymentData, CardPaymentChecks,
         DecryptedWalletTokenDetailsForNetworkTransactionId, DefaultPCIHolder, GpayTokenizationData,
         PaymentMethodData, PaymentMethodDataTypes, TokenSource, WalletAdditionalData, WalletData,
     },
@@ -41,6 +41,7 @@ use quick_xml::se::{Serializer as XmlSerializer, TextFormat};
 use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
 
+use super::requests::RapidconnectRequest;
 use super::{
     requests::{
         self, AdditionalAmountGroup, AdditionalAmountType, AmexAuthIndicator, AmexGroup,
@@ -71,42 +72,17 @@ mod repeat_payment;
 mod setup_mandate;
 mod void;
 
+pub use capture::*;
 pub use common::*;
-use repeat_payment::*;
+pub use refund::*;
+pub use repeat_payment::*;
+pub use setup_mandate::*;
 pub use void::*;
 
 const CONNECTOR_NAME: &str = "rapidconnect";
 
-/// The typed GMF (masked when logged) and the rendered Datawire XML that is sent.
-#[derive(Debug, Serialize)]
-pub struct RapidconnectRequest<G> {
-    gmf: G,
-    #[serde(skip)]
-    xml: Secret<String>,
-}
-
-impl<G> RapidconnectRequest<G> {
-    pub fn xml(&self) -> String {
-        self.xml.peek().clone()
-    }
-}
-
-// One name per flow, as the connector macros need.
 pub type RapidconnectAuthorizeRequest = RapidconnectRequest<GmfCreditRequest>;
-pub type RapidconnectCaptureRequest = RapidconnectRequest<GmfCreditRequest>;
-pub type RapidconnectRefundRequest = RapidconnectRequest<GmfCreditRequest>;
-pub type RapidconnectRepeatPaymentRequest = RapidconnectRequest<GmfCreditRequest>;
-pub type RapidconnectSetupMandateRequest = RapidconnectRequest<GmfCreditRequest>;
-pub type RapidconnectVoidRequest = RapidconnectRequest<GmfReversalRequest>;
-pub type RapidconnectVoidPostCaptureRequest = RapidconnectRequest<GmfReversalRequest>;
-
 pub type RapidconnectAuthorizeResponse = DatawireResponse;
-pub type RapidconnectCaptureResponse = DatawireResponse;
-pub type RapidconnectRefundResponse = DatawireResponse;
-pub type RapidconnectRepeatPaymentResponse = DatawireResponse;
-pub type RapidconnectSetupMandateResponse = DatawireResponse;
-pub type RapidconnectVoidResponse = DatawireResponse;
-pub type RapidconnectVoidPostCaptureResponse = DatawireResponse;
 
 /// Logged for a non-2xx answer; the body itself is not read.
 #[derive(Debug, Serialize)]
@@ -355,64 +331,29 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectAuthorize
             router_data
         };
 
-        match gmf_message(&item.response, http_code)? {
-            Err(not_answered) => Ok(failed_router_data(item.router_data, not_answered)),
-            Ok(GmfMessage::Reversal(_)) => {
-                Err(error_stack::report!(utils::response_deserialization_fail(
+        match approved_message(&item.response, http_code, ExpectedMessage::Credit, |code| {
+            approved_status(code, authorization_kind)
+        })? {
+            Err(failed) => Ok(failed_router_data(item.router_data, failed)),
+            Ok(Approved {
+                message: credit,
+                response_code,
+                status,
+            }) => {
+                let source = PaymentSource::try_from(&router_data.request.payment_method_data)
+                    .map_err(request_failed)?
+                    .with_channel(WalletChannel::from(router_data.request.client_platform));
+                ApprovedAuthorize {
+                    credit,
+                    response_code,
+                    status,
+                    authorization_kind,
+                    ecomm_txn_ind: source.ecommerce_indicator(),
+                    wallet_channel: source.wallet_channel(),
+                    router_data: item.router_data,
                     http_code,
-                    "rapidconnect: ReversalResponse to an Authorize",
-                )))
-            }
-            Ok(GmfMessage::Reject(reject)) => Ok(failed_router_data(
-                item.router_data,
-                declined(
-                    FailureKind::Failed,
-                    reject.response.as_ref(),
-                    None,
-                    "RejectResponse without RespGrp",
-                ),
-            )),
-            Ok(GmfMessage::Credit(credit)) => {
-                let response_code = credit
-                    .response
-                    .as_ref()
-                    .and_then(|group| group.response_code.as_ref())
-                    .ok_or_else(|| {
-                        error_stack::report!(utils::response_deserialization_fail(
-                            http_code,
-                            "rapidconnect: CreditResponse without RespGrp/RespCode",
-                        ))
-                    })?;
-                match approved_status(response_code, authorization_kind) {
-                    Some(status) => {
-                        let source =
-                            PaymentSource::try_from(&router_data.request.payment_method_data)
-                                .map_err(request_failed)?
-                                .with_channel(WalletChannel::from(
-                                    router_data.request.client_platform,
-                                ));
-                        ApprovedAuthorize {
-                            credit,
-                            response_code,
-                            status,
-                            authorization_kind,
-                            ecomm_txn_ind: source.ecommerce_indicator(),
-                            wallet_channel: source.wallet_channel(),
-                            router_data: item.router_data,
-                            http_code,
-                        }
-                        .into_router_data()
-                    }
-                    None => Ok(failed_router_data(
-                        item.router_data,
-                        declined(
-                            failure_kind(response_code),
-                            credit.response.as_ref(),
-                            credit.merchant_advice_code(),
-                            "CreditResponse without RespGrp",
-                        ),
-                    )),
                 }
+                .into_router_data()
             }
         }
     }
