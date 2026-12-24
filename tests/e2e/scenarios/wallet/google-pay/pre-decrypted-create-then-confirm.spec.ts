@@ -74,6 +74,7 @@ test(scenario.title, async ({
       {
         profile_id: merchant.profileId,
         browser_info: createBrowserInfo(),
+        payment_method_data: googlePayData(googlePayPayload),
       },
     );
     await report.check("Confirmed payment outcome", {
