@@ -16,16 +16,17 @@ use domain_types::{
         Void,
     },
     connector_types::{
-        BillingDescriptor, ClientAuthenticationTokenData, ClientAuthenticationTokenRequestData,
-        ConnectorCustomerData, ConnectorCustomerResponse,
-        ConnectorSpecificClientAuthenticationResponse, DisputeAdditionalDetails, DisputeFlowData,
-        DisputeNetworkDetails, DisputeResponseData, DisputeWebhookDetailsResponse,
+        AdditionalConnectorDetails, BillingDescriptor, ClientAuthenticationTokenData,
+        ClientAuthenticationTokenRequestData, ConnectorCustomerData, ConnectorCustomerResponse,
+        ConnectorSpecificClientAuthenticationResponse, CustomerInfo, DisputeAdditionalDetails,
+        DisputeFlowData, DisputeNetworkDetails, DisputeResponseData, DisputeWebhookDetailsResponse,
         DisputeWebhookReference, EventType, L2L3Data, MandateReference, MandateReferenceId,
         PaymentFlowData, PaymentMethodTokenResponse, PaymentMethodTokenizationData,
         PaymentVoidData, PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCaptureData,
         PaymentsIncrementalAuthorizationData, PaymentsResponseData, PaymentsSyncData,
-        RapidDisputeResolution, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
-        RefundWebhookReference, RefundsData, RefundsResponseData, RepeatPaymentData, ResponseId,
+        RapidDisputeResolution, RecipientAccount, RecipientBankAccount, RecipientDetails,
+        RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse, RefundWebhookReference,
+        RefundsData, RefundsResponseData, RepeatPaymentData, ResponseId, SenderDetails,
         SetupMandateRequestData, SplitPaymentsDetails,
         StripeClientAuthenticationResponse as StripeClientAuthenticationResponseDomain,
         SubmitEvidenceData, WebhookDetailsResponse, WebhookResourceReference,
@@ -33,6 +34,7 @@ use domain_types::{
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError},
     mandates::{AcceptanceType, CustomerAcceptance, MandateData},
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
+    payment_address::PhoneDetails,
     payment_method_data::{
         self, AchTransfer, BankRedirectData, BankTransferInstructions, BankTransferNextStepsData,
         Card, CardRedirectData, GiftCardData, GooglePayWalletData, MultibancoTransferInstructions,
@@ -65,13 +67,15 @@ use crate::{
     types::ResponseRouterData,
     utils::{
         convert_uppercase, deserialize_zero_minor_amount_as_none, is_refund_failure,
-        GetOptionalPaymentMethodType, SplitPaymentData,
+        missing_field_err, GetOptionalPaymentMethodType, SplitPaymentData,
     },
 };
 
 pub mod auth_headers {
     pub const STRIPE_API_VERSION: &str = "stripe-version";
     pub const STRIPE_VERSION: &str = "2022-11-15";
+    /// Preview API version that adds the Account Funding Transaction (AFT) fields.
+    pub const STRIPE_AFT_VERSION: &str = "2026-06-24.preview";
 }
 
 const OFF_SESSION_MANDATE_PAYMENT_METHODS: &[StripePaymentMethodType] =
@@ -225,6 +229,7 @@ impl From<common_enums::AuthenticationType> for Auth3ds {
 const GOOGLE_PAY_TOKENIZATION_METHOD: &str = "android_pay";
 const APPLE_PAY_TOKENIZATION_METHOD: &str = "apple_pay";
 const GOOGLE_PAY_DPAN_TOKENIZATION_METHOD: &str = "google_pay_dpan";
+const GOOGLE_PAY_ECOMMERCE_TOKENIZATION_METHOD: &str = "google_pay_ecommerce_token";
 const GOOGLE_PAY_WALLET_NAME: &str = "Google Pay";
 const STRIPE_ECI_LENGTH: usize = 2;
 
@@ -411,6 +416,124 @@ pub struct PaymentIntentRequest<
     /// `requires_action`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_on_requires_action: Option<bool>,
+    /// Present only on Account Funding Transactions (AFT).
+    #[serde(flatten)]
+    pub account_funding: Option<StripeAccountFundingData>,
+}
+
+#[derive(Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StripeMoneyServicesTransactionType {
+    AccountFunding,
+}
+
+#[derive(Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StripeDigitalAssetCategory {
+    Stablecoin,
+    BlockchainNative,
+    Nft,
+    OtherNonFiat,
+}
+
+impl From<common_enums::DigitalAssetCategory> for StripeDigitalAssetCategory {
+    fn from(category: common_enums::DigitalAssetCategory) -> Self {
+        match category {
+            common_enums::DigitalAssetCategory::Stablecoin => Self::Stablecoin,
+            common_enums::DigitalAssetCategory::BlockchainNative => Self::BlockchainNative,
+            common_enums::DigitalAssetCategory::Nft => Self::Nft,
+            common_enums::DigitalAssetCategory::OtherNonFiat => Self::OtherNonFiat,
+        }
+    }
+}
+
+/// Account Funding Transaction (AFT) fields, accepted only on
+/// [`auth_headers::STRIPE_AFT_VERSION`]. The sender is the cardholder being charged and the
+/// beneficiary is whoever owns the funds afterwards.
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Eq, PartialEq, Serialize)]
+pub struct StripeAccountFundingData {
+    #[serde(rename = "payment_details[money_services][transaction_type]")]
+    pub transaction_type: StripeMoneyServicesTransactionType,
+    #[serde(
+        rename = "payment_details[money_services][account_funding][sender_details][given_name]"
+    )]
+    pub sender_given_name: Secret<String>,
+    #[serde(rename = "payment_details[money_services][account_funding][sender_details][surname]")]
+    pub sender_surname: Secret<String>,
+    #[serde(rename = "payment_details[money_services][account_funding][sender_details][email]")]
+    pub sender_email: Option<Email>,
+    #[serde(rename = "payment_details[money_services][account_funding][sender_details][phone]")]
+    pub sender_phone: Option<Secret<String>>,
+    #[serde(
+        rename = "payment_details[money_services][account_funding][sender_details][address][line1]"
+    )]
+    pub sender_address_line1: Option<Secret<String>>,
+    #[serde(
+        rename = "payment_details[money_services][account_funding][sender_details][address][line2]"
+    )]
+    pub sender_address_line2: Option<Secret<String>>,
+    #[serde(
+        rename = "payment_details[money_services][account_funding][sender_details][address][city]"
+    )]
+    pub sender_address_city: Option<Secret<String>>,
+    #[serde(
+        rename = "payment_details[money_services][account_funding][sender_details][address][state]"
+    )]
+    pub sender_address_state: Option<Secret<String>>,
+    #[serde(
+        rename = "payment_details[money_services][account_funding][sender_details][address][postal_code]"
+    )]
+    pub sender_address_postal_code: Option<Secret<String>>,
+    #[serde(
+        rename = "payment_details[money_services][account_funding][sender_details][address][country]"
+    )]
+    pub sender_address_country: Option<common_enums::CountryAlpha2>,
+    #[serde(
+        rename = "payment_details[money_services][account_funding][sender_details][date_of_birth][day]"
+    )]
+    pub sender_date_of_birth_day: Option<Secret<u8>>,
+    #[serde(
+        rename = "payment_details[money_services][account_funding][sender_details][date_of_birth][month]"
+    )]
+    pub sender_date_of_birth_month: Option<Secret<u8>>,
+    #[serde(
+        rename = "payment_details[money_services][account_funding][sender_details][date_of_birth][year]"
+    )]
+    pub sender_date_of_birth_year: Option<Secret<i32>>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][given_name]")]
+    pub beneficiary_given_name: Secret<String>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][surname]")]
+    pub beneficiary_surname: Secret<String>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][email]")]
+    pub beneficiary_email: Option<Email>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][phone]")]
+    pub beneficiary_phone: Option<Secret<String>>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][address][line1]")]
+    pub beneficiary_address_line1: Option<Secret<String>>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][address][line2]")]
+    pub beneficiary_address_line2: Option<Secret<String>>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][address][city]")]
+    pub beneficiary_address_city: Option<Secret<String>>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][address][state]")]
+    pub beneficiary_address_state: Option<Secret<String>>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][address][postal_code]")]
+    pub beneficiary_address_postal_code: Option<Secret<String>>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][address][country]")]
+    pub beneficiary_address_country: Option<common_enums::CountryAlpha2>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][date_of_birth][day]")]
+    pub beneficiary_date_of_birth_day: Option<Secret<u8>>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][date_of_birth][month]")]
+    pub beneficiary_date_of_birth_month: Option<Secret<u8>>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][date_of_birth][year]")]
+    pub beneficiary_date_of_birth_year: Option<Secret<i32>>,
+    #[serde(rename = "payment_details[money_services][beneficiary_details][account_reference]")]
+    pub beneficiary_account_reference: Option<Secret<String>>,
+    /// Sits under the card options, not next to the other AFT fields.
+    #[serde(
+        rename = "payment_method_options[card][payment_details][money_services][account_funding][digital_asset_category]"
+    )]
+    pub digital_asset_category: Option<StripeDigitalAssetCategory>,
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
@@ -1185,6 +1308,7 @@ impl StripeWalletNetworkTokenPayment {
     /// tokens are sent as a regular card.
     fn try_from_google_pay_decrypted_data(
         decrypt_data: &payment_method_data::GooglePayDecryptedData,
+        tokenization_method: &str,
     ) -> Result<Option<Self>, error_stack::Report<IntegrationError>> {
         let Some(cryptogram) = decrypt_data.cryptogram.clone() else {
             return Ok(None);
@@ -1212,7 +1336,7 @@ impl StripeWalletNetworkTokenPayment {
             network_token_number: decrypt_data.application_primary_account_number.clone(),
             network_token_exp_month: decrypt_data.card_exp_month.clone(),
             network_token_exp_year: expiry_year_4_digit,
-            tokenization_method: GOOGLE_PAY_DPAN_TOKENIZATION_METHOD.to_string(),
+            tokenization_method: tokenization_method.to_string(),
             cryptogram,
             eci: get_stripe_wallet_eci(decrypt_data.eci_indicator.as_ref()),
         }))
@@ -1224,10 +1348,14 @@ impl StripeWalletNetworkTokenPayment {
 /// single-use token. Returns `None` if the payment method is not a decrypted Apple Pay /
 /// Google Pay wallet, or if it is a Google Pay token without a cryptogram (sent as a regular
 /// card).
+///
+/// Only an AFT tells Stripe that Google Pay did not authenticate the cardholder; every other
+/// payment keeps sending a device token.
 fn get_wallet_network_token_payment_data<
     T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
 >(
     payment_method_data: &PaymentMethodData<T>,
+    is_account_funding_transaction: bool,
 ) -> Result<Option<StripePaymentMethodData<T>>, error_stack::Report<IntegrationError>> {
     let network_token_payment = match payment_method_data {
         PaymentMethodData::Wallet(WalletData::ApplePay(applepay_data)) => applepay_data
@@ -1237,8 +1365,18 @@ fn get_wallet_network_token_payment_data<
         PaymentMethodData::Wallet(WalletData::GooglePay(gpay_data)) => {
             match &gpay_data.tokenization_data {
                 payment_method_data::GpayTokenizationData::Decrypted(decrypt_data) => {
+                    let is_unauthenticated = gpay_data
+                        .info
+                        .assurance_details
+                        .as_ref()
+                        .is_some_and(|details| !details.card_holder_authenticated);
                     StripeWalletNetworkTokenPayment::try_from_google_pay_decrypted_data(
                         decrypt_data,
+                        if is_account_funding_transaction && is_unauthenticated {
+                            GOOGLE_PAY_ECOMMERCE_TOKENIZATION_METHOD
+                        } else {
+                            GOOGLE_PAY_DPAN_TOKENIZATION_METHOD
+                        },
                     )?
                 }
                 payment_method_data::GpayTokenizationData::Encrypted(_) => None,
@@ -3030,6 +3168,218 @@ fn get_token_request_three_d_secure<T: PaymentMethodDataTypes>(
         .then_some(Auth3ds::Any)
 }
 
+/// Stripe rejects empty strings in the AFT fields, so a blank value is the same as none.
+fn non_blank(value: Option<&Secret<String>>) -> Option<Secret<String>> {
+    value
+        .filter(|value| !value.peek().trim().is_empty())
+        .cloned()
+}
+
+/// Stripe runs AFTs on cards only, including the cards behind Apple Pay and Google Pay.
+fn validate_account_funding_payment_method<T: PaymentMethodDataTypes>(
+    payment_method_data: &PaymentMethodData<T>,
+    payment_method_type: Option<common_enums::PaymentMethodType>,
+) -> Result<(), error_stack::Report<IntegrationError>> {
+    // A stored mandate or an untyped connector token doesn't say what it is. It is a card unless
+    // the requested payment method type says otherwise.
+    let is_card_type = matches!(
+        payment_method_type,
+        None | Some(
+            common_enums::PaymentMethodType::Card
+                | common_enums::PaymentMethodType::ApplePay
+                | common_enums::PaymentMethodType::GooglePay
+        )
+    );
+    let is_supported = match payment_method_data {
+        PaymentMethodData::Card(_)
+        | PaymentMethodData::CardWithNoCvc(_)
+        | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+        | PaymentMethodData::Wallet(WalletData::ApplePay(_) | WalletData::GooglePay(_)) => true,
+        PaymentMethodData::PaymentMethodToken(token) => match token.token_payment_method_type {
+            Some(
+                payment_method_data::TokenPaymentMethod::ApplePay
+                | payment_method_data::TokenPaymentMethod::GooglePay,
+            ) => true,
+            Some(payment_method_data::TokenPaymentMethod::Klarna) => false,
+            None => is_card_type,
+        },
+        PaymentMethodData::MandatePayment => is_card_type,
+        _ => false,
+    };
+    if is_supported {
+        Ok(())
+    } else {
+        Err(report!(IntegrationError::NotSupported {
+            message: "this payment method for an account funding transaction".to_string(),
+            connector: "stripe",
+            context: IntegrationErrorContext {
+                suggested_action: Some("use a card, Apple Pay or Google Pay".to_string()),
+                ..Default::default()
+            },
+        }))
+    }
+}
+
+fn get_stripe_account_reference(
+    account: &RecipientAccount,
+) -> Result<Option<Secret<String>>, error_stack::Report<IntegrationError>> {
+    let account_reference = match account {
+        RecipientAccount::BankAccount(bank_account) => match bank_account {
+            RecipientBankAccount::Iban { iban } => iban.clone(),
+            RecipientBankAccount::RoutingNumber { account_number, .. }
+            | RecipientBankAccount::Bic { account_number, .. }
+            | RecipientBankAccount::AccountNumber { account_number } => account_number.clone(),
+            RecipientBankAccount::TruncatedPan { card_isin, last4 } => {
+                get_truncated_card_reference(card_isin, last4)?
+            }
+        },
+        // Stripe keeps this as a plain reference, so a full card number must never go in it.
+        RecipientAccount::Card { .. } => Err(report!(IntegrationError::NotSupported {
+            message: "a card number as a recipient account identifier".to_string(),
+            connector: "stripe",
+            context: IntegrationErrorContext::default(),
+        }))?,
+        RecipientAccount::Wallet { wallet_id } => wallet_id.clone(),
+        RecipientAccount::Email { email } => Secret::new(email.peek().to_string()),
+        RecipientAccount::Phone { phone_number } => phone_number.clone(),
+        RecipientAccount::SocialNetwork { social_network_id } => social_network_id.clone(),
+    };
+    Ok(non_blank(Some(&account_reference)))
+}
+
+/// A truncated card number is exactly the first 6 and the last 4 digits. Anything else could
+/// put a full card number in `account_reference`, so it is refused, not trimmed.
+fn get_truncated_card_reference(
+    card_isin: &Secret<String>,
+    last4: &Secret<String>,
+) -> Result<Secret<String>, error_stack::Report<IntegrationError>> {
+    let is_digits = |value: &str, length: usize| {
+        value.len() == length && value.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    let invalid = |field_name| {
+        report!(IntegrationError::InvalidDataFormat {
+            field_name,
+            context: IntegrationErrorContext {
+                suggested_action: Some(
+                    "Send only the first 6 digits of the card number in card_isin and its last 4 \
+                     digits in last4."
+                        .to_owned(),
+                ),
+                ..Default::default()
+            },
+        })
+    };
+    if !is_digits(card_isin.peek(), 6) {
+        Err(invalid("recipient_details.account.card_isin"))?
+    }
+    if !is_digits(last4.peek(), 4) {
+        Err(invalid("recipient_details.account.last4"))?
+    }
+    Ok(Secret::new(format!("{}{}", card_isin.peek(), last4.peek())))
+}
+
+/// Builds the AFT fields, or `None` when the payment is not an AFT. Only the flag decides:
+/// callers fill `sender_details` on ordinary payments too.
+fn get_stripe_account_funding_data<T: PaymentMethodDataTypes>(
+    is_account_funding_transaction: Option<bool>,
+    payment_method_data: &PaymentMethodData<T>,
+    payment_method_type: Option<common_enums::PaymentMethodType>,
+    sender_details: Option<&SenderDetails>,
+    recipient_details: Option<&RecipientDetails>,
+    customer: Option<&CustomerInfo>,
+    additional_connector_details: Option<&AdditionalConnectorDetails>,
+) -> Result<Option<StripeAccountFundingData>, error_stack::Report<IntegrationError>> {
+    if is_account_funding_transaction != Some(true) {
+        return Ok(None);
+    }
+    validate_account_funding_payment_method(payment_method_data, payment_method_type)?;
+
+    let sender = match sender_details.ok_or_else(missing_field_err("sender_details"))? {
+        SenderDetails::Individual(individual) => individual,
+        SenderDetails::Corporate(_) => Err(report!(IntegrationError::NotSupported {
+            message: "a company as the sender of an account funding transaction".to_string(),
+            connector: "stripe",
+            context: IntegrationErrorContext::default(),
+        }))?,
+    };
+    let sender_address = sender.address.as_ref();
+    let sender_date_of_birth = sender
+        .date_of_birth
+        .as_ref()
+        .or_else(|| customer.and_then(|customer| customer.date_of_birth.as_ref()))
+        .map(PeekInterface::peek);
+
+    let recipient = recipient_details.ok_or_else(missing_field_err("recipient_details"))?;
+    let recipient_address = recipient.address.as_ref();
+    let recipient_date_of_birth = recipient.date_of_birth.as_ref().map(PeekInterface::peek);
+
+    Ok(Some(StripeAccountFundingData {
+        transaction_type: StripeMoneyServicesTransactionType::AccountFunding,
+        sender_given_name: non_blank(sender.first_name.as_ref())
+            .ok_or_else(missing_field_err("sender_details.individual.first_name"))?,
+        sender_surname: non_blank(sender.last_name.as_ref())
+            .ok_or_else(missing_field_err("sender_details.individual.last_name"))?,
+        sender_email: sender.email.clone(),
+        sender_phone: PhoneDetails {
+            number: sender.phone_number.clone(),
+            country_code: sender.phone_country_code.clone(),
+        }
+        .get_e123_phone_number(),
+        sender_address_line1: non_blank(sender_address.and_then(|a| a.line1.as_ref())),
+        sender_address_line2: non_blank(sender_address.and_then(|a| a.line2.as_ref())),
+        sender_address_city: non_blank(sender_address.and_then(|a| a.city.as_ref())),
+        sender_address_state: non_blank(sender_address.and_then(|a| a.state.as_ref())),
+        sender_address_postal_code: non_blank(sender_address.and_then(|a| a.zip.as_ref())),
+        sender_address_country: sender_address.and_then(|a| a.country),
+        sender_date_of_birth_day: sender_date_of_birth.map(|date| Secret::new(date.day())),
+        sender_date_of_birth_month: sender_date_of_birth
+            .map(|date| Secret::new(date.month().into())),
+        sender_date_of_birth_year: sender_date_of_birth.map(|date| Secret::new(date.year())),
+        beneficiary_given_name: non_blank(recipient_address.and_then(|a| a.first_name.as_ref()))
+            .ok_or_else(missing_field_err("recipient_details.address.first_name"))?,
+        beneficiary_surname: non_blank(recipient_address.and_then(|a| a.last_name.as_ref()))
+            .ok_or_else(missing_field_err("recipient_details.address.last_name"))?,
+        beneficiary_email: recipient.email.clone(),
+        beneficiary_phone: non_blank(recipient.phone_number.as_ref()),
+        beneficiary_address_line1: non_blank(recipient_address.and_then(|a| a.line1.as_ref())),
+        beneficiary_address_line2: non_blank(recipient_address.and_then(|a| a.line2.as_ref())),
+        beneficiary_address_city: non_blank(recipient_address.and_then(|a| a.city.as_ref())),
+        beneficiary_address_state: non_blank(
+            recipient_address
+                .and_then(|a| a.get_optional_state())
+                .as_ref(),
+        ),
+        beneficiary_address_postal_code: non_blank(recipient_address.and_then(|a| a.zip.as_ref())),
+        beneficiary_address_country: recipient_address.and_then(|a| a.country),
+        beneficiary_date_of_birth_day: recipient_date_of_birth.map(|date| Secret::new(date.day())),
+        beneficiary_date_of_birth_month: recipient_date_of_birth
+            .map(|date| Secret::new(date.month().into())),
+        beneficiary_date_of_birth_year: recipient_date_of_birth
+            .map(|date| Secret::new(date.year())),
+        beneficiary_account_reference: recipient
+            .account
+            .as_ref()
+            .map(get_stripe_account_reference)
+            .transpose()?
+            .flatten(),
+        digital_asset_category: additional_connector_details
+            .and_then(|details| details.digital_asset_category)
+            .map(StripeDigitalAssetCategory::from),
+    }))
+}
+
+/// An AFT always pins the PaymentIntent to cards. Without `payment_method_types`, the AFT API
+/// version adds every payment method enabled on the Stripe account.
+fn get_payment_intent_payment_method_types(
+    payment_method_types: Option<StripePaymentMethodType>,
+    account_funding: Option<&StripeAccountFundingData>,
+) -> Option<StripePaymentMethodType> {
+    match account_funding {
+        Some(_) => Some(StripePaymentMethodType::Card),
+        None => payment_method_types,
+    }
+}
+
 /// Whether a connector token is a Stripe card token (`tok_...`, minted by `POST /v1/tokens`)
 /// rather than a PaymentMethod id (`pm_...`). A card token is sent as
 /// `payment_method_data[card][token]`, never as `payment_method`.
@@ -3105,6 +3455,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 },
             }));
         }
+
+        let account_funding = get_stripe_account_funding_data(
+            item.request.is_account_funding_transaction,
+            &item.request.payment_method_data,
+            item.request.payment_method_type,
+            item.request.sender_details.as_ref(),
+            item.request.recipient_details.as_ref(),
+            item.request.customer.as_ref(),
+            item.request.additional_connector_details.as_ref(),
+        )?;
 
         let token_request_three_d_secure = get_token_request_three_d_secure(
             &item.request.payment_method_data,
@@ -3269,7 +3629,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             )?;
 
             let (payment_method_data, payment_method_type) =
-                match get_wallet_network_token_payment_data(&item.request.payment_method_data)? {
+                match get_wallet_network_token_payment_data(
+                    &item.request.payment_method_data,
+                    account_funding.is_some(),
+                )? {
                     Some(network_token_payment_data) => (
                         network_token_payment_data,
                         Some(StripePaymentMethodType::Card),
@@ -3437,7 +3800,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             off_session: item.request.off_session,
             setup_future_usage,
 
-            payment_method_types,
+            payment_method_types: get_payment_intent_payment_method_types(
+                payment_method_types,
+                account_funding.as_ref(),
+            ),
             expand: Some(ExpandableObjects::LatestCharge),
             browser_info,
             charges: charges_in,
@@ -3448,6 +3814,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             on_behalf_of,
             error_on_requires_action,
             token_request_three_d_secure,
+            account_funding,
         })
     }
 }
@@ -6794,6 +7161,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     // Apple Pay / Google Pay wallet directly as a network token.
                     let payment_data = match get_wallet_network_token_payment_data(
                         &item.router_data.request.payment_method_data,
+                        false,
                     )? {
                         Some(network_token_payment_data) => network_token_payment_data,
                         None => StripePaymentMethodData::try_from((
@@ -7324,6 +7692,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let item = value.router_data;
 
+        let account_funding = get_stripe_account_funding_data(
+            item.request.is_account_funding_transaction,
+            &item.request.payment_method_data,
+            item.request.payment_method_type,
+            item.request.sender_details.as_ref(),
+            item.request.recipient_details.as_ref(),
+            item.request.customer.as_ref(),
+            item.request.additional_connector_details.as_ref(),
+        )?;
+
         let mandate_metadata = match &item.request.mandate_reference {
             MandateReferenceId::ConnectorMandateId(mandate_data) => {
                 Some(mandate_data.get_mandate_metadata())
@@ -7677,7 +8055,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             setup_mandate_details: None,
             off_session: item.request.off_session,
             setup_future_usage,
-            payment_method_types,
+            payment_method_types: get_payment_intent_payment_method_types(
+                payment_method_types,
+                account_funding.as_ref(),
+            ),
             expand: Some(ExpandableObjects::LatestCharge),
             browser_info,
             charges: charges_in,
@@ -7697,6 +8078,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 },
             ),
             token_request_three_d_secure: None,
+            account_funding,
         })
     }
 }
@@ -8195,6 +8577,7 @@ mod error_on_requires_action_tests {
             on_behalf_of: None,
             error_on_requires_action,
             token_request_three_d_secure: None,
+            account_funding: None,
         }
     }
 

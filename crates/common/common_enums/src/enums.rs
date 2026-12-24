@@ -3330,6 +3330,19 @@ pub enum MitCategory {
     Subscription,
 }
 
+/// Category of the digital asset being bought in an account-funded transaction
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DigitalAssetCategory {
+    /// Stablecoin, such as USDC
+    Stablecoin,
+    /// Native asset of a blockchain, such as BTC or ETH
+    BlockchainNative,
+    /// Non-fungible token
+    Nft,
+    /// Any other asset that is not fiat currency
+    OtherNonFiat,
+}
+
 /// Padding schemes used for cryptographic operations
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CryptoPadding {

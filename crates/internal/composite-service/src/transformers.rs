@@ -440,6 +440,7 @@ impl
             integrity_specifications: item.integrity_specifications,
             is_overcapture_enabled: item.is_overcapture_enabled,
             enable_partial_authorization: item.enable_partial_authorization,
+            is_account_funding_transaction: item.is_account_funding_transaction,
             connector_transaction_id: item.connector_transaction_id.clone(),
             additional_connector_details: item.additional_connector_details.clone(),
             merchant_transaction_id: item.merchant_transaction_id.clone(),
@@ -1678,6 +1679,28 @@ impl
                 item.payment_method_token.clone(),
                 tokenize_response,
             ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn composite_get_forwards_the_account_funding_flag() {
+        for flag in [Some(true), Some(false), None] {
+            let request = CompositeGetRequest {
+                connector_transaction_id: "pi_123".to_string(),
+                is_account_funding_transaction: flag,
+                ..Default::default()
+            };
+
+            assert_eq!(
+                PaymentServiceGetRequest::foreign_from((&request, None))
+                    .is_account_funding_transaction,
+                flag
+            );
         }
     }
 }

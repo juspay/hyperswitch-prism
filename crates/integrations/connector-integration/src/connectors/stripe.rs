@@ -1,3 +1,6 @@
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic)]
+mod aft_tests;
 pub mod transformers;
 use std::{
     fmt::Debug,
@@ -608,6 +611,28 @@ macros::create_all_prerequisites!(
     }
 );
 
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Stripe<T> {
+    /// `get_auth_header` for the calls that create, confirm or retrieve a PaymentIntent. An AFT
+    /// needs a newer API version, which replaces the default one: Stripe must get a single
+    /// `stripe-version` header.
+    fn get_payment_intent_auth_header(
+        &self,
+        auth_type: &ConnectorSpecificConfig,
+        is_account_funding_transaction: Option<bool>,
+    ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+        let mut headers = self.get_auth_header(auth_type)?;
+        if is_account_funding_transaction == Some(true) {
+            headers
+                .iter_mut()
+                .filter(|(name, _)| name == auth_headers::STRIPE_API_VERSION)
+                .for_each(|(_, version)| {
+                    *version = auth_headers::STRIPE_AFT_VERSION.to_string().into_masked();
+                });
+        }
+        Ok(headers)
+    }
+}
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> ConnectorCommon
     for Stripe<T>
 {
@@ -755,7 +780,10 @@ macros::macro_connector_implementation!(
                     .into(),
             )];
 
-            let mut api_key = self.get_auth_header(&req.connector_config)?;
+            let mut api_key = self.get_payment_intent_auth_header(
+                &req.connector_config,
+                req.request.is_account_funding_transaction,
+            )?;
             header.append(&mut api_key);
 
             let stripe_split_payment_metadata = stripe::StripeSplitPaymentRequest::try_from(req)?;
@@ -828,7 +856,10 @@ macros::macro_connector_implementation!(
                     .into(),
             )];
 
-            let mut api_key = self.get_auth_header(&req.connector_config)?;
+            let mut api_key = self.get_payment_intent_auth_header(
+                &req.connector_config,
+                req.request.is_account_funding_transaction,
+            )?;
             header.append(&mut api_key);
 
             let stripe_split_payment_metadata = stripe::StripeSplitPaymentRequest::try_from(req)?;
@@ -1094,7 +1125,10 @@ macros::macro_connector_implementation!(
                 headers::CONTENT_TYPE.to_string(),
                 self.common_get_content_type().to_string().into(),
             )];
-            let mut api_key = self.get_auth_header(&req.connector_config)?;
+            let mut api_key = self.get_payment_intent_auth_header(
+                &req.connector_config,
+                req.request.is_account_funding_transaction,
+            )?;
             header.append(&mut api_key);
 
             if let Some(domain_types::connector_types::SplitPaymentsDetails::StripeSplitPayment(

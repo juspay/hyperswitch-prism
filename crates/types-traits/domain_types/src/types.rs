@@ -9682,6 +9682,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceGetRequest> for Paym
                 .map(IntegritySpecifications::from),
             is_overcapture_enabled: value.is_overcapture_enabled,
             enable_partial_authorization: value.enable_partial_authorization,
+            is_account_funding_transaction: value.is_account_funding_transaction,
             all_keys_required: None, // Field not available in new proto structure
             split_payments: value
                 .split_payments
@@ -16496,6 +16497,16 @@ impl ForeignTryFrom<grpc_api_types::payments::RecipientDetails>
             phone_number: value.phone_number,
             tax_id: value.tax_id,
             address,
+            email: parse_aft_party_email(value.email, "recipient_details.email", "recipient")?,
+            date_of_birth: value
+                .date_of_birth
+                .map(|date_of_birth| {
+                    Secret::<time::Date>::foreign_try_from((
+                        date_of_birth.expose(),
+                        "recipient_details.date_of_birth",
+                    ))
+                })
+                .transpose()?,
         })
     }
 }
@@ -16507,9 +16518,12 @@ fn optional_sender_field(value: Option<Secret<String>>) -> Option<Secret<String>
     value.filter(|secret| !secret.peek().trim().is_empty())
 }
 
-fn sender_email(
+/// Parses the optional email of an AFT party. `party` ("sender" or "recipient") only words the
+/// suggested action.
+fn parse_aft_party_email(
     email: Option<Secret<String>>,
     field_name: &'static str,
+    party: &str,
 ) -> Result<Option<Email>, error_stack::Report<IntegrationError>> {
     email
         .map(|email_secret| {
@@ -16520,9 +16534,9 @@ fn sender_email(
                         additional_context: Some(
                             "The provided value is not a valid RFC 5322 email address".to_string(),
                         ),
-                        suggested_action: Some(
-                            "Provide a valid email address for the sender".to_string(),
-                        ),
+                        suggested_action: Some(format!(
+                            "Provide a valid email address for the {party}"
+                        )),
                         doc_url: None,
                     },
                 })
@@ -16577,7 +16591,11 @@ impl ForeignTryFrom<grpc_api_types::payments::SenderDetails> for connector_types
                         .address
                         .map(connector_types::SenderAddress::foreign_try_from)
                         .transpose()?,
-                    email: sender_email(individual.email, "sender_details.individual.email")?,
+                    email: parse_aft_party_email(
+                        individual.email,
+                        "sender_details.individual.email",
+                        "sender",
+                    )?,
                     phone_number: individual.phone_number,
                     phone_country_code: individual.phone_country_code,
                 }))
@@ -16589,7 +16607,11 @@ impl ForeignTryFrom<grpc_api_types::payments::SenderDetails> for connector_types
                         .address
                         .map(connector_types::SenderAddress::foreign_try_from)
                         .transpose()?,
-                    email: sender_email(corporate.email, "sender_details.corporate.email")?,
+                    email: parse_aft_party_email(
+                        corporate.email,
+                        "sender_details.corporate.email",
+                        "sender",
+                    )?,
                     phone_number: corporate.phone_number,
                     phone_country_code: corporate.phone_country_code,
                 }))
@@ -16612,11 +16634,36 @@ impl ForeignTryFrom<grpc_api_types::payments::SenderDetails> for connector_types
     }
 }
 
+/// `UNSPECIFIED` carries no information, so it is the same as not sending the field.
+impl ForeignFrom<grpc_api_types::payments::DigitalAssetCategory>
+    for Option<common_enums::DigitalAssetCategory>
+{
+    fn foreign_from(value: grpc_api_types::payments::DigitalAssetCategory) -> Self {
+        match value {
+            grpc_api_types::payments::DigitalAssetCategory::Unspecified => None,
+            grpc_api_types::payments::DigitalAssetCategory::Stablecoin => {
+                Some(common_enums::DigitalAssetCategory::Stablecoin)
+            }
+            grpc_api_types::payments::DigitalAssetCategory::BlockchainNative => {
+                Some(common_enums::DigitalAssetCategory::BlockchainNative)
+            }
+            grpc_api_types::payments::DigitalAssetCategory::Nft => {
+                Some(common_enums::DigitalAssetCategory::Nft)
+            }
+            grpc_api_types::payments::DigitalAssetCategory::OtherNonFiat => {
+                Some(common_enums::DigitalAssetCategory::OtherNonFiat)
+            }
+        }
+    }
+}
+
 #[allow(deprecated)]
 impl ForeignFrom<grpc_api_types::payments::AdditionalConnectorDetails>
     for connector_types::AdditionalConnectorDetails
 {
     fn foreign_from(value: grpc_api_types::payments::AdditionalConnectorDetails) -> Self {
+        // Read before any field of `value` is moved out below.
+        let digital_asset_category = ForeignFrom::foreign_from(value.digital_asset_category());
         Self {
             funding_transaction_type: value.funding_transaction_type.or_else(|| {
                 value
@@ -16651,6 +16698,7 @@ impl ForeignFrom<grpc_api_types::payments::AdditionalConnectorDetails>
             user_data2: value.user_data2,
             user_data3: value.user_data3,
             ewallet: value.ewallet,
+            digital_asset_category,
         }
     }
 }
@@ -24220,6 +24268,161 @@ mod sender_details_conversion_tests {
                 assert!(individual.last_name.is_none(), "blank is treated as absent");
             }
             connector_types::SenderDetails::Corporate(_) => panic!("expected individual"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod aft_request_fields_conversion_tests {
+    use super::*;
+
+    fn recipient(
+        email: Option<&str>,
+        date_of_birth: Option<&str>,
+    ) -> Result<connector_types::RecipientDetails, error_stack::Report<IntegrationError>> {
+        connector_types::RecipientDetails::foreign_try_from(
+            grpc_api_types::payments::RecipientDetails {
+                phone_number: Some(Secret::new("+447700900456".to_string())),
+                email: email.map(|value| Secret::new(value.to_string())),
+                date_of_birth: date_of_birth.map(|value| Secret::new(value.to_string())),
+                ..Default::default()
+            },
+        )
+    }
+
+    fn invalid_field<T>(
+        result: Result<T, error_stack::Report<IntegrationError>>,
+    ) -> Option<&'static str> {
+        match result.err()?.current_context() {
+            IntegrationError::InvalidDataFormat { field_name, .. } => Some(field_name),
+            _ => None,
+        }
+    }
+
+    fn category(value: Option<i32>) -> Option<common_enums::DigitalAssetCategory> {
+        connector_types::AdditionalConnectorDetails::foreign_from(
+            grpc_api_types::payments::AdditionalConnectorDetails {
+                digital_asset_category: value,
+                ..Default::default()
+            },
+        )
+        .digital_asset_category
+    }
+
+    fn sync(is_account_funding_transaction: Option<bool>) -> Option<PaymentsSyncData> {
+        PaymentsSyncData::foreign_try_from(grpc_api_types::payments::PaymentServiceGetRequest {
+            connector_transaction_id: "pi_123".to_string(),
+            amount: Some(grpc_api_types::payments::Money {
+                minor_amount: 10000,
+                currency: grpc_api_types::payments::Currency::Eur.into(),
+            }),
+            is_account_funding_transaction,
+            ..Default::default()
+        })
+        .ok()
+    }
+
+    #[test]
+    fn recipient_email_and_date_of_birth_are_parsed() {
+        let parsed = recipient(Some("jane@example.com"), Some("1990-06-15"))
+            .expect("valid recipient details must parse");
+
+        assert_eq!(
+            parsed.email.map(|email| email.peek().to_string()),
+            Some("jane@example.com".to_string())
+        );
+        assert_eq!(
+            parsed.date_of_birth.map(|date| date.expose().to_string()),
+            Some("1990-06-15".to_string())
+        );
+        assert!(parsed.phone_number.is_some());
+    }
+
+    #[test]
+    fn recipient_without_the_new_fields_still_parses() {
+        let parsed = recipient(None, None).expect("the new fields are optional");
+
+        assert!(parsed.email.is_none());
+        assert!(parsed.date_of_birth.is_none());
+        assert!(parsed.phone_number.is_some());
+    }
+
+    #[test]
+    fn invalid_recipient_date_of_birth_names_the_field() {
+        for date in ["15-06-1990", "1990-13-01", "1990-02-30", "not a date", ""] {
+            assert_eq!(
+                invalid_field(recipient(None, Some(date))),
+                Some("recipient_details.date_of_birth"),
+                "date: {date:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_recipient_email_names_the_field() {
+        for email in ["not-an-email", ""] {
+            assert_eq!(
+                invalid_field(recipient(Some(email), None)),
+                Some("recipient_details.email"),
+                "email: {email:?}"
+            );
+        }
+    }
+
+    /// The sender shares the email parser with the recipient and must keep its own error.
+    #[test]
+    fn invalid_sender_email_still_names_the_sender() {
+        let error = connector_types::SenderDetails::foreign_try_from(
+            grpc_api_types::payments::SenderDetails {
+                sender_type: Some(SenderType::Individual(
+                    grpc_api_types::payments::IndividualSenderDetails {
+                        email: Some(Secret::new("not-an-email".to_string())),
+                        ..Default::default()
+                    },
+                )),
+            },
+        )
+        .expect_err("an invalid email must be rejected");
+
+        assert!(matches!(
+            error.current_context(),
+            IntegrationError::InvalidDataFormat { field_name, context }
+                if *field_name == "sender_details.individual.email"
+                    && context.suggested_action.as_deref()
+                        == Some("Provide a valid email address for the sender")
+        ));
+    }
+
+    #[test]
+    fn digital_asset_category_is_mapped() {
+        use common_enums::DigitalAssetCategory as Domain;
+        use grpc_api_types::payments::DigitalAssetCategory as Proto;
+
+        for (proto, domain) in [
+            (Proto::Stablecoin, Domain::Stablecoin),
+            (Proto::BlockchainNative, Domain::BlockchainNative),
+            (Proto::Nft, Domain::Nft),
+            (Proto::OtherNonFiat, Domain::OtherNonFiat),
+        ] {
+            assert_eq!(category(Some(proto.into())), Some(domain));
+        }
+    }
+
+    #[test]
+    fn unspecified_or_missing_digital_asset_category_is_absent() {
+        let unspecified = grpc_api_types::payments::DigitalAssetCategory::Unspecified;
+
+        assert_eq!(category(Some(unspecified.into())), None);
+        assert_eq!(category(None), None);
+    }
+
+    #[test]
+    fn sync_carries_the_account_funding_flag() {
+        for flag in [Some(true), Some(false), None] {
+            assert_eq!(
+                sync(flag).map(|data| data.is_account_funding_transaction),
+                Some(flag)
+            );
         }
     }
 }
