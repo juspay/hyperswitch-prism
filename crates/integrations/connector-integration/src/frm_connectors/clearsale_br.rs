@@ -360,6 +360,33 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::FrmPaymentOutcomeV2 for ClearSaleBr<T>
 {
+    fn validate_frm_notification(
+        &self,
+        request: &FrmPaymentOutcomeRequest,
+    ) -> CustomResult<(), IntegrationError> {
+        if transformers::clearsale_payment_outcome_status(
+            request.payment_status,
+            request.frm_decision,
+        )
+        .is_some()
+        {
+            return Ok(());
+        }
+        Err(IntegrationError::MissingRequiredField {
+            field_name: "payment_status",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "ClearSale accepts only PGA (approved) or PGR (denied); \
+                     intermediate payment statuses are acknowledged without \
+                     forwarding to the connector"
+                        .to_owned(),
+                ),
+                suggested_action: None,
+                doc_url: None,
+            },
+        }
+        .into())
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
