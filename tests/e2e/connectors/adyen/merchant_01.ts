@@ -3,6 +3,7 @@ import {
   connectorFromFile,
 } from "../../framework/connector.js";
 import type { ScenarioId } from "../../scenarios/catalog.js";
+import { walletExclusions } from "../../scenarios/wallet/wallet-exclusions.js";
 
 const asynchronousCapture = {
   expectations: {
@@ -47,6 +48,11 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     submitSelector: "#buttonSubmit",
   },
   exclude: {
+    ...walletExclusions,
+    "wallet/google-pay/pre-decrypted-automatic-capture-create-confirm": {
+      reason:
+        "The Adyen sandbox declined the available Google Pay device-token payload with an expiry error. This variant has no validated replacement payload.",
+    },
     "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
       reason:
         "No sandbox card has been validated for frictionless 3DS on this connector.",

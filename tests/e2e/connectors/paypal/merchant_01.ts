@@ -3,6 +3,7 @@ import {
   connectorFromFile,
 } from "../../framework/connector.js";
 import type { ScenarioId } from "../../scenarios/catalog.js";
+import { walletExclusions } from "../../scenarios/wallet/wallet-exclusions.js";
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
@@ -11,6 +12,10 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     card_number: "4012888888881881",
   },
   exclude: {
+    ...walletExclusions,
+    "wallet/google-pay/pre-decrypted-automatic-capture-create-confirm": {
+      reason: "The sandbox variant does not have a provisioned Google Pay device-token test payload or wallet account configuration.",
+    },
     "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
       reason:
         "No sandbox card has been validated for frictionless 3DS on this connector.",

@@ -9,7 +9,18 @@ const threeDsCard = {
 } as const;
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
-  baseConnectorAccount: cardCreditConnectorAccount,
+  baseConnectorAccount: {
+    paymentMethodsEnabled: [
+      ...cardCreditConnectorAccount.paymentMethodsEnabled,
+      {
+        payment_method: "wallet",
+        payment_method_types: [
+          { payment_method_type: "apple_pay" },
+          { payment_method_type: "google_pay" },
+        ],
+      },
+    ],
+  },
   webhookReplay: "stripe-payment-intent",
   threeDsFrictionlessCard: { card_number: "4000000032200000" },
   // https://docs.stripe.com/testing#cards
