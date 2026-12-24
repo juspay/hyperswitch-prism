@@ -73,6 +73,8 @@ test(scenario.title, async ({
       created.payment_id,
       {
         profile_id: merchant.profileId,
+        payment_method: "wallet",
+        payment_method_type: "google_pay",
         browser_info: createBrowserInfo(),
         payment_method_data: googlePayData(googlePayPayload),
       },
