@@ -193,6 +193,27 @@ mod tests {
     }
 
     #[test]
+    fn original_transmission_time_is_the_one_sent_not_fiservs() {
+        let xml = envelope(
+            "<CreditResponse><CommonGrp><PymtType>Credit</PymtType><TxnType>Completion</TxnType><LocalDateTime>20261208192716</LocalDateTime><TrnmsnDateTime>20261208192719</TrnmsnDateTime><STAN>192716</STAN><RefNum>2612192716</RefNum></CommonGrp><RespGrp><RespCode>000</RespCode></RespGrp></CreditResponse>",
+        );
+        let response: DatawireResponse = xml.as_str().parse_xml().expect("approval parses");
+        let Some(GmfPayload(GmfResponse {
+            message: GmfMessage::Credit(credit),
+        })) = response
+            .transaction
+            .and_then(|transaction| transaction.payload)
+        else {
+            panic!("expected a CreditResponse");
+        };
+        let original = credit
+            .completion_message(&ResponseCode::Approved, 200)
+            .expect("approved Completion");
+        assert_eq!(original.local_date_time, "20261208192716");
+        assert_eq!(original.transmission_date_time, "20261208192716");
+    }
+
+    #[test]
     fn reject_echo_of_the_request_is_cut_before_parsing() {
         // Shape captured from a staging RejectResponse; Fiserv masks AcctNum but echoes expiry and CVV.
         let echo = r#"<![CDATA[<GMF xmlns="com/fiserv/Merchant/gmfV15.04"><CreditRequest><CommonGrp><PymtType>Credit</PymtType><TxnType>Sale</TxnType><STAN>292047</STAN><RefNum>412352216035</RefNum></CommonGrp><CardGrp><AcctNum>****************</AcctNum><CardExpiryDate>20491231</CardExpiryDate><CardType>Visa</CardType><CCVInd>Prvded</CCVInd><CCVData>987</CCVData></CardGrp><EcommGrp><EcommTxnInd>03</EcommTxnInd></EcommGrp><BogusGrp>x</BogusGrp></CreditRequest></GMF>]]&gt;"#;
