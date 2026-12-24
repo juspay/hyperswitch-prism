@@ -128,8 +128,8 @@
         "error": "Only card and LINE Pay payments are supported by asiapay is not supported by asiapay"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Only card and LINE Pay payments are supported by asiapay is not supported by asiapay"
       },
       "EVoucher": {
         "status": "not_supported",
@@ -649,7 +649,7 @@
           "reason": "customer_request"
         },
         "sample": {
-          "url": "https://test.paydollar.com/b2cDemo/eng/merchant/api/orderApi.jsp",
+          "url": "https://test.paydollar.com/b2cDemo/eng/merchant/api/onlineApi.jsp",
           "method": "Post",
           "headers": {
             "content-type": "application/x-www-form-urlencoded",

@@ -30,7 +30,7 @@ fn build_client() -> ConnectorClient {
             config: Some(connector_specific_config::Config::Reddot(ReddotConfig {
                 mid: Some(hyperswitch_masking::Secret::new("YOUR_MID".to_string())), // Authentication credential
                 secret: Some(hyperswitch_masking::Secret::new("YOUR_SECRET".to_string())), // Authentication credential
-                acquirer_cybersource: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
+                acquirer: Some("CYBERSOURCE".to_string()), // CYBERSOURCE or OTHERS
                 base_url: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
                 ..Default::default()
             })),

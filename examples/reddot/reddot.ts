@@ -17,7 +17,7 @@ const _defaultConfig: types.IConnectorConfig = {
         reddot: {
             mid: { value: 'YOUR_MID' },
             secret: { value: 'YOUR_SECRET' },
-            acquirerCybersource: 'YOUR_ACQUIRER_CYBERSOURCE',
+            acquirer: 'CYBERSOURCE',
             baseUrl: 'YOUR_BASE_URL',
         }
     },
