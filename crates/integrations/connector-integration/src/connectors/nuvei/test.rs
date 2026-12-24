@@ -534,3 +534,98 @@ fn rejected_and_unavailable_challenge_results_are_failed() {
         serde_json::from_value(json!("A")).expect("transStatus deserializes");
     assert_eq!(attempted, NuveiAcsTransStatus::Unknown);
 }
+
+#[test]
+fn verify_webhook_source_returns_false_for_signed_payment_dmn_and_swapped_transaction_id() {
+    use domain_types::connector_types::{ConnectorWebhookSecrets, RequestDetails};
+    use domain_types::payment_method_data::DefaultPCIHolder;
+    use interfaces::webhooks::IncomingWebhook;
+    use std::collections::HashMap;
+
+    let connector = super::Nuvei::<DefaultPCIHolder>::new();
+    let secret = ConnectorWebhookSecrets {
+        secret: b"AJHFH9349JASFJHADJ9834".to_vec(),
+        additional_secret: None,
+    };
+
+    // Official Nuvei doc example payment DMN with a valid advanceResponseChecksum.
+    let valid_body = "ppp_status=OK&totalAmount=115&currency=USD&productId=Your+Product&merchant_id=0&merchant_site_id=0&payment_method=cc_card&ErrCode=0&ExErrCode=0&responseTimeStamp=2020-11-13.13%3A22%3A34&PPP_TransactionID=3453459&TransactionID=2110000000004302220&Status=APPROVED&transactionType=Sale&advanceResponseChecksum=38bf02c7d1995290e41a90ac90c15b6d0d5063e291248bb69cdd2b31261bfb86";
+    let swapped_id_body = valid_body.replace(
+        "TransactionID=2110000000004302220",
+        "TransactionID=9999999999999999999",
+    );
+
+    for body in [valid_body, swapped_id_body.as_str()] {
+        let request = RequestDetails {
+            method: common_utils::request::Method::Post,
+            uri: Some("/webhooks/nuvei".to_string()),
+            headers: HashMap::new(),
+            query_params: None,
+            body: body.as_bytes().to_vec(),
+        };
+        let verified = connector
+            .verify_webhook_source(request, Some(secret.clone()), None)
+            .expect("verification should succeed with false");
+        assert!(
+            !verified,
+            "payment DMN must never be marked source_verified"
+        );
+    }
+
+    // Also returns false even when no webhook secret is provided.
+    let no_secret_request = RequestDetails {
+        method: common_utils::request::Method::Post,
+        uri: Some("/webhooks/nuvei".to_string()),
+        headers: HashMap::new(),
+        query_params: None,
+        body: valid_body.as_bytes().to_vec(),
+    };
+    let verified = connector
+        .verify_webhook_source(no_secret_request, None, None)
+        .expect("payment DMN should return false without requiring a secret");
+    assert!(!verified);
+}
+
+#[test]
+fn verify_webhook_source_verifies_chargeback_dmn_against_raw_body() {
+    use domain_types::connector_types::{ConnectorWebhookSecrets, RequestDetails};
+    use domain_types::payment_method_data::DefaultPCIHolder;
+    use interfaces::webhooks::IncomingWebhook;
+    use std::collections::HashMap;
+
+    let connector = super::Nuvei::<DefaultPCIHolder>::new();
+    let secret = ConnectorWebhookSecrets {
+        secret: b"AJHFH9349JASFJHADJ9834".to_vec(),
+        additional_secret: None,
+    };
+
+    // Exact raw bytes (including key ordering) matching Nuvei chargeback Checksum header.
+    let raw_body = r#"{"ClientId":12125,"ClientName":"newClient23","EventType":"Chargeback","EventDateUTC":"2026-02-04T09:32:07.445Z","EventCorrelationId":"vrol:5518150360:2602040932069389","Chargeback":{"Date":"2026-01-03T20:33:18.021Z","ChargebackStatusCategory":null,"Type":"Chargeback","Status":"First Chargeback is closed in card holder favour","Amount":45.24,"Currency":"EUR","ReportedAmount":45.24,"ReportedCurrency":"EUR","ISOCurrency":"EUR","ChargebackReason":"10.4 - Other Fraud-Card Absent Environment","ReasonMessage":"Other Fraud-Card Absent Environment","DisputeDueDate":"2026-03-04T09:32:07.445Z","ChargebackReasonCategory":"Fraud","DisputeId":"Mjg0MDI0MnwyMDI2LTAxLTAzIDIwOjMzOjE4LjAyMTM1OTc=","DisputeEventId":"NTEwNjQ0N3wyMDI2LTAyLTA0IDA5OjMyOjA3LjA1MjQ1Nzk=","DisputeUnifiedStatusCode":"FC-CLSD-CHF"},"TransactionDetails":{"TransactionId":2110000000017245577,"TransactionDate":"2025-12-14T21:48:21.437Z","ClientUniqueId":"V123456789b5a","AcquirerName":"Nuvei Demo Bank","MaskedCardNumber":"123456******1234","Arn":"05295314304000000000142"}}"#;
+
+    let valid_headers = HashMap::from([(
+        "checksum".to_string(),
+        "60bc1231a07681bcdc3936c9f74c2e82643e63adc8574804218be9418a2f3761".to_string(),
+    )]);
+    let valid_request = RequestDetails {
+        method: common_utils::request::Method::Post,
+        uri: Some("/webhooks/nuvei".to_string()),
+        headers: valid_headers,
+        query_params: None,
+        body: raw_body.as_bytes().to_vec(),
+    };
+    assert!(connector
+        .verify_webhook_source(valid_request, Some(secret.clone()), None)
+        .expect("chargeback verification should succeed"));
+
+    let bad_headers = HashMap::from([("checksum".to_string(), "00".repeat(32))]);
+    let bad_request = RequestDetails {
+        method: common_utils::request::Method::Post,
+        uri: Some("/webhooks/nuvei".to_string()),
+        headers: bad_headers,
+        query_params: None,
+        body: raw_body.as_bytes().to_vec(),
+    };
+    assert!(!connector
+        .verify_webhook_source(bad_request, Some(secret), None)
+        .expect("invalid chargeback checksum should return false"));
+}
