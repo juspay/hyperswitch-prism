@@ -29,6 +29,7 @@ config = sdk_config_pb2.ConnectorConfig(
             base_url="YOUR_BASE_URL",
             secondary_base_url="YOUR_SECONDARY_BASE_URL",
             merchant_config_currency="YOUR_MERCHANT_CONFIG_CURRENCY",
+            subscription_product_id="YOUR_SUBSCRIPTION_PRODUCT_ID",
         ),
     ),
 )
@@ -56,6 +57,7 @@ const config = ConnectorConfig.create({
             baseUrl: 'YOUR_BASE_URL',
             secondaryBaseUrl: 'YOUR_SECONDARY_BASE_URL',
             merchantConfigCurrency: 'YOUR_MERCHANT_CONFIG_CURRENCY',
+            subscriptionProductId: 'YOUR_SUBSCRIPTION_PRODUCT_ID',
         }
     },
 });
@@ -79,6 +81,7 @@ val config = ConnectorConfig.newBuilder()
                 .setBaseUrl("YOUR_BASE_URL")
                 .setSecondaryBaseUrl("YOUR_SECONDARY_BASE_URL")
                 .setMerchantConfigCurrency("YOUR_MERCHANT_CONFIG_CURRENCY")
+                .setSubscriptionProductId("YOUR_SUBSCRIPTION_PRODUCT_ID")
                 .build())
             .build()
     )
@@ -104,6 +107,7 @@ let config = ConnectorConfig {
                 base_url: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls
                 secondary_base_url: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls
                 merchant_config_currency: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls
+                subscription_product_id: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls
                 ..Default::default()
             })),
         }),
@@ -126,6 +130,8 @@ let config = ConnectorConfig {
 | [PaymentService.Get](#paymentserviceget) | Payments | `PaymentServiceGetRequest` |
 | [EventService.HandleEvent](#eventservicehandleevent) | Events | `EventServiceHandleRequest` |
 | [EventService.ParseEvent](#eventserviceparseevent) | Events | `EventServiceParseRequest` |
+| [RecurringPaymentService.Charge](#recurringpaymentservicecharge) | Mandates | `RecurringPaymentServiceChargeRequest` |
+| [RecurringPaymentService.Revoke](#recurringpaymentservicerevoke) | Mandates | `RecurringPaymentServiceRevokeRequest` |
 | [PaymentService.Refund](#paymentservicerefund) | Payments | `PaymentServiceRefundRequest` |
 | [RefundService.Get](#refundserviceget) | Refunds | `RefundServiceGetRequest` |
 
@@ -140,7 +146,7 @@ Retrieve current payment status from the payment processor. Enables synchronizat
 | **Request** | `PaymentServiceGetRequest` |
 | **Response** | `PaymentServiceGetResponse` |
 
-**Examples:** [Python](../../examples/dodopayments/dodopayments.py) · [TypeScript](../../examples/dodopayments/dodopayments.ts#L88) · [Kotlin](../../examples/dodopayments/dodopayments.kt#L69) · [Rust](../../examples/dodopayments/dodopayments.rs)
+**Examples:** [Python](../../examples/dodopayments/dodopayments.py) · [TypeScript](../../examples/dodopayments/dodopayments.ts#L117) · [Kotlin](../../examples/dodopayments/dodopayments.kt#L72) · [Rust](../../examples/dodopayments/dodopayments.rs)
 
 #### PaymentService.Refund
 
@@ -151,7 +157,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/dodopayments/dodopayments.py) · [TypeScript](../../examples/dodopayments/dodopayments.ts#L115) · [Kotlin](../../examples/dodopayments/dodopayments.kt#L108) · [Rust](../../examples/dodopayments/dodopayments.rs)
+**Examples:** [Python](../../examples/dodopayments/dodopayments.py) · [TypeScript](../../examples/dodopayments/dodopayments.ts#L162) · [Kotlin](../../examples/dodopayments/dodopayments.kt#L152) · [Rust](../../examples/dodopayments/dodopayments.rs)
 
 ### Refunds
 
@@ -164,4 +170,28 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/dodopayments/dodopayments.py) · [TypeScript](../../examples/dodopayments/dodopayments.ts#L124) · [Kotlin](../../examples/dodopayments/dodopayments.kt#L118) · [Rust](../../examples/dodopayments/dodopayments.rs)
+**Examples:** [Python](../../examples/dodopayments/dodopayments.py) · [TypeScript](../../examples/dodopayments/dodopayments.ts#L171) · [Kotlin](../../examples/dodopayments/dodopayments.kt#L162) · [Rust](../../examples/dodopayments/dodopayments.rs)
+
+### Mandates
+
+#### RecurringPaymentService.Charge
+
+Charge using an existing stored recurring payment instruction. Processes repeat payments for subscriptions or recurring billing without collecting payment details.
+
+| | Message |
+|---|---------|
+| **Request** | `RecurringPaymentServiceChargeRequest` |
+| **Response** | `RecurringPaymentServiceChargeResponse` |
+
+**Examples:** [Python](../../examples/dodopayments/dodopayments.py) · [TypeScript](../../examples/dodopayments/dodopayments.ts#L144) · [Kotlin](../../examples/dodopayments/dodopayments.kt#L111) · [Rust](../../examples/dodopayments/dodopayments.rs)
+
+#### RecurringPaymentService.Revoke
+
+Cancel an existing recurring payment mandate. Stops future automatic charges on customer's stored consent for subscription cancellations.
+
+| | Message |
+|---|---------|
+| **Request** | `RecurringPaymentServiceRevokeRequest` |
+| **Response** | `RecurringPaymentServiceRevokeResponse` |
+
+**Examples:** [Python](../../examples/dodopayments/dodopayments.py) · [TypeScript](../../examples/dodopayments/dodopayments.ts#L153) · [Kotlin](../../examples/dodopayments/dodopayments.kt#L140) · [Rust](../../examples/dodopayments/dodopayments.rs)

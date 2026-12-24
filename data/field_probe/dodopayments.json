@@ -117,8 +117,8 @@
         "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
       },
       "Dana": {
         "status": "error",
@@ -618,20 +618,67 @@
     },
     "proxy_setup_recurring": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: setup_mandate flow for dodopayments"
+        "status": "error",
+        "error": "Stuck on field: session_token — Missing required field: session_token"
       }
     },
     "recurring_charge": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: repeat_payment flow for dodopayments"
+        "status": "supported",
+        "proto_request": {
+          "connector_recurring_payment_id": {
+            "mandate_id_type": {
+              "connector_mandate_id": {
+                "connector_mandate_id": "probe-mandate-123"
+              }
+            }
+          },
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "token": {
+              "token": "probe_pm_token"
+            }
+          },
+          "return_url": "https://example.com/recurring-return",
+          "connector_customer_id": "cust_probe_123",
+          "payment_method_type": "PAY_PAL",
+          "off_session": true
+        },
+        "sample": {
+          "url": "https://test.dodopayments.com/subscriptions/probe-mandate-123/charge",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_key",
+            "content-type": "application/json",
+            "user-agent": "hyperswitch-prism",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"product_price\":1000,\"product_currency\":\"USD\",\"metadata\":{\"merchant_transaction_id\":\"\"}}"
+        }
       }
     },
     "recurring_revoke": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: mandate_revoke flow for dodopayments"
+        "status": "supported",
+        "proto_request": {
+          "merchant_revoke_id": "probe_revoke_001",
+          "mandate_id": "probe_mandate_001",
+          "connector_mandate_id": "probe_connector_mandate_001"
+        },
+        "sample": {
+          "url": "https://test.dodopayments.com/subscriptions/probe_connector_mandate_001",
+          "method": "Patch",
+          "headers": {
+            "authorization": "Bearer probe_key",
+            "content-type": "application/json",
+            "user-agent": "hyperswitch-prism",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"status\":\"cancelled\"}"
+        }
       }
     },
     "refresh": {
@@ -695,8 +742,8 @@
     },
     "setup_recurring": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: setup_mandate flow for dodopayments"
+        "status": "error",
+        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
       }
     },
     "token_authorize": {
@@ -707,8 +754,8 @@
     },
     "token_setup_recurring": {
       "default": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: setup_mandate flow for dodopayments"
+        "status": "error",
+        "error": "Stuck on field: session_token — Missing required field: session_token"
       }
     },
     "tokenize": {

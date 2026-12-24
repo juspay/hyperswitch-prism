@@ -12,15 +12,19 @@ use common_utils::{
     ext_traits::ByteSliceExt,
 };
 use domain_types::{
-    connector_flow::{Authorize, PSync, RSync, Refund, ServerSessionAuthenticationToken},
+    connector_flow::{
+        Authorize, MandateRevoke, PSync, RSync, Refund, RepeatPayment,
+        ServerSessionAuthenticationToken, SetupMandate,
+    },
     connector_types::{
         ConnectorWebhookSecrets, DisputeWebhookDetailsResponse, DisputeWebhookReference,
-        EventContext, EventType, MandateReference, MandateWebhookReference, PaymentFlowData,
+        EventContext, EventType, MandateReference, MandateReferenceId, MandateRevokeRequestData,
+        MandateRevokeResponseData, MandateWebhookReference, PaymentFlowData,
         PaymentWebhookReference, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
         RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse, RefundWebhookReference,
-        RefundsData, RefundsResponseData, RequestDetails, ResponseId,
+        RefundsData, RefundsResponseData, RepeatPaymentData, RequestDetails, ResponseId,
         ServerSessionAuthenticationTokenRequestData, ServerSessionAuthenticationTokenResponseData,
-        WebhookDetailsResponse, WebhookResourceReference,
+        SetupMandateRequestData, WebhookDetailsResponse, WebhookResourceReference,
     },
     errors,
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
@@ -32,16 +36,20 @@ use domain_types::{
     utils::is_payment_failure,
 };
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable};
+use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface};
 use interfaces::{
     api::ConnectorCommon, connector_integration_v2::ConnectorIntegrationV2, connector_types,
     decode::BodyDecoding,
 };
 use serde::Serialize;
 use transformers::{
-    self as dodopayments, DodopaymentsAuthorizeRequest, DodopaymentsAuthorizeResponse,
-    DodopaymentsPSyncResponse, DodopaymentsRSyncResponse, DodopaymentsRefundRequest,
-    DodopaymentsRefundResponse, DodopaymentsServerSessionAuthenticationTokenRequest,
+    self as dodopayments, DodopaymentsAuthorizeRequest,
+    DodopaymentsAuthorizeRequest as DodopaymentsSetupMandateRequest, DodopaymentsAuthorizeResponse,
+    DodopaymentsAuthorizeResponse as DodopaymentsSetupMandateResponse,
+    DodopaymentsMandateRevokeRequest, DodopaymentsMandateRevokeResponse, DodopaymentsPSyncResponse,
+    DodopaymentsRSyncResponse, DodopaymentsRefundRequest, DodopaymentsRefundResponse,
+    DodopaymentsRepeatPaymentRequest, DodopaymentsRepeatPaymentResponse,
+    DodopaymentsServerSessionAuthenticationTokenRequest,
     DodopaymentsServerSessionAuthenticationTokenResponse, DodopaymentsSessionToken,
     DodopaymentsWebhookBody, DodopaymentsWebhookData, DodopaymentsWebhookHeaders,
 };
@@ -137,6 +145,24 @@ macros::create_all_prerequisites!(
             flow: RSync,
             response_body: DodopaymentsRSyncResponse,
             router_data: RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+        ),
+        (
+            flow: SetupMandate,
+            request_body: DodopaymentsSetupMandateRequest<T>,
+            response_body: DodopaymentsSetupMandateResponse,
+            router_data: RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
+        ),
+        (
+            flow: RepeatPayment,
+            request_body: DodopaymentsRepeatPaymentRequest,
+            response_body: DodopaymentsRepeatPaymentResponse,
+            router_data: RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ),
+        (
+            flow: MandateRevoke,
+            request_body: DodopaymentsMandateRevokeRequest,
+            response_body: DodopaymentsMandateRevokeResponse,
+            router_data: RouterDataV2<MandateRevoke, PaymentFlowData, MandateRevokeRequestData, MandateRevokeResponseData>,
         )
     ],
     amount_converters: [],
@@ -172,6 +198,94 @@ macros::create_all_prerequisites!(
             req: &'a RouterDataV2<F, PaymentFlowData, Req, Res>,
         ) -> &'a str {
             &req.resource_common_data.connectors.dodopayments.base_url
+        }
+
+        pub fn confirm_headers<F, Req, Res>(
+            &self,
+            req: &RouterDataV2<F, PaymentFlowData, Req, Res>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            let session = DodopaymentsSessionToken::try_from(&req.resource_common_data)?;
+            Ok(vec![
+                (
+                    headers::CONTENT_TYPE.to_string(),
+                    self.common_get_content_type().to_string().into(),
+                ),
+                (
+                    headers::API_KEY.to_string(),
+                    session.publishable_key.expose().into_masked(),
+                ),
+                (
+                    headers::USER_AGENT.to_string(),
+                    DODOPAYMENTS_USER_AGENT.to_string().into(),
+                ),
+            ])
+        }
+
+        pub fn confirm_url<F, Req, Res>(
+            &self,
+            req: &RouterDataV2<F, PaymentFlowData, Req, Res>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            // `connectors` already carries a `secondary_base_url` override from
+            // `ConnectorSpecificConfig::Dodopayments` (merged via
+            // `connector_config_override_patch`), so this reads the effective URL.
+            let secondary_base_url = req
+                .resource_common_data
+                .connectors
+                .dodopayments
+                .secondary_base_url
+                .as_deref()
+                .ok_or(errors::IntegrationError::InvalidConnectorConfig {
+                    config: "secondary_base_url",
+                    context: errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "dodopayments: the Payment Confirmation API URL (secondary_base_url) is not configured"
+                                .to_string(),
+                        ),
+                        ..Default::default()
+                    },
+                })?;
+            let session = DodopaymentsSessionToken::try_from(&req.resource_common_data)?;
+            Ok(format!(
+                "{secondary_base_url}/payments/{}/confirm",
+                session.payment_id
+            ))
+        }
+
+        pub fn confirm_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            let response: dodopayments::DodopaymentsConfirmErrorResponse =
+                match res.response.parse_struct("DodopaymentsConfirmErrorResponse") {
+                    Ok(response) => response,
+                    Err(_) => {
+                        return crate::utils::handle_json_response_deserialization_failure(
+                            res,
+                            "dodopayments",
+                        );
+                    }
+                };
+
+            with_error_response_body!(event_builder, response);
+
+            let typed_connector_response =
+                macros::serialize_typed_connector_payload(&response, "typed_connector_response");
+            let error = response.error;
+            Ok(ErrorResponse {
+                status_code: res.status_code,
+                code: error.code,
+                message: error
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+                reason: error.message,
+                // An error from the confirm call does not by itself decide the
+                // payment; PSync reads the outcome.
+                attempt_status: None,
+                typed_connector_response,
+                ..Default::default()
+            })
         }
 
         pub fn connector_base_url_refunds<'a, F, Req, Res>(
@@ -237,92 +351,23 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
-            let session = DodopaymentsSessionToken::try_from(&req.resource_common_data)?;
-            Ok(vec![
-                (
-                    headers::CONTENT_TYPE.to_string(),
-                    self.common_get_content_type().to_string().into(),
-                ),
-                (
-                    headers::API_KEY.to_string(),
-                    session.publishable_key.expose().into_masked(),
-                ),
-                (
-                    headers::USER_AGENT.to_string(),
-                    DODOPAYMENTS_USER_AGENT.to_string().into(),
-                ),
-            ])
+            self.confirm_headers(req)
         }
 
         fn get_url(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<String, errors::IntegrationError> {
-            // `connectors` already carries a `secondary_base_url` override from
-            // `ConnectorSpecificConfig::Dodopayments` (merged via
-            // `connector_config_override_patch`), so this reads the effective URL.
-            let secondary_base_url = req
-                .resource_common_data
-                .connectors
-                .dodopayments
-                .secondary_base_url
-                .as_deref()
-                .ok_or(errors::IntegrationError::InvalidConnectorConfig {
-                    config: "secondary_base_url",
-                    context: errors::IntegrationErrorContext {
-                        additional_context: Some(
-                            "dodopayments: the Payment Confirmation API URL (secondary_base_url) is not configured"
-                                .to_string(),
-                        ),
-                        ..Default::default()
-                    },
-                })?;
-            let session = DodopaymentsSessionToken::try_from(&req.resource_common_data)?;
-            Ok(format!(
-                "{secondary_base_url}/payments/{}/confirm",
-                session.payment_id
-            ))
+            self.confirm_url(req)
         }
 
-        // The confirmation host is Hyperswitch-compatible: its errors are
-        // `{"error": {"type", "message", "code"}}`, not the Dodo API's
-        // `{code, message}` that `build_error_response` reads.
         fn get_error_response_v2(
             &self,
             res: Response,
             event_builder: Option<&mut events::Event>,
             _connector_config: &ConnectorSpecificConfig,
         ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-            let response: dodopayments::DodopaymentsConfirmErrorResponse =
-                match res.response.parse_struct("DodopaymentsConfirmErrorResponse") {
-                    Ok(response) => response,
-                    Err(_) => {
-                        return crate::utils::handle_json_response_deserialization_failure(
-                            res,
-                            "dodopayments",
-                        );
-                    }
-                };
-
-            with_error_response_body!(event_builder, response);
-
-            let typed_connector_response =
-                macros::serialize_typed_connector_payload(&response, "typed_connector_response");
-            let error = response.error;
-            Ok(ErrorResponse {
-                status_code: res.status_code,
-                code: error.code,
-                message: error
-                    .message
-                    .clone()
-                    .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-                reason: error.message,
-                // An error from the confirm call does not by itself decide the
-                // payment; PSync reads the outcome.
-                attempt_status: None,
-                typed_connector_response,
-                ..Default::default()
-            })
+            self.confirm_error_response(res, event_builder)
         }
     }
 );
@@ -500,6 +545,138 @@ macros::macro_connector_implementation!(
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::RefundSyncV2 for Dodopayments<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Dodopayments,
+    curl_request: Json(DodopaymentsSetupMandateRequest),
+    curl_response: DodopaymentsSetupMandateResponse,
+    flow_name: SetupMandate,
+    resource_common_data: PaymentFlowData,
+    flow_request: SetupMandateRequestData<T>,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            self.confirm_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            self.confirm_url(req)
+        }
+
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
+            self.confirm_error_response(res, event_builder)
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::SetupMandateV2<T> for Dodopayments<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Dodopayments,
+    curl_request: Json(DodopaymentsRepeatPaymentRequest),
+    curl_response: DodopaymentsRepeatPaymentResponse,
+    flow_name: RepeatPayment,
+    resource_common_data: PaymentFlowData,
+    flow_request: RepeatPaymentData<T>,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            let mut header = self.build_headers(req)?;
+            let merchant_transaction_id = &req.resource_common_data.connector_request_reference_id;
+            if !merchant_transaction_id.is_empty() {
+                header.push((
+                    headers::IDEMPOTENCY_KEY.to_string(),
+                    merchant_transaction_id.clone().into(),
+                ));
+            }
+            Ok(header)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            let subscription_id = match &req.request.mandate_reference {
+                MandateReferenceId::ConnectorMandateId(connector_mandate) => {
+                    connector_mandate.get_connector_mandate_id()
+                }
+                MandateReferenceId::NetworkMandateId(_)
+                | MandateReferenceId::NetworkTokenWithNTI(_) => None,
+            }
+            .ok_or_else(crate::utils::missing_field_err("connector_mandate_id"))?;
+            Ok(format!(
+                "{}/subscriptions/{subscription_id}/charge",
+                self.connector_base_url_payments(req)
+            ))
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::RepeatPaymentV2<T> for Dodopayments<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2, get_headers],
+    connector: Dodopayments,
+    curl_request: Json(DodopaymentsMandateRevokeRequest),
+    curl_response: DodopaymentsMandateRevokeResponse,
+    flow_name: MandateRevoke,
+    resource_common_data: PaymentFlowData,
+    flow_request: MandateRevokeRequestData,
+    flow_response: MandateRevokeResponseData,
+    http_method: Patch,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_url(
+            &self,
+            req: &RouterDataV2<MandateRevoke, PaymentFlowData, MandateRevokeRequestData, MandateRevokeResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            let subscription_id = req
+                .request
+                .connector_mandate_id
+                .as_ref()
+                .ok_or_else(crate::utils::missing_field_err("connector_mandate_id"))?
+                .peek();
+            Ok(format!(
+                "{}/subscriptions/{subscription_id}",
+                self.connector_base_url_payments(req)
+            ))
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::MandateRevokeV2 for Dodopayments<T>
 {
 }
 
@@ -1010,11 +1187,8 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         CreateConnectorCustomer,
         DefendDispute,
         GetConnectorCustomer,
-        MandateRevoke,
         PaymentMethodToken,
-        RepeatPayment,
         ServerAuthenticationToken,
-        SetupMandate,
         SubmitEvidence
     ],
     // No separate capture or void; no order resource or incremental
@@ -1370,6 +1544,7 @@ mod tests {
             base_url: None,
             secondary_base_url: None,
             merchant_config_currency: Some("USD".to_string()),
+            subscription_product_id: None,
         };
         let response = || {
             let mut headers = HeaderMap::new();
@@ -1420,6 +1595,7 @@ mod tests {
             base_url: None,
             secondary_base_url: None,
             merchant_config_currency: Some("USD".to_string()),
+            subscription_product_id: None,
         };
         let status = |status_code: u16, code: &str| {
             let response = Response {

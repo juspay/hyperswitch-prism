@@ -5,9 +5,9 @@
 // Dodopayments — all integration scenarios and flows in one file.
 // Run a scenario:  npx tsx dodopayments.ts checkout_autocapture
 
-import { PaymentClient, EventClient, RefundClient, types } from 'hyperswitch-prism';
-const { Environment, Currency, HttpMethod } = types;
-export const SUPPORTED_FLOWS = ["get", "parse_event", "refund", "refund_get"];
+import { PaymentClient, EventClient, RecurringPaymentClient, RefundClient, types } from 'hyperswitch-prism';
+const { Environment, Currency, HttpMethod, PaymentMethodType } = types;
+export const SUPPORTED_FLOWS = ["get", "parse_event", "recurring_charge", "recurring_revoke", "refund", "refund_get"];
 
 const _defaultConfig: types.IConnectorConfig = {
     options: {
@@ -20,6 +20,7 @@ const _defaultConfig: types.IConnectorConfig = {
             baseUrl: 'YOUR_BASE_URL',
             secondaryBaseUrl: 'YOUR_SECONDARY_BASE_URL',
             merchantConfigCurrency: 'YOUR_MERCHANT_CONFIG_CURRENCY',
+            subscriptionProductId: 'YOUR_SUBSCRIPTION_PRODUCT_ID',
         }
     },
 };
@@ -58,6 +59,34 @@ function _buildParseEventRequest(): types.IEventServiceParseRequest {
             },
             "body": new Uint8Array(Buffer.from("{\"business_id\":\"bus_H4ekzPSlcg\",\"type\":\"payment.succeeded\",\"timestamp\":\"2024-01-15T10:30:00Z\",\"data\":{\"payload_type\":\"Payment\",\"payment_id\":\"pay_test456\",\"status\":\"succeeded\",\"total_amount\":2999,\"currency\":\"USD\",\"error_code\":null,\"error_message\":null,\"metadata\":{\"merchant_transaction_id\":\"probe_txn_001\"}}}", "utf-8"))  // Body of the HTTP request.
         }
+    };
+}
+
+function _buildRecurringChargeRequest(): types.IRecurringPaymentServiceChargeRequest {
+    return {
+        "connectorRecurringPaymentId": {  // Reference to existing mandate.
+        },
+        "amount": {  // Amount Information.
+            "minorAmount": 1000,
+            "currency": Currency.USD
+        },
+        "paymentMethod": {  // Optional payment Method Information (for network transaction flows).
+            "token": {  // Payment tokens.
+                "token": {"value": "probe_pm_token"}  // The token string representing a payment method.
+            }
+        },
+        "returnUrl": "https://example.com/recurring-return",
+        "connectorCustomerId": "cust_probe_123",
+        "paymentMethodType": PaymentMethodType.PAY_PAL,
+        "offSession": true  // Behavioral Flags and Preferences.
+    };
+}
+
+function _buildRecurringRevokeRequest(): types.IRecurringPaymentServiceRevokeRequest {
+    return {
+        "merchantRevokeId": "probe_revoke_001",  // Identification.
+        "mandateId": "probe_mandate_001",  // Mandate Details.
+        "connectorMandateId": "probe_connector_mandate_001"
     };
 }
 
@@ -111,6 +140,24 @@ async function parseEvent(merchantTransactionId: string, config: types.IConnecto
     return parseResponse;
 }
 
+// Flow: RecurringPaymentService.Charge
+async function recurringCharge(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
+    const recurringPaymentClient = new RecurringPaymentClient(config);
+
+    const recurringResponse = await recurringPaymentClient.charge(_buildRecurringChargeRequest());
+
+    return recurringResponse;
+}
+
+// Flow: RecurringPaymentService.Revoke
+async function recurringRevoke(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
+    const recurringPaymentClient = new RecurringPaymentClient(config);
+
+    const recurringResponse = await recurringPaymentClient.recurringRevoke(_buildRecurringRevokeRequest());
+
+    return recurringResponse;
+}
+
 // Flow: PaymentService.Refund
 async function refund(merchantTransactionId: string, config: types.IConnectorConfig = _defaultConfig) {
     const paymentClient = new PaymentClient(config);
@@ -132,7 +179,7 @@ async function refundGet(merchantTransactionId: string, config: types.IConnector
 
 // Export all process* functions for the smoke test
 export {
-    get, handleEvent, parseEvent, refund, refundGet, _buildGetRequest, _buildHandleEventRequest, _buildParseEventRequest, _buildRefundRequest, _buildRefundGetRequest
+    get, handleEvent, parseEvent, recurringCharge, recurringRevoke, refund, refundGet, _buildGetRequest, _buildHandleEventRequest, _buildParseEventRequest, _buildRecurringChargeRequest, _buildRecurringRevokeRequest, _buildRefundRequest, _buildRefundGetRequest
 };
 
 // CLI runner

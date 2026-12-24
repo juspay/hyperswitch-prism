@@ -6,7 +6,10 @@
     "PaymentService/Refund",
     "RefundService/Get",
     "MerchantAuthenticationService/CreateServerSessionAuthenticationToken",
-    "EventService/HandleEvent"
+    "EventService/HandleEvent",
+    "PaymentService/SetupRecurring",
+    "RecurringPaymentService/Charge",
+    "RecurringPaymentService/Revoke"
   ],
   "supported_payment_methods": [
     "card",

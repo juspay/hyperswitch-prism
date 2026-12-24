@@ -14,11 +14,16 @@ use common_utils::{
     types::{MinorUnit, StringMinorUnit},
 };
 use domain_types::{
-    connector_flow::{Authorize, PSync, RSync, Refund, ServerSessionAuthenticationToken},
+    connector_flow::{
+        Authorize, MandateRevoke, PSync, RSync, Refund, RepeatPayment,
+        ServerSessionAuthenticationToken, SetupMandate,
+    },
     connector_types::{
-        EventType, PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
-        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, ResponseId,
-        ServerSessionAuthenticationTokenRequestData, ServerSessionAuthenticationTokenResponseData,
+        EventType, MandateReference, MandateRevokeRequestData, MandateRevokeResponseData,
+        PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
+        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
+        ResponseId, ServerSessionAuthenticationTokenRequestData,
+        ServerSessionAuthenticationTokenResponseData, SetupMandateRequestData,
     },
     errors,
     mandates::CustomerAcceptance,
@@ -68,6 +73,7 @@ pub struct DodopaymentsAuthType {
     pub product_id: Secret<String>,
     /// ISO-4217 code of `product_id`'s price currency. See [`validate_currency`].
     pub merchant_config_currency: Option<String>,
+    pub subscription_product_id: Option<String>,
 }
 
 impl TryFrom<&ConnectorSpecificConfig> for DodopaymentsAuthType {
@@ -79,11 +85,13 @@ impl TryFrom<&ConnectorSpecificConfig> for DodopaymentsAuthType {
                 api_key,
                 product_id,
                 merchant_config_currency,
+                subscription_product_id,
                 ..
             } => Ok(Self {
                 api_key: api_key.to_owned(),
                 product_id: product_id.to_owned(),
                 merchant_config_currency: merchant_config_currency.to_owned(),
+                subscription_product_id: subscription_product_id.to_owned(),
             }),
             _ => Err(error_stack::report!(
                 errors::IntegrationError::FailedToObtainAuthType {
@@ -192,6 +200,8 @@ pub struct DodopaymentsServerSessionAuthenticationTokenRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub return_url: Option<String>,
     pub metadata: DodopaymentsCheckoutMetadata,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subscription_data: Option<DodopaymentsSubscriptionData>,
 }
 
 #[derive(Debug, Serialize)]
@@ -199,8 +209,34 @@ pub struct DodopaymentsServerSessionAuthenticationTokenRequest {
 pub struct DodopaymentsProductCartItem {
     pub product_id: Secret<String>,
     pub quantity: u32,
-    /// Pay-what-you-want amount, integer minor units.
-    pub amount: MinorUnit,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amount: Option<MinorUnit>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct DodopaymentsFeatureData {
+    pub subscription_data: Option<DodopaymentsSubscriptionData>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DodopaymentsSubscriptionData {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial_period_days: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on_demand: Option<DodopaymentsOnDemandSubscription>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DodopaymentsOnDemandSubscription {
+    pub mandate_only: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub product_price: Option<MinorUnit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub product_currency: Option<Currency>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub product_description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adaptive_currency_fees_inclusive: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -265,12 +301,45 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .as_ref()
             .ok_or_else(missing_field_err("billing.address"))?;
 
-        Ok(Self {
-            product_cart: vec![DodopaymentsProductCartItem {
+        let subscription_data = router_data
+            .resource_common_data
+            .connector_feature_data
+            .clone()
+            .map(|feature_data| {
+                crate::utils::to_connector_meta_from_secret::<DodopaymentsFeatureData>(Some(
+                    feature_data,
+                ))
+            })
+            .transpose()?
+            .and_then(|feature_data| feature_data.subscription_data);
+        let product_cart_item = match subscription_data {
+            Some(_) => DodopaymentsProductCartItem {
+                product_id: Secret::new(auth.subscription_product_id.ok_or_else(|| {
+                    error_stack::report!(errors::IntegrationError::InvalidConnectorConfig {
+                        config: "dodopayments.subscription_product_id",
+                        context: errors::IntegrationErrorContext {
+                            additional_context: Some(
+                                "dodopayments: a subscription checkout (connector_feature_data.subscription_data) needs the subscription product"
+                                    .to_string(),
+                            ),
+                            ..Default::default()
+                        },
+                    })
+                })?),
+                quantity: PRODUCT_CART_QUANTITY,
+                amount: None,
+            },
+            None => DodopaymentsProductCartItem {
                 product_id: auth.product_id,
                 quantity: PRODUCT_CART_QUANTITY,
-                amount: DodopaymentsAmountConvertor::convert(&router_data.request.money)?,
-            }],
+                amount: Some(DodopaymentsAmountConvertor::convert(
+                    &router_data.request.money,
+                )?),
+            },
+        };
+
+        Ok(Self {
+            product_cart: vec![product_cart_item],
             billing_address: DodopaymentsBillingAddress {
                 country: *billing_details.get_country()?,
                 zipcode: billing_details.get_zip()?.clone(),
@@ -289,6 +358,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     .connector_request_reference_id
                     .clone(),
             },
+            subscription_data,
         })
     }
 }
@@ -460,6 +530,8 @@ pub enum DodopaymentsPaymentMethodType {
 #[serde(rename_all = "snake_case")]
 pub enum DodopaymentsPaymentType {
     Normal,
+    NewMandate,
+    SetupMandate,
 }
 
 #[derive(Debug, Serialize)]
@@ -1143,11 +1215,20 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
         };
 
+        let payment_type = match (router_data.request.setup_future_usage, &payment_method_data) {
+            (_, DodopaymentsPaymentMethodData::BankDebit(_)) => DodopaymentsPaymentType::Normal,
+            (Some(FutureUsage::OffSession), _) => {
+                customer_acceptance = router_data.request.customer_acceptance.clone();
+                DodopaymentsPaymentType::NewMandate
+            }
+            (Some(FutureUsage::OnSession) | None, _) => DodopaymentsPaymentType::Normal,
+        };
+
         Ok(Self {
             client_secret: session.client_secret,
             payment_method,
             payment_method_type,
-            payment_type: DodopaymentsPaymentType::Normal,
+            payment_type,
             payment_method_data,
             shipping,
             setup_future_usage,
@@ -1158,6 +1239,213 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 accept_header: browser_info.accept_header,
                 // `language` and `accept_language` both carry the browser's
                 // Accept-Language value, so either one fills Dodo's `language`.
+                language: browser_info.language.or(browser_info.accept_language),
+                color_depth: browser_info.color_depth,
+                screen_height: browser_info.screen_height,
+                screen_width: browser_info.screen_width,
+                time_zone: browser_info.time_zone,
+                java_enabled: browser_info.java_enabled,
+                java_script_enabled: browser_info.java_script_enabled,
+                ip_address: browser_info
+                    .ip_address
+                    .map(|ip_address| Secret::new(ip_address.to_string())),
+            },
+        })
+    }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        DodopaymentsRouterData<
+            RouterDataV2<
+                SetupMandate,
+                PaymentFlowData,
+                SetupMandateRequestData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for DodopaymentsAuthorizeRequest<T>
+{
+    type Error = error_stack::Report<errors::IntegrationError>;
+
+    fn try_from(
+        item: DodopaymentsRouterData<
+            RouterDataV2<
+                SetupMandate,
+                PaymentFlowData,
+                SetupMandateRequestData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let router_data = item.router_data;
+        let session = DodopaymentsSessionToken::try_from(&router_data.resource_common_data)?;
+        let browser_info = router_data
+            .request
+            .browser_info
+            .ok_or_else(missing_field_err("browser_info"))?;
+        let currency = router_data.request.currency;
+
+        let (payment_method, payment_method_type, payment_method_data) =
+            match router_data.request.payment_method_data {
+                PaymentMethodData::Card(card) => {
+                    let card_exp_month = card.get_card_expiry_month_2_digit()?;
+                    let card_exp_year = card.get_card_expiry_year_2_digit()?;
+                    (
+                        DodopaymentsPaymentMethod::Card,
+                        None,
+                        DodopaymentsPaymentMethodData::Card(DodopaymentsCard {
+                            card_number: card.card_number,
+                            card_exp_month,
+                            card_exp_year,
+                            card_cvc: card.card_cvc,
+                            card_holder_name: card.card_holder_name,
+                        }),
+                    )
+                }
+                PaymentMethodData::Upi(UpiData::UpiIntent(_)) => {
+                    if currency != Currency::INR {
+                        return Err(error_stack::report!(
+                            errors::IntegrationError::NotSupported {
+                                message: format!("UPI Intent in {currency}"),
+                                connector: "dodopayments",
+                                context: errors::IntegrationErrorContext::default(),
+                            }
+                        ));
+                    }
+                    (
+                        DodopaymentsPaymentMethod::Upi,
+                        Some(DodopaymentsPaymentMethodType::UpiIntent),
+                        DodopaymentsPaymentMethodData::Upi(DodopaymentsUpi {
+                            upi_intent: DodopaymentsUpiIntent {
+                                response_type: DodopaymentsUpiResponseType::Link,
+                            },
+                        }),
+                    )
+                }
+                PaymentMethodData::Wallet(WalletData::GooglePay(google_pay)) => (
+                    DodopaymentsPaymentMethod::Wallet,
+                    Some(DodopaymentsPaymentMethodType::GooglePay),
+                    DodopaymentsPaymentMethodData::Wallet(DodopaymentsWallet::GooglePay(
+                        DodopaymentsGooglePay::try_from(*google_pay)?,
+                    )),
+                ),
+                PaymentMethodData::Wallet(WalletData::CashappQr(_)) => (
+                    DodopaymentsPaymentMethod::Wallet,
+                    Some(DodopaymentsPaymentMethodType::Cashapp),
+                    DodopaymentsPaymentMethodData::Wallet(DodopaymentsWallet::CashappQr(
+                        DodopaymentsEmptyObject {},
+                    )),
+                ),
+                PaymentMethodData::Wallet(
+                    WalletData::AliPayQr(_)
+                    | WalletData::AliPayRedirect(_)
+                    | WalletData::AliPayHkRedirect(_)
+                    | WalletData::AliPayHkQr(_)
+                    | WalletData::BluecodeRedirect { .. }
+                    | WalletData::AmazonPayRedirect(_)
+                    | WalletData::MomoRedirect(_)
+                    | WalletData::KakaoPayRedirect(_)
+                    | WalletData::GoPayRedirect(_)
+                    | WalletData::GcashRedirect(_)
+                    | WalletData::ApplePay(_)
+                    | WalletData::ApplePayRedirect(_)
+                    | WalletData::ApplePayThirdPartySdk(_)
+                    | WalletData::DanaRedirect { .. }
+                    | WalletData::LinePayRedirect { .. }
+                    | WalletData::GrabpayRedirect { .. }
+                    | WalletData::GooglePayRedirect(_)
+                    | WalletData::GooglePayThirdPartySdk(_)
+                    | WalletData::MbWayRedirect(_)
+                    | WalletData::MobilePayRedirect(_)
+                    | WalletData::PaypalRedirect(_)
+                    | WalletData::PaypalSdk(_)
+                    | WalletData::Paze(_)
+                    | WalletData::SamsungPay(_)
+                    | WalletData::TwintRedirect { .. }
+                    | WalletData::VippsRedirect { .. }
+                    | WalletData::TouchNGoRedirect(_)
+                    | WalletData::WeChatPayRedirect(_)
+                    | WalletData::WeChatPayQr(_)
+                    | WalletData::SwishQr(_)
+                    | WalletData::Mifinity(_)
+                    | WalletData::RevolutPay(_)
+                    | WalletData::MbWay(_)
+                    | WalletData::Satispay(_)
+                    | WalletData::SatispayIntent(_)
+                    | WalletData::SatispayQr(_)
+                    | WalletData::Wero(_)
+                    | WalletData::LazyPayRedirect(_)
+                    | WalletData::PhonePeRedirect(_)
+                    | WalletData::BillDeskRedirect(_)
+                    | WalletData::CashfreeRedirect(_)
+                    | WalletData::PayURedirect(_)
+                    | WalletData::EaseBuzzRedirect(_)
+                    | WalletData::PaymayaRedirect(_)
+                    | WalletData::PayhereRedirect { .. }
+                    | WalletData::BoostRedirect { .. }
+                    | WalletData::AliPayPlusRedirect { .. }
+                    | WalletData::QwikcilverWalletDirect(_)
+                    | WalletData::Skrill(_)
+                    | WalletData::Neteller(_)
+                    | WalletData::PaypayRedirect(_)
+                    | WalletData::NaverpayRedirect(_)
+                    | WalletData::TruemoneyWalletRedirect(_)
+                    | WalletData::RabbitLinePayRedirect(_)
+                    | WalletData::TruemoneyWalletQr(_)
+                    | WalletData::RabbitLinePayQr(_),
+                )
+                | PaymentMethodData::Upi(UpiData::UpiCollect(_) | UpiData::UpiQr(_))
+                | PaymentMethodData::PayLater(_)
+                | PaymentMethodData::BankRedirect(_)
+                | PaymentMethodData::BankTransfer(_)
+                | PaymentMethodData::BankDebit(_)
+                | PaymentMethodData::RealTimePayment(_)
+                | PaymentMethodData::Crypto(_) => {
+                    return Err(error_stack::report!(
+                        errors::IntegrationError::NotSupported {
+                            message: "This payment method for a subscription".to_string(),
+                            connector: "dodopayments",
+                            context: errors::IntegrationErrorContext::default(),
+                        }
+                    ));
+                }
+                PaymentMethodData::CardWithNoCvc(_)
+                | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+                | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+                | PaymentMethodData::CardRedirect(_)
+                | PaymentMethodData::WalletProxy(_)
+                | PaymentMethodData::MandatePayment
+                | PaymentMethodData::Reward
+                | PaymentMethodData::Voucher(_)
+                | PaymentMethodData::GiftCard(_)
+                | PaymentMethodData::PaymentMethodToken(_)
+                | PaymentMethodData::OpenBanking(_)
+                | PaymentMethodData::NetworkToken(_)
+                | PaymentMethodData::MobilePayment(_) => {
+                    return Err(errors::IntegrationError::NotImplemented(
+                        get_unimplemented_payment_method_error_message("dodopayments"),
+                        Default::default(),
+                    )
+                    .into());
+                }
+            };
+
+        Ok(Self {
+            client_secret: session.client_secret,
+            payment_method,
+            payment_method_type,
+            payment_type: DodopaymentsPaymentType::SetupMandate,
+            payment_method_data,
+            shipping: None,
+            setup_future_usage: None,
+            customer_acceptance: router_data.request.customer_acceptance,
+            mandate_data: None,
+            browser_info: DodopaymentsBrowserInfo {
+                user_agent: browser_info.user_agent,
+                accept_header: browser_info.accept_header,
                 language: browser_info.language.or(browser_info.accept_language),
                 color_depth: browser_info.color_depth,
                 screen_height: browser_info.screen_height,
@@ -1247,66 +1535,19 @@ pub enum DodopaymentsNextAction {
 /// Hyperswitch-compatible API, so `amount` (minor units) and `currency` follow
 /// the Hyperswitch payments response and are optional. The payment id comes
 /// from the session token, which already named the payment in the URL.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DodopaymentsAuthorizeResponse {
-    pub status: DodopaymentsPaymentStatus,
-    pub amount: Option<MinorUnit>,
-    pub currency: Option<Currency>,
-    pub next_action: Option<DodopaymentsNextAction>,
-    pub error_code: Option<String>,
-    pub error_message: Option<String>,
+#[derive(Debug)]
+pub struct DodopaymentsNextStep {
+    pub redirection_data: Option<Box<RedirectForm>>,
+    pub connector_metadata: Option<serde_json::Value>,
 }
 
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<ResponseRouterData<DodopaymentsAuthorizeResponse, Self>>
-    for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
-{
+impl TryFrom<(Option<DodopaymentsNextAction>, u16)> for DodopaymentsNextStep {
     type Error = error_stack::Report<errors::ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<DodopaymentsAuthorizeResponse, Self>,
+        (next_action, http_code): (Option<DodopaymentsNextAction>, u16),
     ) -> Result<Self, Self::Error> {
-        let ResponseRouterData {
-            response,
-            router_data,
-            http_code,
-        } = item;
-        let status = AttemptStatus::from(response.status);
-        // The payment confirmed is the one the session token named in the URL.
-        let payment_id = DodopaymentsSessionToken::try_from(&router_data.resource_common_data)
-            .change_context(crate::utils::response_handling_fail(
-                http_code,
-                "dodopayments: failed to read payment_id from session_token",
-            ))?
-            .payment_id;
-
-        // In-band decline: HTTP 2xx with `status: failed` carries `error_code` /
-        // `error_message`.
-        if is_payment_failure(status) {
-            return Ok(Self {
-                response: Err(ErrorResponse {
-                    code: response
-                        .error_code
-                        .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
-                    message: response
-                        .error_message
-                        .clone()
-                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-                    reason: response.error_message,
-                    status_code: http_code,
-                    attempt_status: Some(FlowStatus::Payment(status)),
-                    connector_transaction_id: Some(payment_id),
-                    ..Default::default()
-                }),
-                resource_common_data: PaymentFlowData {
-                    status,
-                    ..router_data.resource_common_data
-                },
-                ..router_data
-            });
-        }
-
-        let (redirection_data, connector_metadata) = match response.next_action {
+        let (redirection_data, connector_metadata) = match next_action {
             Some(DodopaymentsNextAction::RedirectToUrl { redirect_to_url }) => {
                 let redirect_url = Url::parse(&redirect_to_url).change_context(
                     crate::utils::response_handling_fail(
@@ -1379,6 +1620,76 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             ),
             Some(DodopaymentsNextAction::Other) | None => (None, None),
         };
+        Ok(Self {
+            redirection_data,
+            connector_metadata,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DodopaymentsAuthorizeResponse {
+    pub status: DodopaymentsPaymentStatus,
+    pub amount: Option<MinorUnit>,
+    pub currency: Option<Currency>,
+    pub next_action: Option<DodopaymentsNextAction>,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<DodopaymentsAuthorizeResponse, Self>>
+    for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<DodopaymentsAuthorizeResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let ResponseRouterData {
+            response,
+            router_data,
+            http_code,
+        } = item;
+        let status = AttemptStatus::from(response.status);
+        // The payment confirmed is the one the session token named in the URL.
+        let payment_id = DodopaymentsSessionToken::try_from(&router_data.resource_common_data)
+            .change_context(crate::utils::response_handling_fail(
+                http_code,
+                "dodopayments: failed to read payment_id from session_token",
+            ))?
+            .payment_id;
+
+        // In-band decline: HTTP 2xx with `status: failed` carries `error_code` /
+        // `error_message`.
+        if is_payment_failure(status) {
+            return Ok(Self {
+                response: Err(ErrorResponse {
+                    code: response
+                        .error_code
+                        .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+                    message: response
+                        .error_message
+                        .clone()
+                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+                    reason: response.error_message,
+                    status_code: http_code,
+                    attempt_status: Some(FlowStatus::Payment(status)),
+                    connector_transaction_id: Some(payment_id),
+                    ..Default::default()
+                }),
+                resource_common_data: PaymentFlowData {
+                    status,
+                    ..router_data.resource_common_data
+                },
+                ..router_data
+            });
+        }
+
+        let DodopaymentsNextStep {
+            redirection_data,
+            connector_metadata,
+        } = DodopaymentsNextStep::try_from((response.next_action, http_code))?;
 
         // The spec does not document `amount` / `currency` on the confirm
         // response; use them when echoed and fall back to the request otherwise.
@@ -1426,6 +1737,277 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
 /// Dodo's `Payment` object (API reference `PaymentResponse`); only the fields
 /// PSync reads are declared.
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<DodopaymentsAuthorizeResponse, Self>>
+    for RouterDataV2<
+        SetupMandate,
+        PaymentFlowData,
+        SetupMandateRequestData<T>,
+        PaymentsResponseData,
+    >
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<DodopaymentsAuthorizeResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let ResponseRouterData {
+            response,
+            router_data,
+            http_code,
+        } = item;
+        let status = AttemptStatus::from(response.status);
+        let payment_id = DodopaymentsSessionToken::try_from(&router_data.resource_common_data)
+            .change_context(crate::utils::response_handling_fail(
+                http_code,
+                "dodopayments: failed to read payment_id from session_token",
+            ))?
+            .payment_id;
+
+        if is_payment_failure(status) {
+            return Ok(Self {
+                response: Err(ErrorResponse {
+                    code: response
+                        .error_code
+                        .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+                    message: response
+                        .error_message
+                        .clone()
+                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
+                    reason: response.error_message,
+                    status_code: http_code,
+                    attempt_status: Some(FlowStatus::Payment(status)),
+                    connector_transaction_id: Some(payment_id),
+                    ..Default::default()
+                }),
+                resource_common_data: PaymentFlowData {
+                    status,
+                    ..router_data.resource_common_data
+                },
+                ..router_data
+            });
+        }
+
+        let DodopaymentsNextStep {
+            redirection_data,
+            connector_metadata,
+        } = DodopaymentsNextStep::try_from((response.next_action, http_code))?;
+
+        Ok(Self {
+            response: Ok(PaymentsResponseData::TransactionResponse {
+                resource_id: ResponseId::ConnectorTransactionId(payment_id),
+                redirection_data,
+                connector_metadata,
+                mandate_reference: None,
+                network_txn_id: None,
+                network_txn_link_id: None,
+                connector_response_reference_id: None,
+                incremental_authorization_allowed: None,
+                splits: None,
+                status_code: http_code,
+                payment_account_reference: None,
+            }),
+            resource_common_data: PaymentFlowData {
+                status,
+                ..router_data.resource_common_data
+            },
+            ..router_data
+        })
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct DodopaymentsRepeatPaymentRequest {
+    pub product_price: MinorUnit,
+    pub product_currency: Currency,
+    pub metadata: DodopaymentsCheckoutMetadata,
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        DodopaymentsRouterData<
+            RouterDataV2<
+                RepeatPayment,
+                PaymentFlowData,
+                RepeatPaymentData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    > for DodopaymentsRepeatPaymentRequest
+{
+    type Error = error_stack::Report<errors::IntegrationError>;
+
+    fn try_from(
+        item: DodopaymentsRouterData<
+            RouterDataV2<
+                RepeatPayment,
+                PaymentFlowData,
+                RepeatPaymentData<T>,
+                PaymentsResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        let router_data = &item.router_data;
+        Ok(Self {
+            product_price: DodopaymentsAmountConvertor::convert(&router_data.request.money)?,
+            product_currency: router_data.request.money.currency(),
+            metadata: DodopaymentsCheckoutMetadata {
+                merchant_transaction_id: router_data
+                    .resource_common_data
+                    .connector_request_reference_id
+                    .clone(),
+            },
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DodopaymentsRepeatPaymentResponse {
+    pub payment_id: String,
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<DodopaymentsRepeatPaymentResponse, Self>>
+    for RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<DodopaymentsRepeatPaymentResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let ResponseRouterData {
+            response,
+            router_data,
+            http_code,
+        } = item;
+        Ok(Self {
+            response: Ok(PaymentsResponseData::TransactionResponse {
+                resource_id: ResponseId::ConnectorTransactionId(response.payment_id),
+                redirection_data: None,
+                connector_metadata: None,
+                mandate_reference: None,
+                network_txn_id: None,
+                network_txn_link_id: None,
+                connector_response_reference_id: None,
+                incremental_authorization_allowed: None,
+                splits: None,
+                status_code: http_code,
+                payment_account_reference: None,
+            }),
+            resource_common_data: PaymentFlowData {
+                status: AttemptStatus::Pending,
+                ..router_data.resource_common_data
+            },
+            ..router_data
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DodopaymentsSubscriptionStatus {
+    Pending,
+    Active,
+    OnHold,
+    Cancelled,
+    Failed,
+    Expired,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DodopaymentsMandateRevokeRequest {
+    pub status: DodopaymentsSubscriptionStatus,
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        DodopaymentsRouterData<
+            RouterDataV2<
+                MandateRevoke,
+                PaymentFlowData,
+                MandateRevokeRequestData,
+                MandateRevokeResponseData,
+            >,
+            T,
+        >,
+    > for DodopaymentsMandateRevokeRequest
+{
+    type Error = error_stack::Report<errors::IntegrationError>;
+
+    fn try_from(
+        _item: DodopaymentsRouterData<
+            RouterDataV2<
+                MandateRevoke,
+                PaymentFlowData,
+                MandateRevokeRequestData,
+                MandateRevokeResponseData,
+            >,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        Ok(Self {
+            status: DodopaymentsSubscriptionStatus::Cancelled,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DodopaymentsMandateRevokeResponse {
+    pub subscription_id: String,
+    pub status: DodopaymentsSubscriptionStatus,
+}
+
+impl TryFrom<ResponseRouterData<DodopaymentsMandateRevokeResponse, Self>>
+    for RouterDataV2<
+        MandateRevoke,
+        PaymentFlowData,
+        MandateRevokeRequestData,
+        MandateRevokeResponseData,
+    >
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<DodopaymentsMandateRevokeResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let ResponseRouterData {
+            response,
+            router_data,
+            http_code,
+        } = item;
+        let response = match response.status {
+            DodopaymentsSubscriptionStatus::Cancelled => Ok(MandateRevokeResponseData {
+                mandate_status: common_enums::MandateStatus::Revoked,
+                status_code: http_code,
+            }),
+            DodopaymentsSubscriptionStatus::Pending
+            | DodopaymentsSubscriptionStatus::Active
+            | DodopaymentsSubscriptionStatus::OnHold
+            | DodopaymentsSubscriptionStatus::Failed
+            | DodopaymentsSubscriptionStatus::Expired
+            | DodopaymentsSubscriptionStatus::Unknown => Err(ErrorResponse {
+                code: NO_ERROR_CODE.to_string(),
+                message: format!(
+                    "dodopayments: subscription {} is {:?} after cancellation",
+                    response.subscription_id, response.status
+                ),
+                reason: None,
+                status_code: http_code,
+                attempt_status: None,
+                ..Default::default()
+            }),
+        };
+        Ok(Self {
+            response,
+            ..router_data
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DodopaymentsPSyncResponse {
     pub payment_id: String,
@@ -1437,6 +2019,8 @@ pub struct DodopaymentsPSyncResponse {
     pub error_code: Option<String>,
     pub error_message: Option<String>,
     pub metadata: Option<DodopaymentsWebhookPaymentMetadata>,
+    pub subscription_id: Option<String>,
+    pub payment_method_id: Option<String>,
 }
 
 impl TryFrom<ResponseRouterData<DodopaymentsPSyncResponse, Self>>
@@ -1498,7 +2082,14 @@ impl TryFrom<ResponseRouterData<DodopaymentsPSyncResponse, Self>>
                 resource_id: ResponseId::ConnectorTransactionId(response.payment_id),
                 redirection_data: None,
                 connector_metadata: None,
-                mandate_reference: None,
+                mandate_reference: response.subscription_id.map(|subscription_id| {
+                    Box::new(MandateReference {
+                        connector_mandate_id: Some(subscription_id),
+                        payment_method_id: response.payment_method_id,
+                        connector_mandate_request_reference_id: None,
+                        mandate_metadata: None,
+                    })
+                }),
                 network_txn_id: None,
                 network_txn_link_id: None,
                 connector_response_reference_id: response
@@ -2069,11 +2660,15 @@ mod tests {
 
     use super::{
         validate_currency, DodopaymentsBankDebit, DodopaymentsBankRedirect,
-        DodopaymentsBankTransfer, DodopaymentsEmptyObject, DodopaymentsGooglePay,
-        DodopaymentsMandateAmount, DodopaymentsMandateType, DodopaymentsNextAction,
+        DodopaymentsBankTransfer, DodopaymentsCheckoutMetadata, DodopaymentsEmptyObject,
+        DodopaymentsFeatureData, DodopaymentsGooglePay, DodopaymentsMandateAmount,
+        DodopaymentsMandateRevokeRequest, DodopaymentsMandateRevokeResponse,
+        DodopaymentsMandateType, DodopaymentsNextAction, DodopaymentsPSyncResponse,
         DodopaymentsPayLater, DodopaymentsPaymentMethod, DodopaymentsPaymentMethodData,
-        DodopaymentsPaymentMethodType, DodopaymentsPix, DodopaymentsRealTimePayment,
-        DodopaymentsUpi, DodopaymentsUpiIntent, DodopaymentsUpiResponseType, DodopaymentsWallet,
+        DodopaymentsPaymentMethodType, DodopaymentsPaymentType, DodopaymentsPix,
+        DodopaymentsProductCartItem, DodopaymentsRealTimePayment, DodopaymentsRepeatPaymentRequest,
+        DodopaymentsRepeatPaymentResponse, DodopaymentsSubscriptionStatus, DodopaymentsUpi,
+        DodopaymentsUpiIntent, DodopaymentsUpiResponseType, DodopaymentsWallet,
     };
 
     #[test]
@@ -2344,6 +2939,93 @@ mod tests {
                 "tokenization_data": {"type": "PAYMENT_GATEWAY", "token": "{\"id\":\"tok_1\"}"}
             }}))
         );
+    }
+
+    #[test]
+    fn subscription_requests_serialize_as_dodo_expects() {
+        let feature_data = serde_json::from_value::<DodopaymentsFeatureData>(json!({
+            "subscription_data": {"on_demand": {"mandate_only": true}},
+            "other_key": "ignored"
+        }));
+        let subscription_data = feature_data.ok().and_then(|data| data.subscription_data);
+        assert_eq!(
+            subscription_data.and_then(|data| serde_json::to_value(data).ok()),
+            Some(json!({"on_demand": {"mandate_only": true}}))
+        );
+        assert_eq!(
+            serde_json::to_value(DodopaymentsProductCartItem {
+                product_id: Secret::new("pdt_sub".to_string()),
+                quantity: 1,
+                amount: None,
+            })
+            .ok(),
+            Some(json!({"product_id": "pdt_sub", "quantity": 1}))
+        );
+        assert_eq!(
+            serde_json::to_value([
+                DodopaymentsPaymentType::Normal,
+                DodopaymentsPaymentType::NewMandate,
+                DodopaymentsPaymentType::SetupMandate,
+            ])
+            .ok(),
+            Some(json!(["normal", "new_mandate", "setup_mandate"]))
+        );
+        assert_eq!(
+            serde_json::to_value(DodopaymentsRepeatPaymentRequest {
+                product_price: MinorUnit::new(700),
+                product_currency: Currency::USD,
+                metadata: DodopaymentsCheckoutMetadata {
+                    merchant_transaction_id: "mti_1".to_string(),
+                },
+            })
+            .ok(),
+            Some(json!({
+                "product_price": 700,
+                "product_currency": "USD",
+                "metadata": {"merchant_transaction_id": "mti_1"}
+            }))
+        );
+        assert_eq!(
+            serde_json::to_value(DodopaymentsMandateRevokeRequest {
+                status: DodopaymentsSubscriptionStatus::Cancelled,
+            })
+            .ok(),
+            Some(json!({"status": "cancelled"}))
+        );
+    }
+
+    #[test]
+    fn subscription_responses_are_read() {
+        let payment = serde_json::from_value::<DodopaymentsPSyncResponse>(json!({
+            "payment_id": "pay_1",
+            "status": "succeeded",
+            "total_amount": 1000,
+            "currency": "USD",
+            "subscription_id": "sub_1",
+            "payment_method_id": "pm_1"
+        }));
+        assert!(matches!(
+            payment,
+            Ok(DodopaymentsPSyncResponse { subscription_id: Some(ref id), payment_method_id: Some(_), .. })
+                if id == "sub_1"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<DodopaymentsRepeatPaymentResponse>(json!({"payment_id": "pay_2"})),
+            Ok(DodopaymentsRepeatPaymentResponse { ref payment_id }) if payment_id == "pay_2"
+        ));
+        assert!(matches!(
+            serde_json::from_value::<DodopaymentsMandateRevokeResponse>(
+                json!({"subscription_id": "sub_1", "status": "cancelled", "on_demand": true})
+            ),
+            Ok(DodopaymentsMandateRevokeResponse {
+                status: DodopaymentsSubscriptionStatus::Cancelled,
+                ..
+            })
+        ));
+        assert!(matches!(
+            serde_json::from_value::<DodopaymentsSubscriptionStatus>(json!("paused")),
+            Ok(DodopaymentsSubscriptionStatus::Unknown)
+        ));
     }
 
     #[test]

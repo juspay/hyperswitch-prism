@@ -5,12 +5,21 @@
 // Dodopayments — all scenarios and flows in one file.
 // Run a scenario:  cargo run --example dodopayments -- process_checkout_card
 use grpc_api_types::payments::connector_specific_config;
+use grpc_api_types::payments::payment_method;
 use grpc_api_types::payments::*;
+use hyperswitch_masking::Secret;
 use hyperswitch_payments_client::ConnectorClient;
 use std::collections::HashMap;
 
 #[allow(dead_code)]
-pub const SUPPORTED_FLOWS: &[&str] = &["get", "parse_event", "refund", "refund_get"];
+pub const SUPPORTED_FLOWS: &[&str] = &[
+    "get",
+    "parse_event",
+    "recurring_charge",
+    "recurring_revoke",
+    "refund",
+    "refund_get",
+];
 
 #[allow(dead_code)]
 fn build_client() -> ConnectorClient {
@@ -26,6 +35,7 @@ fn build_client() -> ConnectorClient {
                     base_url: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
                     secondary_base_url: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
                     merchant_config_currency: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
+                    subscription_product_id: Some("https://sandbox.example.com".to_string()), // Base URL for API calls
                     ..Default::default()
                 },
             )),
@@ -74,6 +84,44 @@ pub fn build_parse_event_request() -> EventServiceParseRequest {
             body: "{\"business_id\":\"bus_H4ekzPSlcg\",\"type\":\"payment.succeeded\",\"timestamp\":\"2024-01-15T10:30:00Z\",\"data\":{\"payload_type\":\"Payment\",\"payment_id\":\"pay_test456\",\"status\":\"succeeded\",\"total_amount\":2999,\"currency\":\"USD\",\"error_code\":null,\"error_message\":null,\"metadata\":{\"merchant_transaction_id\":\"probe_txn_001\"}}}".as_bytes().to_vec(),  // Body of the HTTP request.
             ..Default::default()
         }),
+    }
+}
+
+pub fn build_recurring_charge_request() -> RecurringPaymentServiceChargeRequest {
+    RecurringPaymentServiceChargeRequest {
+        connector_recurring_payment_id: Some(MandateReference {
+            // Reference to existing mandate.
+            // mandate_id_type: {"connector_mandate_id": {"connector_mandate_id": "probe-mandate-123"}}
+            ..Default::default()
+        }),
+        amount: Some(Money {
+            // Amount Information.
+            minor_amount: 1000,
+            currency: Currency::Usd.into(),
+        }),
+        payment_method: Some(PaymentMethod {
+            // Optional payment Method Information (for network transaction flows).
+            payment_method: Some(payment_method::PaymentMethod::Token(
+                TokenPaymentMethodType {
+                    token: Some(Secret::new("probe_pm_token".to_string())), // The token string representing a payment method.
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        }),
+        return_url: Some("https://example.com/recurring-return".to_string()),
+        connector_customer_id: Some("cust_probe_123".to_string()),
+        payment_method_type: Some(PaymentMethodType::PayPal.into()),
+        off_session: Some(true), // Behavioral Flags and Preferences.
+        ..Default::default()
+    }
+}
+
+pub fn build_recurring_revoke_request() -> RecurringPaymentServiceRevokeRequest {
+    RecurringPaymentServiceRevokeRequest {
+        merchant_revoke_id: Some("probe_revoke_001".to_string()), // Identification.
+        mandate_id: "probe_mandate_001".to_string(),              // Mandate Details.
+        connector_mandate_id: Some("probe_connector_mandate_001".to_string()),
     }
 }
 
@@ -126,6 +174,30 @@ pub async fn process_parse_event(
     Ok(format!("{response:?}"))
 }
 
+// Flow: RecurringPaymentService.Charge
+#[allow(dead_code)]
+pub async fn process_recurring_charge(
+    client: &ConnectorClient,
+    _merchant_transaction_id: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let response = client
+        .recurring_charge(build_recurring_charge_request(), &HashMap::new(), None)
+        .await?;
+    Ok(format!("status: {:?}", response.status()))
+}
+
+// Flow: RecurringPaymentService.Revoke
+#[allow(dead_code)]
+pub async fn process_recurring_revoke(
+    client: &ConnectorClient,
+    _merchant_transaction_id: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let response = client
+        .recurring_revoke(build_recurring_revoke_request(), &HashMap::new(), None)
+        .await?;
+    Ok(format!("status: {:?}", response.status()))
+}
+
 // Flow: PaymentService.Refund
 #[allow(dead_code)]
 pub async fn process_refund(
@@ -164,10 +236,12 @@ async fn main() {
     let result: Result<String, Box<dyn std::error::Error>> = match flow.as_str() {
         "process_get" => process_get(&client, "txn_001").await,
         "process_parse_event" => process_parse_event(&client, "txn_001").await,
+        "process_recurring_charge" => process_recurring_charge(&client, "txn_001").await,
+        "process_recurring_revoke" => process_recurring_revoke(&client, "txn_001").await,
         "process_refund" => process_refund(&client, "txn_001").await,
         "process_refund_get" => process_refund_get(&client, "txn_001").await,
         _ => {
-            eprintln!("Unknown flow: {}. Available: process_get, process_parse_event, process_refund, process_refund_get", flow);
+            eprintln!("Unknown flow: {}. Available: process_get, process_parse_event, process_recurring_charge, process_recurring_revoke, process_refund, process_refund_get", flow);
             return;
         }
     };
