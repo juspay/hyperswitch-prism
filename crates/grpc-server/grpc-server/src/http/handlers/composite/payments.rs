@@ -8,6 +8,7 @@ use grpc_api_types::payments::{
     CompositeAuthorizeResponse, CompositeCaptureRequest, CompositeCaptureResponse,
     CompositeGetRequest, CompositeGetResponse, CompositePreAuthenticateRequest,
     CompositePreAuthenticateResponse, CompositeRefundRequest, CompositeRefundResponse,
+    CompositeSetupRecurringRequest, CompositeSetupRecurringResponse,
     CompositeVerifyRedirectResponseRequest, CompositeVerifyRedirectResponseResponse,
     CompositeVoidRequest, CompositeVoidResponse,
 };
@@ -73,5 +74,13 @@ http_handler!(
     CompositeVerifyRedirectResponseRequest,
     CompositeVerifyRedirectResponseResponse,
     verify_redirect_response,
+    composite_payments_service
+);
+
+http_handler!(
+    setup_recurring,
+    CompositeSetupRecurringRequest,
+    CompositeSetupRecurringResponse,
+    setup_recurring,
     composite_payments_service
 );

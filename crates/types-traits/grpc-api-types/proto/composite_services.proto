@@ -29,6 +29,8 @@ service CompositePaymentService {
 
   // Runs composite verify redirect response flow (verify + conditional authorize).
   rpc VerifyRedirectResponse(CompositeVerifyRedirectResponseRequest) returns (CompositeVerifyRedirectResponseResponse);
+
+  rpc SetupRecurring(CompositeSetupRecurringRequest) returns (CompositeSetupRecurringResponse);
 }
 
 service CompositeRefundService {

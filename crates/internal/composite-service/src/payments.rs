@@ -13,7 +13,8 @@ use grpc_api_types::payments::{
     refund_service_server::RefundService, CompositeAuthorizeRequest, CompositeAuthorizeResponse,
     CompositeCaptureRequest, CompositeCaptureResponse, CompositeGetRequest, CompositeGetResponse,
     CompositePreAuthenticateRequest, CompositePreAuthenticateResponse, CompositeRefundGetRequest,
-    CompositeRefundGetResponse, CompositeRefundRequest, CompositeRefundResponse, CompositeStatus,
+    CompositeRefundGetResponse, CompositeRefundRequest, CompositeRefundResponse,
+    CompositeSetupRecurringRequest, CompositeSetupRecurringResponse, CompositeStatus,
     CompositeVoidRequest, CompositeVoidResponse, ConnectorState, CustomerServiceCreateResponse,
     CustomerServiceGetRequest, MerchantAuthenticationServiceCreateServerAuthenticationTokenRequest,
     MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse,
@@ -59,6 +60,98 @@ pub trait CompositeSessionTokenRequest {
     ) -> MerchantAuthenticationServiceCreateServerSessionAuthenticationTokenRequest;
     fn has_session_token(&self) -> bool;
     fn connector_feature_data(&self) -> Option<&hyperswitch_masking::Secret<String>>;
+}
+
+pub trait CompositeConnectorCustomerRequest {
+    fn connector_customer_id(&self) -> Option<String>;
+    fn build_create_customer_request(
+        &self,
+    ) -> grpc_api_types::payments::CustomerServiceCreateRequest;
+    fn build_get_customer_request(&self) -> CustomerServiceGetRequest;
+}
+
+impl CompositeConnectorCustomerRequest for CompositeAuthorizeRequest {
+    fn connector_customer_id(&self) -> Option<String> {
+        self.state
+            .as_ref()
+            .and_then(|state| state.connector_customer_id.clone())
+            .or_else(|| {
+                self.customer
+                    .as_ref()
+                    .and_then(|c| c.connector_customer_id.clone())
+            })
+    }
+
+    fn build_create_customer_request(
+        &self,
+    ) -> grpc_api_types::payments::CustomerServiceCreateRequest {
+        grpc_api_types::payments::CustomerServiceCreateRequest::foreign_from(self)
+    }
+
+    fn build_get_customer_request(&self) -> CustomerServiceGetRequest {
+        CustomerServiceGetRequest::foreign_from(self)
+    }
+}
+
+impl CompositeConnectorCustomerRequest for CompositeSetupRecurringRequest {
+    fn connector_customer_id(&self) -> Option<String> {
+        self.state
+            .as_ref()
+            .and_then(|state| state.connector_customer_id.clone())
+            .or_else(|| {
+                self.customer
+                    .as_ref()
+                    .and_then(|c| c.connector_customer_id.clone())
+            })
+    }
+
+    fn build_create_customer_request(
+        &self,
+    ) -> grpc_api_types::payments::CustomerServiceCreateRequest {
+        grpc_api_types::payments::CustomerServiceCreateRequest::foreign_from(self)
+    }
+
+    fn build_get_customer_request(&self) -> CustomerServiceGetRequest {
+        CustomerServiceGetRequest::foreign_from(self)
+    }
+}
+
+impl CompositeAccessTokenRequest for CompositeSetupRecurringRequest {
+    fn payment_method(&self) -> Option<PaymentMethod> {
+        self.payment_method.clone()
+    }
+
+    fn state(&self) -> Option<&ConnectorState> {
+        self.state.as_ref()
+    }
+
+    fn build_access_token_request(
+        &self,
+        connector: &ConnectorVariant,
+    ) -> MerchantAuthenticationServiceCreateServerAuthenticationTokenRequest {
+        MerchantAuthenticationServiceCreateServerAuthenticationTokenRequest::foreign_from((
+            self, connector,
+        ))
+    }
+}
+
+impl CompositeSessionTokenRequest for CompositeSetupRecurringRequest {
+    fn build_session_token_request(
+        &self,
+        connector: &ConnectorEnum,
+    ) -> MerchantAuthenticationServiceCreateServerSessionAuthenticationTokenRequest {
+        MerchantAuthenticationServiceCreateServerSessionAuthenticationTokenRequest::foreign_from((
+            self, connector,
+        ))
+    }
+
+    fn has_session_token(&self) -> bool {
+        self.session_token.is_some()
+    }
+
+    fn connector_feature_data(&self) -> Option<&hyperswitch_masking::Secret<String>> {
+        self.connector_feature_data.as_ref()
+    }
 }
 
 /// Trait for abstracting request construction for composite pre-authenticate flows.
@@ -542,13 +635,13 @@ where
     /// failures (network / connector / auth). Errors are propagated rather
     /// than treated as `NotFound` — swallowing them would silently fall
     /// through to CREATE and produce duplicate customers on the connector.
-    async fn get_connector_customer(
+    async fn get_connector_customer<Req: CompositeConnectorCustomerRequest>(
         &self,
-        payload: &CompositeAuthorizeRequest,
+        payload: &Req,
         metadata: &tonic::metadata::MetadataMap,
         extensions: &tonic::Extensions,
     ) -> Result<ConnectorCustomerLookup, tonic::Status> {
-        let get_payload = CustomerServiceGetRequest::foreign_from(payload);
+        let get_payload = payload.build_get_customer_request();
         let mut get_request = tonic::Request::new(get_payload);
         *get_request.metadata_mut() = metadata.clone();
         *get_request.extensions_mut() = extensions.clone();
@@ -585,24 +678,15 @@ where
         }
     }
 
-    async fn create_connector_customer(
+    async fn create_connector_customer<Req: CompositeConnectorCustomerRequest>(
         &self,
         connector: &ConnectorEnum,
-        payload: &CompositeAuthorizeRequest,
+        payload: &Req,
         metadata: &tonic::metadata::MetadataMap,
         extensions: &tonic::Extensions,
     ) -> Result<Option<CustomerServiceCreateResponse>, tonic::Status> {
         let connector_data = ConnectorData::<domain_types::payment_method_data::DefaultPCIHolder>::get_connector_by_name(connector);
-        let connector_customer_id = payload
-            .state
-            .as_ref()
-            .and_then(|state| state.connector_customer_id.clone())
-            .or_else(|| {
-                payload
-                    .customer
-                    .as_ref()
-                    .and_then(|c| c.connector_customer_id.clone())
-            });
+        let connector_customer_id = payload.connector_customer_id();
         let should_create_connector_customer =
             connector_data.connector.should_create_connector_customer()
                 && connector_customer_id.is_none();
@@ -629,10 +713,7 @@ where
             let customer_response = match existing_customer_response {
                 Some(customer_response) => customer_response,
                 None => {
-                    let create_customer_payload =
-                        grpc_api_types::payments::CustomerServiceCreateRequest::foreign_from(
-                            payload,
-                        );
+                    let create_customer_payload = payload.build_create_customer_request();
                     let mut create_customer_request = tonic::Request::new(create_customer_payload);
                     *create_customer_request.metadata_mut() = metadata.clone();
                     *create_customer_request.extensions_mut() = extensions.clone();
@@ -1095,6 +1176,86 @@ where
             post_authenticate_response: state.post_authn_response_opt,
             authorize_response: state.authorize_response_opt,
             composite_status: composite_status.into(),
+        }))
+    }
+
+    async fn setup_recurring(
+        &self,
+        payload: &CompositeSetupRecurringRequest,
+        access_token_response: Option<
+            &MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse,
+        >,
+        session_token_response: Option<
+            &MerchantAuthenticationServiceCreateServerSessionAuthenticationTokenResponse,
+        >,
+        create_customer_response: Option<&CustomerServiceCreateResponse>,
+        metadata: &tonic::metadata::MetadataMap,
+        extensions: &tonic::Extensions,
+    ) -> Result<grpc_api_types::payments::PaymentServiceSetupRecurringResponse, tonic::Status> {
+        let setup_recurring_payload =
+            grpc_api_types::payments::PaymentServiceSetupRecurringRequest::foreign_from((
+                payload,
+                access_token_response,
+                session_token_response,
+                create_customer_response,
+            ));
+
+        let mut setup_recurring_request = tonic::Request::new(setup_recurring_payload);
+        *setup_recurring_request.metadata_mut() = metadata.clone();
+        *setup_recurring_request.extensions_mut() = extensions.clone();
+
+        let setup_recurring_response = self
+            .payment_service
+            .setup_recurring(setup_recurring_request)
+            .await?
+            .into_inner();
+
+        Ok(setup_recurring_response)
+    }
+
+    async fn process_composite_setup_recurring(
+        &self,
+        request: tonic::Request<CompositeSetupRecurringRequest>,
+    ) -> Result<tonic::Response<CompositeSetupRecurringResponse>, tonic::Status> {
+        let (metadata, extensions, payload) = request.into_parts();
+
+        let connector =
+            connector_from_composite_authorize_metadata(&metadata).map_err(|err| *err)?;
+        let access_token_response = self
+            .create_server_authentication_token(
+                &ConnectorVariant::Payment(connector),
+                &payload,
+                &metadata,
+                &extensions,
+            )
+            .await?;
+        let session_token_response = self
+            .create_server_session_authentication_token(
+                &connector,
+                &payload,
+                &metadata,
+                &extensions,
+            )
+            .await?;
+        let create_customer_response = self
+            .create_connector_customer(&connector, &payload, &metadata, &extensions)
+            .await?;
+        let setup_recurring_response = self
+            .setup_recurring(
+                &payload,
+                access_token_response.as_ref(),
+                session_token_response.as_ref(),
+                create_customer_response.as_ref(),
+                &metadata,
+                &extensions,
+            )
+            .await?;
+
+        Ok(tonic::Response::new(CompositeSetupRecurringResponse {
+            access_token_response,
+            session_token_response,
+            create_customer_response,
+            setup_recurring_response: Some(setup_recurring_response),
         }))
     }
 
@@ -1819,6 +1980,37 @@ where
             |request| async move {
                 Box::pin(self.process_composite_verify_redirect_response(request)).await
             },
+        ))
+        .await
+    }
+
+    #[tracing::instrument(name = "composite_payments_setup_recurring", skip_all, fields(
+        name = common_utils::consts::NAME,
+        service_name = tracing::field::Empty,
+        service_method = tracing::field::Empty,
+        request_body = tracing::field::Empty,
+        response_body = tracing::field::Empty,
+        error_message = tracing::field::Empty,
+        merchant_id = tracing::field::Empty,
+        gateway = tracing::field::Empty,
+        request_id = tracing::field::Empty,
+        tenant_id = tracing::field::Empty,
+        status_code = tracing::field::Empty,
+        res_code = tracing::field::Empty,
+        message_ = "Golden Log Line (incoming)",
+        response_time = tracing::field::Empty,
+        latency_ms = tracing::field::Empty,
+        flow = tracing::field::Empty,
+    ))]
+    async fn setup_recurring(
+        &self,
+        request: tonic::Request<CompositeSetupRecurringRequest>,
+    ) -> Result<tonic::Response<CompositeSetupRecurringResponse>, tonic::Status> {
+        Box::pin(crate::utils::composite_grpc_logging_wrapper(
+            request,
+            "CompositePaymentService",
+            common_utils::events::FlowName::SetupMandate,
+            |request| async move { Box::pin(self.process_composite_setup_recurring(request)).await },
         ))
         .await
     }

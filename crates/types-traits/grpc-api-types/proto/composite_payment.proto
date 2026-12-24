@@ -1002,3 +1002,63 @@ message CompositeNotifyResponse {
   // Access token generation result (populated only when bootstrapped)
   optional MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse access_token_response = 2;
 }
+
+message CompositeSetupRecurringRequest {
+  string merchant_recurring_payment_id = 1;
+  Money amount = 2;
+  PaymentMethod payment_method = 3;
+  optional Customer customer = 4;
+  PaymentAddress address = 5;
+  AuthenticationType auth_type = 6;
+  bool enrolled_for_3ds = 7;
+  optional AuthenticationData authentication_data = 8;
+  optional SecretString metadata = 9;
+  optional SecretString connector_feature_data = 10;
+  optional string return_url = 11;
+  optional string webhook_url = 12;
+  optional string complete_authorize_url = 13;
+  optional string session_token = 14;
+  optional int64 order_tax_amount = 15;
+  optional string order_category = 16;
+  optional string merchant_order_id = 17;
+  optional int64 shipping_cost = 18;
+  optional FutureUsage setup_future_usage = 19;
+  optional bool off_session = 20;
+  bool request_incremental_authorization = 21;
+  optional bool request_extended_authorization = 22;
+  optional bool enable_partial_authorization = 23;
+  optional CustomerAcceptance customer_acceptance = 24;
+  optional BrowserInformation browser_info = 25;
+  optional PaymentExperience payment_experience = 26;
+  optional PaymentChannel payment_channel = 27;
+  optional BillingDescriptor billing_descriptor = 28;
+  optional ConnectorState state = 29;
+  optional string order_id = 31;
+  optional string locale = 32;
+  optional SecretString connector_testing_data = 33;
+  optional L2L3Data l2_l3_data = 34;
+  optional SetupMandateDetails setup_mandate_details = 35;
+  optional MitCategory mit_category = 36;
+  optional PartnerMerchantIdentifierDetails partner_merchant_identifier_details = 37;
+  optional bool is_account_funding_transaction = 38;
+  optional RecipientDetails recipient_details = 39;
+  optional AdditionalConnectorDetails additional_connector_details = 40;
+  optional bool test_mode = 41;
+  optional CaptureMethod capture_method = 42;
+  optional SplitPaymentsDetails split_payments = 43;
+  optional bool is_stored_credential = 44;
+  optional bool enable_account_name_verification = 45;
+  optional SenderDetails sender_details = 46;
+  optional string purpose_of_payment = 47;
+  optional bool enable_avs_check = 48;
+  optional string merchant_access_token_id = 49;
+  optional string merchant_server_session_id = 50;
+  optional string merchant_request_id = 51;
+}
+
+message CompositeSetupRecurringResponse {
+  optional MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse access_token_response = 1;
+  optional MerchantAuthenticationServiceCreateServerSessionAuthenticationTokenResponse session_token_response = 2;
+  optional CustomerServiceCreateResponse create_customer_response = 3;
+  optional PaymentServiceSetupRecurringResponse setup_recurring_response = 4;
+}

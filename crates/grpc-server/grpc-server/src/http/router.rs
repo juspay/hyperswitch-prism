@@ -27,6 +27,10 @@ pub fn create_router(state: AppState) -> Router {
             post(handlers::composite::payments::get),
         )
         .route(
+            "/composite/payments/register",
+            post(handlers::composite::payments::setup_recurring),
+        )
+        .route(
             "/composite/refunds/refund",
             post(handlers::composite::payments::refund),
         )
