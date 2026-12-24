@@ -1573,6 +1573,57 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn every_dispute_event_is_a_dispute_trigger() {
+        let connector = Dodopayments::<DefaultPCIHolder>::new();
+        let cases = [
+            ("dispute.opened", "dispute_opened", EventType::DisputeOpened),
+            (
+                "dispute.expired",
+                "dispute_expired",
+                EventType::DisputeExpired,
+            ),
+            (
+                "dispute.accepted",
+                "dispute_accepted",
+                EventType::DisputeAccepted,
+            ),
+            (
+                "dispute.cancelled",
+                "dispute_cancelled",
+                EventType::DisputeCancelled,
+            ),
+            (
+                "dispute.challenged",
+                "dispute_challenged",
+                EventType::DisputeChallenged,
+            ),
+            ("dispute.won", "dispute_won", EventType::DisputeWon),
+            ("dispute.lost", "dispute_lost", EventType::DisputeLost),
+        ];
+        for (event, status, expected) in cases {
+            let body = format!(
+                r#"{{"business_id":"bus_1","type":"{event}","timestamp":"2026-12-24T07:46:14Z","data":{{"payload_type":"Dispute","dispute_id":"dp_1","payment_id":"pay_1","amount":"1404","currency":"EUR","dispute_stage":"dispute","dispute_status":"{status}","reason":"customer_initiated","reason_title":null,"network_reason_code":null}}}}"#
+            );
+            let dispute = request(&[], body.as_bytes());
+            assert_eq!(
+                connector.get_event_type(dispute.clone()).ok(),
+                Some(expected),
+                "{event}"
+            );
+            assert!(
+                matches!(
+                    connector.get_webhook_event_reference(dispute),
+                    Ok(Some(WebhookResourceReference::Dispute(DisputeWebhookReference {
+                        connector_dispute_id: Some(ref dispute_id),
+                        connector_transaction_id: Some(ref payment_id),
+                    }))) if dispute_id == "dp_1" && payment_id == "pay_1"
+                ),
+                "{event}"
+            );
+        }
+    }
+
     /// Error bodies the test hosts returned for an invalid key (captured 2026-11-20),
     /// plus the documented `{code, message}` shape.
     #[test]

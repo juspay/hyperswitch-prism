@@ -2586,6 +2586,18 @@ pub enum DodopaymentsWebhookEventType {
     SubscriptionCancelled,
     #[serde(rename = "dispute.opened")]
     DisputeOpened,
+    #[serde(rename = "dispute.expired")]
+    DisputeExpired,
+    #[serde(rename = "dispute.accepted")]
+    DisputeAccepted,
+    #[serde(rename = "dispute.cancelled")]
+    DisputeCancelled,
+    #[serde(rename = "dispute.challenged")]
+    DisputeChallenged,
+    #[serde(rename = "dispute.won")]
+    DisputeWon,
+    #[serde(rename = "dispute.lost")]
+    DisputeLost,
     #[serde(other)]
     Unknown,
 }
@@ -2605,6 +2617,12 @@ impl From<DodopaymentsWebhookEventType> for EventType {
             DodopaymentsWebhookEventType::SubscriptionOnHold => Self::MandateFailed,
             DodopaymentsWebhookEventType::SubscriptionCancelled => Self::MandateRevoked,
             DodopaymentsWebhookEventType::DisputeOpened => Self::DisputeOpened,
+            DodopaymentsWebhookEventType::DisputeExpired => Self::DisputeExpired,
+            DodopaymentsWebhookEventType::DisputeAccepted => Self::DisputeAccepted,
+            DodopaymentsWebhookEventType::DisputeCancelled => Self::DisputeCancelled,
+            DodopaymentsWebhookEventType::DisputeChallenged => Self::DisputeChallenged,
+            DodopaymentsWebhookEventType::DisputeWon => Self::DisputeWon,
+            DodopaymentsWebhookEventType::DisputeLost => Self::DisputeLost,
             DodopaymentsWebhookEventType::Unknown => Self::IncomingWebhookEventUnspecified,
         }
     }
