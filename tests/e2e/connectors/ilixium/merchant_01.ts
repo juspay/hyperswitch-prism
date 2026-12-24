@@ -33,6 +33,8 @@ function withDob(requestKey: string): ScenarioOverrides {
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
   card: ilixiumCard,
+  baseAmount: 1000,
+  currency: "USD",
   overrides: {
     "payments/01-create-confirm/card/one-time/no3ds/manual-capture-create-confirm":
       withDob("initial-payment"),
@@ -95,7 +97,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       reason: "Ilixium sandbox credentials only support manual capture; this scenario uses auto-capture.",
     },
     "refunds/create/full-refund-after-manual-capture": {
-      reason: "Ilixium sandbox duplicate detection; authorization fails after earlier manual-capture scenarios use the same card + amount.",
+      reason: "Ilixium refund returns HTTP 400 'Missing required param: payment_method_type'; refund flow for Ilixium through UCS may not be fully implemented.",
     },
     // ── 3DS ──
     "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
