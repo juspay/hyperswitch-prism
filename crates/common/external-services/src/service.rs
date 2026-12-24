@@ -1170,11 +1170,16 @@ where
                             header_map
                         });
 
-                        Ok(Ok(Response {
+                        let response = Response {
                             headers,
                             response: connector_response.body.into(),
-                            status_code: connector_response.status_code, // Use actual status code from connector
-                        }))
+                            status_code: connector_response.status_code,
+                        };
+                        // The vault can return HTTP 200 even when the connector declines the payment.
+                        Ok(match response.status_code {
+                            400..=599 => Err(response),
+                            _ => Ok(response),
+                        })
                     } else {
                         // Only the Hyperswitch vault proxy runs transformation steps; sent
                         // directly, the card block would go out unencrypted and unsigned.
