@@ -13,13 +13,14 @@ use common_utils::{
 };
 use domain_types::{
     connector_flow::{
-        Authorize, MandateRevoke, PSync, RSync, Refund, RepeatPayment,
+        Authorize, Dsync, MandateRevoke, MandateSync, PSync, RSync, Refund, RepeatPayment,
         ServerSessionAuthenticationToken, SetupMandate,
     },
     connector_types::{
-        ConnectorWebhookSecrets, DisputeWebhookDetailsResponse, DisputeWebhookReference,
-        EventContext, EventType, MandateReference, MandateReferenceId, MandateRevokeRequestData,
-        MandateRevokeResponseData, MandateWebhookReference, PaymentFlowData,
+        ConnectorWebhookSecrets, DisputeFlowData, DisputeSyncData, DisputeSyncResponseData,
+        DisputeWebhookDetailsResponse, DisputeWebhookReference, EventContext, EventType,
+        MandateReference, MandateReferenceId, MandateRevokeRequestData, MandateRevokeResponseData,
+        MandateSyncRequestData, MandateSyncResponseData, MandateWebhookReference, PaymentFlowData,
         PaymentWebhookReference, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
         RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse, RefundWebhookReference,
         RefundsData, RefundsResponseData, RepeatPaymentData, RequestDetails, ResponseId,
@@ -46,12 +47,14 @@ use transformers::{
     self as dodopayments, DodopaymentsAuthorizeRequest,
     DodopaymentsAuthorizeRequest as DodopaymentsSetupMandateRequest, DodopaymentsAuthorizeResponse,
     DodopaymentsAuthorizeResponse as DodopaymentsSetupMandateResponse,
-    DodopaymentsMandateRevokeRequest, DodopaymentsMandateRevokeResponse, DodopaymentsPSyncResponse,
-    DodopaymentsRSyncResponse, DodopaymentsRefundRequest, DodopaymentsRefundResponse,
-    DodopaymentsRepeatPaymentRequest, DodopaymentsRepeatPaymentResponse,
-    DodopaymentsServerSessionAuthenticationTokenRequest,
+    DodopaymentsMandateRevokeRequest, DodopaymentsMandateRevokeResponse,
+    DodopaymentsMandateRevokeResponse as DodopaymentsMandateSyncResponse,
+    DodopaymentsPSyncResponse, DodopaymentsRSyncResponse, DodopaymentsRefundRequest,
+    DodopaymentsRefundResponse, DodopaymentsRepeatPaymentRequest,
+    DodopaymentsRepeatPaymentResponse, DodopaymentsServerSessionAuthenticationTokenRequest,
     DodopaymentsServerSessionAuthenticationTokenResponse, DodopaymentsSessionToken,
-    DodopaymentsWebhookBody, DodopaymentsWebhookData, DodopaymentsWebhookHeaders,
+    DodopaymentsWebhookBody, DodopaymentsWebhookData,
+    DodopaymentsWebhookDispute as DodopaymentsDisputeSyncResponse, DodopaymentsWebhookHeaders,
 };
 
 use crate::{connectors::macros, types::ResponseRouterData, with_error_response_body};
@@ -163,6 +166,16 @@ macros::create_all_prerequisites!(
             request_body: DodopaymentsMandateRevokeRequest,
             response_body: DodopaymentsMandateRevokeResponse,
             router_data: RouterDataV2<MandateRevoke, PaymentFlowData, MandateRevokeRequestData, MandateRevokeResponseData>,
+        ),
+        (
+            flow: MandateSync,
+            response_body: DodopaymentsMandateSyncResponse,
+            router_data: RouterDataV2<MandateSync, PaymentFlowData, MandateSyncRequestData, MandateSyncResponseData>,
+        ),
+        (
+            flow: Dsync,
+            response_body: DodopaymentsDisputeSyncResponse,
+            router_data: RouterDataV2<Dsync, DisputeFlowData, DisputeSyncData, DisputeSyncResponseData>,
         )
     ],
     amount_converters: [],
@@ -286,6 +299,13 @@ macros::create_all_prerequisites!(
                 typed_connector_response,
                 ..Default::default()
             })
+        }
+
+        pub fn connector_base_url_disputes<'a, F, Req, Res>(
+            &self,
+            req: &'a RouterDataV2<F, DisputeFlowData, Req, Res>,
+        ) -> &'a str {
+            &req.resource_common_data.connectors.dodopayments.base_url
         }
 
         pub fn connector_base_url_refunds<'a, F, Req, Res>(
@@ -677,6 +697,66 @@ macros::macro_connector_implementation!(
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::MandateRevokeV2 for Dodopayments<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2, get_headers],
+    connector: Dodopayments,
+    curl_response: DodopaymentsMandateSyncResponse,
+    flow_name: MandateSync,
+    resource_common_data: PaymentFlowData,
+    flow_request: MandateSyncRequestData,
+    flow_response: MandateSyncResponseData,
+    http_method: Get,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_url(
+            &self,
+            req: &RouterDataV2<MandateSync, PaymentFlowData, MandateSyncRequestData, MandateSyncResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(format!(
+                "{}/subscriptions/{}",
+                self.connector_base_url_payments(req),
+                req.request.connector_mandate_id.peek()
+            ))
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::MandateSyncV2 for Dodopayments<T>
+{
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2, get_headers],
+    connector: Dodopayments,
+    curl_response: DodopaymentsDisputeSyncResponse,
+    flow_name: Dsync,
+    resource_common_data: DisputeFlowData,
+    flow_request: DisputeSyncData,
+    flow_response: DisputeSyncResponseData,
+    http_method: Get,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Dsync, DisputeFlowData, DisputeSyncData, DisputeSyncResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(format!(
+                "{}/disputes/{}",
+                self.connector_base_url_disputes(req),
+                req.request.connector_dispute_id
+            ))
+        }
+    }
+);
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::DisputeSyncV2 for Dodopayments<T>
 {
 }
 

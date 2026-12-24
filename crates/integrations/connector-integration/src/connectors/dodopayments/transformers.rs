@@ -15,14 +15,15 @@ use common_utils::{
 };
 use domain_types::{
     connector_flow::{
-        Authorize, MandateRevoke, PSync, RSync, Refund, RepeatPayment,
+        Authorize, Dsync, MandateRevoke, MandateSync, PSync, RSync, Refund, RepeatPayment,
         ServerSessionAuthenticationToken, SetupMandate,
     },
     connector_types::{
-        EventType, MandateReference, MandateRevokeRequestData, MandateRevokeResponseData,
-        PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
-        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
-        ResponseId, ServerSessionAuthenticationTokenRequestData,
+        DisputeFlowData, DisputeSyncData, DisputeSyncResponseData, EventType, MandateReference,
+        MandateRevokeRequestData, MandateRevokeResponseData, MandateSyncRequestData,
+        MandateSyncResponseData, PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData,
+        PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
+        RepeatPaymentData, ResponseId, ServerSessionAuthenticationTokenRequestData,
         ServerSessionAuthenticationTokenResponseData, SetupMandateRequestData,
     },
     errors,
@@ -1911,6 +1912,8 @@ pub enum DodopaymentsSubscriptionStatus {
     Pending,
     Active,
     OnHold,
+    Paused,
+    PastDue,
     Cancelled,
     Failed,
     Expired,
@@ -1955,6 +1958,99 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+impl TryFrom<ResponseRouterData<DodopaymentsMandateRevokeResponse, Self>>
+    for RouterDataV2<MandateSync, PaymentFlowData, MandateSyncRequestData, MandateSyncResponseData>
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<DodopaymentsMandateRevokeResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let ResponseRouterData {
+            response,
+            router_data,
+            http_code,
+        } = item;
+        let mandate_status = match response.status {
+            DodopaymentsSubscriptionStatus::Pending => Ok(common_enums::MandateStatus::Pending),
+            DodopaymentsSubscriptionStatus::Active => Ok(common_enums::MandateStatus::Active),
+            DodopaymentsSubscriptionStatus::OnHold
+            | DodopaymentsSubscriptionStatus::Paused
+            | DodopaymentsSubscriptionStatus::PastDue
+            | DodopaymentsSubscriptionStatus::Failed
+            | DodopaymentsSubscriptionStatus::Expired => Ok(common_enums::MandateStatus::Inactive),
+            DodopaymentsSubscriptionStatus::Cancelled => Ok(common_enums::MandateStatus::Revoked),
+            DodopaymentsSubscriptionStatus::Unknown => Err(ErrorResponse {
+                code: NO_ERROR_CODE.to_string(),
+                message: format!(
+                    "dodopayments: subscription {} has an unknown status",
+                    response.subscription_id
+                ),
+                reason: None,
+                status_code: http_code,
+                attempt_status: None,
+                ..Default::default()
+            }),
+        };
+        Ok(Self {
+            response: mandate_status.map(|mandate_status| MandateSyncResponseData {
+                mandate_status,
+                status_code: http_code,
+            }),
+            ..router_data
+        })
+    }
+}
+
+impl TryFrom<ResponseRouterData<DodopaymentsWebhookDispute, Self>>
+    for RouterDataV2<Dsync, DisputeFlowData, DisputeSyncData, DisputeSyncResponseData>
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<DodopaymentsWebhookDispute, Self>,
+    ) -> Result<Self, Self::Error> {
+        let ResponseRouterData {
+            response,
+            router_data,
+            http_code,
+        } = item;
+        let dispute_status = common_enums::DisputeStatus::try_from(response.dispute_status)
+            .change_context(crate::utils::response_handling_fail(
+                http_code,
+                "dodopayments: unknown dispute_status",
+            ))?;
+        let dispute_stage = common_enums::DisputeStage::try_from(response.dispute_stage)
+            .change_context(crate::utils::response_handling_fail(
+                http_code,
+                "dodopayments: unknown dispute_stage",
+            ))?;
+        let dispute_amount = domain_types::utils::convert_back_amount_to_money(
+            &common_utils::types::StringMinorUnitForConnector,
+            response.amount,
+            response.currency,
+        )
+        .change_context(crate::utils::response_handling_fail(
+            http_code,
+            "dodopayments: dispute amount",
+        ))?;
+        Ok(Self {
+            response: Ok(DisputeSyncResponseData {
+                connector_dispute_id: response.dispute_id,
+                connector_transaction_id: Some(response.payment_id),
+                dispute_status,
+                dispute_stage,
+                dispute_amount: Some(dispute_amount),
+                connector_dispute_status: None,
+                dispute_reason: response.network_reason_code,
+                dispute_message: response.reason_title,
+                status_code: http_code,
+            }),
+            ..router_data
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DodopaymentsMandateRevokeResponse {
     pub subscription_id: String,
@@ -1987,6 +2083,8 @@ impl TryFrom<ResponseRouterData<DodopaymentsMandateRevokeResponse, Self>>
             DodopaymentsSubscriptionStatus::Pending
             | DodopaymentsSubscriptionStatus::Active
             | DodopaymentsSubscriptionStatus::OnHold
+            | DodopaymentsSubscriptionStatus::Paused
+            | DodopaymentsSubscriptionStatus::PastDue
             | DodopaymentsSubscriptionStatus::Failed
             | DodopaymentsSubscriptionStatus::Expired
             | DodopaymentsSubscriptionStatus::Unknown => Err(ErrorResponse {
@@ -2531,7 +2629,7 @@ pub struct DodopaymentsWebhookSubscription {
     pub metadata: Option<DodopaymentsWebhookPaymentMetadata>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DodopaymentsWebhookDispute {
     pub dispute_id: String,
     pub payment_id: String,
@@ -2543,7 +2641,7 @@ pub struct DodopaymentsWebhookDispute {
     pub network_reason_code: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DodopaymentsDisputeStage {
     PreDispute,
@@ -2553,7 +2651,7 @@ pub enum DodopaymentsDisputeStage {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DodopaymentsDisputeStatus {
     DisputeOpened,
@@ -2660,15 +2758,16 @@ mod tests {
 
     use super::{
         validate_currency, DodopaymentsBankDebit, DodopaymentsBankRedirect,
-        DodopaymentsBankTransfer, DodopaymentsCheckoutMetadata, DodopaymentsEmptyObject,
-        DodopaymentsFeatureData, DodopaymentsGooglePay, DodopaymentsMandateAmount,
-        DodopaymentsMandateRevokeRequest, DodopaymentsMandateRevokeResponse,
-        DodopaymentsMandateType, DodopaymentsNextAction, DodopaymentsPSyncResponse,
-        DodopaymentsPayLater, DodopaymentsPaymentMethod, DodopaymentsPaymentMethodData,
-        DodopaymentsPaymentMethodType, DodopaymentsPaymentType, DodopaymentsPix,
-        DodopaymentsProductCartItem, DodopaymentsRealTimePayment, DodopaymentsRepeatPaymentRequest,
-        DodopaymentsRepeatPaymentResponse, DodopaymentsSubscriptionStatus, DodopaymentsUpi,
-        DodopaymentsUpiIntent, DodopaymentsUpiResponseType, DodopaymentsWallet,
+        DodopaymentsBankTransfer, DodopaymentsCheckoutMetadata, DodopaymentsDisputeStage,
+        DodopaymentsDisputeStatus, DodopaymentsEmptyObject, DodopaymentsFeatureData,
+        DodopaymentsGooglePay, DodopaymentsMandateAmount, DodopaymentsMandateRevokeRequest,
+        DodopaymentsMandateRevokeResponse, DodopaymentsMandateType, DodopaymentsNextAction,
+        DodopaymentsPSyncResponse, DodopaymentsPayLater, DodopaymentsPaymentMethod,
+        DodopaymentsPaymentMethodData, DodopaymentsPaymentMethodType, DodopaymentsPaymentType,
+        DodopaymentsPix, DodopaymentsProductCartItem, DodopaymentsRealTimePayment,
+        DodopaymentsRepeatPaymentRequest, DodopaymentsRepeatPaymentResponse,
+        DodopaymentsSubscriptionStatus, DodopaymentsUpi, DodopaymentsUpiIntent,
+        DodopaymentsUpiResponseType, DodopaymentsWallet, DodopaymentsWebhookDispute,
     };
 
     #[test]
@@ -3024,7 +3123,41 @@ mod tests {
         ));
         assert!(matches!(
             serde_json::from_value::<DodopaymentsSubscriptionStatus>(json!("paused")),
+            Ok(DodopaymentsSubscriptionStatus::Paused)
+        ));
+        assert!(matches!(
+            serde_json::from_value::<DodopaymentsSubscriptionStatus>(json!("past_due")),
+            Ok(DodopaymentsSubscriptionStatus::PastDue)
+        ));
+        assert!(matches!(
+            serde_json::from_value::<DodopaymentsSubscriptionStatus>(json!("trialing")),
             Ok(DodopaymentsSubscriptionStatus::Unknown)
+        ));
+    }
+
+    #[test]
+    fn dispute_response_is_read() {
+        let dispute = serde_json::from_value::<DodopaymentsWebhookDispute>(json!({
+            "dispute_id": "dp_1",
+            "payment_id": "pay_1",
+            "amount": "1404",
+            "currency": "EUR",
+            "dispute_status": "dispute_opened",
+            "dispute_stage": "dispute",
+            "reason": "customer_initiated",
+            "reason_title": "Customer initiated",
+            "network_reason_code": null,
+            "remarks": null
+        }));
+        assert!(matches!(
+            dispute,
+            Ok(DodopaymentsWebhookDispute {
+                ref dispute_id,
+                dispute_status: DodopaymentsDisputeStatus::DisputeOpened,
+                dispute_stage: DodopaymentsDisputeStage::Dispute,
+                currency: Currency::EUR,
+                ..
+            }) if dispute_id == "dp_1"
         ));
     }
 
