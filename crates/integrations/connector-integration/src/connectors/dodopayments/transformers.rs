@@ -11,7 +11,7 @@ use common_utils::{
     ext_traits::Encode,
     pii::{Email, IpAddress},
     request::Method,
-    types::MinorUnit,
+    types::{MinorUnit, StringMinorUnit},
 };
 use domain_types::{
     connector_flow::{Authorize, PSync, RSync, Refund, ServerSessionAuthenticationToken},
@@ -1867,8 +1867,6 @@ pub struct DodopaymentsWebhookBody {
     pub data: DodopaymentsWebhookData,
 }
 
-/// The webhook `type`. `#[serde(other)] Unknown` takes every event this
-/// connector does not handle (`subscription.*`, `dispute.*`, `license_key.*`, ...).
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub enum DodopaymentsWebhookEventType {
     #[serde(rename = "payment.succeeded")]
@@ -1883,6 +1881,16 @@ pub enum DodopaymentsWebhookEventType {
     RefundSucceeded,
     #[serde(rename = "refund.failed")]
     RefundFailed,
+    #[serde(rename = "subscription.active")]
+    SubscriptionActive,
+    #[serde(rename = "subscription.renewed")]
+    SubscriptionRenewed,
+    #[serde(rename = "subscription.on_hold")]
+    SubscriptionOnHold,
+    #[serde(rename = "subscription.cancelled")]
+    SubscriptionCancelled,
+    #[serde(rename = "dispute.opened")]
+    DisputeOpened,
     #[serde(other)]
     Unknown,
 }
@@ -1897,20 +1905,105 @@ impl From<DodopaymentsWebhookEventType> for EventType {
             DodopaymentsWebhookEventType::PaymentCancelled => Self::PaymentIntentCancelled,
             DodopaymentsWebhookEventType::RefundSucceeded => Self::RefundSuccess,
             DodopaymentsWebhookEventType::RefundFailed => Self::RefundFailure,
+            DodopaymentsWebhookEventType::SubscriptionActive
+            | DodopaymentsWebhookEventType::SubscriptionRenewed => Self::MandateActive,
+            DodopaymentsWebhookEventType::SubscriptionOnHold => Self::MandateFailed,
+            DodopaymentsWebhookEventType::SubscriptionCancelled => Self::MandateRevoked,
+            DodopaymentsWebhookEventType::DisputeOpened => Self::DisputeOpened,
             DodopaymentsWebhookEventType::Unknown => Self::IncomingWebhookEventUnspecified,
         }
     }
 }
 
-/// `data`: the resource the event is about, selected by `data.payload_type`.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "payload_type")]
 pub enum DodopaymentsWebhookData {
     Payment(DodopaymentsWebhookPayment),
     Refund(DodopaymentsWebhookRefund),
-    /// `Subscription`, `Dispute`, `LicenseKey`, ... payloads.
+    Subscription(DodopaymentsWebhookSubscription),
+    Dispute(DodopaymentsWebhookDispute),
     #[serde(other)]
     Other,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DodopaymentsWebhookSubscription {
+    pub subscription_id: String,
+    pub payment_id: Option<String>,
+    pub payment_method_id: Option<String>,
+    pub metadata: Option<DodopaymentsWebhookPaymentMetadata>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DodopaymentsWebhookDispute {
+    pub dispute_id: String,
+    pub payment_id: String,
+    pub amount: StringMinorUnit,
+    pub currency: Currency,
+    pub dispute_stage: DodopaymentsDisputeStage,
+    pub dispute_status: DodopaymentsDisputeStatus,
+    pub reason_title: Option<String>,
+    pub network_reason_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DodopaymentsDisputeStage {
+    PreDispute,
+    Dispute,
+    PreArbitration,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DodopaymentsDisputeStatus {
+    DisputeOpened,
+    DisputeExpired,
+    DisputeAccepted,
+    DisputeCancelled,
+    DisputeChallenged,
+    DisputeWon,
+    DisputeLost,
+    #[serde(other)]
+    Unknown,
+}
+
+impl TryFrom<DodopaymentsDisputeStage> for common_enums::DisputeStage {
+    type Error = error_stack::Report<errors::WebhookError>;
+
+    fn try_from(stage: DodopaymentsDisputeStage) -> Result<Self, Self::Error> {
+        match stage {
+            DodopaymentsDisputeStage::PreDispute => Ok(Self::PreDispute),
+            DodopaymentsDisputeStage::Dispute => Ok(Self::Dispute),
+            DodopaymentsDisputeStage::PreArbitration => Ok(Self::PreArbitration),
+            DodopaymentsDisputeStage::Unknown => Err(error_stack::report!(
+                errors::WebhookError::WebhookBodyDecodingFailed
+            ))
+            .attach_printable("dodopayments: unknown dispute_stage"),
+        }
+    }
+}
+
+impl TryFrom<DodopaymentsDisputeStatus> for common_enums::DisputeStatus {
+    type Error = error_stack::Report<errors::WebhookError>;
+
+    fn try_from(status: DodopaymentsDisputeStatus) -> Result<Self, Self::Error> {
+        match status {
+            DodopaymentsDisputeStatus::DisputeOpened => Ok(Self::DisputeOpened),
+            DodopaymentsDisputeStatus::DisputeExpired => Ok(Self::DisputeExpired),
+            DodopaymentsDisputeStatus::DisputeAccepted => Ok(Self::DisputeAccepted),
+            DodopaymentsDisputeStatus::DisputeCancelled => Ok(Self::DisputeCancelled),
+            DodopaymentsDisputeStatus::DisputeChallenged => Ok(Self::DisputeChallenged),
+            DodopaymentsDisputeStatus::DisputeWon => Ok(Self::DisputeWon),
+            DodopaymentsDisputeStatus::DisputeLost => Ok(Self::DisputeLost),
+            DodopaymentsDisputeStatus::Unknown => Err(error_stack::report!(
+                errors::WebhookError::WebhookBodyDecodingFailed
+            ))
+            .attach_printable("dodopayments: unknown dispute_status"),
+        }
+    }
 }
 
 /// The `Payment` object of a `payment.*` event (the object `GET /payments/{id}`

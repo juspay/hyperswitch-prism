@@ -3,7 +3,7 @@ pub mod transformers;
 use std::fmt::Debug;
 
 use base64::Engine;
-use common_enums::{AttemptStatus, CurrencyUnit, RefundStatus};
+use common_enums::{AttemptStatus, CurrencyUnit, DisputeStage, DisputeStatus, RefundStatus};
 use common_utils::{
     consts::{BASE64_ENGINE, NO_ERROR_CODE, NO_ERROR_MESSAGE},
     crypto::{self, VerifySignature},
@@ -14,10 +14,11 @@ use common_utils::{
 use domain_types::{
     connector_flow::{Authorize, PSync, RSync, Refund, ServerSessionAuthenticationToken},
     connector_types::{
-        ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentWebhookReference,
-        PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData, RefundFlowData,
-        RefundSyncData, RefundWebhookDetailsResponse, RefundWebhookReference, RefundsData,
-        RefundsResponseData, RequestDetails, ResponseId,
+        ConnectorWebhookSecrets, DisputeWebhookDetailsResponse, DisputeWebhookReference,
+        EventContext, EventType, MandateReference, MandateWebhookReference, PaymentFlowData,
+        PaymentWebhookReference, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
+        RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse, RefundWebhookReference,
+        RefundsData, RefundsResponseData, RequestDetails, ResponseId,
         ServerSessionAuthenticationTokenRequestData, ServerSessionAuthenticationTokenResponseData,
         WebhookDetailsResponse, WebhookResourceReference,
     },
@@ -760,7 +761,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     merchant_transaction_id: None,
                 })
             }
-            // Subscription, dispute, license-key, ... payloads are not handled.
+            DodopaymentsWebhookData::Subscription(subscription) => {
+                WebhookResourceReference::Mandate(MandateWebhookReference {
+                    connector_mandate_id: Some(subscription.subscription_id),
+                    merchant_transaction_id: subscription
+                        .metadata
+                        .and_then(|metadata| metadata.merchant_transaction_id),
+                })
+            }
+            DodopaymentsWebhookData::Dispute(dispute) => {
+                WebhookResourceReference::Dispute(DisputeWebhookReference {
+                    connector_dispute_id: Some(dispute.dispute_id),
+                    connector_transaction_id: Some(dispute.payment_id),
+                })
+            }
             DodopaymentsWebhookData::Other => return Ok(None),
         };
         Ok(Some(reference))
@@ -777,9 +791,51 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .body
             .parse_struct("DodopaymentsWebhookBody")
             .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
-        let DodopaymentsWebhookData::Payment(payment) = webhook.data else {
-            return Err(report!(errors::WebhookError::WebhookResourceObjectNotFound))
-                .attach_printable("dodopayments: expected a Payment payload (data.payload_type)");
+        let payment = match webhook.data {
+            DodopaymentsWebhookData::Payment(payment) => payment,
+            DodopaymentsWebhookData::Subscription(subscription) => {
+                return Ok(WebhookDetailsResponse {
+                    raw_connector_status: None,
+                    amount: None,
+                    resource_id: Some(
+                        subscription
+                            .payment_id
+                            .map_or(ResponseId::NoResponseId, ResponseId::ConnectorTransactionId),
+                    ),
+                    status: AttemptStatus::Unspecified,
+                    connector_response_reference_id: None,
+                    connector_request_reference_id: subscription
+                        .metadata
+                        .and_then(|metadata| metadata.merchant_transaction_id),
+                    mandate_reference: Some(Box::new(MandateReference {
+                        connector_mandate_id: Some(subscription.subscription_id),
+                        payment_method_id: subscription.payment_method_id,
+                        connector_mandate_request_reference_id: None,
+                        mandate_metadata: None,
+                    })),
+                    error_code: None,
+                    error_message: None,
+                    error_reason: None,
+                    raw_connector_response: Some(
+                        String::from_utf8_lossy(&request.body).to_string(),
+                    ),
+                    status_code: 200,
+                    response_headers: None,
+                    captured_money: None,
+                    network_txn_id: None,
+                    payment_method_update: None,
+                    sender_payment_instrument_id: None,
+                    connector_returned_payment_method_details: None,
+                });
+            }
+            DodopaymentsWebhookData::Refund(_)
+            | DodopaymentsWebhookData::Dispute(_)
+            | DodopaymentsWebhookData::Other => {
+                return Err(report!(errors::WebhookError::WebhookResourceObjectNotFound))
+                    .attach_printable(
+                    "dodopayments: expected a Payment or Subscription payload (data.payload_type)",
+                );
+            }
         };
 
         // `status` is nullable on Dodo's Payment object. A payment without a
@@ -887,6 +943,37 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         })
     }
 
+    fn process_dispute_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<DisputeWebhookDetailsResponse, error_stack::Report<errors::WebhookError>> {
+        let webhook: DodopaymentsWebhookBody = request
+            .body
+            .parse_struct("DodopaymentsWebhookBody")
+            .change_context(errors::WebhookError::WebhookBodyDecodingFailed)?;
+        let DodopaymentsWebhookData::Dispute(dispute) = webhook.data else {
+            return Err(report!(errors::WebhookError::WebhookResourceObjectNotFound))
+                .attach_printable("dodopayments: expected a Dispute payload (data.payload_type)");
+        };
+
+        Ok(DisputeWebhookDetailsResponse {
+            amount: dispute.amount,
+            currency: dispute.currency,
+            dispute_id: dispute.dispute_id,
+            status: DisputeStatus::try_from(dispute.dispute_status)?,
+            stage: DisputeStage::try_from(dispute.dispute_stage)?,
+            connector_response_reference_id: Some(dispute.payment_id),
+            dispute_message: dispute.reason_title,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).to_string()),
+            status_code: 200,
+            response_headers: None,
+            connector_reason_code: dispute.network_reason_code,
+            additional_details: None,
+        })
+    }
+
     /// Field-probe fixture built from the documented example event and the
     /// documented Payment fields; not a captured delivery.
     fn sample_webhook_body(&self) -> &'static [u8] {
@@ -949,8 +1036,9 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
 mod tests {
     use domain_types::{
         connector_types::{
-            ConnectorWebhookSecrets, EventType, HttpMethod, PaymentWebhookReference,
-            RefundWebhookReference, RequestDetails, WebhookResourceReference,
+            ConnectorWebhookSecrets, DisputeWebhookReference, EventType, HttpMethod,
+            MandateReference, MandateWebhookReference, PaymentWebhookReference,
+            RefundWebhookReference, RequestDetails, ResponseId, WebhookResourceReference,
         },
         errors::WebhookError,
         payment_method_data::DefaultPCIHolder,
@@ -1149,18 +1237,85 @@ mod tests {
                     && details.error_code.is_some()
         ));
 
-        // An event this connector does not handle, with a payload it does not model.
-        let subscription = request(
+        let license_key = request(
             &[],
-            br#"{"business_id":"bus_H4ekzPSlcg","type":"subscription.active","timestamp":"2024-11-15T21:12:01Z","data":{"payload_type":"Subscription","subscription_id":"sub_1","status":"active"}}"#,
+            br#"{"business_id":"bus_H4ekzPSlcg","type":"license_key.created","timestamp":"2024-11-15T21:12:01Z","data":{"payload_type":"LicenseKey","id":"lic_1"}}"#,
         );
         assert!(matches!(
-            connector.get_event_type(subscription.clone()),
+            connector.get_event_type(license_key.clone()),
             Ok(EventType::IncomingWebhookEventUnspecified)
         ));
         assert!(matches!(
-            connector.get_webhook_event_reference(subscription),
+            connector.get_webhook_event_reference(license_key),
             Ok(None)
+        ));
+    }
+
+    #[test]
+    fn subscription_events_carry_the_mandate() {
+        let connector = Dodopayments::<DefaultPCIHolder>::new();
+        let body = |event_type: &str, payment_id: &str| {
+            format!(
+                r#"{{"business_id":"bus_1","type":"{event_type}","timestamp":"2026-12-24T07:39:31Z","data":{{"payload_type":"Subscription","subscription_id":"sub_1","status":"active","payment_id":{payment_id},"payment_method_id":"pm_1","on_demand":false,"metadata":{{"merchant_transaction_id":"mti_1"}}}}}}"#
+            )
+        };
+        for (event_type, expected) in [
+            ("subscription.active", EventType::MandateActive),
+            ("subscription.renewed", EventType::MandateActive),
+            ("subscription.on_hold", EventType::MandateFailed),
+            ("subscription.cancelled", EventType::MandateRevoked),
+        ] {
+            let event = request(&[], body(event_type, "null").as_bytes());
+            assert_eq!(connector.get_event_type(event.clone()).ok(), Some(expected));
+            assert!(matches!(
+                connector.get_webhook_event_reference(event),
+                Ok(Some(WebhookResourceReference::Mandate(MandateWebhookReference {
+                    connector_mandate_id: Some(ref subscription_id),
+                    merchant_transaction_id: Some(ref merchant_transaction_id),
+                }))) if subscription_id == "sub_1" && merchant_transaction_id == "mti_1"
+            ));
+        }
+
+        let renewed = request(&[], body("subscription.renewed", r#""pay_1""#).as_bytes());
+        assert!(matches!(
+            connector.process_payment_webhook(renewed, None, None, None),
+            Ok(ref details)
+                if details.status == common_enums::AttemptStatus::Unspecified
+                    && matches!(details.resource_id, Some(ResponseId::ConnectorTransactionId(ref id)) if id == "pay_1")
+                    && matches!(
+                        details.mandate_reference.as_deref(),
+                        Some(MandateReference { connector_mandate_id: Some(ref mandate), payment_method_id: Some(ref pm), .. })
+                            if mandate == "sub_1" && pm == "pm_1"
+                    )
+        ));
+    }
+
+    #[test]
+    fn dispute_opened_is_read() {
+        let connector = Dodopayments::<DefaultPCIHolder>::new();
+        let dispute = request(
+            &[],
+            br#"{"business_id":"bus_1","type":"dispute.opened","timestamp":"2026-12-24T07:46:14Z","data":{"payload_type":"Dispute","dispute_id":"dp_1","payment_id":"pay_1","amount":"1404","currency":"EUR","dispute_stage":"dispute","dispute_status":"dispute_opened","reason":"customer_initiated","reason_title":"Customer canceled the payment with their bank","network_reason_code":null}}"#,
+        );
+        assert!(matches!(
+            connector.get_event_type(dispute.clone()),
+            Ok(EventType::DisputeOpened)
+        ));
+        assert!(matches!(
+            connector.get_webhook_event_reference(dispute.clone()),
+            Ok(Some(WebhookResourceReference::Dispute(DisputeWebhookReference {
+                connector_dispute_id: Some(ref dispute_id),
+                connector_transaction_id: Some(ref payment_id),
+            }))) if dispute_id == "dp_1" && payment_id == "pay_1"
+        ));
+        assert!(matches!(
+            connector.process_dispute_webhook(dispute, None, None),
+            Ok(ref details)
+                if details.dispute_id == "dp_1"
+                    && details.status == common_enums::DisputeStatus::DisputeOpened
+                    && details.stage == common_enums::DisputeStage::Dispute
+                    && details.currency == common_enums::Currency::EUR
+                    && details.amount.to_string() == "1404"
         ));
     }
 
