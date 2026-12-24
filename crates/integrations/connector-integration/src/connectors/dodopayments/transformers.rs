@@ -1339,8 +1339,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                             display_to_timestamp,
                         })
                     }
-                    (Some(image_data_url), None) => Some(QrCodeInformation::QrDataUrl {
-                        image_data_url,
+                    (Some(image_data_url), None) if image_data_url.scheme() == "data" => {
+                        Some(QrCodeInformation::QrDataUrl {
+                            image_data_url,
+                            display_to_timestamp,
+                        })
+                    }
+                    (Some(image_url), None) => Some(QrCodeInformation::QrCodeImageUrl {
+                        qr_code_url: image_url,
                         display_to_timestamp,
                     }),
                     (None, Some(qr_code_url)) => Some(QrCodeInformation::QrCodeImageUrl {
