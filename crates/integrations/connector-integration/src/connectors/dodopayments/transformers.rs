@@ -3,11 +3,12 @@ use std::{collections::HashMap, str::FromStr};
 use super::{headers, DodopaymentsAmountConvertor, DodopaymentsRouterData};
 use crate::{
     types::ResponseRouterData,
-    utils::{is_refund_failure, missing_field_err},
+    utils::{is_refund_failure, missing_field_err, qr_code::QrCodeInformation},
 };
-use common_enums::{AttemptStatus, CountryAlpha2, Currency, RefundStatus};
+use common_enums::{AttemptStatus, CountryAlpha2, Currency, FutureUsage, RefundStatus};
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
+    ext_traits::Encode,
     pii::{Email, IpAddress},
     request::Method,
     types::MinorUnit,
@@ -20,8 +21,14 @@ use domain_types::{
         ServerSessionAuthenticationTokenRequestData, ServerSessionAuthenticationTokenResponseData,
     },
     errors,
+    mandates::CustomerAcceptance,
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
-    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, UpiData},
+    payment_method_data::{
+        BankDebitData, BankRedirectData, BankTransferData, BankTransferNextStepsData,
+        GooglePayPaymentMethodInfo, GooglePayWalletData, GpayTokenizationData, PayLaterData,
+        PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, RealTimePaymentData, UpiData,
+        WalletData,
+    },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_request_types::{
@@ -395,6 +402,14 @@ pub struct DodopaymentsAuthorizeRequest<
     pub payment_type: DodopaymentsPaymentType,
     pub payment_method_data: DodopaymentsPaymentMethodData<T>,
     pub browser_info: DodopaymentsBrowserInfo,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shipping: Option<DodopaymentsShipping>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup_future_usage: Option<FutureUsage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mandate_data: Option<DodopaymentsMandateData>,
 }
 
 #[derive(Debug, Serialize)]
@@ -402,16 +417,45 @@ pub struct DodopaymentsAuthorizeRequest<
 pub enum DodopaymentsPaymentMethod {
     Card,
     Upi,
+    Wallet,
+    PayLater,
+    BankRedirect,
+    BankTransfer,
+    BankDebit,
+    RealTimePayment,
+    Crypto,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DodopaymentsPaymentMethodType {
     UpiIntent,
+    GooglePay,
+    Cashapp,
+    WeChatPay,
+    AliPayHk,
+    Gcash,
+    TouchNGo,
+    AmazonPay,
+    Paypal,
+    Satispay,
+    KakaoPay,
+    NaverPay,
+    Klarna,
+    AfterpayClearpay,
+    Ideal,
+    BancontactCard,
+    Eps,
+    Przelewy24,
+    SepaBankTransfer,
+    Multibanco,
+    Pix,
+    Sepa,
+    Ach,
+    Fps,
+    CryptoCurrency,
 }
 
-/// `normal` is a one-time payment; `new_mandate` / `setup_mandate` belong to
-/// subscriptions, which are out of scope for this connector.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DodopaymentsPaymentType {
@@ -425,6 +469,156 @@ pub enum DodopaymentsPaymentMethodData<
 > {
     Card(DodopaymentsCard<T>),
     Upi(DodopaymentsUpi),
+    Wallet(DodopaymentsWallet),
+    PayLater(DodopaymentsPayLater),
+    BankRedirect(DodopaymentsBankRedirect),
+    BankTransfer(DodopaymentsBankTransfer),
+    BankDebit(DodopaymentsBankDebit),
+    RealTimePayment(DodopaymentsRealTimePayment),
+    Crypto(DodopaymentsEmptyObject),
+}
+
+#[derive(Debug, Serialize)]
+pub struct DodopaymentsEmptyObject {}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DodopaymentsWallet {
+    GooglePay(DodopaymentsGooglePay),
+    CashappQr(DodopaymentsEmptyObject),
+    WeChatPayQr(DodopaymentsEmptyObject),
+    AliPayHkRedirect(DodopaymentsEmptyObject),
+    GcashRedirect(DodopaymentsEmptyObject),
+    TouchNGoRedirect(DodopaymentsEmptyObject),
+    AmazonPayRedirect(DodopaymentsEmptyObject),
+    PaypalRedirect(DodopaymentsEmptyObject),
+    SatispayRedirect(DodopaymentsEmptyObject),
+    KakaoPayRedirect(DodopaymentsEmptyObject),
+    NaverPayRedirect(DodopaymentsEmptyObject),
+}
+
+#[derive(Debug, Serialize)]
+pub struct DodopaymentsGooglePay {
+    #[serde(rename = "type")]
+    pub pm_type: String,
+    pub description: String,
+    pub info: GooglePayPaymentMethodInfo,
+    pub tokenization_data: DodopaymentsGooglePayTokenizationData,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DodopaymentsGooglePayTokenizationData {
+    #[serde(rename = "type")]
+    pub token_type: String,
+    pub token: Secret<String>,
+}
+
+impl TryFrom<GooglePayWalletData> for DodopaymentsGooglePay {
+    type Error = error_stack::Report<errors::IntegrationError>;
+
+    fn try_from(google_pay: GooglePayWalletData) -> Result<Self, Self::Error> {
+        match google_pay.tokenization_data {
+            GpayTokenizationData::Encrypted(encrypted) => Ok(Self {
+                pm_type: google_pay.pm_type,
+                description: google_pay.description,
+                info: google_pay.info,
+                tokenization_data: DodopaymentsGooglePayTokenizationData {
+                    token_type: encrypted.token_type,
+                    token: Secret::new(encrypted.token),
+                },
+            }),
+            GpayTokenizationData::Decrypted(_) => Err(error_stack::report!(
+                errors::IntegrationError::NotSupported {
+                    message: "Google Pay with a decrypted token".to_string(),
+                    connector: "dodopayments",
+                    context: errors::IntegrationErrorContext::default(),
+                }
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DodopaymentsPayLater {
+    KlarnaRedirect(DodopaymentsEmptyObject),
+    AfterpayClearpayRedirect(DodopaymentsEmptyObject),
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DodopaymentsBankRedirect {
+    Ideal(DodopaymentsEmptyObject),
+    BancontactCard(DodopaymentsEmptyObject),
+    Eps(DodopaymentsEmptyObject),
+    Przelewy24(DodopaymentsEmptyObject),
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DodopaymentsBankTransfer {
+    SepaBankTransfer(DodopaymentsEmptyObject),
+    MultibancoBankTransfer(DodopaymentsEmptyObject),
+    Pix(DodopaymentsPix),
+}
+
+#[derive(Debug, Serialize)]
+pub struct DodopaymentsPix {
+    pub cpf: Secret<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DodopaymentsBankDebit {
+    SepaBankDebit {
+        iban: Secret<String>,
+        bank_account_holder_name: Secret<String>,
+    },
+    AchBankDebit {
+        account_number: Secret<String>,
+        routing_number: Secret<String>,
+        bank_account_holder_name: Secret<String>,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DodopaymentsRealTimePayment {
+    Fps(DodopaymentsEmptyObject),
+}
+
+#[derive(Debug, Serialize)]
+pub struct DodopaymentsShipping {
+    pub address: DodopaymentsShippingAddress,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DodopaymentsShippingAddress {
+    pub first_name: Secret<String>,
+    pub last_name: Secret<String>,
+    pub line1: Secret<String>,
+    pub city: Secret<String>,
+    pub state: Secret<String>,
+    pub zip: Secret<String>,
+    pub country: CountryAlpha2,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DodopaymentsMandateData {
+    pub customer_acceptance: CustomerAcceptance,
+    pub mandate_type: DodopaymentsMandateType,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DodopaymentsMandateType {
+    SingleUse(DodopaymentsMandateAmount),
+}
+
+#[derive(Debug, Serialize)]
+pub struct DodopaymentsMandateAmount {
+    pub amount: MinorUnit,
+    pub currency: Currency,
 }
 
 #[derive(Debug, Serialize)]
@@ -530,71 +724,424 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let browser_info = router_data.request.get_browser_info()?;
         let currency = router_data.request.currency;
 
-        let (payment_method, payment_method_type, payment_method_data) =
-            match router_data.request.payment_method_data {
-                PaymentMethodData::Card(card) => {
-                    let card_exp_month = card.get_card_expiry_month_2_digit()?;
-                    let card_exp_year = card.get_card_expiry_year_2_digit()?;
-                    (
-                        DodopaymentsPaymentMethod::Card,
-                        None,
-                        DodopaymentsPaymentMethodData::Card(DodopaymentsCard {
-                            card_number: card.card_number,
-                            card_exp_month,
-                            card_exp_year,
-                            card_cvc: card.card_cvc,
-                            card_holder_name: card.card_holder_name,
-                        }),
-                    )
+        let mut shipping = None;
+        let mut setup_future_usage = None;
+        let mut customer_acceptance = None;
+        let mut mandate_data = None;
+
+        let (payment_method, payment_method_type, payment_method_data) = match router_data
+            .request
+            .payment_method_data
+        {
+            PaymentMethodData::Card(card) => {
+                let card_exp_month = card.get_card_expiry_month_2_digit()?;
+                let card_exp_year = card.get_card_expiry_year_2_digit()?;
+                (
+                    DodopaymentsPaymentMethod::Card,
+                    None,
+                    DodopaymentsPaymentMethodData::Card(DodopaymentsCard {
+                        card_number: card.card_number,
+                        card_exp_month,
+                        card_exp_year,
+                        card_cvc: card.card_cvc,
+                        card_holder_name: card.card_holder_name,
+                    }),
+                )
+            }
+            PaymentMethodData::Upi(UpiData::UpiIntent(_)) => {
+                if currency != Currency::INR {
+                    return Err(error_stack::report!(
+                        errors::IntegrationError::NotSupported {
+                            message: format!("UPI Intent in {currency}"),
+                            connector: "dodopayments",
+                            context: errors::IntegrationErrorContext::default(),
+                        }
+                    ));
                 }
-                PaymentMethodData::Upi(UpiData::UpiIntent(_)) => {
-                    if currency != Currency::INR {
-                        return Err(error_stack::report!(
-                            errors::IntegrationError::NotSupported {
-                                message: format!("UPI Intent in {currency}"),
-                                connector: "dodopayments",
-                                context: errors::IntegrationErrorContext::default(),
-                            }
-                        ));
+                (
+                    DodopaymentsPaymentMethod::Upi,
+                    Some(DodopaymentsPaymentMethodType::UpiIntent),
+                    DodopaymentsPaymentMethodData::Upi(DodopaymentsUpi {
+                        upi_intent: DodopaymentsUpiIntent {
+                            response_type: DodopaymentsUpiResponseType::Link,
+                        },
+                    }),
+                )
+            }
+            PaymentMethodData::Wallet(wallet_data) => {
+                let (payment_method_type, wallet) = match wallet_data {
+                    WalletData::GooglePay(google_pay) => (
+                        DodopaymentsPaymentMethodType::GooglePay,
+                        DodopaymentsWallet::GooglePay(DodopaymentsGooglePay::try_from(
+                            *google_pay,
+                        )?),
+                    ),
+                    WalletData::CashappQr(_) => (
+                        DodopaymentsPaymentMethodType::Cashapp,
+                        DodopaymentsWallet::CashappQr(DodopaymentsEmptyObject {}),
+                    ),
+                    WalletData::WeChatPayQr(_) => (
+                        DodopaymentsPaymentMethodType::WeChatPay,
+                        DodopaymentsWallet::WeChatPayQr(DodopaymentsEmptyObject {}),
+                    ),
+                    WalletData::AliPayHkRedirect(_) => (
+                        DodopaymentsPaymentMethodType::AliPayHk,
+                        DodopaymentsWallet::AliPayHkRedirect(DodopaymentsEmptyObject {}),
+                    ),
+                    WalletData::GcashRedirect(_) => (
+                        DodopaymentsPaymentMethodType::Gcash,
+                        DodopaymentsWallet::GcashRedirect(DodopaymentsEmptyObject {}),
+                    ),
+                    WalletData::TouchNGoRedirect(_) => (
+                        DodopaymentsPaymentMethodType::TouchNGo,
+                        DodopaymentsWallet::TouchNGoRedirect(DodopaymentsEmptyObject {}),
+                    ),
+                    WalletData::AmazonPayRedirect(_) => (
+                        DodopaymentsPaymentMethodType::AmazonPay,
+                        DodopaymentsWallet::AmazonPayRedirect(DodopaymentsEmptyObject {}),
+                    ),
+                    WalletData::PaypalRedirect(_) => (
+                        DodopaymentsPaymentMethodType::Paypal,
+                        DodopaymentsWallet::PaypalRedirect(DodopaymentsEmptyObject {}),
+                    ),
+                    WalletData::Satispay(_) => (
+                        DodopaymentsPaymentMethodType::Satispay,
+                        DodopaymentsWallet::SatispayRedirect(DodopaymentsEmptyObject {}),
+                    ),
+                    WalletData::KakaoPayRedirect(_) => (
+                        DodopaymentsPaymentMethodType::KakaoPay,
+                        DodopaymentsWallet::KakaoPayRedirect(DodopaymentsEmptyObject {}),
+                    ),
+                    WalletData::NaverpayRedirect(_) => (
+                        DodopaymentsPaymentMethodType::NaverPay,
+                        DodopaymentsWallet::NaverPayRedirect(DodopaymentsEmptyObject {}),
+                    ),
+                    WalletData::AliPayQr(_)
+                    | WalletData::AliPayRedirect(_)
+                    | WalletData::AliPayHkQr(_)
+                    | WalletData::BluecodeRedirect { .. }
+                    | WalletData::MomoRedirect(_)
+                    | WalletData::GoPayRedirect(_)
+                    | WalletData::ApplePay(_)
+                    | WalletData::ApplePayRedirect(_)
+                    | WalletData::ApplePayThirdPartySdk(_)
+                    | WalletData::DanaRedirect { .. }
+                    | WalletData::LinePayRedirect { .. }
+                    | WalletData::GrabpayRedirect { .. }
+                    | WalletData::GooglePayRedirect(_)
+                    | WalletData::GooglePayThirdPartySdk(_)
+                    | WalletData::MbWayRedirect(_)
+                    | WalletData::MobilePayRedirect(_)
+                    | WalletData::PaypalSdk(_)
+                    | WalletData::Paze(_)
+                    | WalletData::SamsungPay(_)
+                    | WalletData::TwintRedirect { .. }
+                    | WalletData::VippsRedirect { .. }
+                    | WalletData::WeChatPayRedirect(_)
+                    | WalletData::SwishQr(_)
+                    | WalletData::Mifinity(_)
+                    | WalletData::RevolutPay(_)
+                    | WalletData::MbWay(_)
+                    | WalletData::SatispayIntent(_)
+                    | WalletData::SatispayQr(_)
+                    | WalletData::Wero(_)
+                    | WalletData::LazyPayRedirect(_)
+                    | WalletData::PhonePeRedirect(_)
+                    | WalletData::BillDeskRedirect(_)
+                    | WalletData::CashfreeRedirect(_)
+                    | WalletData::PayURedirect(_)
+                    | WalletData::EaseBuzzRedirect(_)
+                    | WalletData::PaymayaRedirect(_)
+                    | WalletData::PayhereRedirect { .. }
+                    | WalletData::BoostRedirect { .. }
+                    | WalletData::AliPayPlusRedirect { .. }
+                    | WalletData::QwikcilverWalletDirect(_)
+                    | WalletData::Skrill(_)
+                    | WalletData::Neteller(_)
+                    | WalletData::PaypayRedirect(_)
+                    | WalletData::TruemoneyWalletRedirect(_)
+                    | WalletData::RabbitLinePayRedirect(_)
+                    | WalletData::TruemoneyWalletQr(_)
+                    | WalletData::RabbitLinePayQr(_) => {
+                        return Err(errors::IntegrationError::NotImplemented(
+                            get_unimplemented_payment_method_error_message("dodopayments"),
+                            Default::default(),
+                        )
+                        .into());
                     }
-                    (
-                        DodopaymentsPaymentMethod::Upi,
-                        Some(DodopaymentsPaymentMethodType::UpiIntent),
-                        DodopaymentsPaymentMethodData::Upi(DodopaymentsUpi {
-                            upi_intent: DodopaymentsUpiIntent {
-                                response_type: DodopaymentsUpiResponseType::Link,
+                };
+                (
+                    DodopaymentsPaymentMethod::Wallet,
+                    Some(payment_method_type),
+                    DodopaymentsPaymentMethodData::Wallet(wallet),
+                )
+            }
+            PaymentMethodData::PayLater(pay_later_data) => {
+                let (payment_method_type, pay_later) = match pay_later_data {
+                    PayLaterData::KlarnaRedirect { .. } => (
+                        DodopaymentsPaymentMethodType::Klarna,
+                        DodopaymentsPayLater::KlarnaRedirect(DodopaymentsEmptyObject {}),
+                    ),
+                    PayLaterData::AfterpayClearpayRedirect { .. } => {
+                        let flow_data = &router_data.resource_common_data;
+                        let shipping_field = |field: &'static str| missing_field_err(field);
+                        shipping = Some(DodopaymentsShipping {
+                            address: DodopaymentsShippingAddress {
+                                first_name: flow_data
+                                    .get_optional_shipping_first_name()
+                                    .ok_or_else(shipping_field("shipping.address.first_name"))?,
+                                last_name: flow_data
+                                    .get_optional_shipping_last_name()
+                                    .ok_or_else(shipping_field("shipping.address.last_name"))?,
+                                line1: flow_data
+                                    .get_optional_shipping_line1()
+                                    .ok_or_else(shipping_field("shipping.address.line1"))?,
+                                city: flow_data
+                                    .get_optional_shipping_city()
+                                    .ok_or_else(shipping_field("shipping.address.city"))?,
+                                state: flow_data
+                                    .get_optional_shipping_state()
+                                    .ok_or_else(shipping_field("shipping.address.state"))?,
+                                zip: flow_data
+                                    .get_optional_shipping_zip()
+                                    .ok_or_else(shipping_field("shipping.address.zip"))?,
+                                country: flow_data
+                                    .get_optional_shipping_country()
+                                    .ok_or_else(shipping_field("shipping.address.country"))?,
                             },
+                        });
+                        (
+                            DodopaymentsPaymentMethodType::AfterpayClearpay,
+                            DodopaymentsPayLater::AfterpayClearpayRedirect(
+                                DodopaymentsEmptyObject {},
+                            ),
+                        )
+                    }
+                    PayLaterData::KlarnaSdk { .. }
+                    | PayLaterData::AffirmRedirect { .. }
+                    | PayLaterData::PayBrightRedirect { .. }
+                    | PayLaterData::WalleyRedirect { .. }
+                    | PayLaterData::AlmaRedirect { .. }
+                    | PayLaterData::TamaraRedirect { .. }
+                    | PayLaterData::AtomeRedirect { .. } => {
+                        return Err(errors::IntegrationError::NotImplemented(
+                            get_unimplemented_payment_method_error_message("dodopayments"),
+                            Default::default(),
+                        )
+                        .into());
+                    }
+                };
+                (
+                    DodopaymentsPaymentMethod::PayLater,
+                    Some(payment_method_type),
+                    DodopaymentsPaymentMethodData::PayLater(pay_later),
+                )
+            }
+            PaymentMethodData::BankRedirect(bank_redirect_data) => {
+                let (payment_method_type, bank_redirect) = match bank_redirect_data {
+                    BankRedirectData::Ideal { .. } => (
+                        DodopaymentsPaymentMethodType::Ideal,
+                        DodopaymentsBankRedirect::Ideal(DodopaymentsEmptyObject {}),
+                    ),
+                    BankRedirectData::BancontactCard { .. } => (
+                        DodopaymentsPaymentMethodType::BancontactCard,
+                        DodopaymentsBankRedirect::BancontactCard(DodopaymentsEmptyObject {}),
+                    ),
+                    BankRedirectData::Eps { .. } => (
+                        DodopaymentsPaymentMethodType::Eps,
+                        DodopaymentsBankRedirect::Eps(DodopaymentsEmptyObject {}),
+                    ),
+                    BankRedirectData::Przelewy24 { .. } => (
+                        DodopaymentsPaymentMethodType::Przelewy24,
+                        DodopaymentsBankRedirect::Przelewy24(DodopaymentsEmptyObject {}),
+                    ),
+                    BankRedirectData::BancontactIntent { .. }
+                    | BankRedirectData::BancontactQr { .. }
+                    | BankRedirectData::Bizum { .. }
+                    | BankRedirectData::Blik { .. }
+                    | BankRedirectData::Giropay { .. }
+                    | BankRedirectData::Interac { .. }
+                    | BankRedirectData::OnlineBankingCzechRepublic { .. }
+                    | BankRedirectData::OnlineBankingFinland { .. }
+                    | BankRedirectData::OnlineBankingPoland { .. }
+                    | BankRedirectData::OnlineBankingSlovakia { .. }
+                    | BankRedirectData::OpenBankingUk { .. }
+                    | BankRedirectData::Sofort { .. }
+                    | BankRedirectData::Trustly { .. }
+                    | BankRedirectData::OnlineBankingFpx { .. }
+                    | BankRedirectData::OnlineBankingThailand { .. }
+                    | BankRedirectData::LocalBankRedirect { .. }
+                    | BankRedirectData::Eft { .. }
+                    | BankRedirectData::OpenBanking { .. }
+                    | BankRedirectData::Netbanking { .. } => {
+                        return Err(errors::IntegrationError::NotImplemented(
+                            get_unimplemented_payment_method_error_message("dodopayments"),
+                            Default::default(),
+                        )
+                        .into());
+                    }
+                };
+                (
+                    DodopaymentsPaymentMethod::BankRedirect,
+                    Some(payment_method_type),
+                    DodopaymentsPaymentMethodData::BankRedirect(bank_redirect),
+                )
+            }
+            PaymentMethodData::BankTransfer(bank_transfer_data) => {
+                let (payment_method_type, bank_transfer) = match *bank_transfer_data {
+                    BankTransferData::SepaBankTransfer { .. } => (
+                        DodopaymentsPaymentMethodType::SepaBankTransfer,
+                        DodopaymentsBankTransfer::SepaBankTransfer(DodopaymentsEmptyObject {}),
+                    ),
+                    BankTransferData::MultibancoBankTransfer { .. } => (
+                        DodopaymentsPaymentMethodType::Multibanco,
+                        DodopaymentsBankTransfer::MultibancoBankTransfer(
+                            DodopaymentsEmptyObject {},
+                        ),
+                    ),
+                    BankTransferData::Pix { cpf, .. } => (
+                        DodopaymentsPaymentMethodType::Pix,
+                        DodopaymentsBankTransfer::Pix(DodopaymentsPix {
+                            cpf: cpf.ok_or_else(missing_field_err(
+                                "payment_method_data.bank_transfer.pix.cpf",
+                            ))?,
                         }),
-                    )
-                }
-                PaymentMethodData::Upi(UpiData::UpiCollect(_) | UpiData::UpiQr(_))
-                | PaymentMethodData::CardWithNoCvc(_)
-                | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
-                | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
-                | PaymentMethodData::CardRedirect(_)
-                | PaymentMethodData::Wallet(_)
-                | PaymentMethodData::WalletProxy(_)
-                | PaymentMethodData::PayLater(_)
-                | PaymentMethodData::BankRedirect(_)
-                | PaymentMethodData::BankDebit(_)
-                | PaymentMethodData::BankTransfer(_)
-                | PaymentMethodData::Crypto(_)
-                | PaymentMethodData::MandatePayment
-                | PaymentMethodData::Reward
-                | PaymentMethodData::RealTimePayment(_)
-                | PaymentMethodData::Voucher(_)
-                | PaymentMethodData::GiftCard(_)
-                | PaymentMethodData::PaymentMethodToken(_)
-                | PaymentMethodData::OpenBanking(_)
-                | PaymentMethodData::NetworkToken(_)
-                | PaymentMethodData::MobilePayment(_) => {
-                    return Err(errors::IntegrationError::NotImplemented(
-                        get_unimplemented_payment_method_error_message("dodopayments"),
-                        Default::default(),
-                    )
-                    .into());
-                }
-            };
+                    ),
+                    BankTransferData::AchBankTransfer { .. }
+                    | BankTransferData::BacsBankTransfer { .. }
+                    | BankTransferData::PermataBankTransfer { .. }
+                    | BankTransferData::BcaBankTransfer { .. }
+                    | BankTransferData::BniVaBankTransfer { .. }
+                    | BankTransferData::BriVaBankTransfer { .. }
+                    | BankTransferData::CimbVaBankTransfer { .. }
+                    | BankTransferData::DanamonVaBankTransfer { .. }
+                    | BankTransferData::MandiriVaBankTransfer { .. }
+                    | BankTransferData::Pse { .. }
+                    | BankTransferData::LocalBankTransfer { .. }
+                    | BankTransferData::InstantBankTransfer { .. }
+                    | BankTransferData::InstantBankTransferFinland { .. }
+                    | BankTransferData::InstantBankTransferPoland { .. }
+                    | BankTransferData::IndonesianBankTransfer { .. } => {
+                        return Err(errors::IntegrationError::NotImplemented(
+                            get_unimplemented_payment_method_error_message("dodopayments"),
+                            Default::default(),
+                        )
+                        .into());
+                    }
+                };
+                (
+                    DodopaymentsPaymentMethod::BankTransfer,
+                    Some(payment_method_type),
+                    DodopaymentsPaymentMethodData::BankTransfer(bank_transfer),
+                )
+            }
+            PaymentMethodData::BankDebit(bank_debit_data) => {
+                let holder_name_field = "payment_method_data.bank_debit.bank_account_holder_name";
+                let (payment_method_type, bank_debit) = match bank_debit_data {
+                    BankDebitData::SepaBankDebit {
+                        iban,
+                        bank_account_holder_name,
+                    } => (
+                        DodopaymentsPaymentMethodType::Sepa,
+                        DodopaymentsBankDebit::SepaBankDebit {
+                            iban,
+                            bank_account_holder_name: bank_account_holder_name
+                                .ok_or_else(missing_field_err(holder_name_field))?,
+                        },
+                    ),
+                    BankDebitData::AchBankDebit {
+                        account_number,
+                        routing_number,
+                        bank_account_holder_name,
+                        ..
+                    } => (
+                        DodopaymentsPaymentMethodType::Ach,
+                        DodopaymentsBankDebit::AchBankDebit {
+                            account_number,
+                            routing_number,
+                            bank_account_holder_name: bank_account_holder_name
+                                .ok_or_else(missing_field_err(holder_name_field))?,
+                        },
+                    ),
+                    BankDebitData::EftBankDebit { .. }
+                    | BankDebitData::SepaGuaranteedBankDebit { .. }
+                    | BankDebitData::BecsBankDebit { .. }
+                    | BankDebitData::BacsBankDebit { .. } => {
+                        return Err(errors::IntegrationError::NotImplemented(
+                            get_unimplemented_payment_method_error_message("dodopayments"),
+                            Default::default(),
+                        )
+                        .into());
+                    }
+                };
+                let acceptance = router_data
+                    .request
+                    .customer_acceptance
+                    .clone()
+                    .ok_or_else(missing_field_err("customer_acceptance"))?;
+                setup_future_usage = Some(FutureUsage::OffSession);
+                mandate_data = Some(DodopaymentsMandateData {
+                    customer_acceptance: acceptance.clone(),
+                    mandate_type: DodopaymentsMandateType::SingleUse(DodopaymentsMandateAmount {
+                        amount: DodopaymentsAmountConvertor::convert(&router_data.request.money)?,
+                        currency,
+                    }),
+                });
+                customer_acceptance = Some(acceptance);
+                (
+                    DodopaymentsPaymentMethod::BankDebit,
+                    Some(payment_method_type),
+                    DodopaymentsPaymentMethodData::BankDebit(bank_debit),
+                )
+            }
+            PaymentMethodData::RealTimePayment(real_time_payment_data) => {
+                let (payment_method_type, real_time_payment) = match *real_time_payment_data {
+                    RealTimePaymentData::Fps { .. } => (
+                        DodopaymentsPaymentMethodType::Fps,
+                        DodopaymentsRealTimePayment::Fps(DodopaymentsEmptyObject {}),
+                    ),
+                    RealTimePaymentData::DuitNow { .. }
+                    | RealTimePaymentData::PromptPay { .. }
+                    | RealTimePaymentData::VietQr { .. } => {
+                        return Err(errors::IntegrationError::NotImplemented(
+                            get_unimplemented_payment_method_error_message("dodopayments"),
+                            Default::default(),
+                        )
+                        .into());
+                    }
+                };
+                (
+                    DodopaymentsPaymentMethod::RealTimePayment,
+                    Some(payment_method_type),
+                    DodopaymentsPaymentMethodData::RealTimePayment(real_time_payment),
+                )
+            }
+            PaymentMethodData::Crypto(_) => (
+                DodopaymentsPaymentMethod::Crypto,
+                Some(DodopaymentsPaymentMethodType::CryptoCurrency),
+                DodopaymentsPaymentMethodData::Crypto(DodopaymentsEmptyObject {}),
+            ),
+            PaymentMethodData::Upi(UpiData::UpiCollect(_) | UpiData::UpiQr(_))
+            | PaymentMethodData::CardWithNoCvc(_)
+            | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::CardRedirect(_)
+            | PaymentMethodData::WalletProxy(_)
+            | PaymentMethodData::MandatePayment
+            | PaymentMethodData::Reward
+            | PaymentMethodData::Voucher(_)
+            | PaymentMethodData::GiftCard(_)
+            | PaymentMethodData::PaymentMethodToken(_)
+            | PaymentMethodData::OpenBanking(_)
+            | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::MobilePayment(_) => {
+                return Err(errors::IntegrationError::NotImplemented(
+                    get_unimplemented_payment_method_error_message("dodopayments"),
+                    Default::default(),
+                )
+                .into());
+            }
+        };
 
         Ok(Self {
             client_secret: session.client_secret,
@@ -602,6 +1149,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             payment_method_type,
             payment_type: DodopaymentsPaymentType::Normal,
             payment_method_data,
+            shipping,
+            setup_future_usage,
+            customer_acceptance,
+            mandate_data,
             browser_info: DodopaymentsBrowserInfo {
                 user_agent: browser_info.user_agent,
                 accept_header: browser_info.accept_header,
@@ -673,16 +1224,19 @@ impl From<DodopaymentsPaymentStatus> for AttemptStatus {
     }
 }
 
-/// `next_action`, tagged by `type`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DodopaymentsNextAction {
-    /// 3DS on every card payment.
     RedirectToUrl {
         redirect_to_url: String,
     },
     QrCodeInformation {
-        qr_code_url: Option<String>,
+        image_data_url: Option<Url>,
+        qr_code_url: Option<Url>,
+        display_to_timestamp: Option<i64>,
+    },
+    DisplayBankTransferInformation {
+        bank_transfer_steps_and_charges_details: BankTransferNextStepsData,
     },
     #[serde(other)]
     Other,
@@ -752,7 +1306,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             });
         }
 
-        let redirection_data = match response.next_action {
+        let (redirection_data, connector_metadata) = match response.next_action {
             Some(DodopaymentsNextAction::RedirectToUrl { redirect_to_url }) => {
                 let redirect_url = Url::parse(&redirect_to_url).change_context(
                     crate::utils::response_handling_fail(
@@ -760,14 +1314,64 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         "dodopayments: next_action.redirect_to_url is not a valid URL",
                     ),
                 )?;
-                Some(Box::new(RedirectForm::from((redirect_url, Method::Get))))
+                (
+                    Some(Box::new(RedirectForm::from((redirect_url, Method::Get)))),
+                    None,
+                )
             }
             Some(DodopaymentsNextAction::QrCodeInformation {
-                qr_code_url: Some(uri),
-            }) => Some(Box::new(RedirectForm::Uri { uri })),
-            Some(DodopaymentsNextAction::QrCodeInformation { qr_code_url: None })
-            | Some(DodopaymentsNextAction::Other)
-            | None => None,
+                image_data_url,
+                qr_code_url,
+                display_to_timestamp,
+            }) => {
+                let display_to_timestamp =
+                    display_to_timestamp.map(|seconds| seconds.saturating_mul(1000));
+                let redirection_data = qr_code_url.as_ref().map(|url| {
+                    Box::new(RedirectForm::Uri {
+                        uri: url.to_string(),
+                    })
+                });
+                let qr_code_information = match (image_data_url, qr_code_url) {
+                    (Some(image_data_url), Some(qr_code_url)) => {
+                        Some(QrCodeInformation::QrCodeUrl {
+                            image_data_url,
+                            qr_code_url,
+                            display_to_timestamp,
+                        })
+                    }
+                    (Some(image_data_url), None) => Some(QrCodeInformation::QrDataUrl {
+                        image_data_url,
+                        display_to_timestamp,
+                    }),
+                    (None, Some(qr_code_url)) => Some(QrCodeInformation::QrCodeImageUrl {
+                        qr_code_url,
+                        display_to_timestamp,
+                    }),
+                    (None, None) => None,
+                };
+                let connector_metadata = qr_code_information
+                    .map(|info| info.encode_to_value())
+                    .transpose()
+                    .change_context(crate::utils::response_handling_fail(
+                        http_code,
+                        "dodopayments: failed to encode qr_code_information",
+                    ))?;
+                (redirection_data, connector_metadata)
+            }
+            Some(DodopaymentsNextAction::DisplayBankTransferInformation {
+                bank_transfer_steps_and_charges_details,
+            }) => (
+                None,
+                Some(
+                    bank_transfer_steps_and_charges_details
+                        .encode_to_value()
+                        .change_context(crate::utils::response_handling_fail(
+                            http_code,
+                            "dodopayments: failed to encode bank transfer instructions",
+                        ))?,
+                ),
+            ),
+            Some(DodopaymentsNextAction::Other) | None => (None, None),
         };
 
         // The spec does not document `amount` / `currency` on the confirm
@@ -789,7 +1393,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             response: Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(payment_id),
                 redirection_data,
-                connector_metadata: None,
+                connector_metadata,
                 mandate_reference: None,
                 network_txn_id: None,
                 network_txn_link_id: None,
@@ -1357,10 +1961,20 @@ mod tests {
     use domain_types::payment_method_data::DefaultPCIHolder;
     use serde_json::json;
 
+    use common_utils::types::MinorUnit;
+    use domain_types::payment_method_data::{
+        BankTransferInstructions, BankTransferNextStepsData, GooglePayPaymentMethodInfo,
+        GooglePayWalletData, GpayEncryptedTokenizationData, GpayTokenizationData,
+    };
+    use hyperswitch_masking::Secret;
+
     use super::{
-        validate_currency, DodopaymentsNextAction, DodopaymentsPaymentMethod,
-        DodopaymentsPaymentMethodData, DodopaymentsPaymentMethodType, DodopaymentsUpi,
-        DodopaymentsUpiIntent, DodopaymentsUpiResponseType,
+        validate_currency, DodopaymentsBankDebit, DodopaymentsBankRedirect,
+        DodopaymentsBankTransfer, DodopaymentsEmptyObject, DodopaymentsGooglePay,
+        DodopaymentsMandateAmount, DodopaymentsMandateType, DodopaymentsNextAction,
+        DodopaymentsPayLater, DodopaymentsPaymentMethod, DodopaymentsPaymentMethodData,
+        DodopaymentsPaymentMethodType, DodopaymentsPix, DodopaymentsRealTimePayment,
+        DodopaymentsUpi, DodopaymentsUpiIntent, DodopaymentsUpiResponseType, DodopaymentsWallet,
     };
 
     #[test]
@@ -1412,15 +2026,236 @@ mod tests {
         );
         assert!(matches!(
             next_action,
-            Ok(DodopaymentsNextAction::QrCodeInformation { qr_code_url: Some(ref url) })
-                if url == "upi://pay?pa=merchant@bank&am=500.00&cu=INR"
+            Ok(DodopaymentsNextAction::QrCodeInformation { qr_code_url: Some(ref url), .. })
+                if url.as_str() == "upi://pay?pa=merchant@bank&am=500.00&cu=INR"
         ));
         let without_link = serde_json::from_str::<DodopaymentsNextAction>(
             r#"{"type":"qr_code_information","image_data_url":"data:image/png;base64,iVBORw0KGgo","qr_code_url":null}"#,
         );
         assert!(matches!(
             without_link,
-            Ok(DodopaymentsNextAction::QrCodeInformation { qr_code_url: None })
+            Ok(DodopaymentsNextAction::QrCodeInformation {
+                image_data_url: Some(_),
+                qr_code_url: None,
+                display_to_timestamp: None,
+            })
         ));
+        let hosted_image = serde_json::from_str::<DodopaymentsNextAction>(
+            r#"{"type":"qr_code_information","image_data_url":"https://qr.stripe.com/test_abc","qr_code_url":"https://pm-redirects.stripe.com/authorize/acct_1/pa_nonce_1","display_to_timestamp":1798097335}"#,
+        );
+        assert!(matches!(
+            hosted_image,
+            Ok(DodopaymentsNextAction::QrCodeInformation {
+                image_data_url: Some(ref image),
+                display_to_timestamp: Some(1798097335),
+                ..
+            }) if image.scheme() == "https"
+        ));
+    }
+
+    #[test]
+    fn bank_transfer_instructions_are_read() {
+        let sepa = serde_json::from_value::<DodopaymentsNextAction>(json!({
+            "type": "display_bank_transfer_information",
+            "bank_transfer_steps_and_charges_details": {
+                "sepa_bank_instructions": {
+                    "account_holder_name": "holder",
+                    "bic": "SOGEDEFFXXX",
+                    "country": "DE",
+                    "iban": "DE093021033544771827951",
+                    "reference": "MZZSTJJ448RB"
+                },
+                "receiver": {"amount_received": 0, "amount_charged": null, "amount_remaining": 1404}
+            }
+        }));
+        assert!(matches!(
+            sepa,
+            Ok(DodopaymentsNextAction::DisplayBankTransferInformation {
+                bank_transfer_steps_and_charges_details: BankTransferNextStepsData {
+                    bank_transfer_instructions: BankTransferInstructions::SepaBankInstructions(_),
+                    receiver: Some(_),
+                },
+            })
+        ));
+        let multibanco = serde_json::from_value::<DodopaymentsNextAction>(json!({
+            "type": "display_bank_transfer_information",
+            "bank_transfer_steps_and_charges_details": {
+                "multibanco": {"reference": "123456789", "entity": "12345"},
+                "receiver": null
+            }
+        }));
+        assert!(matches!(
+            multibanco,
+            Ok(DodopaymentsNextAction::DisplayBankTransferInformation {
+                bank_transfer_steps_and_charges_details: BankTransferNextStepsData {
+                    bank_transfer_instructions: BankTransferInstructions::Multibanco(_),
+                    receiver: None,
+                },
+            })
+        ));
+    }
+
+    #[test]
+    fn local_methods_serialize_as_dodo_expects() {
+        let cases = [
+            (
+                DodopaymentsPaymentMethodData::<DefaultPCIHolder>::Wallet(
+                    DodopaymentsWallet::CashappQr(DodopaymentsEmptyObject {}),
+                ),
+                json!({"wallet": {"cashapp_qr": {}}}),
+            ),
+            (
+                DodopaymentsPaymentMethodData::Wallet(DodopaymentsWallet::SatispayRedirect(
+                    DodopaymentsEmptyObject {},
+                )),
+                json!({"wallet": {"satispay_redirect": {}}}),
+            ),
+            (
+                DodopaymentsPaymentMethodData::Wallet(DodopaymentsWallet::AliPayHkRedirect(
+                    DodopaymentsEmptyObject {},
+                )),
+                json!({"wallet": {"ali_pay_hk_redirect": {}}}),
+            ),
+            (
+                DodopaymentsPaymentMethodData::Wallet(DodopaymentsWallet::TouchNGoRedirect(
+                    DodopaymentsEmptyObject {},
+                )),
+                json!({"wallet": {"touch_n_go_redirect": {}}}),
+            ),
+            (
+                DodopaymentsPaymentMethodData::Wallet(DodopaymentsWallet::NaverPayRedirect(
+                    DodopaymentsEmptyObject {},
+                )),
+                json!({"wallet": {"naver_pay_redirect": {}}}),
+            ),
+            (
+                DodopaymentsPaymentMethodData::PayLater(
+                    DodopaymentsPayLater::AfterpayClearpayRedirect(DodopaymentsEmptyObject {}),
+                ),
+                json!({"pay_later": {"afterpay_clearpay_redirect": {}}}),
+            ),
+            (
+                DodopaymentsPaymentMethodData::BankRedirect(
+                    DodopaymentsBankRedirect::BancontactCard(DodopaymentsEmptyObject {}),
+                ),
+                json!({"bank_redirect": {"bancontact_card": {}}}),
+            ),
+            (
+                DodopaymentsPaymentMethodData::BankTransfer(
+                    DodopaymentsBankTransfer::MultibancoBankTransfer(DodopaymentsEmptyObject {}),
+                ),
+                json!({"bank_transfer": {"multibanco_bank_transfer": {}}}),
+            ),
+            (
+                DodopaymentsPaymentMethodData::BankTransfer(DodopaymentsBankTransfer::Pix(
+                    DodopaymentsPix {
+                        cpf: Secret::new("00000000000".to_string()),
+                    },
+                )),
+                json!({"bank_transfer": {"pix": {"cpf": "00000000000"}}}),
+            ),
+            (
+                DodopaymentsPaymentMethodData::BankDebit(DodopaymentsBankDebit::AchBankDebit {
+                    account_number: Secret::new("000123456789".to_string()),
+                    routing_number: Secret::new("110000000".to_string()),
+                    bank_account_holder_name: Secret::new("Test Customer".to_string()),
+                }),
+                json!({"bank_debit": {"ach_bank_debit": {
+                    "account_number": "000123456789",
+                    "routing_number": "110000000",
+                    "bank_account_holder_name": "Test Customer"
+                }}}),
+            ),
+            (
+                DodopaymentsPaymentMethodData::RealTimePayment(DodopaymentsRealTimePayment::Fps(
+                    DodopaymentsEmptyObject {},
+                )),
+                json!({"real_time_payment": {"fps": {}}}),
+            ),
+            (
+                DodopaymentsPaymentMethodData::Crypto(DodopaymentsEmptyObject {}),
+                json!({"crypto": {}}),
+            ),
+        ];
+        for (payment_method_data, expected) in cases {
+            assert_eq!(
+                serde_json::to_value(&payment_method_data).ok(),
+                Some(expected)
+            );
+        }
+        let types = [
+            (DodopaymentsPaymentMethodType::WeChatPay, "we_chat_pay"),
+            (DodopaymentsPaymentMethodType::AliPayHk, "ali_pay_hk"),
+            (DodopaymentsPaymentMethodType::TouchNGo, "touch_n_go"),
+            (DodopaymentsPaymentMethodType::KakaoPay, "kakao_pay"),
+            (
+                DodopaymentsPaymentMethodType::AfterpayClearpay,
+                "afterpay_clearpay",
+            ),
+            (
+                DodopaymentsPaymentMethodType::BancontactCard,
+                "bancontact_card",
+            ),
+            (
+                DodopaymentsPaymentMethodType::SepaBankTransfer,
+                "sepa_bank_transfer",
+            ),
+            (DodopaymentsPaymentMethodType::Sepa, "sepa"),
+            (
+                DodopaymentsPaymentMethodType::CryptoCurrency,
+                "crypto_currency",
+            ),
+        ];
+        for (payment_method_type, expected) in types {
+            assert_eq!(
+                serde_json::to_value(payment_method_type).ok(),
+                Some(json!(expected))
+            );
+        }
+        assert_eq!(
+            serde_json::to_value(DodopaymentsPaymentMethod::RealTimePayment).ok(),
+            Some(json!("real_time_payment"))
+        );
+    }
+
+    #[test]
+    fn google_pay_sends_the_encrypted_token() {
+        let google_pay = GooglePayWalletData {
+            pm_type: "CARD".to_string(),
+            description: "Visa 1111".to_string(),
+            info: GooglePayPaymentMethodInfo {
+                card_network: "VISA".to_string(),
+                card_details: "1111".to_string(),
+                assurance_details: None,
+            },
+            tokenization_data: GpayTokenizationData::Encrypted(GpayEncryptedTokenizationData {
+                token_type: "PAYMENT_GATEWAY".to_string(),
+                token: "{\"id\":\"tok_1\"}".to_string(),
+            }),
+        };
+        let wallet = DodopaymentsGooglePay::try_from(google_pay).map(DodopaymentsWallet::GooglePay);
+        assert_eq!(
+            wallet
+                .ok()
+                .and_then(|wallet| serde_json::to_value(wallet).ok()),
+            Some(json!({"google_pay": {
+                "type": "CARD",
+                "description": "Visa 1111",
+                "info": {"card_network": "VISA", "card_details": "1111", "assurance_details": null},
+                "tokenization_data": {"type": "PAYMENT_GATEWAY", "token": "{\"id\":\"tok_1\"}"}
+            }}))
+        );
+    }
+
+    #[test]
+    fn bank_debit_mandate_is_single_use() {
+        let mandate_type = DodopaymentsMandateType::SingleUse(DodopaymentsMandateAmount {
+            amount: MinorUnit::new(21409),
+            currency: Currency::EUR,
+        });
+        assert_eq!(
+            serde_json::to_value(&mandate_type).ok(),
+            Some(json!({"single_use": {"amount": 21409, "currency": "EUR"}}))
+        );
     }
 }

@@ -9,14 +9,26 @@
     "EventService/HandleEvent"
   ],
   "supported_payment_methods": [
-    "card"
+    "card",
+    "upi_intent",
+    "google_pay_sdk",
+    "ideal",
+    "bancontact_card",
+    "eps",
+    "przelewy24",
+    "klarna",
+    "afterpay_clearpay",
+    "sepa_bank_transfer",
+    "crypto"
   ],
   "unsupported_scenarios": {
     "PaymentService/Authorize": {
       "no3ds_manual_capture_credit_card": "Dodo captures every payment automatically and has no capture API; the connector rejects capture_method MANUAL with CaptureMethodNotSupported.",
       "no3ds_manual_capture_debit_card": "Dodo captures every payment automatically and has no capture API; the connector rejects capture_method MANUAL with CaptureMethodNotSupported.",
       "threeds_manual_capture_credit_card": "Dodo captures every payment automatically and has no capture API; the connector rejects capture_method MANUAL with CaptureMethodNotSupported.",
-      "no3ds_manual_capture_incremental_auth": "Dodo captures every payment automatically and has no capture API; the connector rejects capture_method MANUAL with CaptureMethodNotSupported. Dodo has no incremental authorization either."
+      "no3ds_manual_capture_incremental_auth": "Dodo captures every payment automatically and has no capture API; the connector rejects capture_method MANUAL with CaptureMethodNotSupported. Dodo has no incremental authorization either.",
+      "no3ds_auto_capture_google_pay_decrypted": "Dodo's confirm API takes only the encrypted Google Pay token; the connector rejects decrypted Google Pay data with NotSupported.",
+      "no3ds_auto_capture_google_pay_decrypted_cit": "Dodo's confirm API takes only the encrypted Google Pay token; the connector rejects decrypted Google Pay data with NotSupported."
     }
   }
 }
