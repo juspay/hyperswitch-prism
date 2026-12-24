@@ -116,6 +116,18 @@ pub trait IncomingWebhook {
         None
     }
 
+    /// Connector metadata a payment webhook carries for the payment's later flows
+    /// (capture, void, refund), surfaced as `connector_feature_data` on the payment
+    /// webhook response: the field a PSync response fills from `connector_metadata`.
+    /// A caller that applies a verified webhook instead of syncing then records it too.
+    /// Defaults to `None`.
+    fn get_webhook_connector_feature_data(
+        &self,
+        _request: &RequestDetails,
+    ) -> Result<Option<serde_json::Value>, error_stack::Report<WebhookError>> {
+        Ok(None)
+    }
+
     fn process_payment_webhook(
         &self,
         _request: RequestDetails,

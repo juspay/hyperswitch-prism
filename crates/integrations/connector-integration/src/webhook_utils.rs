@@ -186,6 +186,15 @@ pub fn get_payments_webhook_content<
         &request_details,
         return_typed_connector_data,
     );
+    // Serialized the way a PSync response serializes `connector_metadata`.
+    let connector_feature_data = connector_data
+        .connector
+        .get_webhook_connector_feature_data(&request_details)
+        .attach_printable("Failed to read connector feature data from payment webhook")?
+        .map(|value| serde_json::to_string(&value))
+        .transpose()
+        .change_context(WebhookError::WebhookProcessingFailed)?
+        .map(hyperswitch_masking::Secret::new);
     let webhook_details = connector_data
         .connector
         .process_payment_webhook(
@@ -199,6 +208,7 @@ pub fn get_payments_webhook_content<
     let mut response = PaymentServiceGetResponse::foreign_try_from(webhook_details)
         .change_context(WebhookError::WebhookProcessingFailed)?;
     response.typed_connector_response = typed_connector_response;
+    response.connector_feature_data = connector_feature_data;
 
     Ok(EventContent {
         content: Some(grpc_api_types::payments::event_content::Content::PaymentsResponse(response)),

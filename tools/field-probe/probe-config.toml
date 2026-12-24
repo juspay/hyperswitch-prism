@@ -213,6 +213,34 @@ default = '{}'
 "customer.customer_document_details.document_type" = 4
 "customer.customer_document_details.document_number" = "12345678-5"
 
+# ECPay accepts only whole TWD (142 = Currency::TWD) and keys every follow-up call by
+# the 20-character MerchantTradeNo that Authorize generates. Capture,
+# void and refund also need the TradeNo, gwsr and order amount that PSync stores in
+# connector_feature_data; RSync reads gwsr back from the connector refund id
+# ("{gwsr}-{refund_id}"). Only one override section applies per flow, so each flow
+# lists all of its fields.
+[connector_overrides.get.ecpay]
+"connector_transaction_id" = "fdc6b67491bf140ce457"
+
+[connector_overrides.capture.ecpay]
+"connector_transaction_id" = "fdc6b67491bf140ce457"
+"connector_feature_data" = '{"trade_no":"2612021114009298","gwsr":"14815341","trade_amt":100}'
+"amount_to_capture" = { minor_amount = 10000, currency = "TWD" } # full amount: no partial capture
+
+[connector_overrides.void.ecpay]
+"connector_transaction_id" = "fdc6b67491bf140ce457"
+"connector_feature_data" = '{"trade_no":"2612021114009298","gwsr":"14815341","trade_amt":100}'
+
+[connector_overrides.refund.ecpay]
+"connector_transaction_id" = "fdc6b67491bf140ce457"
+"connector_feature_data" = '{"trade_no":"2612021114009298","gwsr":"14815341","trade_amt":100}'
+"refund_amount.currency" = 142
+
+[connector_overrides.refund_get.ecpay]
+"connector_transaction_id" = "fdc6b67491bf140ce457"
+"connector_refund_id" = "14815341-probe_refund_id_001"
+"refund_amount" = { minor_amount = 1000, currency = "TWD" }
+
 # Nexixpay sends recurrence.contractId / contractType only when setting up a stored
 # credential (setup_future_usage OFF_SESSION) and actionType VERIFY only on a
 # zero-amount payment; the base request sets neither, so the probed body would never

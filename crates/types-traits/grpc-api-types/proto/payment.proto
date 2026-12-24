@@ -893,6 +893,7 @@ enum Connector {
   IPAY = 161;
   ASIAPAY = 162;
   PINGPONG = 163;
+  ECPAY = 164;
 }
 
 // Payment method types
@@ -6459,6 +6460,23 @@ message PingpongConfig {
   optional string base_url = 50;
 }
 
+// ECPay AIO. There is no HTTP auth header: every request is signed in the body
+// with a SHA-256 `CheckMacValue` keyed by HashKey/HashIV. Field names follow ECPay's own
+// credential vocabulary (system integration settings page of the vendor back office).
+message EcpayConfig {
+  // ECPay `MerchantID`, usually 7 digits. Sent in every request body.
+  SecretString merchant_id = 1;
+  // ECPay `HashKey`. Prepended to the CheckMacValue preimage; never sent on the wire.
+  SecretString hash_key = 2;
+  // ECPay `HashIV`. Appended to the CheckMacValue preimage; never sent on the wire.
+  SecretString hash_iv = 3;
+  // ECPay `CreditCheckCode`, required only by the card transaction detail
+  // query (CreditDetail/QueryTrade/V2) used for refund sync. Found on
+  // the credit card authorization page of the vendor back office.
+  SecretString credit_check_code = 4;
+  optional string base_url = 50;
+}
+
 // ConnectorSpecificConfig message with oneof containing all connector
 // configurations. Comment above each field (e.g. "// PAYPAL = 62") is the
 // Connector enum value from this file;
@@ -6835,6 +6853,8 @@ message ConnectorSpecificConfig {
     AsiapayConfig asiapay = 174;
     // PINGPONG = 163
     PingpongConfig pingpong = 175;
+    // ECPAY = 164
+    EcpayConfig ecpay = 176;
   }
 }
 

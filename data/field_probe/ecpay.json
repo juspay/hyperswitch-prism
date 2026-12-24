@@ -1,0 +1,781 @@
+{
+  "connector": "ecpay",
+  "flows": {
+    "authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: authenticate flow for ecpay"
+      }
+    },
+    "authorize": {
+      "Ach": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "AchBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Affirm": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Afterpay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Alfamart": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "AliPayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "AmazonPayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Bacs": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "BacsBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "BancontactCard": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "BcaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Becs": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "BillDeskRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Bizum": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Blik": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Bluecode": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "BniVaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Boleto": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "BriVaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "CashappQr": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "CashfreeRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "CimbVaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "ClassicReward": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Crypto": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Dana": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "DanamonVaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "DuitNow": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "EVoucher": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "EaseBuzzRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Efecty": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Eft": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Eps": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "FamilyMart": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "GCash": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Giropay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Givex": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "GoPay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "GooglePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Ideal": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Indomaret": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "IndonesianBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "InstantBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "InstantBankTransferFinland": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "InstantBankTransferPoland": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Interac": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "KakaoPay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Klarna": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Lawson": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "LazyPayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "LocalBankRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "LocalBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "MandiriVaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "MbWay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Mifinity": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "MiniStop": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "MobilePayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Momo": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "MultibancoBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Netbanking": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "OnlineBankingCzechRepublic": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "OnlineBankingFinland": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "OnlineBankingFpx": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "OnlineBankingPoland": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "OnlineBankingSlovakia": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "OnlineBankingThailand": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "OpenBanking": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "OpenBankingPis": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "OpenBankingUk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Oxxo": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "PagoEfectivo": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "PayEasy": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "PaySafeCard": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "PayURedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "PaypalRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "PaypalSdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Paysera": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Paze": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "PermataBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "PhonePeRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Pix": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Przelewy24": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Pse": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "RedCompra": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "RedPagos": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "RevolutPay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "SamsungPay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Satispay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Seicomart": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Sepa": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "SepaBankTransfer": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "SepaGuaranteedDebit": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "SevenEleven": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Skrill": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Sofort": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Swish": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "TouchNGo": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Trustly": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Twint": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "UpiCollect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "UpiIntent": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "UpiQr": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Vipps": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "WeChatPayQr": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Webpay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      },
+      "Wero": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      }
+    },
+    "capture": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_capture_id": "probe_capture_001",
+          "connector_transaction_id": "fdc6b67491bf140ce457",
+          "amount_to_capture": {
+            "minor_amount": 10000,
+            "currency": "TWD"
+          },
+          "connector_feature_data": "{\"trade_no\":\"2612021114009298\",\"gwsr\":\"14815341\",\"trade_amt\":100}"
+        },
+        "sample": {
+          "url": "https://payment-stage.ecpay.com.tw/CreditDetail/DoAction",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "via": "HyperSwitch"
+          },
+          "body": "MerchantID=probe_key&MerchantTradeNo=fdc6b67491bf140ce457&TradeNo=2612021114009298&Action=C&TotalAmount=100&CheckMacValue=A665A45920422F9D417E4867EFDC4FB8A04A1F3FFF1FA07E998E86F7F7A27AE3"
+        }
+      }
+    },
+    "create_client_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: client_authentication_token flow for ecpay"
+      }
+    },
+    "create_order": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_order flow for ecpay"
+      }
+    },
+    "create_server_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_authentication_token flow for ecpay"
+      }
+    },
+    "create_server_session_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_session_authentication_token flow for ecpay"
+      }
+    },
+    "customer_create": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_connector_customer flow for ecpay"
+      }
+    },
+    "customer_get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: get_connector_customer flow for ecpay"
+      }
+    },
+    "dispute_accept": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: accept_dispute flow for ecpay"
+      }
+    },
+    "dispute_defend": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: defend_dispute flow for ecpay"
+      }
+    },
+    "dispute_get": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "dispute_submit_evidence": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: submit_evidence flow for ecpay"
+      }
+    },
+    "eligibility": {
+      "default": {
+        "status": "not_supported",
+        "error": "eligibility flow not supported by ecpay connector"
+      }
+    },
+    "get": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_merchant_txn_001",
+          "connector_transaction_id": "fdc6b67491bf140ce457",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          }
+        },
+        "sample": {
+          "url": "https://payment-stage.ecpay.com.tw/Cashier/QueryTradeInfo/V5",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "via": "HyperSwitch"
+          },
+          "body": "MerchantID=probe_key&MerchantTradeNo=fdc6b67491bf140ce457&TimeStamp=0000000000&PlatformID=&CheckMacValue=A665A45920422F9D417E4867EFDC4FB8A04A1F3FFF1FA07E998E86F7F7A27AE3"
+        }
+      }
+    },
+    "handle_event": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_event_id": "probe_event_001",
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "CustomField1=&CustomField2=&CustomField3=&CustomField4=&MerchantID=3002607&MerchantTradeNo=HSPjvYMYAMjXAHQoCpU5&PaymentDate=2026/11/30 23:12:31&PaymentType=Credit_CreditCard&PaymentTypeChargeFee=3&RtnCode=1&RtnMsg=交易成功&SimulatePaid=0&StoreID=&TradeAmt=100&TradeDate=2026/11/30 23:10:03&TradeNo=2611302310035644&CheckMacValue=B1F99ACBE663AA4B866DE00D72BEE71A8B9C756876994CD6991A7BF2FDC1BDF6"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "CustomField1=&CustomField2=&CustomField3=&CustomField4=&MerchantID=3002607&MerchantTradeNo=HSPjvYMYAMjXAHQoCpU5&PaymentDate=2026/11/30 23:12:31&PaymentType=Credit_CreditCard&PaymentTypeChargeFee=3&RtnCode=1&RtnMsg=交易成功&SimulatePaid=0&StoreID=&TradeAmt=100&TradeDate=2026/11/30 23:10:03&TradeNo=2611302310035644&CheckMacValue=B1F99ACBE663AA4B866DE00D72BEE71A8B9C756876994CD6991A7BF2FDC1BDF6"
+        }
+      }
+    },
+    "incremental_authorization": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: incremental_authorization flow for ecpay"
+      }
+    },
+    "parse_event": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "CustomField1=&CustomField2=&CustomField3=&CustomField4=&MerchantID=3002607&MerchantTradeNo=HSPjvYMYAMjXAHQoCpU5&PaymentDate=2026/11/30 23:12:31&PaymentType=Credit_CreditCard&PaymentTypeChargeFee=3&RtnCode=1&RtnMsg=交易成功&SimulatePaid=0&StoreID=&TradeAmt=100&TradeDate=2026/11/30 23:10:03&TradeNo=2611302310035644&CheckMacValue=B1F99ACBE663AA4B866DE00D72BEE71A8B9C756876994CD6991A7BF2FDC1BDF6"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "CustomField1=&CustomField2=&CustomField3=&CustomField4=&MerchantID=3002607&MerchantTradeNo=HSPjvYMYAMjXAHQoCpU5&PaymentDate=2026/11/30 23:12:31&PaymentType=Credit_CreditCard&PaymentTypeChargeFee=3&RtnCode=1&RtnMsg=交易成功&SimulatePaid=0&StoreID=&TradeAmt=100&TradeDate=2026/11/30 23:10:03&TradeNo=2611302310035644&CheckMacValue=B1F99ACBE663AA4B866DE00D72BEE71A8B9C756876994CD6991A7BF2FDC1BDF6"
+        }
+      }
+    },
+    "payment_method_eligibility": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "post_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: post_authenticate flow for ecpay"
+      }
+    },
+    "pre_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: pre_authenticate flow for ecpay"
+      }
+    },
+    "proxy_authorize": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      }
+    },
+    "proxy_setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for ecpay"
+      }
+    },
+    "recurring_charge": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: repeat_payment flow for ecpay"
+      }
+    },
+    "recurring_revoke": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: mandate_revoke flow for ecpay"
+      }
+    },
+    "refresh": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "refund": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_refund_id": "probe_refund_001",
+          "connector_transaction_id": "fdc6b67491bf140ce457",
+          "payment_amount": 1000,
+          "refund_amount": {
+            "minor_amount": 1000,
+            "currency": "TWD"
+          },
+          "reason": "customer_request",
+          "connector_feature_data": "{\"trade_no\":\"2612021114009298\",\"gwsr\":\"14815341\",\"trade_amt\":100}"
+        },
+        "sample": {
+          "url": "https://payment-stage.ecpay.com.tw/CreditDetail/DoAction",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "via": "HyperSwitch"
+          },
+          "body": "MerchantID=probe_key&MerchantTradeNo=fdc6b67491bf140ce457&TradeNo=2612021114009298&Action=R&TotalAmount=10&CheckMacValue=A665A45920422F9D417E4867EFDC4FB8A04A1F3FFF1FA07E998E86F7F7A27AE3"
+        }
+      }
+    },
+    "refund_get": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_refund_id": "probe_refund_001",
+          "connector_transaction_id": "fdc6b67491bf140ce457",
+          "refund_id": "probe_refund_id_001",
+          "connector_refund_id": "14815341-probe_refund_id_001",
+          "refund_amount": {
+            "minor_amount": 1000,
+            "currency": "TWD"
+          }
+        },
+        "sample": {
+          "url": "https://payment-stage.ecpay.com.tw/CreditDetail/QueryTrade/V2",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "via": "HyperSwitch"
+          },
+          "body": "MerchantID=probe_key&CreditRefundId=14815341&CreditAmount=10&CreditCheckCode=probe_key&CheckMacValue=A665A45920422F9D417E4867EFDC4FB8A04A1F3FFF1FA07E998E86F7F7A27AE3"
+        }
+      }
+    },
+    "reverse": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: void_post_capture flow for ecpay"
+      }
+    },
+    "setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for ecpay"
+      }
+    },
+    "token_authorize": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: ECPay AIO only supports PaymentMethodData::CardRedirect(CardRedirect {}): the shopper enters the card on ECPay's hosted page"
+      }
+    },
+    "token_setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for ecpay"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ecpay"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ecpay"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ecpay"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ecpay"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ecpay"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ecpay"
+      }
+    },
+    "verify_redirect": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "void": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_void_id": "probe_void_001",
+          "connector_transaction_id": "fdc6b67491bf140ce457",
+          "connector_feature_data": "{\"trade_no\":\"2612021114009298\",\"gwsr\":\"14815341\",\"trade_amt\":100}"
+        },
+        "sample": {
+          "url": "https://payment-stage.ecpay.com.tw/CreditDetail/DoAction",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "via": "HyperSwitch"
+          },
+          "body": "MerchantID=probe_key&MerchantTradeNo=fdc6b67491bf140ce457&TradeNo=2612021114009298&Action=N&TotalAmount=100&CheckMacValue=A665A45920422F9D417E4867EFDC4FB8A04A1F3FFF1FA07E998E86F7F7A27AE3"
+        }
+      }
+    }
+  }
+}
