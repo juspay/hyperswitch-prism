@@ -557,7 +557,7 @@ fn verify_webhook_source_returns_false_for_signed_payment_dmn_and_swapped_transa
 
     for body in [valid_body, swapped_id_body.as_str()] {
         let request = RequestDetails {
-            method: common_utils::request::Method::Post,
+            method: domain_types::connector_types::HttpMethod::Post,
             uri: Some("/webhooks/nuvei".to_string()),
             headers: HashMap::new(),
             query_params: None,
@@ -574,7 +574,7 @@ fn verify_webhook_source_returns_false_for_signed_payment_dmn_and_swapped_transa
 
     // Also returns false even when no webhook secret is provided.
     let no_secret_request = RequestDetails {
-        method: common_utils::request::Method::Post,
+        method: domain_types::connector_types::HttpMethod::Post,
         uri: Some("/webhooks/nuvei".to_string()),
         headers: HashMap::new(),
         query_params: None,
@@ -604,10 +604,10 @@ fn verify_webhook_source_verifies_chargeback_dmn_against_raw_body() {
 
     let valid_headers = HashMap::from([(
         "checksum".to_string(),
-        "60bc1231a07681bcdc3936c9f74c2e82643e63adc8574804218be9418a2f3761".to_string(),
+        "c7e85ea16525951c2de63743756ba499780c45a5764ceea6c6f095a28e9c430c".to_string(),
     )]);
     let valid_request = RequestDetails {
-        method: common_utils::request::Method::Post,
+        method: domain_types::connector_types::HttpMethod::Post,
         uri: Some("/webhooks/nuvei".to_string()),
         headers: valid_headers,
         query_params: None,
@@ -619,7 +619,7 @@ fn verify_webhook_source_verifies_chargeback_dmn_against_raw_body() {
 
     let bad_headers = HashMap::from([("checksum".to_string(), "00".repeat(32))]);
     let bad_request = RequestDetails {
-        method: common_utils::request::Method::Post,
+        method: domain_types::connector_types::HttpMethod::Post,
         uri: Some("/webhooks/nuvei".to_string()),
         headers: bad_headers,
         query_params: None,
