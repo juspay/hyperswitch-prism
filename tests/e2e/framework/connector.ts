@@ -82,6 +82,9 @@ export type ConnectorDefinition<TScenarioId extends string = string> = {
   threeDsChallenge?: ThreeDsChallenge;
   threeDsFrictionlessCard?: Partial<CardData>;
   webhookReplay?: "stripe-payment-intent";
+  /** Enable connector-agnostic MIT on the business profile. Required for
+   *  connectors that do not return a connector_mandate_id (e.g. TSYS Transit). */
+  connectorAgnosticMit?: boolean;
   overrides?: Partial<Record<TScenarioId, ScenarioOverrides>>;
   exclude?: Partial<Record<TScenarioId, { reason: string }>>;
 };

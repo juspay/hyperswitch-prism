@@ -102,6 +102,17 @@ export async function setupMerchant(
         return stringField(profile, "profile_id");
       });
 
+    if (connector.connectorAgnosticMit) {
+      await test.step("Enable connector-agnostic MIT on the business profile", async () => {
+        await hs.call(
+          "POST",
+          `/account/${merchantId}/business_profile/${profileId}`,
+          apiKey,
+          { is_connector_agnostic_mit_enabled: true },
+        );
+      });
+    }
+
     const merchantConnectorId =
       await test.step("Create and verify sandbox connector account", async () => {
         const paymentMethodsEnabled =
