@@ -22,7 +22,7 @@ pub(super) const DATAWIRE_SERVICE_ID: &str = "160";
 pub(super) const DATAWIRE_PAYLOAD_ENCODING: &str = "cdata";
 
 #[derive(Debug, Serialize)]
-#[serde(rename = "Request")]
+#[serde(rename = "Request", rename_all = "PascalCase")]
 pub struct DatawireRequest {
     #[serde(rename = "@Version")]
     pub version: &'static str,
@@ -32,29 +32,26 @@ pub struct DatawireRequest {
     pub xmlns: &'static str,
     #[serde(rename = "ReqClientID")]
     pub client_id: DatawireClientId,
-    #[serde(rename = "Transaction")]
     pub transaction: DatawireTransaction,
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct DatawireClientId {
     #[serde(rename = "DID")]
     pub datawire_id: Secret<String>,
-    #[serde(rename = "App")]
     pub app: &'static str,
     /// `{GroupID}{MID}|{TID padded to 8}`.
-    #[serde(rename = "Auth")]
     pub auth: Secret<String>,
     /// `0{STAN}V{TPPID}`.
-    #[serde(rename = "ClientRef")]
     pub client_ref: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct DatawireTransaction {
     #[serde(rename = "ServiceID")]
     pub service_id: &'static str,
-    #[serde(rename = "Payload")]
     pub payload: DatawirePayload,
 }
 
@@ -70,11 +67,10 @@ pub struct DatawirePayload {
 // ===== GMF credit request =====
 
 #[derive(Debug, Serialize)]
-#[serde(rename = "GMF")]
+#[serde(rename = "GMF", rename_all = "PascalCase")]
 pub struct GmfCreditRequest {
     #[serde(rename = "@xmlns")]
     pub xmlns: &'static str,
-    #[serde(rename = "CreditRequest")]
     pub credit_request: CreditRequest,
 }
 
@@ -103,41 +99,6 @@ pub struct CreditRequest {
     pub customer_info: Option<CustomerInfoGroup>,
     #[serde(rename = "OrigAuthGrp")]
     pub original_authorization: Option<OriginalAuthorizationGroup>,
-}
-
-// ===== GMF reversal request =====
-
-#[derive(Debug, Serialize)]
-#[serde(rename = "GMF")]
-pub struct GmfReversalRequest {
-    #[serde(rename = "@xmlns")]
-    pub xmlns: &'static str,
-    #[serde(rename = "ReversalRequest")]
-    pub reversal_request: ReversalRequest,
-}
-
-/// Void/Full Reversal; groups in VoidTOReversalRequestDetails order.
-#[skip_serializing_none]
-#[derive(Debug, Serialize)]
-pub struct ReversalRequest {
-    #[serde(rename = "CommonGrp")]
-    pub common: CommonGroup,
-    #[serde(rename = "BillPayGrp")]
-    pub bill_payment: Option<BillPaymentGroup>,
-    #[serde(rename = "AltMerchNameAndAddrGrp")]
-    pub merchant_override: Option<MerchantOverrideGroup>,
-    #[serde(rename = "CardGrp")]
-    pub card: CardGroup,
-    #[serde(rename = "AddtlAmtGrp")]
-    pub additional_amounts: Vec<AdditionalAmountGroup>,
-    #[serde(rename = "EcommGrp")]
-    pub ecommerce: EcommerceGroup,
-    #[serde(rename = "SecrTxnGrp")]
-    pub secure_transaction: Option<SecureTransactionGroup>,
-    #[serde(rename = "$value")]
-    pub brand: Option<BrandGroup>,
-    #[serde(rename = "OrigAuthGrp")]
-    pub original_authorization: OriginalAuthorizationGroup,
 }
 
 #[derive(Debug, Serialize)]
@@ -169,6 +130,7 @@ pub enum WireValue<T> {
 
 #[skip_serializing_none]
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct CommonGroup {
     #[serde(rename = "PymtType")]
     pub payment_type: PaymentType,
@@ -176,7 +138,6 @@ pub struct CommonGroup {
     pub reversal_indicator: Option<ReversalIndicator>,
     #[serde(rename = "TxnType")]
     pub transaction_type: TransactionType,
-    #[serde(rename = "LocalDateTime")]
     pub local_date_time: String,
     #[serde(rename = "TrnmsnDateTime")]
     pub transmission_date_time: String,
@@ -221,7 +182,6 @@ pub struct CommonGroup {
     pub digital_wallet_program: Option<DigitalWalletProgram>,
     #[serde(rename = "TranInit")]
     pub transaction_initiation: Option<TransactionInitiation>,
-    #[serde(rename = "RefundType")]
     pub refund_type: Option<RefundType>,
     #[serde(rename = "TxnLinkID")]
     pub transaction_link_id: Option<String>,
@@ -252,13 +212,13 @@ pub struct MerchantOverrideGroup {
 
 #[skip_serializing_none]
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct CardGroup {
     #[serde(rename = "AcctNum")]
     pub account_number: Option<Secret<String>>,
     /// YYYYMM.
     #[serde(rename = "CardExpiryDate")]
     pub expiry_date: Option<Secret<String>>,
-    #[serde(rename = "CardType")]
     pub card_type: CardType,
     /// The Authorization's AVS result, repeated on a Completion (UMF 3.2.4).
     #[serde(rename = "AVSResultCode")]
@@ -322,12 +282,12 @@ pub enum BrandGroup {
 
 #[skip_serializing_none]
 #[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct VisaGroup {
     #[serde(rename = "ACI")]
     pub aci: Option<WireValue<VisaAci>>,
     #[serde(rename = "MrktSpecificDataInd")]
     pub market_data: Option<MarketSpecificData>,
-    #[serde(rename = "CardLevelResult")]
     pub card_level_result: Option<String>,
     #[serde(rename = "TransID")]
     pub transaction_id: Option<String>,
@@ -341,8 +301,8 @@ pub struct VisaGroup {
 
 #[skip_serializing_none]
 #[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct MastercardGroup {
-    #[serde(rename = "BanknetData")]
     pub banknet_data: Option<String>,
     #[serde(rename = "MCMSDI")]
     pub market_data: Option<MarketSpecificData>,

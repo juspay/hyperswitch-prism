@@ -18,9 +18,9 @@ mod tests {
         },
         transformers::{
             currency_from_numeric, reject_card_three_ds, saved_card_network, saved_expiry_date,
-            wire_amount, with_name_verification, CardholderName, MerchantInitiatedPlan,
-            ReferenceNumber, Stan, WalletChannel, WalletNetwork, BILLING_LINE1, BILLING_ZIP,
-            WEBSITE_URL_VISA_DISCOVER,
+            wallet_network, wire_amount, with_name_verification, CardholderName,
+            MerchantInitiatedPlan, ReferenceNumber, Stan, WalletChannel, WalletNetwork,
+            BILLING_LINE1, BILLING_ZIP, WEBSITE_URL_VISA_DISCOVER,
         },
     };
 
@@ -300,6 +300,23 @@ mod tests {
         assert!(saved_expiry_date(Some(&saved_card(serde_json::json!({}))))
             .expect("absent")
             .is_none());
+    }
+
+    #[test]
+    fn wallet_network_names_parse_for_apple_pay_and_google_pay() {
+        let parse = |name| wallet_network(name).ok();
+        // Apple Pay spellings.
+        assert_eq!(parse("Visa"), Some(WalletNetwork::Visa));
+        assert_eq!(parse("MasterCard"), Some(WalletNetwork::Mastercard));
+        assert_eq!(parse("AmEx"), Some(WalletNetwork::Amex));
+        assert_eq!(parse("Discover"), Some(WalletNetwork::Discover));
+        assert_eq!(parse("JCB"), Some(WalletNetwork::Jcb));
+        // Google Pay spellings.
+        assert_eq!(parse("MASTERCARD"), Some(WalletNetwork::Mastercard));
+        assert_eq!(parse("AMEX"), Some(WalletNetwork::Amex));
+        // Parsed but not a Rapid Connect wallet network, and unknown names.
+        assert_eq!(parse("INTERAC"), None);
+        assert_eq!(parse("chinaUnionPay"), None);
     }
 
     #[test]

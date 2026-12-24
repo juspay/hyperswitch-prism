@@ -44,9 +44,8 @@ macro_rules! wire_code_enum {
 // ===== Datawire envelope =====
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(rename = "Response")]
+#[serde(rename = "Response", rename_all = "PascalCase")]
 pub struct DatawireResponse {
-    #[serde(rename = "Status")]
     pub status: DatawireStatus,
     #[serde(rename = "TransactionResponse")]
     pub transaction: Option<DatawireTransactionResponse>,
@@ -68,10 +67,9 @@ wire_code_enum!(
 );
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct DatawireTransactionResponse {
-    #[serde(rename = "ReturnCode")]
     pub return_code: DatawireReturnCode,
-    #[serde(rename = "Payload")]
     pub payload: Option<GmfPayload>,
 }
 
@@ -177,7 +175,7 @@ pub struct CreditResponse {
     #[serde(rename = "CommonGrp")]
     pub common: Option<CommonResponseGroup>,
     #[serde(rename = "BillPayGrp")]
-    pub bill_payment: Option<BillPaymentGroup>,
+    pub bill_payment: Option<BillPaymentResponseGroup>,
     #[serde(rename = "CardGrp")]
     pub card: Option<CardResponseGroup>,
     #[serde(rename = "EcommGrp")]
@@ -203,10 +201,10 @@ pub struct RejectResponse {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct CommonResponseGroup {
     #[serde(rename = "STAN")]
     pub stan: Option<String>,
-    #[serde(rename = "LocalDateTime")]
     pub local_date_time: Option<String>,
     #[serde(rename = "TrnmsnDateTime")]
     pub transmission_date_time: Option<String>,
@@ -222,7 +220,7 @@ pub struct CommonResponseGroup {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct BillPaymentGroup {
+pub struct BillPaymentResponseGroup {
     #[serde(rename = "MerchAdviceCode")]
     pub merchant_advice_code: Option<String>,
 }
@@ -264,10 +262,10 @@ wire_code_enum!(
 );
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct VisaResponseGroup {
     #[serde(rename = "ACI")]
     pub aci: Option<String>,
-    #[serde(rename = "CardLevelResult")]
     pub card_level_result: Option<String>,
     /// Network transaction id, kept exactly as returned (it may end in spaces).
     #[serde(rename = "TransID")]
@@ -287,9 +285,9 @@ wire_code_enum!(
 );
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct MastercardResponseGroup {
     /// Network transaction id.
-    #[serde(rename = "BanknetData")]
     pub banknet_data: Option<String>,
     #[serde(rename = "MCPOSData")]
     pub pos_data: Option<String>,
@@ -322,6 +320,7 @@ pub struct AmexResponseGroup {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct ResponseGroup {
     #[serde(rename = "RespCode")]
     pub response_code: Option<ResponseCode>,
@@ -331,9 +330,7 @@ pub struct ResponseGroup {
     pub additional_response_data: Option<String>,
     #[serde(rename = "AthNtwkNm")]
     pub network_name: Option<String>,
-    #[serde(rename = "ErrorData")]
     pub error_data: Option<String>,
-    #[serde(rename = "CategoryCode")]
     pub category_code: Option<VisaDeclineCategory>,
 }
 

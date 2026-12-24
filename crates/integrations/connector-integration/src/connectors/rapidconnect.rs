@@ -126,45 +126,9 @@ macros::create_all_prerequisites!(
     }
 );
 
-impl GetSoapXml for RapidconnectAuthorizeRequest {
+impl<G> GetSoapXml for transformers::RapidconnectRequest<G> {
     fn to_soap_xml(&self) -> String {
         self.xml()
-    }
-}
-
-impl GetSoapXml for RapidconnectCaptureRequest {
-    fn to_soap_xml(&self) -> String {
-        self.xml()
-    }
-}
-
-impl GetSoapXml for RapidconnectSetupMandateRequest {
-    fn to_soap_xml(&self) -> String {
-        self.xml()
-    }
-}
-
-impl GetSoapXml for RapidconnectRepeatPaymentRequest {
-    fn to_soap_xml(&self) -> String {
-        self.xml()
-    }
-}
-
-impl GetSoapXml for RapidconnectRefundRequest {
-    fn to_soap_xml(&self) -> String {
-        self.xml()
-    }
-}
-
-impl GetSoapXml for RapidconnectVoidRequest {
-    fn to_soap_xml(&self) -> String {
-        self.0.xml()
-    }
-}
-
-impl GetSoapXml for RapidconnectVoidPostCaptureRequest {
-    fn to_soap_xml(&self) -> String {
-        self.0.xml()
     }
 }
 

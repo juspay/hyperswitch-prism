@@ -9,328 +9,328 @@
     },
     "authorize": {
       "Ach": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "AchBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Affirm": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Afterpay": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Alfamart": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "AliPayRedirect": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "AmazonPayRedirect": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "ApplePay": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "Encrypted Apple Pay tokens is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "ApplePayDecrypted": {
         "status": "error",
         "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
       },
       "ApplePayThirdPartySdk": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Bacs": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "BacsBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "BancontactCard": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "BcaBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Becs": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "BillDeskRedirect": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Bizum": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Blik": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Bluecode": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "BniVaBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Boleto": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "BriVaBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Card": {
         "status": "error",
         "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
       },
       "CashappQr": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "CashfreeRedirect": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "CimbVaBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "ClassicReward": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Crypto": {
         "status": "not_implemented",
         "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
       },
       "Dana": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "DanamonVaBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "EVoucher": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "EaseBuzzRedirect": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Efecty": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Eft": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Eps": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "FamilyMart": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "GCash": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Giropay": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Givex": {
         "status": "not_implemented",
         "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
       },
       "GoPay": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "GooglePay": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "Encrypted Google Pay tokens is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "GooglePayDecrypted": {
         "status": "error",
         "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
       },
       "GooglePayThirdPartySdk": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Ideal": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Indomaret": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "IndonesianBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "InstantBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "InstantBankTransferFinland": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "InstantBankTransferPoland": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Interac": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "KakaoPay": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Klarna": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Lawson": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "LazyPayRedirect": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "LocalBankRedirect": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "LocalBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "MandiriVaBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "MbWay": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Mifinity": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "MiniStop": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "MobilePayRedirect": {
         "status": "not_implemented",
         "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
       },
       "Momo": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "MultibancoBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Netbanking": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "OnlineBankingCzechRepublic": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "OnlineBankingFinland": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "OnlineBankingFpx": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "OnlineBankingPoland": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "OnlineBankingSlovakia": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "OnlineBankingThailand": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "OpenBanking": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "OpenBankingPis": {
         "status": "not_implemented",
         "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
       },
       "OpenBankingUk": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Oxxo": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "PagoEfectivo": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "PayEasy": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "PaySafeCard": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "PayURedirect": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "PaypalRedirect": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "PaypalSdk": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Paysera": {
         "status": "not_implemented",
@@ -341,116 +341,116 @@
         "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
       },
       "PermataBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "PhonePeRedirect": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Pix": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Przelewy24": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Pse": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "RedCompra": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "RedPagos": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "RevolutPay": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "SamsungPay": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Satispay": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Seicomart": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Sepa": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "SepaBankTransfer": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "SepaGuaranteedDebit": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "SevenEleven": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Skrill": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Sofort": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Swish": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "TouchNGo": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Trustly": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Twint": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "UpiCollect": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "UpiIntent": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "UpiQr": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Vipps": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "WeChatPayQr": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Webpay": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       },
       "Wero": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       }
     },
     "capture": {
@@ -565,20 +565,20 @@
     },
     "proxy_authorize": {
       "default": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Card issuer detection is not supported for vault token placeholders"
       }
     },
     "proxy_setup_recurring": {
       "default": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Card issuer detection is not supported for vault token placeholders"
       }
     },
     "recurring_charge": {
       "default": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "RepeatPayment with this payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       }
     },
     "recurring_revoke": {
@@ -618,14 +618,14 @@
     },
     "token_authorize": {
       "default": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       }
     },
     "token_setup_recurring": {
       "default": {
-        "status": "error",
-        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
       }
     },
     "tokenize": {
