@@ -2277,6 +2277,16 @@ pub enum BankTransferInstructions {
     AchCreditTransfer(Box<AchTransfer>),
     /// The instructions for Multibanco bank transactions
     Multibanco(Box<MultibancoTransferInstructions>),
+    SepaBankInstructions(Box<SepaBankTransferInstructions>),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SepaBankTransferInstructions {
+    pub account_holder_name: Secret<String>,
+    pub bic: Secret<String>,
+    pub country: String,
+    pub iban: Secret<String>,
+    pub reference: Secret<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
