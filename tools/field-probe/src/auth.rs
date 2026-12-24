@@ -974,5 +974,13 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             base_url: None,
         },
 
+        ConnectorEnum::Amex => ConnectorSpecificConfig::Amex {
+            merchant_id: "2825721442".to_string(),
+            routing_indicator: "050".to_string(),
+            merchant_country_code: "250".to_string(),
+            merchant_category_code: "4111".to_string(),
+            base_url: None,
+        },
+
     }
 }

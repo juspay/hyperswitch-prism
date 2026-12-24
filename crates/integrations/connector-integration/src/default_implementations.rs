@@ -324,6 +324,7 @@ default_impl_verify_webhook_source_v2!(
         Kgp,
         Ipay,
         Pingpong,
+        Amex,
     ],
 );
 // PayPal has its own implementation in paypal.rs
@@ -401,6 +402,7 @@ macro_rules! default_impl_recharge_v2 {
 }
 
 default_impl_recharge_v2!(
+    Amex,
     Asiapay,
     Pingpong,
     Fire,
@@ -695,6 +697,7 @@ macro_rules! default_impl_get_payment_method_account_details_v2 {
 
 // Same connector universe as default_impl_recharge_v2! above.
 default_impl_create_payment_method_v2!(
+    Amex,
     Asiapay,
     Pingpong,
     Fire,
@@ -824,6 +827,7 @@ default_impl_create_payment_method_v2!(
 );
 
 default_impl_get_payment_method_v2!(
+    Amex,
     Asiapay,
     Pingpong,
     Fire,
@@ -952,6 +956,7 @@ default_impl_get_payment_method_v2!(
     Reddot,
 );
 default_impl_get_payment_method_account_details_v2!(
+    Amex,
     Pingpong,
     Fire,
     Ipay,
@@ -1207,6 +1212,7 @@ default_impl_payment_method_eligibility_v2!(
         Kgp,
         Ipay,
         Pingpong,
+        Amex,
     ],
 );
 
@@ -1274,6 +1280,7 @@ macro_rules! default_impl_refresh_payment_method_v2 {
 }
 
 default_impl_refresh_payment_method_v2!(
+    Amex,
     Asiapay,
     Pingpong,
     Fire,
