@@ -26,7 +26,7 @@ config = sdk_config_pb2.ConnectorConfig(
         reddot=payment_pb2.ReddotConfig(
             mid=payment_methods_pb2.SecretString(value="YOUR_MID"),
             secret=payment_methods_pb2.SecretString(value="YOUR_SECRET"),
-            acquirer_cybersource="YOUR_ACQUIRER_CYBERSOURCE",
+            acquirer="CYBERSOURCE",
             base_url="YOUR_BASE_URL",
         ),
     ),
@@ -52,7 +52,7 @@ const config = ConnectorConfig.create({
         reddot: {
             mid: { value: 'YOUR_MID' },
             secret: { value: 'YOUR_SECRET' },
-            acquirerCybersource: 'YOUR_ACQUIRER_CYBERSOURCE',
+            acquirer: 'CYBERSOURCE',
             baseUrl: 'YOUR_BASE_URL',
         }
     },
@@ -74,7 +74,7 @@ val config = ConnectorConfig.newBuilder()
             .setReddot(ReddotConfig.newBuilder()
                 .setMid(SecretString.newBuilder().setValue("YOUR_MID").build())
                 .setSecret(SecretString.newBuilder().setValue("YOUR_SECRET").build())
-                .setAcquirerCybersource("YOUR_ACQUIRER_CYBERSOURCE")
+                .setAcquirer("CYBERSOURCE")
                 .setBaseUrl("YOUR_BASE_URL")
                 .build())
             .build()
@@ -98,7 +98,7 @@ let config = ConnectorConfig {
             config: Some(connector_specific_config::Config::Reddot(ReddotConfig {
                 mid: Some(hyperswitch_masking::Secret::new("YOUR_MID".to_string())),  // Authentication credential
                 secret: Some(hyperswitch_masking::Secret::new("YOUR_SECRET".to_string())),  // Authentication credential
-                acquirer_cybersource: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls
+                acquirer: Some("CYBERSOURCE".to_string()),  // CYBERSOURCE or OTHERS
                 base_url: Some("https://sandbox.example.com".to_string()),  // Base URL for API calls
                 ..Default::default()
             })),

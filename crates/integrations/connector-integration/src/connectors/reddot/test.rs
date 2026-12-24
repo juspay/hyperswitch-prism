@@ -17,6 +17,8 @@ use domain_types::{
         PaymentFlowData, PaymentsResponseData, PaymentsSyncData, RefundFlowData, RefundsData,
         RefundsResponseData, ResponseId,
     },
+    errors::IntegrationError,
+    payment_address::{Address, AddressDetails, PaymentAddress, PhoneDetails},
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
 };
@@ -75,10 +77,14 @@ fn merchant_signature_matches_documented_md5_algorithm() {
 }
 
 fn config() -> ConnectorSpecificConfig {
+    config_with_acquirer(Some("OTHERS"))
+}
+
+fn config_with_acquirer(acquirer: Option<&str>) -> ConnectorSpecificConfig {
     ConnectorSpecificConfig::Reddot {
         mid: Secret::new("test-mid".to_string()),
         secret: Secret::new("test-secret".to_string()),
-        acquirer_cybersource: "false".to_string(),
+        acquirer: acquirer.map(str::to_string),
         base_url: None,
     }
 }
@@ -257,8 +263,8 @@ fn refund_omitting_its_optional_id_retains_the_sent_enquiry_key() {
 }
 
 use super::transformers::{
-    ReddotAuthType, ReddotAuthorizeRequest, ReddotAuthorizeResponse, ReddotPSyncRequest,
-    ReddotRefundRequest, ReddotRefundSyncResponse, ReddotTimestamp,
+    ReddotAcquirer, ReddotAuthType, ReddotAuthorizeRequest, ReddotAuthorizeResponse,
+    ReddotPSyncRequest, ReddotRefundRequest, ReddotRefundSyncResponse, ReddotTimestamp,
 };
 use super::{Reddot, ReddotAmountConvertor, ReddotRouterData};
 use common_enums::{CaptureMethod, Currency, RefundStatus};
@@ -386,6 +392,87 @@ fn authorize_request(data: AuthorizeData) -> ReddotAuthorizeRequest<DefaultPCIHo
         router_data: data,
     })
     .unwrap()
+}
+
+fn billing_address() -> PaymentAddress {
+    PaymentAddress::new(
+        None,
+        Some(Address {
+            address: Some(AddressDetails {
+                first_name: Some(Secret::new("Test".to_string())),
+                last_name: Some(Secret::new("Payer".to_string())),
+                line1: Some(Secret::new("123 Test Street".to_string())),
+                city: Some(Secret::new("Singapore".to_string())),
+                country: Some(common_enums::CountryAlpha2::SG),
+                zip: Some(Secret::new("123456".to_string())),
+                ..Default::default()
+            }),
+            phone: Some(PhoneDetails {
+                number: Some(Secret::new("81234567".to_string())),
+                country_code: Some("+65".to_string()),
+            }),
+            ..Default::default()
+        }),
+        None,
+        None,
+    )
+}
+
+#[test]
+fn authorize_cybersource_requires_billing_and_serializes_bill_to_fields() {
+    let mut data = authorize_data();
+    data.connector_config = config_with_acquirer(Some("Cybersource"));
+
+    let result = ReddotAuthorizeRequest::try_from(ReddotRouterData {
+        connector: Reddot::<DefaultPCIHolder>::new().clone(),
+        router_data: data.clone(),
+    });
+    assert!(
+        matches!(
+            result,
+            Err(error) if matches!(
+                error.current_context(),
+                IntegrationError::MissingRequiredField {
+                    field_name: "billing.address",
+                    ..
+                }
+            )
+        ),
+        "CyberSource requires a billing address"
+    );
+
+    data.resource_common_data.address = billing_address();
+    let body = serde_json::to_value(authorize_request(data)).unwrap();
+    let expected = json!({
+        "bill_to_forename": "Test",
+        "bill_to_surname": "Payer",
+        "bill_to_address_line1": "123 Test Street",
+        "bill_to_address_city": "Singapore",
+        "bill_to_address_country": "SG",
+        "bill_to_address_postal_code": "123456",
+        "bill_to_phone": "81234567",
+    });
+    for (field, value) in expected.as_object().unwrap() {
+        assert_eq!(body.get(field), Some(value), "{field}");
+    }
+}
+
+#[test]
+fn authorize_other_or_unspecified_acquirer_omits_bill_to_fields() {
+    for acquirer in [Some("OTHERS"), None] {
+        let mut data = authorize_data();
+        data.connector_config = config_with_acquirer(acquirer);
+        data.resource_common_data.address = billing_address();
+
+        let body = serde_json::to_value(authorize_request(data)).unwrap();
+        assert!(
+            body.as_object()
+                .unwrap()
+                .keys()
+                .all(|field| !field.starts_with("bill_to_")),
+            "unexpected billing fields for {acquirer:?}"
+        );
+    }
 }
 
 fn refund_sync_data(
@@ -677,26 +764,19 @@ fn payment_sync_success_and_pending_preserve_money_and_reference() {
 }
 
 #[test]
-fn cybersource_flag_is_strictly_validated() {
+fn acquirer_enum_is_optional_and_strictly_validated() {
     for (value, expected) in [
-        ("TRUE", Some(true)),
-        ("false", Some(false)),
-        ("true!", None),
-        ("", None),
+        (None, Some(None)),
+        (Some(""), Some(None)),
+        (Some("CYBERSOURCE"), Some(Some(ReddotAcquirer::Cybersource))),
+        (Some("others"), Some(Some(ReddotAcquirer::Others))),
+        (Some("CYBERSOURCE!"), None),
+        (Some("typo"), None),
     ] {
-        let mut config = config();
-        if let ConnectorSpecificConfig::Reddot {
-            acquirer_cybersource,
-            ..
-        } = &mut config
-        {
-            *acquirer_cybersource = value.to_string();
-        }
+        let config = config_with_acquirer(value);
         match expected {
             Some(expected) => assert_eq!(
-                ReddotAuthType::try_from(&config)
-                    .unwrap()
-                    .acquirer_cybersource,
+                ReddotAuthType::try_from(&config).unwrap().acquirer,
                 expected
             ),
             None => assert!(ReddotAuthType::try_from(&config).is_err()),
