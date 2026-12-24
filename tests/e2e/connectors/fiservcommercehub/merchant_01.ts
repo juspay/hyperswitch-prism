@@ -8,7 +8,9 @@ const mandateCard = { card_number: "4000000000001091" };
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
+  // Sandbox Visa from https://isvportal.fiserv.com/docs/articles/test-card-numbers
   card: {
+    card_number: "4242424242424242",
     card_exp_month: "12",
     card_exp_year: "2030",
     card_cvc: "123",
