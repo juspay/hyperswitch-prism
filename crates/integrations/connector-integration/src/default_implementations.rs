@@ -1204,7 +1204,7 @@ default_impl_payment_method_eligibility_v2!(
         Maya,
         Travelhub,
         Revpay,
-    PeachpaymentsV2,
+        PeachpaymentsV2,
         Betterpayment,
         Reddot,
         Ecommpay,

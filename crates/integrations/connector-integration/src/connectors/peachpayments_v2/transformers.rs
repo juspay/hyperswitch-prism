@@ -7,7 +7,8 @@ use common_enums::{
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     ext_traits::ByteSliceExt,
-    types::{MinorUnit, Money},
+    money::{AmountConvertor, MinorUnitForConnector},
+    types::MinorUnit,
 };
 use domain_types::{
     connector_flow::{Authorize, PSync, RSync, Refund},

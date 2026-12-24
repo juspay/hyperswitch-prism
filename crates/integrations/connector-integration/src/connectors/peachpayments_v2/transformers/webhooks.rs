@@ -251,8 +251,8 @@ fn payment_webhook_error_details(
 fn raw_webhook_status_code(
     body: &PeachpaymentsV2WebhookBody,
 ) -> Result<String, error_stack::Report<WebhookError>> {
-    body.content.object["status"]
-        .as_str()
+    body.content.object.get("status")
+        .and_then(serde_json::Value::as_str)
         .map(str::to_string)
         .ok_or_else(|| {
             error_stack::report!(WebhookError::WebhookBodyDecodingFailed).attach_printable(
@@ -271,10 +271,19 @@ pub fn build_webhook_payment_response(
     let payment_id = required_webhook_id("content.object.payment_id", &payment.payment_id)?;
     let status: AttemptStatus = payment.status.into();
     let raw_status = raw_webhook_status_code(body)?;
-    let amount = Money::from_minor_unit(payment.amount, payment.currency);
+    let amount = crate::utils::webhook_amount_to_money(
+        MinorUnitForConnector.convert_back(payment.amount, payment.currency),
+        payment.currency,
+    )?;
     let captured_money = payment
         .amount_received
-        .map(|amount| Money::from_minor_unit(amount, payment.currency));
+        .map(|amount| {
+            crate::utils::webhook_amount_to_money(
+                MinorUnitForConnector.convert_back(amount, payment.currency),
+                payment.currency,
+            )
+        })
+        .transpose()?;
     let (error_code, error_message) = payment_webhook_error_details(&payment);
 
     Ok(WebhookDetailsResponse {

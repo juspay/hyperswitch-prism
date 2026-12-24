@@ -1,0 +1,146 @@
+{
+  "_webhook_config": {
+    "signature_header": "x-webhook-signature-512",
+    "signature_algorithm": "hmac_sha512_hex(raw_body)",
+    "webhook_secret_key": "payment_response_hash_key"
+  },
+  "payment_succeeded": {
+    "grpc_req": {
+      "request_details": {
+        "method": "HTTP_METHOD_POST",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "merchant_id": "probe_merchant",
+          "event_id": "evt_peachpayments_v2_payment_succeeded",
+          "event_type": "payment_succeeded",
+          "timestamp": "2026-01-01T00:00:00Z",
+          "processor_merchant_id": "processor_probe_merchant",
+          "content": {
+            "type": "payment_details",
+            "object": {
+              "payment_id": "pay_peachpayments_v2_payment_succeeded",
+              "merchant_order_reference_id": "probe_txn_001",
+              "merchant_id": "probe_merchant",
+              "status": "succeeded",
+              "amount": 6000,
+              "net_amount": 6000,
+              "amount_capturable": 0,
+              "amount_received": 6000,
+              "processor_merchant_id": "processor_probe_merchant",
+              "currency": "ZAR",
+              "payment_method": "card",
+              "attempt_count": 1
+            }
+          }
+        }
+      },
+      "merchant_event_id": "evt_peachpayments_v2_payment_succeeded"
+    }
+  },
+  "payment_failed": {
+    "grpc_req": {
+      "request_details": {
+        "method": "HTTP_METHOD_POST",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "merchant_id": "probe_merchant",
+          "event_id": "evt_peachpayments_v2_payment_failed",
+          "event_type": "payment_failed",
+          "timestamp": "2026-01-01T00:01:00Z",
+          "processor_merchant_id": "processor_probe_merchant",
+          "content": {
+            "type": "payment_details",
+            "object": {
+              "payment_id": "pay_peachpayments_v2_payment_failed",
+              "merchant_order_reference_id": "probe_txn_002",
+              "merchant_id": "probe_merchant",
+              "status": "failed",
+              "amount": 6000,
+              "net_amount": 6000,
+              "amount_capturable": 0,
+              "amount_received": 0,
+              "processor_merchant_id": "processor_probe_merchant",
+              "currency": "ZAR",
+              "payment_method": "card",
+              "attempt_count": 1,
+              "error_code": "PAYMENT_DECLINED",
+              "error_message": "Payment declined"
+            }
+          }
+        }
+      },
+      "merchant_event_id": "evt_peachpayments_v2_payment_failed"
+    }
+  },
+  "refund_succeeded": {
+    "grpc_req": {
+      "request_details": {
+        "method": "HTTP_METHOD_POST",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "merchant_id": "probe_merchant",
+          "event_id": "evt_peachpayments_v2_refund_succeeded",
+          "event_type": "refund_succeeded",
+          "timestamp": "2026-01-01T00:02:00Z",
+          "processor_merchant_id": "processor_probe_merchant",
+          "content": {
+            "type": "refund_details",
+            "object": {
+              "refund_id": "refund_peachpayments_v2_succeeded",
+              "payment_id": "pay_peachpayments_v2_refunded",
+              "amount": 6000,
+              "currency": "ZAR",
+              "status": "succeeded",
+              "connector": "card",
+              "created_at": "2026-01-01T00:02:00Z",
+              "updated_at": "2026-01-01T00:02:00Z"
+            }
+          }
+        }
+      },
+      "merchant_event_id": "evt_peachpayments_v2_refund_succeeded"
+    }
+  },
+  "invalid_signature": {
+    "grpc_req": {
+      "request_details": {
+        "method": "HTTP_METHOD_POST",
+        "headers": {
+          "Content-Type": "application/json",
+          "x-webhook-signature-512": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "body": {
+          "merchant_id": "probe_merchant",
+          "event_id": "evt_peachpayments_v2_invalid_signature",
+          "event_type": "payment_succeeded",
+          "timestamp": "2026-01-01T00:03:00Z",
+          "processor_merchant_id": "processor_probe_merchant",
+          "content": {
+            "type": "payment_details",
+            "object": {
+              "payment_id": "pay_peachpayments_v2_invalid_signature",
+              "merchant_order_reference_id": "probe_txn_003",
+              "merchant_id": "probe_merchant",
+              "status": "succeeded",
+              "amount": 6000,
+              "net_amount": 6000,
+              "amount_capturable": 0,
+              "amount_received": 6000,
+              "processor_merchant_id": "processor_probe_merchant",
+              "currency": "ZAR",
+              "payment_method": "card",
+              "attempt_count": 1
+            }
+          }
+        }
+      },
+      "merchant_event_id": "evt_peachpayments_v2_invalid_signature"
+    }
+  }
+}
