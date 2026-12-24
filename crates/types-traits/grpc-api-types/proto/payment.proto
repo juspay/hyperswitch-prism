@@ -3340,6 +3340,7 @@ message PaymentSessionContext {
   optional BrowserInformation browser_info = 3;
   optional Customer customer = 4;
   optional PaymentAddress address = 5;
+  optional string return_url = 6;
 }
 
 // Response message for creating a connector session

@@ -120,6 +120,7 @@ impl ForeignFrom<(&CompositeAuthorizeRequest, &ConnectorEnum)>
                 browser_info: item.browser_info.clone(),
                 customer: item.customer.clone(),
                 address: item.address.clone(),
+                return_url: item.return_url.clone(),
             })),
         }
     }
@@ -1264,6 +1265,7 @@ impl ForeignFrom<(&CompositeVerifyRedirectResponseRequest, &ConnectorEnum)>
                     browser_info: item.browser_info.clone(),
                     customer: item.customer.clone(),
                     address: item.address.clone(),
+                    return_url: item.return_url.clone(),
                 });
 
         Self {

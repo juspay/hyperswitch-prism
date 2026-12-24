@@ -16926,13 +16926,18 @@ impl
             .map(|m| ForeignTryFrom::foreign_try_from((m, "feature_data")))
             .transpose()?;
 
+        let return_url = match &value.domain_context {
+            Some(grpc_api_types::payments::merchant_authentication_service_create_server_session_authentication_token_request::DomainContext::Payment(ctx)) => ctx.return_url.clone(),
+            None => None,
+        };
+
         Ok(Self {
             merchant_id: merchant_id_from_header,
             connector_request_reference_id: extract_connector_request_reference_id(
                 &value.merchant_server_session_id.clone(),
             ),
             connector_feature_data,
-            return_url: None,
+            return_url,
             test_mode: value.test_mode,
             connectors: connectors.into(),
             merchant_request_id: None,
