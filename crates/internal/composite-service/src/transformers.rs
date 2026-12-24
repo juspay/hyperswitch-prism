@@ -356,6 +356,7 @@ impl
             payment_experience: item.payment_experience,
             description: item.description.clone(),
             payment_channel: item.payment_channel,
+            client_platform: item.client_platform,
             test_mode: item.test_mode,
             setup_mandate_details: item.setup_mandate_details.clone(),
             statement_descriptor_name: item.statement_descriptor_name.clone(),
@@ -658,6 +659,7 @@ impl
             merchant_order_id: item.merchant_order_id.clone(),
             merchant_request_id: item.merchant_request_id.clone(),
             split_payments: item.split_payments.clone(),
+            original_authorization_data: item.original_authorization_data.clone(),
         }
     }
 }
@@ -895,6 +897,8 @@ impl
             order_tax_amount: item.order_tax_amount,
             split_payments: item.split_payments.clone(),
             currency_conversion_data: item.currency_conversion_data.clone(),
+            total_authorized_amount: item.total_authorized_amount,
+            original_authorization_data: item.original_authorization_data.clone(),
         }
     }
 }
@@ -1345,6 +1349,7 @@ impl
             payment_experience: request.payment_experience,
             description: request.description.clone(),
             payment_channel: request.payment_channel,
+            client_platform: request.client_platform,
             test_mode: request.test_mode,
             setup_mandate_details: request.setup_mandate_details.clone(),
             statement_descriptor_name: request.statement_descriptor_name.clone(),

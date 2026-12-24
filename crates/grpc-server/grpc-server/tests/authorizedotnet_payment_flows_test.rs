@@ -437,6 +437,8 @@ fn create_payment_capture_request(transaction_id: &str) -> PaymentServiceCapture
         merchant_order_id: None,
         split_payments: None,
         merchant_request_id: None,
+        total_authorized_amount: None,
+        original_authorization_data: None,
     }
 }
 

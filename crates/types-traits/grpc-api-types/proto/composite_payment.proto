@@ -66,6 +66,7 @@ message CompositeAuthorizeRequest {
   optional PaymentExperience payment_experience = 28; // Preferred payment experience
   optional string description = 29; // Additional description for the payment
   optional PaymentChannel payment_channel = 30; // Describes the channel through which the payment was initiated
+  optional ClientPlatform client_platform = 74; // The platform the customer paid on, from the client's X-Client-Platform header
   // Mandate Setup Details
   optional SetupMandateDetails setup_mandate_details = 31; // Setup mandate details for the authorization
   // Statement Descriptor
@@ -512,6 +513,9 @@ message CompositeVoidRequest {
 
   // Deprecated: use split_settlement instead. Legacy split payment configuration.
   optional SplitPaymentsDetails split_payments = 15 [deprecated = true];
+
+  // Data from the original authorization this Void cancels.
+  optional OriginalAuthorizationData original_authorization_data = 16;
 }
 
 // Response message for composite void flow.
@@ -583,6 +587,12 @@ message CompositeCaptureRequest {
   // flight details. Populated by the caller (for example, Euler Txns from booking
   // data) and forwarded to PaymentServiceCaptureRequest for connector processing.
   optional DomainData domain_data = 21;
+
+  // Total amount authorized so far: the initial authorization plus any incremental authorizations.
+  optional Money total_authorized_amount = 22;
+
+  // Data from the original authorization this Capture settles.
+  optional OriginalAuthorizationData original_authorization_data = 23;
 }
 
 // Response message for composite capture flow.
@@ -946,6 +956,9 @@ message CompositeVerifyRedirectResponseRequest {
   // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
   // PaymentServiceAuthorizeRequest for authorization after redirect verification.
   optional uint64 payment_expiry = 68;
+
+  // The platform the customer paid on (web, iOS or Android app), from the client's X-Client-Platform header.
+  optional ClientPlatform client_platform = 69;
 }
 
 // Response message for composite verify redirect response flow.

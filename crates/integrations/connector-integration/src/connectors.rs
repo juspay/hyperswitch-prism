@@ -364,5 +364,7 @@ pub use self::kgp::Kgp;
 pub mod ipay;
 pub use self::ipay::Ipay;
 
+pub mod rapidconnect;
+pub use self::rapidconnect::Rapidconnect;
 pub mod pingpong;
 pub use self::pingpong::Pingpong;

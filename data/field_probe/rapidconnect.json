@@ -1,0 +1,669 @@
+{
+  "connector": "rapidconnect",
+  "flows": {
+    "authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: authenticate flow for rapidconnect"
+      }
+    },
+    "authorize": {
+      "Ach": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "AchBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Affirm": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Afterpay": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Alfamart": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "AliPayRedirect": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "AmazonPayRedirect": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "ApplePay": {
+        "status": "not_supported",
+        "error": "Encrypted Apple Pay tokens is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "ApplePayDecrypted": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Bacs": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "BacsBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "BancontactCard": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "BcaBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Becs": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "BillDeskRedirect": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Bizum": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Blik": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Bluecode": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "BniVaBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Boleto": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "BriVaBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Card": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "CashappQr": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "CashfreeRedirect": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "CimbVaBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "ClassicReward": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Crypto": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Dana": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "DanamonVaBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "DuitNow": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "EVoucher": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "EaseBuzzRedirect": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Efecty": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Eft": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Eps": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "FamilyMart": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "GCash": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Giropay": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Givex": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "GoPay": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "GooglePay": {
+        "status": "not_supported",
+        "error": "Encrypted Google Pay tokens is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "GooglePayDecrypted": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      },
+      "GooglePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Ideal": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Indomaret": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "IndonesianBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "InstantBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "InstantBankTransferFinland": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "InstantBankTransferPoland": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Interac": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "KakaoPay": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Klarna": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Lawson": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "LazyPayRedirect": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "LocalBankRedirect": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "LocalBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "MandiriVaBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "MbWay": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Mifinity": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "MiniStop": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "MobilePayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Momo": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "MultibancoBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Netbanking": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "OnlineBankingCzechRepublic": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "OnlineBankingFinland": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "OnlineBankingFpx": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "OnlineBankingPoland": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "OnlineBankingSlovakia": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "OnlineBankingThailand": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "OpenBanking": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "OpenBankingPis": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "OpenBankingUk": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Oxxo": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "PagoEfectivo": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "PayEasy": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "PaySafeCard": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "PayURedirect": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "PaypalRedirect": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "PaypalSdk": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Paysera": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Paze": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "PermataBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "PhonePeRedirect": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Pix": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Przelewy24": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Pse": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "RedCompra": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "RedPagos": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "RevolutPay": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "SamsungPay": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Satispay": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Seicomart": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Sepa": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "SepaBankTransfer": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "SepaGuaranteedDebit": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "SevenEleven": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Skrill": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Sofort": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Swish": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "TouchNGo": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Trustly": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Twint": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "UpiCollect": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "UpiIntent": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "UpiQr": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Vipps": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "WeChatPayQr": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Webpay": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      },
+      "Wero": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      }
+    },
+    "capture": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "create_client_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: client_authentication_token flow for rapidconnect"
+      }
+    },
+    "create_order": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_order flow for rapidconnect"
+      }
+    },
+    "create_server_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_authentication_token flow for rapidconnect"
+      }
+    },
+    "create_server_session_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_session_authentication_token flow for rapidconnect"
+      }
+    },
+    "customer_create": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_connector_customer flow for rapidconnect"
+      }
+    },
+    "customer_get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: get_connector_customer flow for rapidconnect"
+      }
+    },
+    "dispute_accept": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: accept_dispute flow for rapidconnect"
+      }
+    },
+    "dispute_defend": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: defend_dispute flow for rapidconnect"
+      }
+    },
+    "dispute_get": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "dispute_submit_evidence": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: submit_evidence flow for rapidconnect"
+      }
+    },
+    "eligibility": {
+      "default": {
+        "status": "not_supported",
+        "error": "eligibility flow not supported by rapidconnect connector"
+      }
+    },
+    "get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_sync flow for rapidconnect"
+      }
+    },
+    "handle_event": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "incremental_authorization": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: incremental_authorization flow for rapidconnect"
+      }
+    },
+    "parse_event": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "payment_method_eligibility": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "post_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: post_authenticate flow for rapidconnect"
+      }
+    },
+    "pre_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: pre_authenticate flow for rapidconnect"
+      }
+    },
+    "proxy_authorize": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Card issuer detection is not supported for vault token placeholders"
+      }
+    },
+    "proxy_setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Card issuer detection is not supported for vault token placeholders"
+      }
+    },
+    "recurring_charge": {
+      "default": {
+        "status": "not_supported",
+        "error": "RepeatPayment with this payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      }
+    },
+    "recurring_revoke": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: mandate_revoke flow for rapidconnect"
+      }
+    },
+    "refresh": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "refund": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "refund_get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: refund_sync flow for rapidconnect"
+      }
+    },
+    "reverse": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "setup_recurring": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    },
+    "token_authorize": {
+      "default": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      }
+    },
+    "token_setup_recurring": {
+      "default": {
+        "status": "not_supported",
+        "error": "This payment method is not supported by rapidconnect. Rapid Connect does not support this request"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for rapidconnect"
+      }
+    },
+    "verify_redirect": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "void": {
+      "default": {
+        "status": "error",
+        "error": "Invalid data format: connector_request_reference_id. connector_request_reference_id must be 1-12 digits (sent as RefNum and OrderNum)"
+      }
+    }
+  }
+}

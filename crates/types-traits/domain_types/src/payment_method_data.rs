@@ -2547,6 +2547,65 @@ pub struct AdditionalCardInfo {
     pub issuer_country: Option<CountryAlpha2>,
     /// Card network (e.g. Visa, Mastercard)
     pub card_network: Option<String>,
+    /// AVS and CVV results the connector returned for the authorization
+    pub payment_checks: Option<CardPaymentChecks>,
+}
+
+impl AdditionalCardInfo {
+    /// Saved expiry as YYYYMM (month 1-12, year expanded to four digits); None when either is missing.
+    pub fn get_expiry_date_as_yyyymm(&self) -> Result<Option<Secret<String>>, Error> {
+        let invalid = |field_name: &'static str, rule: &str| {
+            error_stack::report!(IntegrationError::InvalidDataFormat {
+                field_name,
+                context: IntegrationErrorContext {
+                    additional_context: Some(rule.to_owned()),
+                    ..Default::default()
+                },
+            })
+        };
+        let Some((month, year)) = self
+            .card_exp_month
+            .as_ref()
+            .zip(self.card_exp_year.as_ref())
+        else {
+            return Ok(None);
+        };
+        let month = month
+            .peek()
+            .trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|month| (1..=12).contains(month))
+            .ok_or_else(|| {
+                invalid(
+                    "additional_payment_data.card_exp_month",
+                    "Expected an integer between 1 and 12",
+                )
+            })?;
+        let year = expand_expiry_year_to_four_digits(year);
+        let year = year
+            .peek()
+            .trim()
+            .parse::<u16>()
+            .ok()
+            .filter(|_| year.peek().trim().len() == 4)
+            .ok_or_else(|| {
+                invalid(
+                    "additional_payment_data.card_exp_year",
+                    "Expected a two- or four-digit year",
+                )
+            })?;
+        Ok(Some(Secret::new(format!("{year}{month:02}"))))
+    }
+}
+
+/// AVS and CVV results of a card authorization, as result codes.
+#[derive(Debug, Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct CardPaymentChecks {
+    /// Address verification (AVS) result code, as the connector returned it
+    pub avs_result_code: Option<String>,
+    /// Card verification (CVV/CVC) result code, as the connector returned it
+    pub cvv_result_code: Option<String>,
 }
 
 /// Discriminated wallet variant carried by [`AdditionalPaymentData::Wallet`].

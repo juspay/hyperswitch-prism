@@ -101,6 +101,7 @@ mod void_pc {
                 money: None,
                 payment_method_data: None,
                 capture_method: None,
+                original_authorization_data: None,
             },
             response: Err(ErrorResponse::default()),
         }
