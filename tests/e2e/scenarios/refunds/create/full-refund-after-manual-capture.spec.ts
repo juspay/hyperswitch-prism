@@ -22,10 +22,15 @@ test.use({ scenario });
 test(scenario.title, async ({
   connector, customer, merchant, payments, refunds, databaseEvidence, report, expected,
 }) => {
+  const baseAmount = connector.baseAmount ?? 6000;
+  const baseCurrency = connector.currency ?? "USD";
+
   const payment = await report.step("Authorize a manual-capture card payment", async () => {
     const response = await payments.createPayment("manual-capture-payment", request("payments/card-payment.json", {
       profile_id: merchant.profileId,
       customer_id: customer.id,
+      amount: baseAmount,
+      currency: baseCurrency,
       confirm: true,
       authentication_type: "no_three_ds",
       capture_method: "manual",
@@ -41,7 +46,7 @@ test(scenario.title, async ({
         customerMatches: response.customer_id === customer.id,
       },
       expected: {
-        status: "requires_capture", amount: 6000, capturable: 6000,
+        status: "requires_capture", amount: baseAmount, capturable: baseAmount,
         connector: connector.id, customerMatches: true,
       },
     }, ({ actual, expected }) => expect(actual).toEqual(expected));
@@ -50,12 +55,12 @@ test(scenario.title, async ({
 
   const captureResponse = await report.step("Capture the full authorized amount", async () => {
     const response = await payments.capturePayment("full-capture", payment.payment_id,
-      request("payments/capture.json", { amount_to_capture: 6000 }),
+      request("payments/capture.json", { amount_to_capture: baseAmount }),
     );
     const expectedCapture = expected("capture-fields", {
       status: "succeeded",
-      amount: 6000,
-      amount_received: 6000,
+      amount: baseAmount,
+      amount_received: baseAmount,
       amount_capturable: 0,
       connector: connector.id,
     });
@@ -80,19 +85,19 @@ test(scenario.title, async ({
           };
         },
         { message: "Full capture did not complete within the timeout", timeout: 30_000, intervals: [2_000] },
-      ).toEqual({ status: "succeeded", received: 6000, capturable: 0 });
+      ).toEqual({ status: "succeeded", received: baseAmount, capturable: 0 });
     });
   }
 
   const refund = await report.step("Submit a full refund", async () => {
     const response = await refunds.createRefund("full-refund", request("refunds/create.json", {
       payment_id: payment.payment_id,
-      amount: 6000,
+      amount: baseAmount,
     }));
     const expectedRefund = expected("refund-submission-fields", {
       status: "succeeded",
-      amount: 6000,
-      currency: "USD",
+      amount: baseAmount,
+      currency: baseCurrency,
       paymentMatches: true,
     });
     await report.check("Refund submission", {
