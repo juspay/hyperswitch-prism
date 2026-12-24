@@ -425,8 +425,8 @@
         "error": "Payment method Reward is not supported by authorizedotnet"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Payment method Crypto(CryptoData { pay_currency: None, network: None }) is not supported by authorizedotnet"
       },
       "Dana": {
         "status": "not_implemented",

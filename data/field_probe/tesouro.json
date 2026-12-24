@@ -208,7 +208,7 @@
       },
       "Crypto": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: Only Card, Apple Pay, Google Pay and NetworkToken payment methods are supported for Tesouro Authorize. Tesouro authorization requires card or network-token credentials"
       },
       "Dana": {
         "status": "not_implemented",

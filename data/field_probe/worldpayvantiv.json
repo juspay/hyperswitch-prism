@@ -147,8 +147,8 @@
         "error": "Payment method is not supported by worldpayvantiv. Worldpay Vantiv authorization supports card payment data only."
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Payment method is not supported by worldpayvantiv. Worldpay Vantiv authorization supports card payment data only."
       },
       "Dana": {
         "status": "not_supported",

@@ -148,8 +148,8 @@
         "error": "Only card payments are supported is not supported by Silverflow"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Only card payments are supported is not supported by Silverflow"
       },
       "Dana": {
         "status": "not_supported",

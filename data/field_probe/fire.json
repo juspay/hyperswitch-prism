@@ -117,8 +117,8 @@
         "error": "Failed to encode connector request. Fire ican_to (destination account ID) must be an integer"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "error",
+        "error": "Failed to encode connector request. Fire ican_to (destination account ID) must be an integer"
       },
       "Dana": {
         "status": "error",

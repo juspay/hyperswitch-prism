@@ -117,8 +117,8 @@
         "error": "Only Interac bank redirect is supported for Gigadat is not supported by Gigadat"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Only Interac bank redirect is supported for Gigadat is not supported by Gigadat"
       },
       "Dana": {
         "status": "not_supported",

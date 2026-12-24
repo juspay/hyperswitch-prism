@@ -117,8 +117,8 @@
         "error": "Selected payment method through Volt is not supported by Volt"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Selected payment method through Volt is not supported by Volt"
       },
       "Dana": {
         "status": "not_supported",

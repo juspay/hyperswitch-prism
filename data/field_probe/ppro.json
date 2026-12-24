@@ -247,8 +247,8 @@
         "error": "payment method classic_reward is not supported by PPRO is not supported by ppro"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "payment method crypto_currency is not supported by PPRO is not supported by ppro"
       },
       "Dana": {
         "status": "not_supported",

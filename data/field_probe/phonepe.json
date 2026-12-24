@@ -117,8 +117,8 @@
         "error": "Payment method not supported is not supported by Phonepe"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Payment method not supported is not supported by Phonepe"
       },
       "Dana": {
         "status": "not_supported",

@@ -116,8 +116,8 @@
         "error": "Only card and LINE Pay payments are supported by asiapay is not supported by asiapay"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Only card and LINE Pay payments are supported by asiapay is not supported by asiapay"
       },
       "Dana": {
         "status": "not_supported",

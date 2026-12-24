@@ -117,8 +117,8 @@
         "error": "Selected payment method through CryptoPay is not supported by Cryptopay"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "error",
+        "error": "Stuck on field: crypto_data.pay_currency — Missing required field: crypto_data.pay_currency"
       },
       "Dana": {
         "status": "not_supported",

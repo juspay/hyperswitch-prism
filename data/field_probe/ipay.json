@@ -117,8 +117,8 @@
         "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Selected payment method through ipay is not supported by ipay. iPay supports only network token payments"
       },
       "Dana": {
         "status": "not_supported",

@@ -187,8 +187,8 @@
         "error": "Selected payment method through Noon is not supported by Noon. Reward is not supported by Noon"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Selected payment method through Noon is not supported by Noon. Crypto is not supported by Noon"
       },
       "Dana": {
         "status": "not_supported",

@@ -171,8 +171,8 @@
         "error": "payment method Reward is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "payment method Crypto(CryptoData { pay_currency: None, network: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
       },
       "Dana": {
         "status": "not_supported",

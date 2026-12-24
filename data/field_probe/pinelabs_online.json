@@ -117,8 +117,8 @@
         "error": "Payment method not supported for PineLabs Online: Discriminant(13) is not supported by PinelabsOnline"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Payment method not supported for PineLabs Online: Discriminant(11) is not supported by PinelabsOnline"
       },
       "Dana": {
         "status": "not_supported",

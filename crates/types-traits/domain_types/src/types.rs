@@ -9558,6 +9558,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethod> for PaymentMethod {
                 payment_method:
                     Some(grpc_api_types::payments::payment_method::PaymentMethod::PaySafeCard(_)),
             } => Ok(Self::GiftCard),
+            grpc_api_types::payments::PaymentMethod {
+                payment_method:
+                    Some(grpc_api_types::payments::payment_method::PaymentMethod::Crypto(_)),
+            } => Ok(Self::Crypto),
             // A present-but-unmapped variant is a real, known payment method this classifier
             // simply hasn't been taught yet -- that's a NotImplemented gap, not bad input.
             grpc_api_types::payments::PaymentMethod {

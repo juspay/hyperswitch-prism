@@ -158,7 +158,7 @@
       },
       "Crypto": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: Selected payment method through Givepayments. The requested payment method is not currently supported by the Givepayments connector implementation."
       },
       "Dana": {
         "status": "not_implemented",

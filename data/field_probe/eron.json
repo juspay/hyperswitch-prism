@@ -118,7 +118,7 @@
       },
       "Crypto": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: Eron only supports PaymentMethodData::CardRedirect(Webpay {}) or the generic CardRedirect {} (both sent as WebPay), and PaymentMethodData::BankTransfer(LocalBankTransfer { .. }) — no card data is sent to /v3/deposits"
       },
       "Dana": {
         "status": "not_implemented",

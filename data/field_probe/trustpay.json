@@ -211,8 +211,8 @@
         "error": "Selected payment method through trustpay is not supported by trustpay"
       },
       "Crypto": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Selected payment method through trustpay is not supported by trustpay"
       },
       "Dana": {
         "status": "not_supported",
