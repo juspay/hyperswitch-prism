@@ -149,8 +149,6 @@ pub enum RapidconnectPaymentChannel {
         /// Sent as EcommURL: 1-32 characters, at most 13 for Visa and Discover.
         merchant_website_url: String,
     },
-    // Not implemented yet.
-    Moto,
 }
 
 /// Connector-specific authentication types.
@@ -3343,9 +3341,6 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                         datawire_id: ecommerce.datawire_id.ok_or_else(err)?,
                         merchant_website_url: ecommerce.merchant_website_url.ok_or_else(err)?,
                     },
-                    grpc_api_types::payments::rapidconnect_config::PaymentChannel::Moto(_) => {
-                        RapidconnectPaymentChannel::Moto
-                    }
                 },
                 customer_service_phone_number: rapidconnect.customer_service_phone_number,
                 merchant_category_code: rapidconnect.merchant_category_code,

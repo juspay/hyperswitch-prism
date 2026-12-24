@@ -81,7 +81,7 @@ pub(super) struct ChannelRequest<'a> {
     pub(super) payment_channel: Option<&'a PaymentChannel>,
 }
 
-// MOTO is not implemented, whether set on the terminal or on the payment.
+// MOTO is not implemented: a payment sent on a mail or telephone order channel is refused.
 impl<'a> TryFrom<ChannelRequest<'a>> for EcommerceTerminal<'a> {
     type Error = Report<IntegrationError>;
 
@@ -100,8 +100,7 @@ impl<'a> TryFrom<ChannelRequest<'a>> for EcommerceTerminal<'a> {
                 datawire_id,
                 website_url: merchant_website_url,
             }),
-            (RapidconnectPaymentChannel::Ecommerce { .. }, true)
-            | (RapidconnectPaymentChannel::Moto, _) => {
+            (RapidconnectPaymentChannel::Ecommerce { .. }, true) => {
                 Err(error_stack::report!(IntegrationError::NotImplemented(
                     "Mail order / telephone order payments".to_string(),
                     IntegrationErrorContext {

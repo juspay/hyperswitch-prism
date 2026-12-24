@@ -6507,9 +6507,10 @@ message RapidconnectConfig {
   // How the terminal takes payments; exactly one must be set.
   oneof payment_channel {
     RapidconnectEcommerceConfig ecommerce = 4;
-    // Not implemented yet.
-    RapidconnectMotoConfig moto = 5;
   }
+  // Kept for the MOTO channel, which will need its own MID and Datawire ID.
+  reserved 5;
+  reserved "moto";
   // Optional overrides of Fiserv's merchant record, sent per transaction when set; invalid values are rejected.
   // Sent as CustSvcPhoneNumber: digits only, 1-10.
   optional SecretString customer_service_phone_number = 6;
@@ -6536,9 +6537,6 @@ message RapidconnectEcommerceConfig {
   // Required. Website of the merchant, sent as EcommURL: 1-32 characters, at most 13 for Visa and Discover.
   optional string merchant_website_url = 3;
 }
-
-// Mail order / telephone order channel; carries no identifiers.
-message RapidconnectMotoConfig {}
 
 message PingpongConfig {
   // PingPong merchant account ID (envelope field `accId`).
