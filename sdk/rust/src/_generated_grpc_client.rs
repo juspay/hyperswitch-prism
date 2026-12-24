@@ -109,6 +109,8 @@ use grpc_api_types::payments::{
     PayoutServiceVoidResponse,
     RecurringPaymentServiceChargeRequest,
     RecurringPaymentServiceChargeResponse,
+    RecurringPaymentServiceGetRequest,
+    RecurringPaymentServiceGetResponse,
     RecurringPaymentServiceRevokeRequest,
     RecurringPaymentServiceRevokeResponse,
     RefundResponse,
@@ -516,6 +518,12 @@ impl_grpc_client!(
         revoke,
         RecurringPaymentServiceRevokeRequest,
         RecurringPaymentServiceRevokeResponse
+    ),
+    (
+        recurring_get,
+        get,
+        RecurringPaymentServiceGetRequest,
+        RecurringPaymentServiceGetResponse
     ),
 );
 

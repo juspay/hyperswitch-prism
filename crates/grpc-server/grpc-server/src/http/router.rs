@@ -127,6 +127,10 @@ pub fn create_router(state: AppState) -> Router {
             "/payments/revoke_mandate",
             post(handlers::payments::revoke_mandate),
         )
+        .route(
+            "/payments/get_mandate",
+            post(handlers::payments::get_mandate),
+        )
         .route("/payments/refund", post(handlers::payments::refund))
         // .route("/payments/dispute", post(handlers::payments::dispute))
         .route(

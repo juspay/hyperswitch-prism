@@ -523,6 +523,13 @@ class GrpcRecurringPaymentClient:
             "recurring_payment/revoke",
             req, payment_pb2.RecurringPaymentServiceRevokeResponse,
         )
+    def recurring_get(self, req: payment_pb2.RecurringPaymentServiceGetRequest) -> payment_pb2.RecurringPaymentServiceGetResponse:
+        """RecurringPaymentService.Get — RecurringPaymentService.Get"""
+        return _call_grpc(
+            self._ffi, self._config,
+            "recurring_payment/recurring_get",
+            req, payment_pb2.RecurringPaymentServiceGetResponse,
+        )
 
 class GrpcRefundClient:
     """RefundService — gRPC sub-client."""

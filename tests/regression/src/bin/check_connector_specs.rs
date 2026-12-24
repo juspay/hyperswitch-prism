@@ -113,6 +113,7 @@ const OUT_OF_SCOPE_FLOWS: &[&str] = &[
     "Accept",
     "DefendDispute",
     "SubmitEvidence",
+    "Dsync",
     // Payouts — out of scope for the payment suites.
     "PayoutCreate",
     "PayoutGet",
@@ -127,6 +128,7 @@ const OUT_OF_SCOPE_FLOWS: &[&str] = &[
     // into flow_to_suites above.
     "VoidPC",              // 14 connectors
     "VerifyWebhookSource", // 2 connectors
+    "MandateSync",
     "Recharge",
     "CreatePaymentMethod",
     "GetPaymentMethod",

@@ -4293,6 +4293,23 @@ message RecurringPaymentServiceRevokeResponse {
   optional SecretString typed_connector_request = 10;
 }
 
+message RecurringPaymentServiceGetRequest {
+  optional string merchant_recurring_payment_id = 1;
+  string connector_mandate_id = 2;
+}
+
+message RecurringPaymentServiceGetResponse {
+  MandateStatus status = 1;
+  optional ErrorInfo error = 2;
+  uint32 status_code = 3;
+  map<string, string> response_headers = 4;
+  optional string connector_mandate_id = 5;
+  optional SecretString raw_connector_response = 6;
+  optional SecretString typed_connector_response = 7;
+  optional SecretString raw_connector_request = 8;
+  optional SecretString typed_connector_request = 9;
+}
+
 // ============================================================================
 // 3DS AUTHENTICATION FLOW MESSAGES
 // ============================================================================

@@ -3012,6 +3012,17 @@ pub struct MandateRevokeResponseData {
     pub status_code: u16,
 }
 
+#[derive(Debug, Clone)]
+pub struct MandateSyncRequestData {
+    pub connector_mandate_id: Secret<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MandateSyncResponseData {
+    pub mandate_status: common_enums::MandateStatus,
+    pub status_code: u16,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct RefundSyncData {
     pub connector_transaction_id: String,
@@ -4548,6 +4559,24 @@ pub struct DisputeResponseData {
     pub connector_dispute_id: String,
     pub dispute_status: DisputeStatus,
     pub connector_dispute_status: Option<String>,
+    pub status_code: u16,
+}
+
+#[derive(Debug, Clone)]
+pub struct DisputeSyncData {
+    pub connector_dispute_id: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DisputeSyncResponseData {
+    pub connector_dispute_id: String,
+    pub connector_transaction_id: Option<String>,
+    pub dispute_status: DisputeStatus,
+    pub dispute_stage: common_enums::DisputeStage,
+    pub dispute_amount: Option<Money>,
+    pub connector_dispute_status: Option<String>,
+    pub dispute_reason: Option<String>,
+    pub dispute_message: Option<String>,
     pub status_code: u16,
 }
 

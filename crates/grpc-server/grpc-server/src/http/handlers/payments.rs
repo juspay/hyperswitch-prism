@@ -35,6 +35,9 @@ use grpc_api_types::payments::{
     RecurringPaymentServiceChargeResponse, RecurringPaymentServiceRevokeRequest,
     RecurringPaymentServiceRevokeResponse, RefundResponse,
 };
+use grpc_api_types::payments::{
+    RecurringPaymentServiceGetRequest, RecurringPaymentServiceGetResponse,
+};
 use std::sync::Arc;
 
 use crate::http::handlers::macros::http_handler;
@@ -147,6 +150,13 @@ http_handler!(
     RecurringPaymentServiceRevokeRequest,
     RecurringPaymentServiceRevokeResponse,
     revoke,
+    recurring_payment_service
+);
+http_handler!(
+    get_mandate,
+    RecurringPaymentServiceGetRequest,
+    RecurringPaymentServiceGetResponse,
+    get,
     recurring_payment_service
 );
 http_handler!(

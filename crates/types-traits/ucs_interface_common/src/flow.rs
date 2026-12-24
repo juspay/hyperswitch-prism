@@ -1,12 +1,12 @@
 use common_utils::events::FlowName;
 use domain_types::connector_flow::{
     Accept, Authenticate, Authorize, Capture, ClientAuthenticationToken, CreateConnectorCustomer,
-    CreateOrder, DefendDispute, GetConnectorCustomer, GetPaymentMethodAccountDetails,
-    IncrementalAuthorization, MandateRevoke, PSync, PaymentMethodEligibility, PaymentMethodToken,
-    PayoutCreate, PayoutCreateLink, PayoutCreateRecipient, PayoutEnrollDisburseAccount, PayoutGet,
-    PayoutStage, PayoutTransfer, PayoutVoid, PostAuthenticate, PreAuthenticate, RSync,
-    RefreshPaymentMethod, Refund, RepeatPayment, ServerSessionAuthenticationToken, SetupMandate,
-    SubmitEvidence, Void, VoidPC,
+    CreateOrder, DefendDispute, Dsync, GetConnectorCustomer, GetPaymentMethodAccountDetails,
+    IncrementalAuthorization, MandateRevoke, MandateSync, PSync, PaymentMethodEligibility,
+    PaymentMethodToken, PayoutCreate, PayoutCreateLink, PayoutCreateRecipient,
+    PayoutEnrollDisburseAccount, PayoutGet, PayoutStage, PayoutTransfer, PayoutVoid,
+    PostAuthenticate, PreAuthenticate, RSync, RefreshPaymentMethod, Refund, RepeatPayment,
+    ServerSessionAuthenticationToken, SetupMandate, SubmitEvidence, Void, VoidPC,
 };
 use ucs_env::configs;
 
@@ -66,6 +66,10 @@ where
         FlowName::IncrementalAuthorization
     } else if type_id == std::any::TypeId::of::<MandateRevoke>() {
         FlowName::MandateRevoke
+    } else if type_id == std::any::TypeId::of::<MandateSync>() {
+        FlowName::MandateSync
+    } else if type_id == std::any::TypeId::of::<Dsync>() {
+        FlowName::Dsync
     } else if type_id == std::any::TypeId::of::<PayoutCreate>() {
         FlowName::PayoutCreate
     } else if type_id == std::any::TypeId::of::<PayoutTransfer>() {

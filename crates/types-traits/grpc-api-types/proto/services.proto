@@ -198,6 +198,8 @@ service RecurringPaymentService {
   // Cancel an existing recurring payment mandate. Stops future automatic
   // charges on customer's stored consent for subscription cancellations.
   rpc Revoke(RecurringPaymentServiceRevokeRequest) returns (RecurringPaymentServiceRevokeResponse);
+
+  rpc Get(RecurringPaymentServiceGetRequest) returns (RecurringPaymentServiceGetResponse);
 }
 
 // ============================================================================

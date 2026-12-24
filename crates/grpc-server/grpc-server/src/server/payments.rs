@@ -5,8 +5,16 @@ use domain_types::{
     },
     types::generate_get_payment_method_account_details_response,
 };
+use domain_types::{
+    connector_flow::MandateSync,
+    connector_types::{MandateSyncRequestData, MandateSyncResponseData},
+    types::generate_mandate_sync_response,
+};
 use grpc_api_types::payments::{
     PaymentMethodServiceGetAccountDetailsRequest, PaymentMethodServiceGetAccountDetailsResponse,
+};
+use grpc_api_types::payments::{
+    RecurringPaymentServiceGetRequest, RecurringPaymentServiceGetResponse,
 };
 use std::{fmt::Debug, sync::Arc};
 
@@ -296,6 +304,14 @@ trait RecurringPaymentOperational {
         request: RequestData<RecurringPaymentServiceRevokeRequest>,
     ) -> Result<
         tonic::Response<RecurringPaymentServiceRevokeResponse>,
+        error_stack::Report<ucs_env::error::GrpcError>,
+    >;
+
+    async fn internal_mandate_sync(
+        &self,
+        request: RequestData<RecurringPaymentServiceGetRequest>,
+    ) -> Result<
+        tonic::Response<RecurringPaymentServiceGetResponse>,
         error_stack::Report<ucs_env::error::GrpcError>,
     >;
 }
@@ -3580,6 +3596,22 @@ impl RecurringPaymentOperational for RecurringPayments {
         connector_data_types: [ConnectorData<DefaultPCIHolder>],
         all_keys_required: None
     );
+
+    implement_connector_operation!(
+        fn_name: internal_mandate_sync,
+        log_prefix: "MANDATE_SYNC",
+        request_type: RecurringPaymentServiceGetRequest,
+        response_type: RecurringPaymentServiceGetResponse,
+        flow_marker: MandateSync,
+        resource_common_data_type: PaymentFlowData,
+        request_data_type: MandateSyncRequestData,
+        response_data_type: MandateSyncResponseData,
+        request_data_constructor: MandateSyncRequestData::foreign_try_from,
+        common_flow_data_constructor: PaymentFlowData::foreign_try_from,
+        generate_response_fn: generate_mandate_sync_response,
+        connector_data_types: [ConnectorData<DefaultPCIHolder>],
+        all_keys_required: None
+    );
 }
 
 /// Everything the repeat-payment connector step needs besides the holder-specific request.
@@ -4023,6 +4055,47 @@ impl RecurringPaymentService for RecurringPayments {
             config.clone(),
             FlowName::Authenticate,
             |request_data| async move { self.internal_mandate_revoke(request_data).await },
+        )
+        .await
+    }
+
+    #[tracing::instrument(
+        name = "mandate_get",
+        fields(
+            name = common_utils::consts::NAME,
+            service_name = common_utils::consts::PAYMENT_SERVICE_NAME,
+            service_method = FlowName::MandateSync.as_str(),
+            request_body = tracing::field::Empty,
+            response_body = tracing::field::Empty,
+            error_message = tracing::field::Empty,
+            merchant_id = tracing::field::Empty,
+            gateway = tracing::field::Empty,
+            request_id = tracing::field::Empty,
+            status_code = tracing::field::Empty,
+            message_ = "Golden Log Line (incoming)",
+            response_time = tracing::field::Empty,
+            tenant_id = tracing::field::Empty,
+            flow = FlowName::MandateSync.as_str(),
+            flow_specific_fields.status = tracing::field::Empty,
+        )
+        skip(self, request)
+    )]
+    async fn get(
+        &self,
+        request: tonic::Request<RecurringPaymentServiceGetRequest>,
+    ) -> Result<tonic::Response<RecurringPaymentServiceGetResponse>, tonic::Status> {
+        let service_name = request
+            .extensions()
+            .get::<String>()
+            .cloned()
+            .unwrap_or_else(|| "RecurringPaymentService".to_string());
+        let config = get_config_from_request(&request).into_grpc_status()?;
+        grpc_logging_wrapper(
+            request,
+            &service_name,
+            config.clone(),
+            FlowName::MandateSync,
+            |request_data| async move { self.internal_mandate_sync(request_data).await },
         )
         .await
     }

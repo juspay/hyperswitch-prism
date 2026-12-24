@@ -74,6 +74,12 @@ pub struct IncrementalAuthorization;
 pub struct MandateRevoke;
 
 #[derive(Debug, Clone)]
+pub struct MandateSync;
+
+#[derive(Debug, Clone)]
+pub struct Dsync;
+
+#[derive(Debug, Clone)]
 pub struct VerifyWebhookSource;
 
 #[derive(Debug, Clone)]
@@ -182,6 +188,7 @@ pub enum FlowName {
     ClientAuthenticationToken,
     IncrementalAuthorization,
     MandateRevoke,
+    MandateSync,
     PayoutCreate,
     PayoutTransfer,
     PayoutGet,

@@ -24190,6 +24190,318 @@ impl From<grpc_payment_types::IntegritySpecifications> for IntegritySpecificatio
     }
 }
 
+impl ForeignTryFrom<grpc_api_types::payments::RecurringPaymentServiceGetRequest>
+    for connector_types::MandateSyncRequestData
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        value: grpc_api_types::payments::RecurringPaymentServiceGetRequest,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            connector_mandate_id: Secret::new(value.connector_mandate_id),
+        })
+    }
+}
+
+impl
+    ForeignTryFrom<(
+        grpc_api_types::payments::RecurringPaymentServiceGetRequest,
+        Connectors,
+        &MaskedMetadata,
+    )> for PaymentFlowData
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        (value, connectors, metadata): (
+            grpc_api_types::payments::RecurringPaymentServiceGetRequest,
+            Connectors,
+            &MaskedMetadata,
+        ),
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        let merchant_id_from_header = extract_merchant_id_from_metadata(metadata)?;
+
+        Ok(Self {
+            raw_connector_status: None,
+            merchant_id: merchant_id_from_header,
+            payment_id: "MANDATE_SYNC_ID".to_string(),
+            attempt_id: "MANDATE_SYNC_ATTEMPT_ID".to_string(),
+            status: common_enums::AttemptStatus::Unspecified,
+            payment_method: common_enums::PaymentMethod::Card,
+            payment_method_type: None,
+            address: PaymentAddress::default(),
+            auth_type: common_enums::AuthenticationType::default(),
+            connector_request_reference_id: extract_connector_request_reference_id(
+                &value.merchant_recurring_payment_id.clone(),
+            ),
+            customer_id: None,
+            connector_customer: None,
+            description: Some("Mandate sync operation".to_string()),
+            return_url: None,
+            connector_feature_data: None,
+            captured_money: None,
+            access_token: None,
+            session_token: None,
+            reference_id: None,
+            connector_order_id: None,
+            preprocessing_id: None,
+            connector_api_version: None,
+            test_mode: None,
+            connector_http_status_code: None,
+            external_latency: None,
+            connectors: connectors.into(),
+            raw_connector_response: None,
+            raw_connector_request: None,
+            typed_connector_request: None,
+            typed_connector_response: None,
+            connector_response_headers: None,
+            vault_headers: None,
+            capturable_money: None,
+            money: None,
+            connector_response: None,
+            recurring_mandate_payment_data: None,
+            order_details: None,
+            authorized_money: None,
+            merchant_request_id: None,
+            l2_l3_data: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+            settlement_status: None,
+        })
+    }
+}
+
+pub fn generate_mandate_sync_response(
+    router_data_v2: RouterDataV2<
+        crate::connector_flow::MandateSync,
+        PaymentFlowData,
+        connector_types::MandateSyncRequestData,
+        connector_types::MandateSyncResponseData,
+    >,
+) -> Result<
+    grpc_api_types::payments::RecurringPaymentServiceGetResponse,
+    error_stack::Report<ConnectorError>,
+> {
+    let raw_connector_response = router_data_v2
+        .resource_common_data
+        .get_raw_connector_response();
+    let typed_connector_response = router_data_v2
+        .resource_common_data
+        .get_typed_connector_response()
+        .map(Secret::new);
+    let raw_connector_request = router_data_v2
+        .resource_common_data
+        .get_raw_connector_request();
+    let typed_connector_request = router_data_v2
+        .resource_common_data
+        .get_typed_connector_request()
+        .map(Secret::new);
+    let response_headers = router_data_v2
+        .resource_common_data
+        .get_connector_response_headers_as_map();
+    let connector_mandate_id = Some(router_data_v2.request.connector_mandate_id.expose());
+    match router_data_v2.response {
+        Ok(response) => Ok(
+            grpc_api_types::payments::RecurringPaymentServiceGetResponse {
+                status: match response.mandate_status {
+                    common_enums::MandateStatus::Active => {
+                        grpc_api_types::payments::MandateStatus::Active
+                    }
+                    common_enums::MandateStatus::Inactive => {
+                        grpc_api_types::payments::MandateStatus::MandateInactive
+                    }
+                    common_enums::MandateStatus::Pending => {
+                        grpc_api_types::payments::MandateStatus::MandatePending
+                    }
+                    common_enums::MandateStatus::Revoked => {
+                        grpc_api_types::payments::MandateStatus::Revoked
+                    }
+                }
+                .into(),
+                error: None,
+                status_code: response.status_code.into(),
+                response_headers,
+                connector_mandate_id,
+                raw_connector_response,
+                typed_connector_response,
+                raw_connector_request,
+                typed_connector_request,
+            },
+        ),
+        Err(e) => Ok(
+            grpc_api_types::payments::RecurringPaymentServiceGetResponse {
+                status: grpc_api_types::payments::MandateStatus::Unspecified.into(),
+                error: Some(grpc_api_types::payments::ErrorInfo {
+                    unified_details: None,
+                    connector_details: Some(grpc_api_types::payments::ConnectorErrorDetails {
+                        code: Some(e.code),
+                        message: Some(e.message),
+                        reason: e.reason,
+                        connector_transaction_id: e.connector_transaction_id,
+                        status: None,
+                    }),
+                    issuer_details: None,
+                }),
+                status_code: e.status_code.into(),
+                response_headers,
+                connector_mandate_id,
+                raw_connector_response,
+                typed_connector_response,
+                raw_connector_request,
+                typed_connector_request,
+            },
+        ),
+    }
+}
+
+impl ForeignTryFrom<grpc_api_types::payments::DisputeServiceGetRequest>
+    for connector_types::DisputeSyncData
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        value: grpc_api_types::payments::DisputeServiceGetRequest,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            connector_dispute_id: value.connector_dispute_id,
+        })
+    }
+}
+
+impl
+    ForeignTryFrom<(
+        grpc_api_types::payments::DisputeServiceGetRequest,
+        Connectors,
+        &MaskedMetadata,
+    )> for DisputeFlowData
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        (value, connectors, _metadata): (
+            grpc_api_types::payments::DisputeServiceGetRequest,
+            Connectors,
+            &MaskedMetadata,
+        ),
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            connector_request_reference_id: extract_connector_request_reference_id(
+                &value.merchant_dispute_id.clone(),
+            ),
+            dispute_id: value.merchant_dispute_id,
+            connectors: connectors.into(),
+            connector_dispute_id: value.connector_dispute_id,
+            defense_reason_code: None,
+            raw_connector_response: None,
+            raw_connector_request: None,
+            typed_connector_request: None,
+            typed_connector_response: None,
+            connector_response_headers: None,
+        })
+    }
+}
+
+pub fn generate_dispute_sync_response(
+    router_data_v2: RouterDataV2<
+        crate::connector_flow::Dsync,
+        DisputeFlowData,
+        connector_types::DisputeSyncData,
+        connector_types::DisputeSyncResponseData,
+    >,
+) -> Result<grpc_api_types::payments::DisputeResponse, error_stack::Report<ConnectorError>> {
+    let response_headers = router_data_v2
+        .resource_common_data
+        .get_connector_response_headers_as_map();
+    let raw_connector_request = router_data_v2
+        .resource_common_data
+        .get_raw_connector_request();
+    let typed_connector_request = router_data_v2
+        .resource_common_data
+        .get_typed_connector_request()
+        .map(Secret::new);
+    let raw_connector_response = router_data_v2
+        .resource_common_data
+        .get_raw_connector_response();
+    let typed_connector_response = router_data_v2
+        .resource_common_data
+        .get_typed_connector_response()
+        .map(Secret::new);
+    let merchant_dispute_id = router_data_v2.resource_common_data.dispute_id;
+    match router_data_v2.response {
+        Ok(response) => Ok(grpc_api_types::payments::DisputeResponse {
+            connector_dispute_id: Some(response.connector_dispute_id),
+            connector_transaction_id: response.connector_transaction_id,
+            dispute_status: grpc_api_types::payments::DisputeStatus::foreign_from(
+                response.dispute_status,
+            )
+            .into(),
+            dispute_stage: grpc_api_types::payments::DisputeStage::foreign_from(
+                response.dispute_stage,
+            )
+            .into(),
+            connector_status_code: response.connector_dispute_status,
+            error: None,
+            status_code: response.status_code.into(),
+            response_headers,
+            dispute_amount: response
+                .dispute_amount
+                .as_ref()
+                .map(connector_money_to_grpc)
+                .transpose()?,
+            dispute_date: None,
+            service_date: None,
+            shipping_date: None,
+            due_date: None,
+            evidence_documents: vec![],
+            dispute_reason: response.dispute_reason,
+            dispute_message: response.dispute_message,
+            merchant_dispute_id,
+            raw_connector_request,
+            typed_connector_request,
+            raw_connector_response,
+            typed_connector_response,
+            connector_reference_id: None,
+            additional_details: None,
+        }),
+        Err(e) => Ok(grpc_api_types::payments::DisputeResponse {
+            connector_dispute_id: Some(router_data_v2.request.connector_dispute_id),
+            connector_transaction_id: e.connector_transaction_id.clone(),
+            dispute_status: grpc_api_types::payments::DisputeStatus::default().into(),
+            dispute_stage: grpc_api_types::payments::DisputeStage::default().into(),
+            connector_status_code: None,
+            error: Some(grpc_api_types::payments::ErrorInfo {
+                unified_details: None,
+                connector_details: Some(grpc_api_types::payments::ConnectorErrorDetails {
+                    code: Some(e.code),
+                    message: Some(e.message),
+                    reason: e.reason,
+                    connector_transaction_id: e.connector_transaction_id,
+                    status: None,
+                }),
+                issuer_details: None,
+            }),
+            status_code: e.status_code.into(),
+            response_headers,
+            dispute_amount: None,
+            dispute_date: None,
+            service_date: None,
+            shipping_date: None,
+            due_date: None,
+            evidence_documents: vec![],
+            dispute_reason: None,
+            dispute_message: None,
+            merchant_dispute_id,
+            raw_connector_request,
+            typed_connector_request,
+            raw_connector_response,
+            typed_connector_response,
+            connector_reference_id: None,
+            additional_details: None,
+        }),
+    }
+}
+
 #[cfg(test)]
 mod sender_details_conversion_tests {
     use super::*;

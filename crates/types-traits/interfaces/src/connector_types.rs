@@ -14,12 +14,14 @@ use domain_types::{
         AcceptDisputeData, ClientAuthenticationTokenRequestData, ConnectorCustomerData,
         ConnectorCustomerResponse, ConnectorEnum, ConnectorSpecifications, CreatePaymentMethodData,
         CreatePaymentMethodResponseData, DisputeDefendData, DisputeFlowData, DisputeResponseData,
-        GetPaymentMethodData, GetPaymentMethodResponseData, MandateRevokeRequestData,
-        MandateRevokeResponseData, PaymentCreateOrderData, PaymentCreateOrderResponse,
-        PaymentFlowData, PaymentMethodEligibilityData, PaymentMethodEligibilityResponse,
-        PaymentMethodTokenResponse, PaymentMethodTokenizationData, PaymentVoidData,
-        PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
-        PaymentsCaptureData, PaymentsIncrementalAuthorizationData, PaymentsPostAuthenticateData,
+        DisputeSyncData, DisputeSyncResponseData, GetPaymentMethodData,
+        GetPaymentMethodResponseData, MandateRevokeRequestData, MandateRevokeResponseData,
+        MandateSyncRequestData, MandateSyncResponseData, PaymentCreateOrderData,
+        PaymentCreateOrderResponse, PaymentFlowData, PaymentMethodEligibilityData,
+        PaymentMethodEligibilityResponse, PaymentMethodTokenResponse,
+        PaymentMethodTokenizationData, PaymentVoidData, PaymentsAuthenticateData,
+        PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
+        PaymentsIncrementalAuthorizationData, PaymentsPostAuthenticateData,
         PaymentsPreAuthenticateData, PaymentsResponseData, PaymentsSyncData, RechargeRequestData,
         RechargeResponseData, RedirectDetailsResponse, RefreshPaymentMethodData,
         RefreshPaymentMethodFlowData, RefreshPaymentMethodResponseData, RefundFlowData,
@@ -134,6 +136,8 @@ pub trait ConnectorServiceTrait<T: PaymentMethodDataTypes>:
     + ClientAuthentication
     + PaymentIncrementalAuthorization
     + MandateRevokeV2
+    + MandateSyncV2
+    + DisputeSyncV2
     + VerifyWebhookSourceV2
     + VerifyRedirectResponse
     + PaymentMethodEligibilityV2
@@ -573,6 +577,26 @@ pub trait MandateRevokeV2:
     PaymentFlowData,
     MandateRevokeRequestData,
     MandateRevokeResponseData,
+>
+{
+}
+
+pub trait MandateSyncV2:
+    ConnectorIntegrationV2<
+    connector_flow::MandateSync,
+    PaymentFlowData,
+    MandateSyncRequestData,
+    MandateSyncResponseData,
+>
+{
+}
+
+pub trait DisputeSyncV2:
+    ConnectorIntegrationV2<
+    connector_flow::Dsync,
+    DisputeFlowData,
+    DisputeSyncData,
+    DisputeSyncResponseData,
 >
 {
 }

@@ -13,12 +13,14 @@
 //! If a connector needs a real implementation, add it in the connector's own file.
 
 use domain_types::{
-    connector_flow::GetPaymentMethodAccountDetails,
+    connector_flow::{Dsync, GetPaymentMethodAccountDetails, MandateSync},
     connector_types::{
+        DisputeFlowData, DisputeSyncData, DisputeSyncResponseData,
         GetPaymentMethodAccountDetailsData, GetPaymentMethodAccountDetailsResponseData,
+        MandateSyncRequestData, MandateSyncResponseData,
     },
 };
-use interfaces::connector_types::GetPaymentMethodAccountDetailsV2;
+use interfaces::connector_types::{DisputeSyncV2, GetPaymentMethodAccountDetailsV2, MandateSyncV2};
 
 use crate::{authenticator_connectors::Netcetera, connectors::*, payout_connectors::EronPayouts};
 use common_utils::{request::Request, CustomResult};
@@ -1408,4 +1410,354 @@ default_impl_refresh_payment_method_v2!(
     Travelhub,
     Payhere,
     Reddot,
+);
+
+#[macro_export]
+macro_rules! default_impl_mandate_sync_v2_single {
+    ($connector:ident, $err_helper:ident) => {
+        impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + serde::Serialize>
+            MandateSyncV2 for $connector<T>
+        {
+        }
+
+        impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + serde::Serialize>
+            ConnectorIntegrationV2<MandateSync, PaymentFlowData, MandateSyncRequestData, MandateSyncResponseData> for $connector<T>
+        {
+            fn get_url(
+                &self,
+                _req: &RouterDataV2<MandateSync, PaymentFlowData, MandateSyncRequestData, MandateSyncResponseData>,
+            ) -> CustomResult<String, IntegrationError> {
+                Err(::domain_types::errors::IntegrationError::$err_helper(
+                    ::interfaces::api::ConnectorCommon::id(self),
+                    "mandate_sync",
+                    ::domain_types::errors::IntegrationErrorContext::default(),
+                )
+                .into())
+            }
+        }
+    };
+}
+
+#[macro_export]
+macro_rules! default_impl_mandate_sync_v2 {
+    (
+        $( not_supported: [ $($ns:ident),* $(,)? ] $(,)? )?
+        $( not_implemented: [ $($ni:ident),* $(,)? ] $(,)? )?
+    ) => {
+        $( $( $crate::default_impl_mandate_sync_v2_single!(
+            $ns, connector_flow_not_supported
+        ); )* )?
+        $( $( $crate::default_impl_mandate_sync_v2_single!(
+            $ni, connector_flow_not_implemented
+        ); )* )?
+    };
+}
+
+default_impl_mandate_sync_v2!(
+    not_implemented: [
+        Citigate,
+        JpmorganOrbital,
+        Paynearme,
+        Saferpay,
+        Paydotcom,
+        Boost,
+        Ilixium,
+        ElavonPg,
+        GlobalpaymentsRealex,
+        GlobalpaymentsHeartland,
+        Tesouro,
+        Adyen,
+        Authorizedotnet,
+        Bluesnap,
+        Calida,
+        Cashtocode,
+        Cryptopay,
+        Fiuu,
+        Imerchantsolutions,
+        Noon,
+        Novalnet,
+        Payhound,
+        Payload,
+        Phonepe,
+        Ppro,
+        Revolut,
+        AbsaSanlam,
+        Trustly,
+        Trustpay,
+        Worldpayvantiv,
+        Aci,
+        Airwallex,
+        Authipay,
+        Axisbank,
+        Bambora,
+        Bamboraapac,
+        Bankofamerica,
+        Barclaycard,
+        Billwerk,
+        Braintree,
+        Cashfree,
+        Celero,
+        Checkout,
+        Cybersource,
+        Datatrans,
+        Dlocal,
+        Easebuzz,
+        Elavon,
+        Finix,
+        Fiserv,
+        Fiservcommercehub,
+        Fiservemea,
+        Forte,
+        Getnet,
+        Gigadat,
+        Givepayments,
+        Globalpay,
+        Helcim,
+        Hipay,
+        Hyperpg,
+        Iatapay,
+        Itaubank,
+        Jpmorgan,
+        Loonio,
+        Mifinity,
+        Mollie,
+        Moneris,
+        Etisalat,
+        Merchante,
+        Multisafepay,
+        Nexinets,
+        Nexixpay,
+        Nmi,
+        Nuvei,
+        Paybox,
+        Payconex,
+        Payme,
+        Paysafe,
+        Paytm,
+        Payu,
+        Peachpayments,
+        PinelabsOnline,
+        Placetopay,
+        Powertranz,
+        Rapyd,
+        Razorpay,
+        RazorpayV2,
+        Redsys,
+        Revolv3,
+        Shift4,
+        Silverflow,
+        Stax,
+        Stripe,
+        Trustpayments,
+        Tsys,
+        TsysTransit,
+        TwocTwopPaco,
+        Volt,
+        Wellsfargo,
+        Worldpay,
+        Worldpayraft,
+        Eron,
+        EronPayouts,
+        Worldpayxml,
+        Xendit,
+        Zift,
+        Juspay,
+        Glomopay,
+        Paypal,
+        Truelayer,
+        Hyperswitch,
+        Affirm,
+        Maya,
+        Travelhub,
+        Revpay,
+        Betterpayment,
+        Reddot,
+        Ecommpay,
+        Asiapay,
+        Fire,
+        Kgp,
+        Ipay,
+        Pingpong,
+        Dodopayments,
+        Flywire,
+        Grabpay,
+        Payhere,
+        Qwikcilver,
+        Tamara,
+    ],
+);
+
+#[macro_export]
+macro_rules! default_impl_dispute_sync_v2_single {
+    ($connector:ident, $err_helper:ident) => {
+        impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + serde::Serialize>
+            DisputeSyncV2 for $connector<T>
+        {
+        }
+
+        impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + serde::Serialize>
+            ConnectorIntegrationV2<Dsync, DisputeFlowData, DisputeSyncData, DisputeSyncResponseData> for $connector<T>
+        {
+            fn get_url(
+                &self,
+                _req: &RouterDataV2<Dsync, DisputeFlowData, DisputeSyncData, DisputeSyncResponseData>,
+            ) -> CustomResult<String, IntegrationError> {
+                Err(::domain_types::errors::IntegrationError::$err_helper(
+                    ::interfaces::api::ConnectorCommon::id(self),
+                    "dispute_sync",
+                    ::domain_types::errors::IntegrationErrorContext::default(),
+                )
+                .into())
+            }
+        }
+    };
+}
+
+#[macro_export]
+macro_rules! default_impl_dispute_sync_v2 {
+    (
+        $( not_supported: [ $($ns:ident),* $(,)? ] $(,)? )?
+        $( not_implemented: [ $($ni:ident),* $(,)? ] $(,)? )?
+    ) => {
+        $( $( $crate::default_impl_dispute_sync_v2_single!(
+            $ns, connector_flow_not_supported
+        ); )* )?
+        $( $( $crate::default_impl_dispute_sync_v2_single!(
+            $ni, connector_flow_not_implemented
+        ); )* )?
+    };
+}
+
+default_impl_dispute_sync_v2!(
+    not_implemented: [
+        Citigate,
+        JpmorganOrbital,
+        Paynearme,
+        Saferpay,
+        Paydotcom,
+        Boost,
+        Ilixium,
+        ElavonPg,
+        GlobalpaymentsRealex,
+        GlobalpaymentsHeartland,
+        Tesouro,
+        Adyen,
+        Authorizedotnet,
+        Bluesnap,
+        Calida,
+        Cashtocode,
+        Cryptopay,
+        Fiuu,
+        Imerchantsolutions,
+        Noon,
+        Novalnet,
+        Payhound,
+        Payload,
+        Phonepe,
+        Ppro,
+        Revolut,
+        AbsaSanlam,
+        Trustly,
+        Trustpay,
+        Worldpayvantiv,
+        Aci,
+        Airwallex,
+        Authipay,
+        Axisbank,
+        Bambora,
+        Bamboraapac,
+        Bankofamerica,
+        Barclaycard,
+        Billwerk,
+        Braintree,
+        Cashfree,
+        Celero,
+        Checkout,
+        Cybersource,
+        Datatrans,
+        Dlocal,
+        Easebuzz,
+        Elavon,
+        Finix,
+        Fiserv,
+        Fiservcommercehub,
+        Fiservemea,
+        Forte,
+        Getnet,
+        Gigadat,
+        Givepayments,
+        Globalpay,
+        Helcim,
+        Hipay,
+        Hyperpg,
+        Iatapay,
+        Itaubank,
+        Jpmorgan,
+        Loonio,
+        Mifinity,
+        Mollie,
+        Moneris,
+        Etisalat,
+        Merchante,
+        Multisafepay,
+        Nexinets,
+        Nexixpay,
+        Nmi,
+        Nuvei,
+        Paybox,
+        Payconex,
+        Payme,
+        Paysafe,
+        Paytm,
+        Payu,
+        Peachpayments,
+        PinelabsOnline,
+        Placetopay,
+        Powertranz,
+        Rapyd,
+        Razorpay,
+        RazorpayV2,
+        Redsys,
+        Revolv3,
+        Shift4,
+        Silverflow,
+        Stax,
+        Stripe,
+        Trustpayments,
+        Tsys,
+        TsysTransit,
+        TwocTwopPaco,
+        Volt,
+        Wellsfargo,
+        Worldpay,
+        Worldpayraft,
+        Eron,
+        EronPayouts,
+        Worldpayxml,
+        Xendit,
+        Zift,
+        Juspay,
+        Glomopay,
+        Paypal,
+        Truelayer,
+        Hyperswitch,
+        Affirm,
+        Maya,
+        Travelhub,
+        Revpay,
+        Betterpayment,
+        Reddot,
+        Ecommpay,
+        Asiapay,
+        Fire,
+        Kgp,
+        Ipay,
+        Pingpong,
+        Dodopayments,
+        Flywire,
+        Grabpay,
+        Payhere,
+        Qwikcilver,
+        Tamara,
+    ],
 );

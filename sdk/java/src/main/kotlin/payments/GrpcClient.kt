@@ -448,6 +448,11 @@ class GrpcRecurringPaymentClient internal constructor(
      */
     suspend fun revoke(req: RecurringPaymentServiceRevokeRequest): RecurringPaymentServiceRevokeResponse =
         callGrpc(config, "recurring_payment/revoke", req, RecurringPaymentServiceRevokeResponse.parser())
+    /**
+     * RecurringPaymentService.Get — RecurringPaymentService.Get
+     */
+    suspend fun recurring_get(req: RecurringPaymentServiceGetRequest): RecurringPaymentServiceGetResponse =
+        callGrpc(config, "recurring_payment/recurring_get", req, RecurringPaymentServiceGetResponse.parser())
 }
 
 /**

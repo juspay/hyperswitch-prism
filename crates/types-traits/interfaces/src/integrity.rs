@@ -10,15 +10,15 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 // Domain type imports
 use domain_types::connector_types::{
     AcceptDisputeData, ClientAuthenticationTokenRequestData, ConnectorCustomerData,
-    CreatePaymentMethodData, DisputeDefendData, GetPaymentMethodData, IntegritySpecifications,
-    MandateRevokeRequestData, PaymentCreateOrderData, PaymentMethodEligibilityData,
-    PaymentMethodTokenizationData, PaymentVoidData, PaymentsAuthenticateData,
-    PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
-    PaymentsIncrementalAuthorizationData, PaymentsPostAuthenticateData,
-    PaymentsPreAuthenticateData, PaymentsSyncData, RechargeRequestData, RefreshPaymentMethodData,
-    RefundSyncData, RefundVoidPostRefundData, RefundsData, RepeatPaymentData,
-    ServerAuthenticationTokenRequestData, ServerSessionAuthenticationTokenRequestData,
-    SetupMandateRequestData, SubmitEvidenceData,
+    CreatePaymentMethodData, DisputeDefendData, DisputeSyncData, GetPaymentMethodData,
+    IntegritySpecifications, MandateRevokeRequestData, MandateSyncRequestData,
+    PaymentCreateOrderData, PaymentMethodEligibilityData, PaymentMethodTokenizationData,
+    PaymentVoidData, PaymentsAuthenticateData, PaymentsAuthorizeData,
+    PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsIncrementalAuthorizationData,
+    PaymentsPostAuthenticateData, PaymentsPreAuthenticateData, PaymentsSyncData,
+    RechargeRequestData, RefreshPaymentMethodData, RefundSyncData, RefundVoidPostRefundData,
+    RefundsData, RepeatPaymentData, ServerAuthenticationTokenRequestData,
+    ServerSessionAuthenticationTokenRequestData, SetupMandateRequestData, SubmitEvidenceData,
 };
 use domain_types::frm::frm_types::{
     FrmChargebackReceivedRequest, FrmPaymentOutcomeRequest, FrmRefundProcessedRequest,
@@ -49,10 +49,11 @@ use domain_types::{
         AcceptDisputeIntegrityObject, AccessTokenIntegrityObject, AuthenticateIntegrityObject,
         AuthoriseIntegrityObject, CaptureIntegrityObject, CreateConnectorCustomerIntegrityObject,
         CreateOrderIntegrityObject, CreatePaymentMethodIntegrityObject,
-        DefendDisputeIntegrityObject, FrmChargebackReceivedIntegrityObject,
-        FrmPaymentOutcomeIntegrityObject, FrmRefundProcessedIntegrityObject,
-        GetPaymentMethodIntegrityObject, IncrementalAuthorizationIntegrityObject,
-        MandateRevokeIntegrityObject, PaymentMethodEligibilityIntegrityObject,
+        DefendDisputeIntegrityObject, DisputeSyncIntegrityObject,
+        FrmChargebackReceivedIntegrityObject, FrmPaymentOutcomeIntegrityObject,
+        FrmRefundProcessedIntegrityObject, GetPaymentMethodIntegrityObject,
+        IncrementalAuthorizationIntegrityObject, MandateRevokeIntegrityObject,
+        MandateSyncIntegrityObject, PaymentMethodEligibilityIntegrityObject,
         PaymentMethodTokenIntegrityObject, PaymentSynIntegrityObject, PaymentVoidIntegrityObject,
         PaymentVoidPostCaptureIntegrityObject, PostAuthenticateIntegrityObject,
         PostRiskCheckIntegrityObject, PreAuthenticateIntegrityObject, PreRiskCheckIntegrityObject,
@@ -305,6 +306,8 @@ impl_check_integrity!(FrmPaymentOutcomeRequest);
 impl_check_integrity!(FrmRefundProcessedRequest);
 impl_check_integrity!(FrmChargebackReceivedRequest);
 impl_check_integrity!(PaymentMethodEligibilityData);
+impl_check_integrity!(MandateSyncRequestData);
+impl_check_integrity!(DisputeSyncData);
 
 // ========================================================================
 // GET INTEGRITY OBJECT IMPLEMENTATIONS
@@ -562,6 +565,26 @@ impl GetIntegrityObject<PaymentMethodEligibilityIntegrityObject> for PaymentMeth
 
     fn get_request_integrity_object(&self) -> PaymentMethodEligibilityIntegrityObject {
         PaymentMethodEligibilityIntegrityObject {}
+    }
+}
+
+impl GetIntegrityObject<MandateSyncIntegrityObject> for MandateSyncRequestData {
+    fn get_response_integrity_object(&self) -> Option<MandateSyncIntegrityObject> {
+        None
+    }
+
+    fn get_request_integrity_object(&self) -> MandateSyncIntegrityObject {
+        MandateSyncIntegrityObject {}
+    }
+}
+
+impl GetIntegrityObject<DisputeSyncIntegrityObject> for DisputeSyncData {
+    fn get_response_integrity_object(&self) -> Option<DisputeSyncIntegrityObject> {
+        None
+    }
+
+    fn get_request_integrity_object(&self) -> DisputeSyncIntegrityObject {
+        DisputeSyncIntegrityObject {}
     }
 }
 
@@ -1158,6 +1181,32 @@ impl FlowIntegrity for PaymentMethodEligibilityIntegrityObject {
         _res_integrity_object: Self,
         _connector_transaction_id: Option<String>,
         _tolerance: AmountTolerance, // no amount field for the tolerance to apply to
+    ) -> Result<(), IntegrityCheckError> {
+        Ok(())
+    }
+}
+
+impl FlowIntegrity for MandateSyncIntegrityObject {
+    type IntegrityObject = Self;
+
+    fn compare(
+        _req_integrity_object: Self,
+        _res_integrity_object: Self,
+        _connector_transaction_id: Option<String>,
+        _tolerance: AmountTolerance,
+    ) -> Result<(), IntegrityCheckError> {
+        Ok(())
+    }
+}
+
+impl FlowIntegrity for DisputeSyncIntegrityObject {
+    type IntegrityObject = Self;
+
+    fn compare(
+        _req_integrity_object: Self,
+        _res_integrity_object: Self,
+        _connector_transaction_id: Option<String>,
+        _tolerance: AmountTolerance,
     ) -> Result<(), IntegrityCheckError> {
         Ok(())
     }

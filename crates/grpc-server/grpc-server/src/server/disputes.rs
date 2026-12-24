@@ -6,17 +6,17 @@ use crate::{
 };
 use connector_integration::types::{ConnectorData, ConnectorDataProvider};
 use domain_types::{
-    connector_flow::{Accept, DefendDispute, FlowName, SubmitEvidence},
+    connector_flow::{Accept, DefendDispute, Dsync, FlowName, SubmitEvidence},
     connector_types::{
         AcceptDisputeData, DisputeDefendData, DisputeFlowData, DisputeResponseData,
-        SubmitEvidenceData,
+        DisputeSyncData, DisputeSyncResponseData, SubmitEvidenceData,
     },
     payment_method_data::DefaultPCIHolder,
     router_data::ErrorResponse,
     router_data_v2::RouterDataV2,
     types::{
         generate_accept_dispute_response, generate_defend_dispute_response,
-        generate_submit_evidence_response,
+        generate_dispute_sync_response, generate_submit_evidence_response,
     },
     utils::ForeignTryFrom,
 };
@@ -39,6 +39,11 @@ trait DisputeOperationsInternal {
         tonic::Response<DisputeServiceDefendResponse>,
         error_stack::Report<ucs_env::error::GrpcError>,
     >;
+
+    async fn internal_dispute_sync(
+        &self,
+        request: RequestData<DisputeServiceGetRequest>,
+    ) -> Result<tonic::Response<DisputeResponse>, error_stack::Report<ucs_env::error::GrpcError>>;
 }
 
 #[derive(Clone)]
@@ -57,6 +62,22 @@ impl DisputeOperationsInternal for Disputes {
         request_data_constructor: DisputeDefendData::foreign_try_from,
         common_flow_data_constructor: DisputeFlowData::foreign_try_from,
         generate_response_fn: generate_defend_dispute_response,
+        connector_data_types: [ConnectorData<DefaultPCIHolder>],
+        all_keys_required: None
+    );
+
+    implement_connector_operation!(
+        fn_name: internal_dispute_sync,
+        log_prefix: "DISPUTE_SYNC",
+        request_type: DisputeServiceGetRequest,
+        response_type: DisputeResponse,
+        flow_marker: Dsync,
+        resource_common_data_type: DisputeFlowData,
+        request_data_type: DisputeSyncData,
+        response_data_type: DisputeSyncResponseData,
+        request_data_constructor: DisputeSyncData::foreign_try_from,
+        common_flow_data_constructor: DisputeFlowData::foreign_try_from,
+        generate_response_fn: generate_dispute_sync_response,
         connector_data_types: [ConnectorData<DefaultPCIHolder>],
         all_keys_required: None
     );
@@ -245,8 +266,6 @@ impl DisputeService for Disputes {
         &self,
         request: tonic::Request<DisputeServiceGetRequest>,
     ) -> Result<tonic::Response<DisputeResponse>, tonic::Status> {
-        // For now, return a basic dispute response
-        // This will need proper implementation based on domain logic
         let config = get_config_from_request(&request).into_grpc_status()?;
         let service_name = request
             .extensions()
@@ -258,13 +277,7 @@ impl DisputeService for Disputes {
             &service_name,
             config.clone(),
             common_utils::events::FlowName::Dsync,
-            |request_data| async {
-                let _payload = request_data.payload;
-                let response = DisputeResponse {
-                    ..Default::default()
-                };
-                Ok(tonic::Response::new(response))
-            },
+            |request_data| async move { self.internal_dispute_sync(request_data).await },
         )
         .await
     }
