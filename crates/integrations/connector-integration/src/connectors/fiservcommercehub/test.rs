@@ -392,3 +392,30 @@ fn vault_wallet_source_is_an_encrypted_decrypted_wallet_of_placeholders() {
         }))
     );
 }
+
+/// A Google Pay PAN_ONLY token has no cryptogram: its block has no `cavv` and its account
+/// number is the funding PAN.
+#[test]
+fn vault_google_pay_pan_only_source_is_an_fpan_without_cavv() {
+    use domain_types::payment_method_data::{WalletProxyData, WalletProxyGooglePay};
+
+    let source = build_vault_wallet_source(
+        &WalletProxyData::GooglePay(WalletProxyGooglePay::new(false, false, true, None, None)),
+        "key-id".to_string(),
+    );
+    assert_eq!(
+        serde_json::to_value(&source).ok(),
+        Some(serde_json::json!({
+            "sourceType": "DecryptedWallet",
+            "walletType": "GOOGLE_PAY",
+            "encryptionData": {
+                "keyId": "key-id",
+                "encryptionType": "RSA",
+                "encryptionBlock": "{{$application_primary_account_number}}{{$expiry_month}}{{$expiry_year | exp_year_4}}",
+                "encryptionBlockFields": "card.cardData:{{$application_primary_account_number | byte_length}},card.expirationMonth:{{$expiry_month | byte_length}},card.expirationYear:4",
+                "encryptionTarget": "MANUAL"
+            },
+            "accountType": "FPAN"
+        }))
+    );
+}

@@ -692,12 +692,14 @@ fn build_decrypted_wallet_source(
 /// proxy computes from the values it substitutes. The vault proxy then encrypts the block with
 /// the MUPK (see `vault_proxy_transformation`). The ECI is not part of a `DecryptedWallet` block;
 /// it goes in `transactionInteraction` (see `FISERV_VAULT_ECI_MODIFIER`). The Apple Pay
-/// transaction identifier is not an `xid`, so it is not sent.
+/// transaction identifier is not an `xid`, so it is not sent. A Google Pay `PAN_ONLY` token has
+/// no cryptogram, so its block leaves out `cavv` and its account number is an FPAN, as for a
+/// `PAN_ONLY` token decrypted outside the vault.
 pub(super) fn build_vault_wallet_source(
     wallet_proxy: &WalletProxyData,
     key_id: String,
 ) -> FiservcommercehubSourceData {
-    let cavv = wallet_proxy.get_cryptogram().peek();
+    let cavv = wallet_proxy.get_cryptogram().map(PeekInterface::peek);
     let card_data = wallet_proxy.get_application_primary_account_number().peek();
     let expiration_month = wallet_proxy.get_expiry_month().peek();
     // The vault proxy expands the year to 4 digits, so its length is known before it does.
@@ -705,12 +707,23 @@ pub(super) fn build_vault_wallet_source(
         || wallet_proxy.get_expiry_year().peek().clone(),
         |field| format!("{{{{{field} | exp_year_4}}}}"),
     );
-    let encryption_block_fields = format!(
-        "cavv:{},card.cardData:{},card.expirationMonth:{},card.expirationYear:4",
-        block_field_length(cavv),
+    let card_block_fields = format!(
+        "card.cardData:{},card.expirationMonth:{},card.expirationYear:4",
         block_field_length(card_data),
         block_field_length(expiration_month),
     );
+    let (encryption_block, encryption_block_fields, account_type) = match cavv {
+        Some(cavv) => (
+            format!("{cavv}{card_data}{expiration_month}{expiration_year}"),
+            format!("cavv:{},{card_block_fields}", block_field_length(cavv)),
+            FiservcommercehubWalletAccountType::Dpan,
+        ),
+        None => (
+            format!("{card_data}{expiration_month}{expiration_year}"),
+            card_block_fields,
+            FiservcommercehubWalletAccountType::Fpan,
+        ),
+    };
 
     FiservcommercehubSourceData::DecryptedWallet(FiservcommercehubDecryptedWalletSource {
         wallet_type: match wallet_proxy {
@@ -720,13 +733,11 @@ pub(super) fn build_vault_wallet_source(
         encryption_data: FiservcommercehubDecryptedWalletEncryptionData {
             key_id,
             encryption_type: FiservcommercehubEncryptionType::Rsa,
-            encryption_block: Secret::new(format!(
-                "{cavv}{card_data}{expiration_month}{expiration_year}"
-            )),
+            encryption_block: Secret::new(encryption_block),
             encryption_block_fields,
             encryption_target: FiservcommercehubEncryptionTarget::Manual,
         },
-        account_type: FiservcommercehubWalletAccountType::Dpan,
+        account_type,
     })
 }
 
