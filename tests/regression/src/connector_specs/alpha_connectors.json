@@ -81,6 +81,9 @@
     "mifinity": {},
     "mollie": {},
     "multisafepay": {},
+    "nemuru": {
+      "reason": "Nemuru sandbox credentials are not configured in CI, so live certification of the declared suites cannot run. Remove this entry once CI credentials are added so certification runs."
+    },
     "netcetera": {},
     "nexinets": {},
     "nexixpay": {
