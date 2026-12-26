@@ -14,8 +14,6 @@ use std::fmt::Write;
 #[derive(Debug, Default, Clone)]
 pub struct SignatureContext<'a> {
     pub timestamp: Option<i64>,
-    /// Request URI/path, for schemes that hash it in (e.g. phonepe).
-    pub api_path: Option<&'a str>,
     /// Key/version index appended to the signature, for schemes that use one
     /// (e.g. phonepe's `###<key_index>` suffix). Defaults to "1" if the
     /// scheme requires one and none is supplied.
@@ -216,9 +214,15 @@ fn generate_cybersource_signature(
 
 /// Generate PhonePe webhook X-VERIFY signature.
 ///
-/// PhonePe's checksum, matching connectors/phonepe/transformers.rs's
-/// compute_phonepe_webhook_checksum exactly:
-///   sha256(base64_body + api_path + salt_key) + "###" + key_index
+/// PhonePe's documented server-to-server callback formula (developer.phonepe.com,
+/// "Server to Server Callback" → Callback Headers):
+///   sha256(base64_response + salt_key) + "###" + salt_index
+///
+/// The callback checksum covers only the base64 `response` string and the salt key.
+/// It does NOT include the endpoint path. The endpoint path belongs to the
+/// request-side X-VERIFY formula, which is a different scheme; conflating the two is
+/// exactly the bug this fixture has to be able to catch, so it is re-implemented here
+/// from the documentation rather than by calling the connector's own code.
 fn generate_phonepe_signature(
     inner_base64_body: &[u8],
     salt_key: &str,
@@ -228,10 +232,9 @@ fn generate_phonepe_signature(
 
     let base64_body = std::str::from_utf8(inner_base64_body)
         .map_err(|e| format!("phonepe signature payload must be UTF-8: {e}"))?;
-    let api_path = ctx.api_path.unwrap_or("");
     let key_index = ctx.key_index.unwrap_or("1");
 
-    let checksum_input = format!("{base64_body}{api_path}{salt_key}");
+    let checksum_input = format!("{base64_body}{salt_key}");
     let hash_bytes = Sha256::digest(checksum_input.as_bytes());
 
     let mut hex_hash = String::with_capacity(hash_bytes.len() * 2);
