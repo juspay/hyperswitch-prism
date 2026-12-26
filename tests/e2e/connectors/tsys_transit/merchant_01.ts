@@ -98,7 +98,8 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       },
   },
   card: {
-    card_number: "4012000098765439",
+    // Visa sandbox fixture from https://docs.number.tech/documentation/testing/global-payments-testing
+    card_number: "4012881888818888",
     card_exp_month: "12",
     card_exp_year: "28",
     card_holder_name: "Test Customer",
