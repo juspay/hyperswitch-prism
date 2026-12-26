@@ -1,0 +1,8 @@
+{
+  "connector": "nemuru",
+  "supported_suites": [
+    "PaymentService/Authorize",
+    "PaymentService/Get",
+    "MerchantAuthenticationService/CreateServerAuthenticationToken"
+  ]
+}
